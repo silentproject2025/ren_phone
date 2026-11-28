@@ -1711,6 +1711,7 @@ int SCR_W = 320, SCR_H = 240;
 extern bool  autoRotateEnabled;
 extern bool  shakeEnabled;
 extern bool  mpuReady;
+bool mpuInit();   // IMU_SEL_V1: deklarasi manual
 extern float mpuAx, mpuAy, mpuAz;
 extern float mpuGx, mpuGy, mpuGz;
 extern float mpuTempC;
