@@ -37,3 +37,27 @@ python3 tools/patches/apply_nyxapp_patch.py           # apply (keeps a .bak_* ba
 | `apply_call_ui_patch.py` | `CALL_UI_V2` | History (Phone app redesign: dialer, call screen, banner, settings) |
 
 Older scripts (written for the former flat layout) are archived in [`../legacy-patches/`](../legacy-patches/).
+
+<!-- MOVED_FROM_ROOT_V1 -->
+## Moved from the repository root
+
+These scripts used to sit in the repository root. They still run from the **root**, only the path changed (`python3 tools/patches/<script>.py`). Check each one with `--check` first where supported; most are already applied to the sources and are kept as history.
+
+| Script | Notes |
+|---|---|
+| `apply_aether_no_adc_patch.py` | History |
+| `apply_aether_uart2_patch.py` | History |
+| `apply_cc_batt_hwmon_ux.py` | History |
+| `apply_cc_ux3.py` | History |
+| `apply_devopt_in_settings_patch.py` | History |
+| `apply_fit_ux.py` | History |
+| `apply_kb_caps_patch.py` | History |
+| `apply_link_diag_patch.py` | History |
+| `apply_lock_ux.py` | History |
+| `apply_nav_round_patch.py` | History |
+| `apply_wsense_man_patch.py` | History |
+| `apply_wsense_tidy_patch.py` | History |
+| `apply_wsense_viz_patch.py` | History |
+| `remove_relay.py` | History |
+
+`.patch` files (`git apply` format) are in `tools/patches/diffs/`; apply them from the root with `git apply tools/patches/diffs/<name>.patch`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_wsense_viz_patch.py -- WSENSE_VIZ_V1
-# Jalankan dari root repo:  python3 apply_wsense_viz_patch.py
+# Jalankan dari root repo:  python3 tools/patches/apply_wsense_viz_patch.py
 #
 # Visualisasi WiFi Sensing dibuat ulang. Berdiri sendiri: boleh dijalankan SEBELUM atau SESUDAH
 # apply_wsense_tidy_patch.py (patch ini sudah memuat perapian tulisannya).

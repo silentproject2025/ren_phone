@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # apply_aether_uart2_patch.py  --  marker AETHER_UART2_V1
 # Pin link UART co-prosesor WROOM khusus Aether Board dipindah ke pin asli UART2 (GPIO16 RX2 / GPIO17 TX2).
-# Build WROOM biasa (pin 13/14) TIDAK berubah. Jalankan dari root repo:  python3 apply_aether_uart2_patch.py
+# Build WROOM biasa (pin 13/14) TIDAK berubah. Jalankan dari root repo:  python3 tools/patches/apply_aether_uart2_patch.py
 import os, sys
 
 M = "AETHER_UART2_V1"

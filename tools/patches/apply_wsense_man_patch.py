@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_wsense_man_patch.py -- WSENSE_MAN_V1
-# Jalankan dari root repo:  python3 apply_wsense_man_patch.py
+# Jalankan dari root repo:  python3 tools/patches/apply_wsense_man_patch.py
 #
 # Tampilan ORANG-LIDI (stick man) untuk WiFi Sensing. Butuh WSENSE_VIZ_V1: kalau belum terpasang dan
 # apply_wsense_viz_patch.py ada di folder yang sama dengan skrip ini, otomatis dijalankan dulu.

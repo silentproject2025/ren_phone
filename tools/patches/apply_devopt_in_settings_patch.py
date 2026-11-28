@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_devopt_in_settings_patch.py -- DEVOPT_IN_SETTINGS_V1
-# Jalankan dari root repo:  python3 apply_devopt_in_settings_patch.py
+# Jalankan dari root repo:  python3 tools/patches/apply_devopt_in_settings_patch.py
 #
 # Opsi Developer dipindah ke DALAM app Setting (saran dev yang mencoba project: "kan termasuk settingan juga,
 # daripada aplikasi baru"):

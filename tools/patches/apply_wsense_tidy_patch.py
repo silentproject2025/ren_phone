@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_wsense_tidy_patch.py -- WSENSE_TIDY_V1
-# Jalankan dari root repo:  python3 apply_wsense_tidy_patch.py
+# Jalankan dari root repo:  python3 tools/patches/apply_wsense_tidy_patch.py
 #
 # Merapikan tulisan di layar WiFi Sensing (wifisense_renphone.ino):
 #  1. Baris angka (Paket / Gerak / Napas): kiri - tengah - kanan rata, tidak lagi berjarak acak.

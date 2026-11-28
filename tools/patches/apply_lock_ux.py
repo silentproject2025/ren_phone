@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_lock_ux.py -- LOCK_UX_V2
-# Jalankan dari root repo:  python3 apply_lock_ux.py
+# Jalankan dari root repo:  python3 tools/patches/apply_lock_ux.py
 #
 # Lock screen & unlock:
 #  - Tata letak jam/tanggal diperbaiki: tanggal dulu menimpa angka jam (digambar di dalam kotak jam). Sekarang

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # remove_relay.py -- hapus fitur Relay (stream video via relay_yt.py) dari repo ren_phone.
-# Jalankan dari folder utama repo:  python remove_relay.py
+# Jalankan dari folder utama repo:  python tools/patches/remove_relay.py
 # Yang dihapus: tombol Relay + fungsi mjpegPlayRelay di phone.ino, folder tools/relay,
 #               tools/patches/apply_relay_*.py, dan 3 baris Relay di CHANGELOG.md (Unreleased).
 # Tidak disentuh: TURN "relay" di fitur telepon (itu hal lain).

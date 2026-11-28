@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_nav_round_patch.py -- NAV_ROUND_V1
-# Jalankan dari root repo:  python3 apply_nav_round_patch.py
+# Jalankan dari root repo:  python3 tools/patches/apply_nav_round_patch.py
 #
 # Animasi buka/tutup aplikasi dibuat lebih "HP modern":
 #  - Jendela yang membesar/menyusut sekarang SELALU bersudut membulat. Dulu sudut membulat hanya selama fase

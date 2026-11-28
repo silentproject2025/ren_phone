@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_fit_ux.py -- SETT_FIT_V1 + BATT_FIT_V1
-# Jalankan dari root repo (SETELAH apply_cc_batt_hwmon_ux.py):  python3 apply_fit_ux.py
+# Jalankan dari root repo (SETELAH apply_cc_batt_hwmon_ux.py):  python3 tools/patches/apply_fit_ux.py
 #
 # Saran dev: teks harus tetap DI DALAM kotak/kartu, jangan keluar.
 #  Pengaturan (phone.ino):

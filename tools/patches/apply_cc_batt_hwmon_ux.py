@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_cc_batt_hwmon_ux.py -- CC_UX_V2 + BATT_UX_V2 + HWMON_UX_V2
-# Jalankan dari root repo:  python3 apply_cc_batt_hwmon_ux.py
+# Jalankan dari root repo:  python3 tools/patches/apply_cc_batt_hwmon_ux.py
 #
 # Tampilan & kemudahan pakai baru untuk 3 layar (hanya kode gambar + 1 area sentuh baru):
 #  1. Control Center (phone.ino): strip info di atas tile (kiri baterai: persen + "Mengisi"/arus mA, kanan Wi-Fi: nama

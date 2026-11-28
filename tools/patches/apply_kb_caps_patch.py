@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_kb_caps_patch.py -- KB_CAPS_V2
-# Jalankan dari root repo:  python3 apply_kb_caps_patch.py
+# Jalankan dari root repo:  python3 tools/patches/apply_kb_caps_patch.py
 #
 # Keyboard virtual: huruf kapital dibuat seperti keyboard HP.
 #   - Ketuk shift 1x  -> huruf berikutnya kapital, lalu kembali kecil.

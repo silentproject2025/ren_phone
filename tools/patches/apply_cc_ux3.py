@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # apply_cc_ux3.py -- CC_UX_V3
-# Jalankan dari root repo (SETELAH apply_cc_batt_hwmon_ux.py):  python3 apply_cc_ux3.py
+# Jalankan dari root repo (SETELAH apply_cc_batt_hwmon_ux.py):  python3 tools/patches/apply_cc_ux3.py
 #
 # Control Center, putaran kedua (hanya kode gambar + 1 getar + 1 penyegaran berkala):
 #  - Label tile menunjukkan status, bukan teks tetap: tile Wi-Fi memperlihatkan nama jaringan, tile Tema memperlihatkan
