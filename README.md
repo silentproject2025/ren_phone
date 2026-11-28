@@ -144,7 +144,7 @@ Key design consequences:
 | Display | ILI9341 320×240 (SPI), the 3.5″ ST7796 480×320 variant with FT6236 capacitive touch, or the Aether Board (ST7796 480×320 with FT6336U touch) |
 | Touch | XPT2046 (ILI9341), FT6236 (ST7796) or FT6336U (Aether Board) |
 | Storage | microSD (SDIO 1-bit; on the Aether Board over SPI, sharing the display bus); internal FFat (about 9 MB) as fallback for wallpaper, DOOM WADs, crash log and Nyx Apps |
-| Sensors | MPU6050 (tilt, shake, auto-rotation), INA219 (voltage, current, power) |
+| Sensors | Motion: MPU6050 (default) or LSM6DS3 (default on Aether Board), selectable in Developer options (tilt, shake, auto-rotation); INA219 (voltage, current, power) |
 | Microphone | INMP441 (I2S) |
 | Audio output | **Bluetooth (A2DP)** via the ESP32-CAM coprocessor (default). Optional: a MAX98357A I2S amplifier and speaker for Music, calls and the speaker test |
 | Camera | OV2640 on an ESP32-CAM module (OV3660, OV5640 and GC2145 auto-detected; GC2145 modules such as the RHYX M21-45 are limited to 800×600) |

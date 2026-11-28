@@ -131,4 +131,4 @@ Detects **motion** and **presence**, and gives a rough **breathing rate**, witho
 
 ## Other utility apps
 
-Screenshot (BMP to `/screenshot`), Stopwatch and Timer (keep running in the background), Pomodoro, Neopixel, Mic Level, 3D Orient (MPU6050), Notepad, Canvas, scientific Calculator, Clock, Files and the Web File Manager.
+Screenshot (BMP to `/screenshot`), Stopwatch and Timer (keep running in the background), Pomodoro, Neopixel, Mic Level, 3D Orient (MPU6050 or LSM6DS3), Notepad, Canvas, scientific Calculator, Clock, Files and the Web File Manager.

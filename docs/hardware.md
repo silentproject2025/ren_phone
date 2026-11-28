@@ -16,7 +16,7 @@
 | Display | ILI9341 320×240 (SPI2), portrait and landscape. 3.5″ variant: ST7796 480×320 + FT6236 touch (see [below](#35-st7796-display-variant)). Aether Board: ST7796 480×320 + FT6336U touch (see [below](#aether-board-variant)) |
 | Touch | XPT2046 on a separate SPI3 bus (ILI9341). ST7796: FT6236 over I2C. Aether Board: FT6336U over I2C |
 | Storage | microSD (SDIO 1-bit; over SPI on the Aether Board), with internal FFat as a fallback |
-| Sensors | MPU6050 (tilt, shake, auto-rotation) and INA219 (voltage, current, power) |
+| Sensors | Motion sensor MPU6050 or LSM6DS3 (tilt, shake, auto-rotation) and INA219 (voltage, current, power) |
 | Microphone | INMP441 (I2S) |
 | Audio output | **Bluetooth (A2DP)** via the ESP32-CAM coprocessor. Optional: a **MAX98357A** I2S amp + speaker for the HWmonitor "Test Speaker" tone and the Music app's *Output: SPK* mode |
 | Camera | OV2640 on an ESP32-CAM module (OV3660/OV5640 are detected automatically) |
@@ -61,6 +61,10 @@ The phone refuses an OTA update when the `display=` value in `info.txt` does not
 **Installing the other display's firmware over OTA (for example an ILI9341 phone → ST7796 firmware).** In the Update app, the WiFi row has a small `9341` / `7796` pill to the left of the channel pill. Tap it twice to activate it (it turns red): *Check for updates* then reads the channel of the opposite display (`channel-<branch>-st7796` or the unsuffixed one) and matches `display=` against that target display instead of the running build's display. The fetched build may be installed even if its number is not newer. The option lives only in RAM, so it is lost on reboot. Its purpose is a panel swap: install the new display's firmware while the old panel is still attached, then swap the panel. If you install it without swapping the panel, the screen will be dark or garbled and the XPT2046 vs. FT6236 touch controllers will not match; recover through the SD `/update` folder or USB.
 
 **Default wiring.** The display SPI pins are the same as the ILI9341 (SCLK 12, MOSI 11, MISO 13, DC 2, CS 10, RST 14, BL 21). The FT6236 uses its **own** I2C bus (`Wire`: SDA 6, SCL 7, address 0x38; SDA was previously GPIO 15); RST/INT are not used. Change them with `RP_TOUCH_SDA / RP_TOUCH_SCL / RP_TOUCH_RST` in `display_conf.h`.
+
+**Motion sensor type (IMU_SEL_V1).** The firmware supports two accelerometer + gyroscope chips on the sensor bus: **MPU6050** (I2C `0x68`) and **LSM6DS3** (I2C `0x6A`, or `0x6B` when SAO is tied to 3V3; both are probed). The default is **LSM6DS3 on the Aether Board** and **MPU6050 on every other board**. Change it at any time in *Settings > System > Developer options > Sensor tab* (first card, [-] / [+]); it takes effect immediately without a restart, is stored in NVS `devpins` / `imu`, and *Reset all to defaults* clears it. A build can change the default with `-DRP_IMU_DEFAULT=0` (MPU6050) or `=1` (LSM6DS3). Calibration offsets are stored separately per sensor type.
+
+LSM6DS3 modules such as **GY-LSM6DS3** (VIN, 3V3, GND, SCL, SDA, CS, SAO, SDX, SCX, INT1, INT2, OCS): connect **VIN → 3V3, GND → GND, SDA/SCL → the sensor bus pins, CS → 3V3** (CS high selects I2C; low selects SPI and the chip will not answer on I2C), and SAO → GND (`0x6A`) or 3V3 (`0x6B`). Leave SDX, SCX, OCS, INT1 and INT2 unconnected.
 
 **Separate sensor bus.** In the ST7796 build, the MPU6050 and INA219 move to a second I2C bus (`Wire1`): **SDA 5, SCL 4** (the former XPT2046 touch SPI pins, which are unused in this build). 4.7k–10k pull-ups to 3V3 are needed (most modules already have them). Change them with `RP_SENS_SDA / RP_SENS_SCL / RP_SENS_I2C_HZ`; avoid GPIO 33–37 (octal PSRAM), 26–32 (flash), 19/20 (USB) and 0/3/45/46. The ILI9341 build is unchanged (MPU6050 and INA219 stay on SDA 15 / SCL 7).
 

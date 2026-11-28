@@ -104,8 +104,8 @@
   X(XPT_MOSI, "XPT2046 MOSI",     "Sentuh",                 5,              DPA_TCH_XPT, DPF_LOCK)       \
   X(XPT_MISO, "XPT2046 MISO",     "Sentuh",                 4,              DPA_TCH_XPT, DPF_LOCK)       \
   X(XPT_CS,   "XPT2046 CS",       "Sentuh",                 9,              DPA_TCH_XPT, DPF_LOCK)       \
-  X(SENS_SDA, "Sensor SDA",       "Bus sensor (MPU6050 / INA219)", RP_SENS_SDA, 1,       0)       \
-  X(SENS_SCL, "Sensor SCL",       "Bus sensor (MPU6050 / INA219)", RP_SENS_SCL, 1,       0)       \
+  X(SENS_SDA, "Sensor SDA",       "Bus sensor (IMU / INA219)", RP_SENS_SDA, 1,       0)       \
+  X(SENS_SCL, "Sensor SCL",       "Bus sensor (IMU / INA219)", RP_SENS_SCL, 1,       0)       \
   X(BATT_ADC, "ADC baterai",      "Sensor analog (ADC)",    DP_D_BATT_ADC,  1,           DPF_OPT | DPF_ADC) \
   X(NTC,      "ADC suhu NTC",     "Sensor analog (ADC)",    DP_D_NTC,       1,           DPF_OPT | DPF_ADC) \
   X(VIB,      "Motor getar",      "Keluaran",               18,             1,           DPF_OPT) \
@@ -135,6 +135,30 @@ static int8_t rpPinV[DP_COUNT] = { DP_LIST(DP_X_VAL) };      // nilai AKTIF (dib
 // kalibrasi pembagi/ofset ADC baterai (bisa diubah live dari app; disimpan terpisah, tanpa restart)
 static float devBattDiv = RP_BATT_DIV;
 static float devBattCal = RP_BATT_CAL_V;
+
+// ---- IMU_SEL_V1: jenis sensor gerak (accel+gyro) di bus sensor ----
+// Bukan pin, jadi tidak ikut blob "cur/new" & tidak perlu restart: dipilih di Opsi Developer > Sensor, disimpan di NVS
+// "devpins"/"imu", dan dipakai langsung oleh mpuInit(). Bawaan: Aether Board = LSM6DS3, board lain = MPU6050.
+// Bisa ditimpa saat build: -DRP_IMU_DEFAULT=0 (MPU6050) atau =1 (LSM6DS3).
+#define DP_IMU_MPU6050  0
+#define DP_IMU_LSM6DS3  1
+#define DP_IMU_COUNT    2
+#ifndef RP_IMU_DEFAULT
+  #if defined(RP_BOARD_AETHER)
+  #define RP_IMU_DEFAULT DP_IMU_LSM6DS3
+  #else
+  #define RP_IMU_DEFAULT DP_IMU_MPU6050
+  #endif
+#endif
+static uint8_t devImuType = (uint8_t)RP_IMU_DEFAULT;
+static inline bool dpImuValid(int v) { return v >= 0 && v < DP_IMU_COUNT; }
+static inline const char* dpImuName(int t) { return t == DP_IMU_LSM6DS3 ? "LSM6DS3" : "MPU6050"; }
+static inline int dpImuStep(int cur, int dir) {              // pilihan berikutnya (membungkus)
+  int v = (dpImuValid(cur) ? cur : (int)RP_IMU_DEFAULT) + ((dir >= 0) ? 1 : -1);
+  if (v >= DP_IMU_COUNT) v = 0;
+  if (v < 0) v = DP_IMU_COUNT - 1;
+  return v;
+}
 
 // status boot: 0 = normal, 1 = percobaan pin baru aktif (menunggu konfirmasi), 2 = percobaan sebelumnya dibatalkan otomatis
 static uint8_t rpPinBootState = 0;
@@ -258,6 +282,8 @@ static void devpinsBoot() {
   float f;
   if (dpNvsGetF(h, "div", f) && f > 0.1f && f < 20.0f)  devBattDiv = f;
   if (dpNvsGetF(h, "cal", f) && f > -2.0f && f < 2.0f)  devBattCal = f;
+  uint8_t imu = 0xFF;
+  if (nvs_get_u8(h, "imu", &imu) == ESP_OK && dpImuValid(imu)) devImuType = imu;   // IMU_SEL_V1
   nvs_close(h);
 }
 // simpan konfigurasi BARU sebagai percobaan (belum permanen). Setelah ini HP harus restart.
@@ -284,8 +310,16 @@ static void devpinsDiscardTrial() {
 // kembali ke bawaan papan (hapus semua override pin + kalibrasi ADC)
 static void devpinsEraseAll() {
   nvs_handle_t h; if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return;
-  nvs_erase_key(h, "cur"); nvs_erase_key(h, "new"); nvs_erase_key(h, "div"); nvs_erase_key(h, "cal");
+  nvs_erase_key(h, "cur"); nvs_erase_key(h, "new"); nvs_erase_key(h, "div"); nvs_erase_key(h, "cal"); nvs_erase_key(h, "imu");
   nvs_set_u8(h, "try", 0); nvs_commit(h); nvs_close(h);
+}
+// IMU_SEL_V1: simpan jenis sensor gerak. Sama dengan bawaan board -> kunci dihapus (ikut bawaan build berikutnya).
+static bool devpinsSaveImu() {
+  nvs_handle_t h; if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return false;
+  esp_err_t e = (devImuType == (uint8_t)RP_IMU_DEFAULT) ? nvs_erase_key(h, "imu") : nvs_set_u8(h, "imu", devImuType);
+  if (e == ESP_ERR_NVS_NOT_FOUND) e = ESP_OK;
+  bool ok = (e == ESP_OK) && nvs_commit(h) == ESP_OK;
+  nvs_close(h); return ok;
 }
 static void devpinsSaveBattCal() {
   nvs_handle_t h; if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return;

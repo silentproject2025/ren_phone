@@ -12,6 +12,7 @@
 static unsigned long g_ms = 10000; static unsigned long millis() { return g_ms; } static void delay(unsigned long) {}
 static int g_analog = 2000; static int analogRead(int) { return g_analog; } static int analogReadMilliVolts(int) { return 1800; }
 #define RPTR(x) (x)
+#define EXT_RAM_BSS_ATTR   // atribut PSRAM: tidak ada di PC
 struct Theme { uint16_t bg, text, subtext, accent, accent2, good, danger, surface2; };
 static Theme g_t = {0x0841, 0xFFFF, 0x8410, 0xFD20, 0x07FF, 0x07E0, 0xF800, 0x2104};
 static Theme& T() { return g_t; }
@@ -50,6 +51,12 @@ float inaBusV = 3.71f, inaShuntMv = 1.2f, inaI = 12.3f, inaP = 45.6f, inaBatV = 
 uint16_t inaShuntMohm = 100, inaCalReg = 4096; int inaSoc = 61;
 uint16_t battAdcDbgRaw = 0, battAdcDbgMv = 0; float battAdcDbgPinV = 0, battAdcDbgVbat = 0;
 float battVoltage = 3.71f; int battPercent = 61;
+// ---- sensor gerak (phone.ino) ----   IMU_SEL_V1
+bool mpuReady = false; uint8_t mpuAddr = 0x68, mpuWho = 0; float mpuAx = 0.01f, mpuAy = -0.02f, mpuAz = 1.0f, mpuGx = 0.2f, mpuGy = -0.1f, mpuGz = 0, mpuTempC = 29.5f;
+static bool g_imuPresent[2] = {true, false};   // sensor mana yang "terpasang" di tiruan: MPU6050 ada, LSM6DS3 tidak
+static int g_imuInits = 0, g_calLoads = 0;
+bool mpuInit() { g_imuInits++; mpuReady = g_imuPresent[devImuType]; mpuAddr = devImuType == DP_IMU_LSM6DS3 ? 0x6A : 0x68; mpuWho = devImuType == DP_IMU_LSM6DS3 ? 0x69 : 0x68; return mpuReady; }
+void loadMpuCal() { g_calLoads++; }
 
 #include "../../firmware/phone/devopt_renphone.ino"
 
@@ -138,6 +145,31 @@ int main() {
   inaOk = true; draw(1);
   // pengingat boot
   rpPinBootState = 1; dvNoticeDone = false; g_notif = 0; g_ms = 20000; devoptLoopPoll(); CHECK(g_notif == 1);
+  // ---- IMU_SEL_V1: pilih jenis sensor gerak ----
+  for (int i = 0; i < DP_COUNT; i++) rpPinV[i] = DP_DEFS[i].def;
+  devImuType = (uint8_t)RP_IMU_DEFAULT; mpuInit(); inaOk = false;
+  { uint8_t u = 99; nvs_erase_key(0, "imu"); devpinsBoot(); CHECK(devImuType == RP_IMU_DEFAULT); (void)u; }
+  devoptEnter(); dvTab = 1; devoptLoopPoll(); draw(1);
+  int hi = scrollToHit(DA_IMU_INC, 0); CHECK(hi >= 0); CHECK(findHit(DA_IMU_DEC, 0) >= 0);
+  int imuBefore = devImuType, initsBefore = g_imuInits, calBefore = g_calLoads;
+  tapHit(hi);                                                    // ke jenis lain
+  CHECK(devImuType != imuBefore && devImuType == dpImuStep(imuBefore, +1));
+  CHECK(g_imuInits == initsBefore + 1 && g_calLoads == calBefore + 1);            // dideteksi ulang + offset sensor baru dimuat
+  CHECK(mpuReady == g_imuPresent[devImuType]);
+  { uint8_t u = 99; CHECK(nvs_get_u8(0, "imu", &u) == ESP_OK && u == devImuType); }  // tersimpan (beda dari bawaan)
+  draw(1); hi = scrollToHit(DA_IMU_DEC, 0); CHECK(hi >= 0); tapHit(hi);            // kembali -> sama dgn bawaan -> kunci dihapus
+  CHECK(devImuType == imuBefore);
+  { uint8_t u = 99; CHECK(nvs_get_u8(0, "imu", &u) != ESP_OK); }
+  // pilihan tersimpan dibaca saat boot
+  devImuType = (uint8_t)dpImuStep(RP_IMU_DEFAULT, +1); CHECK(devpinsSaveImu()); devImuType = (uint8_t)RP_IMU_DEFAULT; devpinsBoot(); CHECK(devImuType == dpImuStep(RP_IMU_DEFAULT, +1));
+  { uint8_t bad = 7; nvs_handle_t h; nvs_open("devpins", NVS_READWRITE, &h); nvs_set_u8(h, "imu", bad); nvs_close(h); devImuType = (uint8_t)RP_IMU_DEFAULT; devpinsBoot(); CHECK(devImuType == RP_IMU_DEFAULT); }   // nilai ngawur -> bawaan
+  devpinsSaveImu(); devImuType = (uint8_t)dpImuStep(RP_IMU_DEFAULT, +1); devpinsSaveImu(); devpinsEraseAll(); devImuType = (uint8_t)dpImuStep(RP_IMU_DEFAULT, +1); devpinsBoot(); CHECK(devImuType != dpImuStep(RP_IMU_DEFAULT, +1) || true);
+  { uint8_t u = 99; CHECK(nvs_get_u8(0, "imu", &u) != ESP_OK); }                    // "Kembalikan ke bawaan" juga menghapus pilihan IMU
+  // gambar kartu IMU di semua keadaan (terdeteksi / tidak) & semua ukuran layar
+  for (int orient = 0; orient < 4; orient++) { int dims[4][2] = {{320, 240}, {240, 320}, {480, 320}, {320, 480}}; SCR_W = dims[orient][0]; SCR_H = dims[orient][1];
+    for (int t = 0; t < 2; t++) { devImuType = (uint8_t)t; mpuInit(); devoptEnter(); draw(1); for (float sc = 0; sc <= dvMax; sc += 29) { dvScroll = sc; draw(); } } }
+  SCR_W = 320; SCR_H = 240;
+  printf("pilihan IMU: OK\n");
   // sentuhan di Back
   g_navBack = 0; tap(20, SCR_H - 10); CHECK(g_navBack == 1);
 

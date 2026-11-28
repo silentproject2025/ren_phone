@@ -1013,7 +1013,7 @@ bawaan ::: default
 Layar (SPI) ::: Display (SPI)
 Kartu SD ::: SD card
 Sentuh ::: Touch
-Bus sensor (MPU6050 / INA219) ::: Sensor bus (MPU6050 / INA219)
+Bus sensor (IMU / INA219) ::: Sensor bus (IMU / INA219)
 Sensor analog (ADC) ::: Analog sensors (ADC)
 Keluaran ::: Outputs
 Mikrofon (I2S) ::: Microphone (I2S)
@@ -1028,3 +1028,15 @@ Sentuh RST ::: Touch RST
 ADC baterai ::: Battery ADC
 ADC suhu NTC ::: NTC temperature ADC
 Motor getar ::: Vibration motor
+# IMU_SEL_V1: pilihan sensor gerak (MPU6050 / LSM6DS3)
+LSM6DS3 tidak terdeteksi ::: LSM6DS3 not detected
+Sensor LSM6DS3 tidak terdeteksi ::: LSM6DS3 sensor not detected
+Kalibrasi LSM6DS3 selesai! ::: LSM6DS3 calibration done!
+LSM6DS3 terhubung! ::: LSM6DS3 connected!
+Sensor gerak (IMU) ::: Motion sensor (IMU)
+Jenis sensor ::: Sensor type
+terdeteksi ::: detected
+tidak terdeteksi ::: not detected
+Alamat I2C ::: I2C address
+Berlaku langsung tanpa restart. Kalibrasi disimpan terpisah untuk tiap jenis sensor. ::: Applies immediately, no restart. Calibration is stored separately for each sensor type.
+Gagal menyimpan pilihan sensor ::: Failed to save sensor choice

@@ -8,6 +8,7 @@
 #include <vector>
 typedef int nvs_handle_t; typedef int esp_err_t;
 #define ESP_OK 0
+#define ESP_ERR_NVS_NOT_FOUND 0x1102
 #define NVS_READWRITE 1
 static std::map<std::string, std::vector<uint8_t>> g_nvs;
 static inline esp_err_t nvs_open(const char*, int, nvs_handle_t* h) { *h = 1; return ESP_OK; }
@@ -19,4 +20,4 @@ static inline esp_err_t nvs_set_u8(nvs_handle_t, const char* k, uint8_t v) { g_n
 static inline esp_err_t nvs_get_u8(nvs_handle_t, const char* k, uint8_t* v) { auto it = g_nvs.find(k); if (it == g_nvs.end()) return 1; *v = it->second[0]; return ESP_OK; }
 static inline esp_err_t nvs_set_u32(nvs_handle_t, const char* k, uint32_t v) { g_nvs[k].assign((uint8_t*)&v, (uint8_t*)&v + 4); return ESP_OK; }
 static inline esp_err_t nvs_get_u32(nvs_handle_t, const char* k, uint32_t* v) { auto it = g_nvs.find(k); if (it == g_nvs.end()) return 1; memcpy(v, it->second.data(), 4); return ESP_OK; }
-static inline esp_err_t nvs_erase_key(nvs_handle_t, const char* k) { g_nvs.erase(k); return ESP_OK; }
+static inline esp_err_t nvs_erase_key(nvs_handle_t, const char* k) { return g_nvs.erase(k) ? ESP_OK : ESP_ERR_NVS_NOT_FOUND; }

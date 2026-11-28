@@ -10342,12 +10342,13 @@ void drawSensor(LGFX_Sprite& s){
     int bx=16, by=52, bw=SCR_W-32, bh=SCR_H-52-40;
     iosRR(s,bx,by,bw,bh,10,T().surface);
     s.setTextColor(T().danger);s.setTextSize(1);
-    s.setCursor(bx+10,by+12);s.print(RPTR("MPU6050 tidak terdeteksi"));
+    s.setCursor(bx+10,by+12);s.print(devImuType==DP_IMU_LSM6DS3 ? RPTR("LSM6DS3 tidak terdeteksi") : RPTR("MPU6050 tidak terdeteksi"));
     s.setTextColor(T().subtext);
     s.setCursor(bx+10,by+32);s.print(RPTR("Cek wiring:"));
     s.setCursor(bx+10,by+46);s.printf("SDA -> GPIO %d",(int)rpPinV[DP_SENS_SDA]);
     s.setCursor(bx+10,by+58);s.printf("SCL -> GPIO %d",(int)rpPinV[DP_SENS_SCL]);
     s.setCursor(bx+10,by+70);s.print("VCC -> 3V3, GND -> GND");
+    if(devImuType==DP_IMU_LSM6DS3){ s.setCursor(bx+10,by+82);s.print("CS -> 3V3 (I2C), SAO -> GND/3V3"); }   // IMU_SEL_V1
     iosRR(s,bx+10,by+bh-30,bw-20,22,6,T().accent);
     s.setTextColor(T().bg);s.setCursor(bx+bw/2-30,by+bh-24);s.print(RPTR("Coba Lagi"));
     drawBack(s); drawToast(s);
@@ -10392,7 +10393,7 @@ void sensorTouch(int x,int y,bool held,bool isNew){
     int bx=16, by=52, bw=SCR_W-32, bh=SCR_H-52-40;
     if(x>=bx+10 && x<=bx+10+(bw-20) && y>=by+bh-30 && y<=by+bh-8){
       mpuInit();
-      showToast(mpuReady?RPTR("MPU6050 terhubung!"):RPTR("Masih gagal, cek wiring"));
+      showToast(mpuReady?(devImuType==DP_IMU_LSM6DS3?RPTR("LSM6DS3 terhubung!"):RPTR("MPU6050 terhubung!")):RPTR("Masih gagal, cek wiring"));
       needRedraw=true;
     }
   }
@@ -11270,7 +11271,7 @@ void settTap(int x,int y){
       break;
     case SR_MPU:
       if(mpuReady){ calibrateMPU(); needRedraw=true; }
-      else showToast(RPTR("Sensor MPU6050 tidak terdeteksi"));
+      else showToast(devImuType==DP_IMU_LSM6DS3?RPTR("Sensor LSM6DS3 tidak terdeteksi"):RPTR("Sensor MPU6050 tidak terdeteksi"));
       break;
     case SR_TCAL:
       // aman dari salah ketuk: harus diketuk 2x dalam 2,5 detik (ini me-restart perangkat)
@@ -15394,9 +15395,13 @@ unsigned long gTouchStartMs=0;
 #define GENERIC_TAP_MAX_MS  350  // toleransi durasi tahan spy msh dihitung "tap", bukan tahan-lama
 
 // =================================================================
-// SENSOR: MPU6050 (accelerometer + gyroscope) via I2C
+// SENSOR GERAK (accelerometer + gyroscope) via I2C: MPU6050 ATAU LSM6DS3   // IMU_SEL_V1
+// Jenis sensor = devImuType (devpins.h): bawaan Aether Board = LSM6DS3, board lain = MPU6050;
+// bisa diganti dari Opsi Developer > Sensor (langsung, tanpa restart).
 // Wiring: SDA/SCL = RP_SENS_SDA/RP_SENS_SCL (display_conf.h; ILI9341: 15/7, ST7796: 5/4 di Wire1),
-//         VCC=3V3, GND=GND, alamat I2C=0x68
+//         VCC=3V3, GND=GND. MPU6050: alamat 0x68.
+//         LSM6DS3 (mis. modul GY-LSM6DS3): CS -> 3V3 (wajib, memilih mode I2C), SAO -> GND = 0x6A / 3V3 = 0x6B
+//         (kedua alamat dicoba otomatis). Pin SDX/SCX/OCS/INT1/INT2 dibiarkan kosong.
 // Dipakai untuk: auto-rotate layar, deteksi goyang (shake), dan
 // app "Orientasi 3D" (visualisasi 3D real-time).
 // =================================================================
@@ -15404,7 +15409,9 @@ unsigned long gTouchStartMs=0;
 // ILI9341: Wire 15/7 (lama) | ST7796: Wire1 di RP_SENS_SDA/SCL (display_conf.h)
 #define MPU_SDA_PIN rpPinV[DP_SENS_SDA]   // DEVPINS_V1
 #define MPU_SCL_PIN rpPinV[DP_SENS_SCL]
-#define MPU_ADDR    0x68
+uint8_t mpuAddr = 0x68;   // MPU6050: 0x68 | LSM6DS3: 0x6A atau 0x6B (diisi mpuInit)
+uint8_t mpuWho  = 0;      // isi register WHO_AM_I yang terbaca (info Opsi Developer)
+const char* mpuName(){ return dpImuName(devImuType); }   // "MPU6050" / "LSM6DS3"
 
 bool  mpuReady   = false;
 float mpuAx=0, mpuAy=0, mpuAz=1.0f;      // percepatan, satuan g (sudah dikoreksi offset)
@@ -15421,44 +15428,86 @@ float smoothRoll = 0, smoothPitch = 0;   // sudut kemiringan halus (derajat) - d
 float mpuOffAx=0, mpuOffAy=0, mpuOffAz=0;
 float mpuOffGx=0, mpuOffGy=0, mpuOffGz=0;
 
+// IMU_SEL_V1: offset kalibrasi disimpan per jenis sensor ("mpucal" = MPU6050 seperti dulu, "lsmcal" = LSM6DS3)
+static const char* mpuCalNs(){ return devImuType==DP_IMU_LSM6DS3 ? "lsmcal" : "mpucal"; }
 void saveMpuCal(){
-  Preferences p; p.begin("mpucal",false);
+  Preferences p; p.begin(mpuCalNs(),false);
   p.putFloat("ax",mpuOffAx); p.putFloat("ay",mpuOffAy); p.putFloat("az",mpuOffAz);
   p.putFloat("gx",mpuOffGx); p.putFloat("gy",mpuOffGy); p.putFloat("gz",mpuOffGz);
   p.putBool("done",true);
   p.end();
 }
 void loadMpuCal(){
-  Preferences p; p.begin("mpucal",true);
+  Preferences p; p.begin(mpuCalNs(),true);
   mpuOffAx=p.getFloat("ax",0); mpuOffAy=p.getFloat("ay",0); mpuOffAz=p.getFloat("az",0);
   mpuOffGx=p.getFloat("gx",0); mpuOffGy=p.getFloat("gy",0); mpuOffGz=p.getFloat("gz",0);
   p.end();
 }
 
 bool mpuWriteReg(uint8_t reg, uint8_t val){
-  RP_SENS_WIRE.beginTransmission(MPU_ADDR);
+  RP_SENS_WIRE.beginTransmission(mpuAddr);
   RP_SENS_WIRE.write(reg); RP_SENS_WIRE.write(val);
   return RP_SENS_WIRE.endTransmission() == 0;
 }
 bool mpuReadBytes(uint8_t reg, uint8_t* buf, uint8_t len){
-  RP_SENS_WIRE.beginTransmission(MPU_ADDR);
+  RP_SENS_WIRE.beginTransmission(mpuAddr);
   RP_SENS_WIRE.write(reg);
   if(RP_SENS_WIRE.endTransmission(false) != 0) return false;
-  uint8_t got = RP_SENS_WIRE.requestFrom((int)MPU_ADDR, (int)len);
+  uint8_t got = RP_SENS_WIRE.requestFrom((int)mpuAddr, (int)len);
   if(got != len) return false;
   for(uint8_t i=0;i<len;i++) buf[i] = RP_SENS_WIRE.read();
   return true;
 }
+// ---- LSM6DS3 (ST) : register & skala ----
+// WHO_AM_I (0x0F): 0x69 = LSM6DS3/DS33, 0x6A = LSM6DS3TR-C/DSL/DSM, 0x6B = DSR, 0x6C = DSO (peta register sama).
+#define LSM_REG_WHO     0x0F
+#define LSM_REG_CTRL1XL 0x10
+#define LSM_REG_CTRL2G  0x11
+#define LSM_REG_CTRL3C  0x12
+#define LSM_REG_OUT     0x20   // OUT_TEMP_L, lalu gyro XYZ, lalu accel XYZ (little-endian, 14 byte)
+static bool lsmWhoOk(uint8_t w){ return w==0x69 || w==0x6A || w==0x6B || w==0x6C; }
+
 bool mpuInit(){
   RP_SENS_WIRE.begin(MPU_SDA_PIN, MPU_SCL_PIN);
   RP_SENS_WIRE.setClock(RP_SENS_I2C_HZ);
+  mpuReady = false; mpuWho = 0;
+
+  if(devImuType == DP_IMU_LSM6DS3){
+    const uint8_t cand[2] = {0x6A, 0x6B};            // SAO ke GND / ke 3V3
+    bool found = false; uint8_t who = 0;
+    for(int i=0;i<2 && !found;i++){
+      mpuAddr = cand[i]; who = 0;
+      if(mpuReadBytes(LSM_REG_WHO, &who, 1) && lsmWhoOk(who)) found = true;
+    }
+    if(!found){
+      mpuAddr = 0x6A;
+      Serial.printf("[LSM6DS3] tidak terdeteksi di 0x6A/0x6B (WHO_AM_I=0x%02X) - cek wiring SDA=%d SCL=%d, CS->3V3, SAO\n",
+                    who, MPU_SDA_PIN, MPU_SCL_PIN);
+      return false;
+    }
+    mpuWho = who;
+    mpuWriteReg(LSM_REG_CTRL3C, 0x01);                // SW_RESET
+    for(int i=0;i<20;i++){                            // tunggu bit SW_RESET kembali 0
+      delay(2); uint8_t c = 1;
+      if(mpuReadBytes(LSM_REG_CTRL3C, &c, 1) && !(c & 0x01)) break;
+    }
+    mpuWriteReg(LSM_REG_CTRL3C, 0x44);                // BDU=1 (data tidak terbelah), IF_INC=1 (baca beruntun)
+    mpuWriteReg(LSM_REG_CTRL1XL, 0x50);               // accel 208 Hz, +-2g
+    mpuWriteReg(LSM_REG_CTRL2G,  0x50);               // gyro 208 Hz, +-250 dps
+    delay(30);                                        // data pertama setelah ODR dinyalakan
+    mpuReady = true;
+    Serial.printf("[LSM6DS3] OK di 0x%02X (WHO_AM_I=0x%02X), sensor siap.\n", mpuAddr, who);
+    return true;
+  }
+
+  mpuAddr = 0x68;
   uint8_t who = 0;
   if(!mpuReadBytes(0x75, &who, 1) || who != 0x68){
-    mpuReady = false;
     Serial.printf("[MPU6050] WHO_AM_I=0x%02X (harusnya 0x68) - cek wiring SDA=%d SCL=%d\n",
                   who, MPU_SDA_PIN, MPU_SCL_PIN);
     return false;
   }
+  mpuWho = who;
   mpuWriteReg(0x6B, 0x00); // bangunkan dari sleep mode
   delay(10);
   mpuWriteReg(0x1C, 0x00); // rentang accel +-2g
@@ -15469,6 +15518,17 @@ bool mpuInit(){
 }
 bool mpuReadRaw(){
   uint8_t buf[14];
+  if(devImuType == DP_IMU_LSM6DS3){
+    if(!mpuReadBytes(LSM_REG_OUT, buf, 14)) return false;
+    int16_t rtemp=(int16_t)((buf[1]<<8)|buf[0]);
+    int16_t rgx=(int16_t)((buf[3]<<8)|buf[2]),  rgy=(int16_t)((buf[5]<<8)|buf[4]),    rgz=(int16_t)((buf[7]<<8)|buf[6]);
+    int16_t rax=(int16_t)((buf[9]<<8)|buf[8]),  ray=(int16_t)((buf[11]<<8)|buf[10]),  raz=(int16_t)((buf[13]<<8)|buf[12]);
+    // Sumbu & satuan dibuat SAMA dgn MPU6050 (g dan derajat/detik), jadi semua konsumen tidak perlu tahu jenis sensornya.
+    mpuAx = rax*0.000061f - mpuOffAx; mpuAy = ray*0.000061f - mpuOffAy; mpuAz = raz*0.000061f - mpuOffAz;   // +-2g: 0,061 mg/LSB
+    mpuGx = rgx*0.00875f  - mpuOffGx; mpuGy = rgy*0.00875f  - mpuOffGy; mpuGz = rgz*0.00875f  - mpuOffGz;    // +-250dps: 8,75 mdps/LSB
+    mpuTempC = rtemp/256.0f + 25.0f;                                                                          // 256 LSB/C, 0 = 25 C
+    return true;
+  }
   if(!mpuReadBytes(0x3B, buf, 14)) return false;
   int16_t rax=(buf[0]<<8)|buf[1], ray=(buf[2]<<8)|buf[3], raz=(buf[4]<<8)|buf[5];
   int16_t rtemp=(buf[6]<<8)|buf[7];
@@ -15529,7 +15589,7 @@ void calibrateMPU(){
   mpuOffGz += sgz/got;
 
   saveMpuCal();
-  showToast(RPTR("Kalibrasi MPU6050 selesai!"));
+  showToast(devImuType==DP_IMU_LSM6DS3?RPTR("Kalibrasi LSM6DS3 selesai!"):RPTR("Kalibrasi MPU6050 selesai!"));
   needRedrawNow();
 }
 

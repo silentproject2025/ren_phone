@@ -9,7 +9,9 @@
 //                valid / berisiko (strapping, USB) diberi tanda. "Terapkan" menyimpan sebagai PERCOBAAN lalu restart;
 //                sesudah menyala harus dikonfirmasi "Simpan permanen", kalau tidak (cabut daya / crash) pin lama
 //                kembali sendiri -- lihat devpins.h.
-// Tab "Sensor" : hanya sumber yang SEDANG DIPAKAI untuk baterai --
+// Tab "Sensor" : kartu pertama = SENSOR GERAK (IMU_SEL_V1): pilih MPU6050 / LSM6DS3 dengan [-] / [+] (bawaan: Aether =
+//                LSM6DS3, board lain = MPU6050). Berlaku LANGSUNG tanpa restart (sensor dideteksi ulang), tersimpan di NVS;
+//                menampilkan status, alamat I2C + WHO_AM_I, accel, gyro, suhu live. Lalu sumber yang SEDANG DIPAKAI untuk baterai --
 //                * INA219 terdeteksi -> bacaan chip (VBUS, shunt, arus, daya, SOC, alamat, kalibrasi),
 //                * kalau tidak, ADC  -> perhitungan ADC saja: nilai mentah, mV di pin, rasio pembagi, ofset, hasil Vbat.
 //                  Rasio pembagi & ofset bisa disetel langsung (tanpa restart).
@@ -26,6 +28,12 @@ extern uint16_t inaShuntMohm, inaCalReg;
 extern int      inaSoc;
 extern uint16_t battAdcDbgRaw, battAdcDbgMv;
 extern float    battAdcDbgPinV, battAdcDbgVbat;
+// ---- sensor gerak (phone.ino, non-static) ----   IMU_SEL_V1
+extern bool     mpuReady;
+extern uint8_t  mpuAddr, mpuWho;
+extern float    mpuAx, mpuAy, mpuAz, mpuGx, mpuGy, mpuGz, mpuTempC;
+bool mpuInit();
+void loadMpuCal();
 
 #define DV_TITLE_Y   26
 #define DV_TAB_Y     46
@@ -51,6 +59,8 @@ extern float    battAdcDbgPinV, battAdcDbgVbat;
 #define DA_DIV_INC   13
 #define DA_CAL_DEC   14
 #define DA_CAL_INC   15
+#define DA_IMU_DEC   16
+#define DA_IMU_INC   17
 
 struct DvHit { int16_t x, y, w, h; uint8_t act; int8_t arg; bool fixed; };
 
@@ -373,6 +383,31 @@ static int dvDrawSensor(LGFX_Sprite& s, int y0) {
   s.setTextSize(1);
   const int adcPin = rpPinV[DP_BATT_ADC], ntcPin = rpPinV[DP_NTC];
 
+  // ---- IMU_SEL_V1: sensor gerak (MPU6050 / LSM6DS3) ----
+  {
+    const char* nt = RPTR("Berlaku langsung tanpa restart. Kalibrasi disimpan terpisah untuk tiap jenis sensor.");
+    int h = 22 + 22 + 14 * 6 + 4 + dvWrapH(w - 20, 10, nt) + 8;
+    int cy = dvCard(s, y, h, RPTR("Sensor gerak (IMU)"), mpuReady ? T().good : T().danger);
+    snprintf(a, sizeof(a), "%s", dpImuName(devImuType));
+    cy += dvStepRow(s, x, w, cy, RPTR("Jenis sensor"), a, DA_IMU_DEC, DA_IMU_INC);
+    snprintf(a, sizeof(a), "%s", mpuReady ? RPTR("terdeteksi") : RPTR("tidak terdeteksi"));
+    cy += dvKV(s, x, w, cy, RPTR("Status"), a, mpuReady ? T().good : T().danger);
+    if (mpuReady) snprintf(a, sizeof(a), "0x%02X  ID 0x%02X", (unsigned)mpuAddr, (unsigned)mpuWho);
+    else          snprintf(a, sizeof(a), "%s", devImuType == DP_IMU_LSM6DS3 ? "0x6A / 0x6B" : "0x68");
+    cy += dvKV(s, x, w, cy, RPTR("Alamat I2C"), a, T().text);
+    snprintf(a, sizeof(a), "GPIO %d / %d", (int)rpPinV[DP_SENS_SDA], (int)rpPinV[DP_SENS_SCL]);
+    cy += dvKV(s, x, w, cy, RPTR("Pin SDA / SCL"), a, T().text);
+    if (mpuReady) snprintf(a, sizeof(a), "%+.2f %+.2f %+.2f", mpuAx, mpuAy, mpuAz); else snprintf(a, sizeof(a), "-");
+    cy += dvKV(s, x, w, cy, "Accel (g)", a, T().text);
+    if (mpuReady) snprintf(a, sizeof(a), "%+.0f %+.0f %+.0f", mpuGx, mpuGy, mpuGz); else snprintf(a, sizeof(a), "-");
+    cy += dvKV(s, x, w, cy, "Gyro (dps)", a, T().text);
+    if (mpuReady) snprintf(a, sizeof(a), "%.1f C", mpuTempC); else snprintf(a, sizeof(a), "-");
+    cy += dvKV(s, x, w, cy, RPTR("Suhu"), a, T().text);
+    cy += 4;
+    if (y + h > dvViewTop() && y < dvViewBottom()) dvWrap(s, x + 10, cy, w - 20, 10, 8, nt, T().subtext);
+    y += h + 6;
+  }
+
   // ---- sumber baterai yang dipakai ----
   if (inaOk) {
     // =============== INA219 ===============
@@ -549,6 +584,16 @@ static void dvDoAction(int act, int arg) {
       dvModal = 0;
       break;
     case DA_DIV_DEC: case DA_DIV_INC: case DA_CAL_DEC: case DA_CAL_INC: dvStepCal(act); break;
+    case DA_IMU_DEC: case DA_IMU_INC: {                          // IMU_SEL_V1: ganti jenis sensor gerak, langsung dideteksi ulang
+      devImuType = (uint8_t)dpImuStep(devImuType, act == DA_IMU_INC ? +1 : -1);
+      bool saved = devpinsSaveImu();
+      loadMpuCal();                                              // offset kalibrasi milik sensor yang baru
+      bool ok = mpuInit();
+      char m[40]; snprintf(m, sizeof(m), "%s: %s", dpImuName(devImuType), ok ? RPTR("terdeteksi") : RPTR("tidak terdeteksi"));
+      showToast(m, 1600);
+      if (!saved) showToast(RPTR("Gagal menyimpan pilihan sensor"));
+      break;
+    }
   }
   needRedraw = true;
 }

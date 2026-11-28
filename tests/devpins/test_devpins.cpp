@@ -67,6 +67,16 @@ int main() {
   bad = bl; bad.ov[DP_SCLK] = 30; bad.crc = dpCrc(bad); CHECK(dpDecode(bad, d) && d[DP_SCLK] == DP_DEFS[DP_SCLK].def);   // nilai ngawur -> bawaan
   bad = bl; bad.ov[DP_SCLK] = 127; bad.ov[DP_MOSI] = -1; bad.crc = dpCrc(bad); CHECK(dpDecode(bad, d) && d[DP_MOSI] == DP_DEFS[DP_MOSI].def);   // -1 di pin wajib -> bawaan
 
+  // ---- IMU_SEL_V1: jenis sensor gerak ----
+  CHECK(dpImuValid(0) && dpImuValid(1) && !dpImuValid(2) && !dpImuValid(-1) && !dpImuValid(255));
+  CHECK(dpImuStep(0, +1) == 1 && dpImuStep(1, +1) == 0 && dpImuStep(0, -1) == 1 && dpImuStep(1, -1) == 0);
+  CHECK(strcmp(dpImuName(DP_IMU_MPU6050), "MPU6050") == 0 && strcmp(dpImuName(DP_IMU_LSM6DS3), "LSM6DS3") == 0);
+#if defined(RP_BOARD_AETHER)
+  CHECK(devImuType == DP_IMU_LSM6DS3);         // Aether: bawaan LSM6DS3
+#else
+  CHECK(devImuType == DP_IMU_MPU6050);         // board lain: bawaan MPU6050 (perilaku lama)
+#endif
+
   // ---- alur percobaan -> konfirmasi ----
   Fake f; boot(f); CHECK(bootState == 0 && active[DP_VIB] == DP_DEFS[DP_VIB].def);
   saveTrial(f, e);
