@@ -18,18 +18,24 @@ class String { public: String(){} String(const char*){} String(const String&){} 
   int indexOf(char) const {return -1;} const char* c_str() const {return "";} String& operator=(const char*){return *this;} String& operator=(const String&){return *this;} };
 class Stream { public: virtual ~Stream(){} virtual size_t write(uint8_t)=0; virtual size_t write(const uint8_t*,size_t)=0;
   virtual int available()=0; virtual int read()=0; virtual int peek()=0; virtual void flush()=0; };
-struct WiFiClient {}; struct WiFiClientSecure : WiFiClient { void setInsecure(){} void setTimeout(int){} };
+struct WiFiClient { int available(){return 0;} bool connected(){return false;} int readBytes(uint8_t*,size_t){return 0;} void stop(){} }; struct WiFiClientSecure : WiFiClient { void setInsecure(){} void setTimeout(int){} };
 #define HTTP_CODE_OK 200
 enum { HTTPC_STRICT_FOLLOW_REDIRECTS=1 };
-struct HTTPClient { bool begin(WiFiClient&,const String&){return true;} void setTimeout(int){} void setConnectTimeout(int){}
+struct HTTPClient { WiFiClient* getStreamPtr(){return nullptr;} bool begin(WiFiClient&,const String&){return true;} void setTimeout(int){} void setConnectTimeout(int){}
   void setFollowRedirects(int){} int GET(){return 200;} int getSize(){return 0;} int writeToStream(Stream*){return 0;} void end(){} };
 struct { int status(){return 3;} } WiFi; enum { WL_CONNECTED=3 };
 struct File { operator bool() const {return true;} bool available(){return false;} String readStringUntil(char){return String();}
   void close(){} size_t print(const char*){return 0;} size_t print(const String&){return 0;} size_t write(const uint8_t*,size_t n){return n;} };
-struct FS_ { File open(const char*,int=0){return File();} bool exists(const char*){return true;} bool remove(const char*){return true;} };
+struct FS_ { File open(const char*,int=0){return File();} bool exists(const char*){return true;} bool remove(const char*){return true;} bool rename(const char*,const char*){return true;} };
 static FS_ SD_MMC, FFat; enum { FILE_READ=0, FILE_WRITE=1 };
 #define MALLOC_CAP_SPIRAM 1
 #define MALLOC_CAP_8BIT 2
+#define MALLOC_CAP_INTERNAL 4
+static inline size_t heap_caps_get_largest_free_block(int){return 100000;}
+#define portMAX_DELAY 0xFFFFFFFFu
+#define pdTRUE 1
+#define pdMS_TO_TICKS(x) (x)
+static inline void vTaskDelay(int){} static inline uint32_t ulTaskNotifyTake(int,uint32_t){return 1;} static inline int xTaskNotifyGive(void*){return 1;}
 static inline void* heap_caps_malloc(size_t n,int){return malloc(n);} static inline void* heap_caps_calloc(size_t a,size_t b,int){return calloc(a,b);}
 static inline void heap_caps_free(void*p){free(p);} static inline uint32_t esp_random(){return 1;} static inline unsigned long millis(){return 0;}
 typedef void* TaskHandle_t; typedef uint8_t StackType_t; struct StaticTask_t{}; typedef int BaseType_t; typedef void(*TaskFunction_t)(void*);

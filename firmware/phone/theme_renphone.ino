@@ -1,4 +1,4 @@
-// theme_renphone.ino -- app bawaan "Wallpaper": foto dari Picsum atau Unsplash, dengan pratinjau.   // THEME_BUILTIN_V1, WALL_UNSPLASH_V1
+// theme_renphone.ino -- app bawaan "Wallpaper": foto dari Picsum atau Unsplash, dengan pratinjau.   // THEME_BUILTIN_V1, WALL_UNSPLASH_V1, WALL_STABLE_V1
 //
 // Pengganti app ELF "Theme". Alur: New / Search -> task FreeRTOS mengunduh JPG (sesuai ukuran layar) ke buffer PSRAM dan
 // mendekodenya ke sprite PRATINJAU (thPrev) -> layar menampilkan pratinjau + tombol Apply / Next / Discard -> Apply
@@ -52,7 +52,10 @@ static uint32_t thShownSeed = 0;
 static char     thShownId[WL_ID_LEN] = "", thShownAuthor[WL_AUTH_LEN] = "";
 static char     thNewId[WL_ID_LEN] = "", thNewAuthor[WL_AUTH_LEN] = "";
 static char              thMsg[40] = "";
-static TaskHandle_t      thTaskH = NULL;
+static TaskHandle_t      thWorkerH = NULL;     // WALL_STABLE_V1: worker dibuat SEKALI, tidak pernah dihapus (tak ada TCB/stack statis yg dipakai ulang)
+static volatile bool     thBusy = false;       // worker sedang memproses pekerjaan
+static uint32_t          thT0 = 0;             // awal pekerjaan (untuk penjaga macet)
+static WiFiClient*       thLiveClient = nullptr;
 static StackType_t*      thStack = nullptr; static StaticTask_t thTcb;
 static LGFX_Sprite       thPrev(&display);
 static PsramJpeg         thJpeg;
@@ -114,7 +117,7 @@ class ThSink : public Stream {
 // Isi thBuf (diakhiri NUL). Mengembalikan 200 bila lengkap; kode HTTP lain; -100 koneksi gagal; -101 terlalu besar; -102 tak lengkap.
 static int thHttpGet(const char* url, size_t* outLen){
   WiFiClientSecure sc; HTTPClient http;
-  sc.setInsecure(); sc.setTimeout(15000);
+  sc.setInsecure(); sc.setTimeout(15);          // detik (WiFiClient::setTimeout), bukan ms
   if(!http.begin(sc, url)) return -100;
   http.setTimeout(15000); http.setConnectTimeout(15000);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);   // picsum.photos membalas 302
@@ -123,13 +126,40 @@ static int thHttpGet(const char* url, size_t* outLen){
   int len = http.getSize();
   if(len > (int)(TH_BUF - 1)){ http.end(); return -101; }
   thGot = 0; thTot = len > 0 ? (uint32_t)len : 0;
-  ThSink sink;
-  http.writeToStream(&sink);
-  http.end();
-  if(sink.over) return -101;
-  if(sink.len == 0 || (len > 0 && sink.len != (size_t)len)) return -102;
-  thBuf[sink.len] = 0;
-  *outLen = sink.len;
+  size_t got = 0;
+  if(len > 0){
+    // Content-Length diketahui: baca sendiri dgn batas macet 12 dtk / total 60 dtk. HTTPClient::writeToStream tidak punya batas
+    // waktu saat koneksi diam -> worker bisa menggantung selamanya dan app Wallpaper tak bisa dipakai lagi sampai restart.
+    WiFiClient* st = http.getStreamPtr();
+    uint32_t t0 = millis(), last = t0;
+    while(got < (size_t)len){
+      int av = st->available();
+      if(av > 0){
+        size_t n = (size_t)av;
+        if(n > (size_t)len - got) n = (size_t)len - got;
+        if(n > 2048) n = 2048;
+        int r = st->readBytes(thBuf + got, n);
+        if(r > 0){ got += (size_t)r; thGot = (uint32_t)got; last = millis(); }
+      } else {
+        if(!st->connected()) break;
+        if(millis() - last > 12000UL || millis() - t0 > 60000UL) break;
+        vTaskDelay(pdMS_TO_TICKS(5));
+      }
+    }
+    http.end();
+    if(got != (size_t)len) return -102;
+  } else {
+    ThSink sink;                                  // chunked (JSON Unsplash): writeToStream mengurus pecahan
+    thLiveClient = &sc;
+    http.writeToStream(&sink);
+    thLiveClient = nullptr;
+    http.end();
+    if(sink.over) return -101;
+    if(sink.len == 0) return -102;
+    got = sink.len;
+  }
+  thBuf[got] = 0;
+  *outLen = got;
   return 200;
 }
 
@@ -140,7 +170,7 @@ static void thDoPing(){
   wlUnsplashTrackUrl(url, sizeof(url), thPingId, thKey);
   thPingId[0] = 0;
   WiFiClientSecure sc; HTTPClient http;
-  sc.setInsecure(); sc.setTimeout(8000);
+  sc.setInsecure(); sc.setTimeout(8);
   if(!http.begin(sc, url)) return;
   http.setTimeout(8000); http.setConnectTimeout(8000);
   http.GET();
@@ -216,15 +246,41 @@ static void thRun(){
   if(kind == 0){ thSetErr("Not a valid JPEG"); return; }
   thPhase = 2;
   if(!thDecodePreview(kind, n)) return;
-  thKind = (uint8_t)kind; thLen = (uint32_t)n;
+  int srcKind = kind;
+  if(kind == 2){
+    // WALL_STABLE_V1: progresif -> baseline SEKARANG, di task (dulu di loop() saat Apply: UI beku 1-3 dtk + butuh 160 KB PSRAM baru).
+    // thBuf (JPEG progresif asli) sudah tak dipakai sesudah didekode, jadi hasil encode menimpanya.
+    size_t el = wlJpegEncode565((const uint16_t*)thPrev.getBuffer(), true, SCR_W, SCR_H, 88, thBuf, TH_BUF);
+    if(!el) el = wlJpegEncode565((const uint16_t*)thPrev.getBuffer(), true, SCR_W, SCR_H, 72, thBuf, TH_BUF);
+    if(!el){ thPrev.deleteSprite(); thSetErr("Convert failed"); return; }
+    n = el;
+  }
+  thKind = (uint8_t)srcKind; thLen = (uint32_t)n;
   thShownSrc = thJobSrc; thShownIdx = thJobPick; thShownSeed = thJobSeed;
   strcpy(thShownId, thNewId); strcpy(thShownAuthor, thNewAuthor);
   thState = TH_PREVIEW;                          // langkah terakhir: setelah ini loop() boleh memakai thPrev / thBuf
 }
+// WALL_STABLE_V1: worker permanen. Dulu tiap unduhan membuat task baru lalu vTaskDelete(NULL) dgn TCB + stack STATIS yg
+// langsung dipakai ulang; sebelum idle task selesai membersihkan, task baru menimpa TCB lama -> daftar FreeRTOS rusak
+// -> crash di IDLE. Sekarang task dibuat sekali dan menunggu notifikasi.
 static void thTaskFunc(void*){
-  thRun();
-  thTaskH = NULL;
-  vTaskDelete(NULL);
+  for(;;){
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    thRun();
+    thBusy = false;                              // langkah terakhir pekerjaan
+  }
+}
+// konteks loop(): serahkan pekerjaan ke worker
+static bool thKick(){
+  if(thBusy) return false;
+  if(!thWorkerH){
+    BaseType_t r = createTaskPsramStack(thTaskFunc, "thTask", 20480, NULL, &thStack, &thTcb, &thWorkerH, 1);
+    if(r != pdPASS){ thWorkerH = NULL; return false; }
+  }
+  thT0 = millis();
+  thBusy = true;
+  xTaskNotifyGive(thWorkerH);
+  return true;
 }
 
 // ---- kunci Unsplash (konteks loop()): /unsplash_key.txt di SD (FFat bila tak ada SD); dienkripsi di tempat seperti nasa_key.txt ----
@@ -282,40 +338,43 @@ static void thRelease(){
   if(thItems){ heap_caps_free(thItems); thItems = nullptr; }
   thLen = 0; thCount = 0; thPos = 0; thPage = 0; thTotalPages = -1; thFresh = true;
 }
+// WALL_STABLE_V1: tulis lewat berkas sementara + potongan 4 KB, lalu rename. Satu f.write() besar ke FFat (SD tak terdeteksi)
+// menahan loop() lama dgn cache flash mati berulang (WiFi core 0 ikut terhenti); potongan + yield menjaga UI/WiFi tetap hidup,
+// dan listrik putus di tengah jalan tidak lagi meninggalkan wallpaper terpotong.
+static bool thSaveFile(const char* dst, const uint8_t* data, size_t len){
+  const char* tmp = "/wallpaper.tmp";
+  File f;
+  if(sdReady) f = SD_MMC.open(tmp, FILE_WRITE); else f = FFat.open(tmp, FILE_WRITE);
+  if(!f) return false;
+  size_t off = 0; bool ok = true;
+  while(off < len){
+    size_t n = len - off; if(n > 4096) n = 4096;
+    if(f.write(data + off, n) != n){ ok = false; break; }
+    off += n;
+    vTaskDelay(1);
+  }
+  f.close();
+  if(!ok){ thRm(tmp); return false; }
+  if(thFsExists(dst)) thRm(dst);
+  bool rn = sdReady ? SD_MMC.rename(tmp, dst) : FFat.rename(tmp, dst);
+  if(!rn){ thRm(tmp); return false; }
+  return true;
+}
 static void thApplyNow(){
   if(thState != TH_PREVIEW) return;
   bool ok = false; const char* why = "Save failed";
   if(thPrev.width() != SCR_W || thPrev.height() != SCR_H) why = "Screen rotated, tap New";
   else if(!sdReady && !ffatReady) why = "No SD / flash storage";
+  else if(!thBuf || !thLen) why = "Convert failed";
   else {
-    const uint8_t* data = thBuf; size_t len = thLen; uint8_t* enc = nullptr;
-    if(thKind == 2 || !thBuf){                   // progresif -> encode ulang jadi baseline dari pratinjau
-      data = nullptr; len = 0;
-      enc = (uint8_t*)heap_caps_malloc(TH_BUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-      if(enc){
-        len = wlJpegEncode565((const uint16_t*)thPrev.getBuffer(), true, SCR_W, SCR_H, 88, enc, TH_BUF);
-        if(!len) len = wlJpegEncode565((const uint16_t*)thPrev.getBuffer(), true, SCR_W, SCR_H, 72, enc, TH_BUF);
-        if(len) data = enc;
-      }
-      if(!data) why = "Convert failed";
+    const char* dst = (SCR_W >= SCR_H) ? WALLPAPER_FILE_L : WALLPAPER_FILE_P;   // sama dgn wallpaperResolve()
+    ok = thSaveFile(dst, thBuf, thLen);          // thBuf sudah JPEG baseline (progresif di-encode di worker)
+    if(ok){
+      if(thFsExists("/apps/theme/data/wallpaper1.jpg")) thRm("/apps/theme/data/wallpaper1.jpg");   // sisa app ELF lama: menang atas file di root
+      if(thFsExists("/apps/theme/data/wallpaper2.jpg")) thRm("/apps/theme/data/wallpaper2.jpg");
+      ok = loadWallpaper();
+      if(!ok) why = "Decode failed";
     }
-    if(data){
-      const char* dst = (SCR_W >= SCR_H) ? WALLPAPER_FILE_L : WALLPAPER_FILE_P;   // sama dgn wallpaperResolve()
-      File f;
-      if(sdReady) f = SD_MMC.open(dst, FILE_WRITE); else f = FFat.open(dst, FILE_WRITE);
-      if(f){
-        size_t w = f.write(data, len); f.close();
-        ok = (w == len);
-        if(!ok) thRm(dst);
-      }
-      if(ok){
-        thRm("/apps/theme/data/wallpaper1.jpg");   // sisa app ELF lama: kalau ada, ia menang atas file di root
-        thRm("/apps/theme/data/wallpaper2.jpg");
-        ok = loadWallpaper();
-        if(!ok) why = "Decode failed";
-      }
-    }
-    if(enc) heap_caps_free(enc);
   }
   if(ok){
     if(thShownSrc == 1 && thShownId[0]){ strncpy(thPingId, thShownId, sizeof(thPingId) - 1); thPingId[sizeof(thPingId) - 1] = 0; }
@@ -337,17 +396,24 @@ static void thReset(){
 void thLoopTick(){
   if(thWantApply){ thWantApply = false; thApplyNow(); }
   else if(thState == TH_ERR && thBuf){ heap_caps_free(thBuf); thBuf = nullptr; }
-  if(thDiscard && thState != TH_LOADING && !thTaskH){ thDiscard = false; thRelease(); if(thState != TH_ERR) thState = TH_IDLE; }
+  if(thDiscard && thState != TH_LOADING && !thBusy){ thDiscard = false; thRelease(); if(thState != TH_ERR) thState = TH_IDLE; }
   if(thState == TH_PREVIEW && (thPrev.width() != SCR_W || thPrev.height() != SCR_H)){   // layar diputar
     thRelease(); thState = TH_IDLE; needRedraw = true;
   }
-  if(thState == TH_LOADING && curScreen() == SCR_THEME) needRedraw = true;
+  if(thState == TH_LOADING && curScreen() == SCR_THEME){
+    // WALL_STABLE_V1: dulu needRedraw tiap putaran loop() -> kartu kaca + wallpaper penuh digambar ulang sekencang mungkin dan
+    // merebut CPU core 1 dari worker (unduh/dekode jadi lebih lama). Cukup ~8 fps utk animasi titik dan persen.
+    static uint32_t lastRd = 0; uint32_t now = millis();
+    if(now - lastRd >= 120UL){ lastRd = now; needRedraw = true; }
+  }
+  // penjaga macet: unduhan tanpa kemajuan > 45 dtk -> putuskan soket supaya worker lepas (hanya jalur chunked yg bisa menggantung)
+  if(thBusy && thLiveClient && millis() - thT0 > 45000UL){ thLiveClient->stop(); thT0 = millis(); }
 }
 
 // same = unduh ULANG foto yg sedang dipratinjau (mis. setelah ganti gaya); selain itu foto berikutnya
 static void thStart(bool same){
   if(thState == TH_LOADING) return;
-  if(thTaskH){ showToast("Please wait"); return; }
+  if(thBusy){ showToast("Please wait"); return; }
   if(WiFi.status() != WL_CONNECTED){ showToast("WiFi not connected"); vibError(); return; }
   if(!sdReady && !ffatReady){ showToast("No SD / flash storage"); vibError(); return; }
   uint8_t src = same ? thShownSrc : thSrc;
@@ -370,13 +436,15 @@ static void thStart(bool same){
   if(!thBuf){ thSetErr("Out of PSRAM"); vibError(); needRedraw = true; return; }
   thPrev.deleteSprite();                         // pratinjau lama dibuang di sini; task membuat yang baru
   nasaHeapReadyForTask();                        // lihat catatan "v63 FIX": cek/bersihkan RAM internal SEBELUM task dibuat
+  if(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 8192){   // WALL_STABLE_V1: TLS pasti gagal/crash kalau RAM internal setipis ini
+    thSetErr("Low memory, close other apps"); vibError(); needRedraw = true; return;
+  }
   thJobSrc = src; thJobStyle = thStyle; thJobImg = true; thJobList = needList; thJobPage = page; thJobPick = pick;
   thJobSeed = same ? thShownSeed : (esp_random() % 1000000UL);
   strncpy(thJobQ, thQApplied, sizeof(thJobQ) - 1); thJobQ[sizeof(thJobQ) - 1] = 0;
   thPhase = (needList ? 0 : 1); thGot = 0; thTot = 0; thMsg[0] = 0; thDiscard = false; thWantApply = false;
   thState = TH_LOADING;
-  BaseType_t r = createTaskPsramStack(thTaskFunc, "thTask", 20480, NULL, &thStack, &thTcb, &thTaskH, 1);
-  if(r != pdPASS){ thSetErr("Task failed"); vibError(); }
+  if(!thKick()){ thSetErr("Task failed"); vibError(); }
   needRedraw = true;
 }
 
@@ -440,9 +508,9 @@ void thExit(){
   if(thState == TH_LOADING){ thDiscard = true; return; }   // unduhan dibuang saat selesai (loop -> thLoopTick)
   thRelease();
   if(thState != TH_ERR) thState = TH_IDLE;
-  if(thPingId[0] && thKey[0] && !thTaskH && WiFi.status() == WL_CONNECTED){   // laporkan foto Unsplash terakhir yg dipakai
+  if(thPingId[0] && thKey[0] && !thBusy && WiFi.status() == WL_CONNECTED){   // laporkan foto Unsplash terakhir yg dipakai
     thJobImg = false;
-    createTaskPsramStack(thTaskFunc, "thTask", 20480, NULL, &thStack, &thTcb, &thTaskH, 1);
+    thKick();
   }
 }
 
