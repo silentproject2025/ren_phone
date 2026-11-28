@@ -10545,7 +10545,7 @@ const char* settKeys(int t){
     case SR_LANG:     return "bahasa language";
     case SR_ROT:      return "rotasi rotate putar auto";
     case SR_HOMEEDIT: return "home layar atur edit";
-    case SR_WALL:     return "wallpaper latar belakang tema theme picsum foto gambar";   // THEME_BUILTIN_V1
+    case SR_WALL:     return "wallpaper latar belakang tema theme picsum unsplash foto gambar";   // THEME_BUILTIN_V1
     case SR_SPI:      return "spi overclock kecepatan speed";
     case SR_HWS:      return "scroll hardware gulir";
     case SR_HEAPLOG:  return "heaplog ram log";

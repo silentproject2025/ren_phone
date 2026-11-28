@@ -11,6 +11,7 @@ These tests run on a PC (or in Termux) with `g++` and Python 3; no ESP32 is need
 | Ebook | `tests/ebook/` | inflate, ZIP, EPUB, TXT, Markdown, layout, UI flow (with AddressSanitizer) |
 | Gutenberg | `tests/gutenberg/` | Gutendex/OPDS parsing, download registry, CRC32 and ZIP checks, download simulation |
 | Nyx Apps | `tests/nyxapp/` | `nyxmem.h` arena (quota, canaries, fuzzing, memory pressure, TLS gate), `nyxhost.h` host API (manifest, path sandbox, permissions), example apps run through `dlopen`, and a syntax check of `nyxapp_renphone.ino` against a stub |
+| Wallpaper | `tests/wallpaper/` | `wallpaper_core.h`: Picsum / Unsplash URLs, Unsplash JSON parser (with fuzzing), cover scaling, the baseline JPEG encoder (decoded back with Pillow), the progressive JPEG path through `stb_image`, and a type check of `theme_renphone.ino` against stubs |
 | WiFi Sensing | `tests/wifisense/` | Motion and breathing detection on synthetic CSI signals: packet filter, adaptive baseline, multi-subcarrier mode, calibration |
 | SysMem | `tests/sysmem/` | `sysmem.h` accounting, budgets, reserve floor, reclaim chain, fuzzing with ASan + UBSan |
 
@@ -37,6 +38,10 @@ python3 tests/gutenberg/run_sim.py
 # Camera
 g++ -std=c++11 -I firmware/cam_bt_coprocessor -I tests/camera/stub -I tests/camera -I firmware/phone \
     -o /tmp/test_cam tests/camera/test_cam.cpp && /tmp/test_cam
+
+# Wallpaper (needs g++ and python3 with Pillow)
+sh tests/wallpaper/run.sh
+sh tests/wallpaper/syntax_theme.sh
 
 # WiFi Sensing (uses $TMPDIR; needs g++)
 sh tests/wifisense/run.sh
