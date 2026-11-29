@@ -8149,6 +8149,7 @@ unsigned long swCardLastMs=0;
 float swProg=1.0f, swFrom=0.0f;
 unsigned long swAnimStartMs=0;
 const float SW_ANIM_MS = 260.0f;   // SW_UX_V2: 220 -> 260 (pegas iOS, melandai di akhir)
+const float SW_CLOSE_MS = 150.0f;  // SW_CLOSE_V1: tutup lebih singkat (2-3 frame di LCD 40 MHz, bukan 4 frame patah)
 #define SW_STAGGER 0.07f // jeda antar kartu (fraksi progres)
 // SW_UX_V2: kartu yg dibuang tidak lagi hilang seketika -- "kartu hantu" terbang ke atas sambil memudar
 // (kartu di bawahnya sudah naik mengisi slot lewat swCardOff, jadi daftar tetap konsisten).
@@ -8258,9 +8259,9 @@ void switcherAnimTick(){
   }
   if(!swAnimating) return;
   uiBoostKick(); // v108
-  float t=(millis()-swAnimStartMs)/SW_ANIM_MS;
+  float t=(millis()-swAnimStartMs)/(swClosing ? SW_CLOSE_MS : SW_ANIM_MS);   // SW_CLOSE_V1
   if(t>1.0f) t=1.0f;
-  float e=navSpringEase(t,NAV_SPRING_W); // SW_UX_V2: pegas critically-damped, konsisten dgn zoom buka/tutup app (dulu ease-out cubic)
+  float e=navSpringEase(t, swClosing ? NAV_SPRING_W+2.0f : NAV_SPRING_W); // SW_UX_V2: pegas critically-damped, konsisten dgn zoom buka/tutup app (dulu ease-out cubic)
   float target = swClosing ? 0.0f : 1.0f;
   swProg = swFrom + (target-swFrom)*e;
   if(t>=1.0f){
