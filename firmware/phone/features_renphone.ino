@@ -964,7 +964,7 @@ static void wxIcon(LGFX_Sprite& s, int cx, int cy, int r, int code, bool day) {
 }
 
 void drawWeatherWidget(LGFX_Sprite& s, int x, int y, int w, int h) {
-  drawGlassCard(s, x, y, w, h, bentoR(h, 22), bentoTint((uint16_t)0x357C, 70), 185); // UI-POLISH-V2 bento: rona langit
+  drawFrostCard(s, x, y, w, h, bentoR(h, 22), bentoTint((uint16_t)0x357C, 70), 224); // FROST_WIDGET_V1 // UI-POLISH-V2 bento: rona langit
   int cy = y + h / 2;
   s.setTextSize(1);
   if (!wxValid) {

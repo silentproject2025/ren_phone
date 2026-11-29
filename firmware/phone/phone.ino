@@ -4686,6 +4686,36 @@ void drawGlassCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,ui
   nyxAaRRRing(s, x,y,w,h,r,blend565(fillC,0xFFFF,70));
 }
 
+// FROST_WIDGET_V1: kaca "BURAM" (frosted) utk 4 kartu widget Home (jam, musik, baterai, cuaca).
+// Beda dgn drawGlassCard: (1) warna latar disampel di 2 separuh kartu (atas & bawah) dgn 36 titik tiap separuh,
+// lalu dibuat gradasi vertikal halus -> wallpaper di belakang terbaca sbg kabut warna, bukan satu warna rata;
+// (2) tint lebih pekat (detail wallpaper hilang total) + sedikit pemutih "susu" 14/255; (3) pantulan atas lebih lembut.
+// Biaya: ~72 pembacaan piksel + 1 garis per baris kartu -- tetap ringan utk scroll Home.
+void drawFrostCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
+  if(w<=0||h<=0||y>=SCR_H||y+h<=0) return;
+  const bool flat=hwsFlatBgNow();   // HWS_FLATBG_V1
+  const int hh=h/2>0?h/2:1;
+  uint16_t bTop=flat?T().bg:glassSampleAvg(s,x,y,w,hh,6);
+  uint16_t bBot=flat?T().bg:glassSampleAvg(s,x,y+h/2,w,h-h/2>0?h-h/2:1,6);
+  uint16_t base=blend565(bTop,bBot,128);
+  uint16_t fillC=blend565(blend565(base,tint,a),0xFFFF,14);
+  nyxAaRR(s, x,y+2,w,h,r,blend565(base,0x0000,60));   // bayangan tipis
+  nyxAaRR(s, x,y,w,h,r,fillC);                          // siluet bulat (tepi AA)
+  for(int dy=0;dy<h;dy++){
+    if(y+dy<0 || y+dy>=SCR_H) continue;
+    float t=(float)dy/(float)h;
+    uint16_t rowC=blend565(blend565(blend565(bTop,bBot,(uint8_t)(t*255.0f)),tint,a),0xFFFF,14);
+    float hl=1.0f-t; uint8_t al=(uint8_t)(30.0f*hl*hl);
+    if(al>1) rowC=blend565(rowC,0xFFFF,al);
+    int inset=0;
+    if(dy<r){ float d=(float)(r-dy)-0.5f; float q=(float)r*(float)r-d*d; if(q<0) q=0; inset=(int)ceilf((float)r-sqrtf(q)); }
+    else if(dy>=h-r){ float d=(float)(dy-(h-r))+0.5f; float q=(float)r*(float)r-d*d; if(q<0) q=0; inset=(int)ceilf((float)r-sqrtf(q)); }
+    if(w-2*inset<=0) continue;
+    s.drawFastHLine(x+inset,y+dy,w-2*inset,rowC);
+  }
+  nyxAaRRRing(s, x,y,w,h,r,blend565(fillC,0xFFFF,60));  // rim tipis & lembut
+}
+
 // Teks dgn bayangan 1px (biar kebaca di wallpaper apapun) & opsi "tebal"
 // (cetak 2x geser 1px -- tanpa ganti font, jadi aman utk font pilihan user).
 void uiText(LGFX_Sprite& s,int x,int y,const char* str,uint16_t col,bool shadow,bool bold){
@@ -4765,7 +4795,7 @@ int bentoR(int h,int want){ int r=want; if(r>h/2) r=h/2; return r; }
 
 // Kartu musik: cover piringan, judul, status, progres, (opsional) tombol kontrol
 void drawMusicMini(LGFX_Sprite& s,int x,int y,int w,int h,bool ctrl){
-  drawGlassCard(s,x,y,w,h,bentoR(h,22),bentoTint(T().accent2,70),185);
+  drawFrostCard(s,x,y,w,h,bentoR(h,22),bentoTint(T().accent2,70),224);   // FROST_WIDGET_V1
   int cy=y+h/2;
   bool started=homeMusStarted(), loaded=homeMusLoaded(), playing=homeMusPlaying();
   int cr=(h>=50)?19:15, ccx=x+14+cr;
@@ -4815,7 +4845,7 @@ void drawMusicMini(LGFX_Sprite& s,int x,int y,int w,int h,bool ctrl){
 // Kartu jam: sapaan (kiri-atas) + tanggal (kanan-atas), jam besar tebal di bawah
 unsigned long homeEnterMs=0; // v130: home anim -- diisi loop() saat layar berpindah KE Home
 void drawClockCard(LGFX_Sprite& s,int x,int y,int w,int h){
-  drawGlassCard(s,x,y,w,h,bentoR(h,24),bentoTint(T().accent,80),185);
+  drawFrostCard(s,x,y,w,h,bentoR(h,24),bentoTint(T().accent,80),224);   // FROST_WIDGET_V1
   struct tm t; bool ok=ntpSynced&&getLocalTime(&t);
   char tb[6]; if(ok) sprintf(tb,"%02d:%02d",t.tm_hour,t.tm_min); else strcpy(tb,"--:--");
   s.setTextSize(1);
@@ -4863,7 +4893,7 @@ void drawClockCard(LGFX_Sprite& s,int x,int y,int w,int h){
 // Kartu baterai: cincin (kartu tinggi) atau bar horizontal (kartu pendek); rona kartu ikut level baterai
 void drawBattWidget(LGFX_Sprite& s,int x,int y,int w,int h){
   uint16_t bc=battColor();
-  drawGlassCard(s,x,y,w,h,bentoR(h,22),bentoTint(bc,70),185);
+  drawFrostCard(s,x,y,w,h,bentoR(h,22),bentoTint(bc,70),224);   // FROST_WIDGET_V1
   char pb[8]; sprintf(pb,"%d",battPercent);
   if(h>=60){
     int cx=x+w/2, cy=y+h/2;
