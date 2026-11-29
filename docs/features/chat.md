@@ -4,7 +4,7 @@ Private messaging between devices **without a self-built server**. An MQTT broke
 
 - [How it works](#how-it-works)
 - [Configuration](#configuration)
-- [Automatic broker login](#automatic-broker-login-beta)
+- [Automatic broker login](#automatic-broker-login-ok)
 - [Choosing a broker](#choosing-a-broker)
 - [What is and is not verified](#what-is-and-is-not-verified)
 - [Limitations](#limitations)
@@ -26,7 +26,7 @@ Private messaging between devices **without a self-built server**. An MQTT broke
 
 ## Configuration
 
-If no login is fetched automatically (see [below](#automatic-broker-login-beta)), fill it in through the app (Broker, Username, Password, Name, then *Save & connect*; this screen only appears while no login is stored), or put a `/chat.cfg` file on the SD card and press *Load SD* (see [Configuration](../configuration.md)). Typing on the on-screen keyboard is tiring, so the SD file is often more convenient:
+If no login is fetched automatically (see [below](#automatic-broker-login-ok)), fill it in through the app (Broker, Username, Password, Name, then *Save & connect*; this screen only appears while no login is stored), or put a `/chat.cfg` file on the SD card and press *Load SD* (see [Configuration](../configuration.md)). Typing on the on-screen keyboard is tiring, so the SD file is often more convenient:
 
 ```
 host=xxxxxxxx.ala.eu-central-1.emqxsl.com
@@ -37,9 +37,9 @@ name=Ren
 
 Then open the Chat app (or press *Load SD* on the settings screen).
 
-## Automatic broker login `BETA`
+## Automatic broker login `OK`
 
-Nothing has to be typed if the project owner has set up the Supabase side. When WiFi is connected and Chat is opened with **no broker login stored**, the phone calls the Supabase function `get_broker_config('chat', <device id>)` once and stores the host, username and password on the phone (NVS). Not yet tested on a device.
+Nothing has to be typed if the project owner has set up the Supabase side. When WiFi is connected and Chat is opened with **no broker login stored**, the phone calls the Supabase function `get_broker_config('chat', <device id>)` once and stores the host, username and password on the phone (NVS). Tested on devices.
 
 - **Fetched once.** As soon as a login is stored, Chat no longer contacts Supabase.
 - **Your own login is safe.** A login you typed, or loaded from `/chat.cfg`, is never overwritten by the automatic fetch.

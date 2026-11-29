@@ -1,8 +1,8 @@
-# Chess (online and vs. AI) `BETA`
+# Chess (online and vs. AI) `OK` (online) / `BETA` (AI Mirror level, Gemini referee)
 
 Complete chess (check, checkmate, stalemate, castling, *en passant*, promotion, the 50-move rule, threefold repetition) with two ways to play. The board rotates automatically for Black, and the panel under the board can be hidden. The source is `firmware/phone/chess_renphone.ino` (plus `extras/chess_smp.cpp` for the second core).
 
-> **Status.** Everything below was tested **on a PC** (rules and *perft*, the strength of each level, training and serialisation of the style model). Real behaviour on two devices and against a real broker is unconfirmed, apart from the on-device measurements noted in [NYX-MAX](#nyx-max-chess-strength-up-to-the-hardware-limit) and [Two cores and the NPS meter](#two-cores-and-the-nps-meter-nyx-lazy-smp-experimental).
+> **Status.** Everything below was tested **on a PC** (rules and *perft*, the strength of each level, training and serialisation of the style model). Online play between two devices in different cities over a real broker is **confirmed on devices**. The AI levels and the Gemini referee were tested on a PC only, apart from the on-device measurements noted in [NYX-MAX](#nyx-max-chess-strength-up-to-the-hardware-limit) and [Two cores and the NPS meter](#two-cores-and-the-nps-meter-nyx-lazy-smp-experimental).
 
 - [Modes](#modes)
 - [Broker](#broker)
@@ -30,7 +30,7 @@ Complete chess (check, checkmate, stalemate, castling, *en passant*, promotion, 
 
 Chess uses **its own** broker settings, separate from Chat (TLS, default port 8883; `host` may carry `:port`). Normally the phone fetches them automatically (see below). Otherwise put a `/chess.cfg` file on the SD card (`host=`, `user=`, `pass=`; see [Configuration](../configuration.md)); it is loaded when the app opens and no broker is stored. The in-app Broker screen (fields, *From SD*, *Copy Chat*, *Save*) can no longer be opened from the interface. If the broker account is restricted by ACL to `renphone/chat/#`, add *publish* and *subscribe* permission to `renphone/chess/#`.
 
-**Automatic login `BETA`.** Like Chat, Chess fetches its login from Supabase (`get_broker_config('chess', <device id>)`) once, when the app opens with WiFi on and no broker stored. A login loaded from `/chess.cfg` is never overwritten by that. On the setup screen the **Refetch** button (beside the broker line, it replaced *Set*) asks Supabase again and replaces the stored login; if it fails the old one stays and a toast shows `Gagal ambil broker (code)`. The codes, the Supabase setup and the security notes are the same as in [Chat](./chat.md#automatic-broker-login-beta). Chess uses its own `chess` row, so it can point to a different broker than Chat.
+**Automatic login `OK`.** Like Chat, Chess fetches its login from Supabase (`get_broker_config('chess', <device id>)`) once, when the app opens with WiFi on and no broker stored. A login loaded from `/chess.cfg` is never overwritten by that. On the setup screen the **Refetch** button (beside the broker line, it replaced *Set*) asks Supabase again and replaces the stored login; if it fails the old one stays and a toast shows `Gagal ambil broker (code)`. The codes, the Supabase setup and the security notes are the same as in [Chat](./chat.md#automatic-broker-login-ok). Chess uses its own `chess` row, so it can point to a different broker than Chat.
 
 ## How online play works
 
@@ -151,4 +151,4 @@ When the same position (board, side to move, castling rights, *en passant*) occu
 
 - There is no chess clock.
 - Online mode needs an MQTT broker with your own account (separate from Chat).
-- Real behaviour on two devices and with a real broker is unconfirmed.
+- Online play between two devices over a real broker is confirmed. Mirror-level behaviour and the Gemini referee are not confirmed on a device.

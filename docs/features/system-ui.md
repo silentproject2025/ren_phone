@@ -6,12 +6,12 @@ NyxOS delivers a modern-phone experience on a small screen (320×240, or 480×32
 - [Home pages and hardware scroll (ST7796)](#home-pages-and-hardware-scroll-st7796)
 - [The "Nyx Modern" look](#the-nyx-modern-look)
 - [Charging animation](#charging-animation-ok)
-- [New system gestures](#new-system-gestures-beta)
-- [Notifications and App Switcher](#notifications-and-app-switcher-v133-beta)
+- [New system gestures](#new-system-gestures-ok)
+- [Notifications and App Switcher](#notifications-and-app-switcher-v133-ok)
 - [Ghost-touch protection](#ghost-touch-protection)
 - [Personalisation](#personalisation)
-- [Emoji](#emoji-beta)
-- [Keyboard dictionary](#keyboard-dictionary-word-suggestions-and-autocorrect-beta)
+- [Emoji](#emoji-ok)
+- [Keyboard dictionary](#keyboard-dictionary-word-suggestions-and-autocorrect-ok)
 
 ## Components
 
@@ -20,9 +20,9 @@ NyxOS delivers a modern-phone experience on a small screen (320×240, or 480×32
 | **Lock Screen** | Clock, custom wallpaper, swipe to unlock. While unlocking, the lock screen **rises with your finger** and reveals Home underneath. |
 | **Home** | Icon grid with search, a weather widget (Open-Meteo, no API key) and notification badges on icons. |
 | **Control Center** | Buttons for WiFi, Airplane, DND, Theme, Orientation, Shake, Lock, Neopixel, Silent, Bluetooth and Screenshot, plus a brightness slider. **Long-press** a button to open that feature's settings (WiFi, Theme, Rotation, Neopixel, Bluetooth, Gallery); long-pressing the **Lock** button opens the Power menu. A thin bar fills at the bottom of a tile while you hold it, and every tap gives a soft vibration. |
-| **Notification Shade** | Notification history grouped per app (a count chip on the right opens/closes a group). Swipe a row left/right to dismiss; **long-press** a row for quick actions (Open / Delete / Cancel). `BETA` |
+| **Notification Shade** | Notification history grouped per app (a count chip on the right opens/closes a group). Swipe a row left/right to dismiss; **long-press** a row for quick actions (Open / Delete / Cancel). `OK` |
 | **Dynamic Island** | A pill-shaped element at the top of the screen that changes with events. |
-| **App Switcher** | Switch between apps. Cards sit in a horizontal **carousel** with a large **preview** of the app's last screen (kept in PSRAM, not on the SD card): swipe left or right to move between cards (flick to glide, it snaps to a card), tap a card to open it, swipe a card up to close it; dots under the cards show the position, and a **Close all** chip sits at the top right. `BETA` |
+| **App Switcher** | Switch between apps. Cards sit in a horizontal **carousel** with a large **preview** of the app's last screen (kept in PSRAM, not on the SD card): swipe left or right to move between cards (flick to glide, it snaps to a card), tap a card to open it, swipe a card up to close it; dots under the cards show the position, and a **Close all** chip sits at the top right. `OK` (the earlier list layout was tested; this carousel layout is `BETA` until tested on a device) |
 | **Always-On Display** | Low-power display after a few seconds idle (8 s on the lock screen, 15 s on Home). The screen fades to black while the backlight steps down, then shows a dim clock, date, notification count and Wi-Fi IP; touching it fades the screen back in. If PSRAM is low the switch is instant. |
 | **On-screen keyboard** | Available in every app. Shift once = one capital letter, shift twice quickly = caps lock (the keys `; , . ?` stay the same); in Notepad and Chat the first letter of a sentence is capitalised automatically and a double space types `. `; holding Backspace repeats. If your thumb consistently lands on the row above or below the key you aim at, use *Settings → Sensor & Screen → Tap offset* (`-` / `+`, up to 8 px, saved across restarts) to shift the keyboard's touch point; a positive value moves it down. |
 | **8 themes** | Aurora, Dark, AMOLED, Light, Pastel, iOS, Full Dark and **Nyx** (violet-tinted black with violet and teal accents; the default theme, changeable in Settings). |
@@ -32,13 +32,13 @@ NyxOS delivers a modern-phone experience on a small screen (320×240, or 480×32
 
 ## Home pages and hardware scroll (ST7796)
 
-`OK` for Home on the 3.5″ ST7796 build (and the Aether Board, which is also an ST7796 panel); `BETA` for the other screens below. The ILI9341 build has none of this and keeps the normal scrolling.
+`OK` for Home and for the other screens below on the 3.5″ ST7796 build (the Aether Board uses the same ST7796 panel, but its profile is still `BETA`). The ILI9341 build has none of this and keeps the normal scrolling.
 
 The ST7796 panel can scroll its own memory, so a scroll only sends the few rows that newly appear instead of redrawing the whole frame over SPI. NyxOS uses this in three places:
 
 - **Portrait Home:** the app grid scrolls with the panel's hardware vertical scroll.
 - **Landscape Home:** Home is split into **pages** you swipe left and right. With widgets enabled, the first page holds only the widgets; the next pages hold the apps (the first app page also shows the title and category chips). Rows are never cut in half. The page follows your finger, with a rubber-band effect at the ends, and snaps to the nearest page when you let go. A vertical swipe also flips the page, as the older Home did. Page dots show where you are. The pages exist because the panel can only scroll along its long (480-pixel) axis, which is the horizontal axis in landscape; vertical scrolling in landscape cannot use hardware scroll.
-- **Other portrait screens** (`BETA`): Settings, Notepad, AI Chat, Files, Trivia, the NASA screens (APOD, NeoWs, EPIC, image library), Home editor, Remote Control, Chat, Books, Backup & Restore, About, and the Gallery album and grid (not the photo viewer). These have no cache; the firmware compares the rows of each new frame with what the panel shows, detects a vertical shift, scrolls the panel and rewrites only the rows that differ. To make the rows match after a shift, these screens use a **flat background** while this mode is possible, so the aurora glow is not drawn there (set Scroll Hardware to Off to get the glow back).
+- **Other portrait screens** (`OK`): Settings, Notepad, AI Chat, Files, Trivia, the NASA screens (APOD, NeoWs, EPIC, image library), Home editor, Remote Control, Chat, Books, Backup & Restore, About, and the Gallery album and grid (not the photo viewer). These have no cache; the firmware compares the rows of each new frame with what the panel shows, detects a vertical shift, scrolls the panel and rewrites only the rows that differ. To make the rows match after a shift, these screens use a **flat background** while this mode is possible, so the aurora glow is not drawn there (set Scroll Hardware to Off to get the glow back).
 
 **Setting.** *Settings → Performance → Scroll Hardware* has three modes: Off (the old cache-based scrolling), Auto (the default) and Auto + Flip (reverses the scroll direction for panels that mount the other way round). Portrait and landscape keep their own mode.
 
@@ -46,7 +46,7 @@ The ST7796 panel can scroll its own memory, so a scroll only sends the few rows 
 
 **Weather icon.** The animated weather icon on Home (about 6 frames per second) runs only while Scroll Hardware is Off, and it pauses while a finger is on the screen or a scroll is still gliding. With hardware scroll on, the icon stays still: a redraw every 160 ms would rebuild the Home cache and keep the screen from entering hardware scroll.
 
-**Row-diff push.** On ST7796 and Aether builds `push()` sends only the band of rows that changed since the last frame (`RP_PUSH_DIFF`, on by default; `BETA`). If the screen shows leftovers or corruption, build with `-DRP_PUSH_DIFF=0` or run the workflow with `push_diff=0` (see [Building](../building.md)). The ILI9341 build always pushes full frames.
+**Row-diff push.** On ST7796 and Aether builds `push()` sends only the band of rows that changed since the last frame (`RP_PUSH_DIFF`, on by default; `OK`). If the screen shows leftovers or corruption, build with `-DRP_PUSH_DIFF=0` or run the workflow with `push_diff=0` (see [Building](../building.md)). The ILI9341 build always pushes full frames.
 
 ## The "Nyx Modern" look
 
@@ -65,7 +65,7 @@ When a charger is plugged in, the lock screen shows a small black hole with an a
 - The previous state was "not charging" for at least 1.5 seconds, and then the charger was plugged in (a charger already connected at boot does not trigger the animation until it is unplugged first).
 - The INA219 is readable and the charge current exceeds 20 mA (the current direction can be reversed in the Battery tab if the status never changes to "Charging").
 
-## New system gestures `BETA`
+## New system gestures `OK`
 
 | Gesture | How it works |
 |---|---|
@@ -73,7 +73,7 @@ When a charger is plugged in, the lock screen shows a small black hole with an a
 | **Left-edge swipe-back** | Touch the left edge of the screen and drag right; a "<" bubble follows your finger, and releasing after a long enough drag goes back. Active only in non-game, non-editor apps so it does not interfere with D-pads, the drawing canvas or typing. |
 | **Finger-following panels** | The Control Center and Notification Shade grow with your finger as you pull; release to open (with a small bounce) or close. |
 
-## Notifications and App Switcher (v133) `BETA`
+## Notifications and App Switcher (v133) `OK`
 
 | Feature | How it works |
 |---|---|
@@ -98,9 +98,9 @@ If the touch panel sends false touches, the system rejects points in dead boxes,
 - **Edit Home.** Reorder icons and hide apps from the grid. A *Reset* button with confirmation is provided.
 - **Profile.** An avatar and owner-name card at the top of Settings; the photo is picked from the SD card.
 - **About Phone.** Device and system information. A scrolling page with an identity card (logo or owner photo, name, NyxOS version, board), three quick tiles (battery, free RAM, chip temperature) and sections for Devices, Software, Processor, Memory, Power, Network and System. Firmware, RAM, PSRAM, SD card and battery show a usage bar (orange from 75 %, red from 90 %; the battery bar turns orange at 30 % and red at 15 %). A value that does not fit next to its label drops to a second line. Drag to scroll (it glides after you lift your finger); tap the title to jump to the top.
-- **Backup & Restore.** Save and restore all settings to the SD card, opened from Settings → About. See [System tools](./system-tools.md#settings-backup-and-restore-beta).
+- **Backup & Restore.** Save and restore all settings to the SD card, opened from Settings → About. See [System tools](./system-tools.md#settings-backup-and-restore-ok).
 
-## Emoji `BETA`
+## Emoji `OK`
 
 Emoji appear throughout NyxOS text (keyboard, Notepad, Chat, AI Chat/Gemini and more) as colored 10, 16 or 24 px sprites, following the line height. LovyanGFX's built-in fonts only accept 16-bit character codes, so emoji are stored in the firmware as private-use code points (PUA, `U+E000` + sprite number) and every `setFont()` is wrapped by `emjF()`. The boundary between the firmware and the outside world is guarded by `emjNormalize()` (when reading) and `emjToWire()` (when writing or sending), so `.txt` files on the SD card and Chat messages remain standard UTF-8 that can be opened on an ordinary phone or PC.
 
@@ -129,7 +129,7 @@ Recognised sources (a `git clone` folder searched recursively, or its zip file):
 - If the file is missing, the SD card cannot be read, the header or size does not match, the file size is too small, or PSRAM is insufficient: the built-in set is used without an error message.
 - **Chat:** usernames are ASCII only (emoji in names are not sent). Emoji in messages are sent as standard UTF-8.
 
-## Keyboard dictionary (word suggestions and autocorrect) `BETA`
+## Keyboard dictionary (word suggestions and autocorrect) `OK`
 
 A thin row of **3 word suggestions** for the word being typed appears above the keys, with an `ab` mode button on the left. It is active in **Notepad** and **Chat**. Password, URL, SSID, API key, name and search fields deliberately do not use it. AI apps are not included because their screen hides the input box while the keyboard is open, so corrections there would not be visible.
 
@@ -144,8 +144,8 @@ A thin row of **3 word suggestions** for the word being typed appears above the 
 
 *Dictionaries.* Built in: ~1,290 Indonesian words (including slang: `gak`, `udah`, `banget`, `mager`) and ~940 English words, from `tools/kamus_id.txt` and `tools/kamus_en.txt` (order = approximate frequency; `python3 tools/gen_kamus.py` turns them into `firmware/phone/kamus_data.h`). The language you type more often is prioritised in suggestions. **Optional extra dictionary:** put `/kamus.txt` in the SD card root (one word per line, most frequent first; the `word 1234` format is also accepted; 2 MB maximum). It is loaded once into PSRAM when the keyboard is first used. A word that is not in the dictionary may be corrected wrongly; one press of Backspace immediately undoes it and prevents it from recurring. A fuller dictionary from the SD card reduces this.
 
-The logic is tested on a PC (`tests/dictionary/`) but not yet on a device.
+The logic is tested on a PC (`tests/dictionary/`) and the feature has been used on a device.
 
-## Factory reset `BETA`
+## Factory reset `OK`
 
 *Settings > About > Factory reset* (tap twice within 4 seconds) erases all settings stored in NVS and the settings copies, API key, broker logins and AI memory on the SD card, then restarts. Your own files on the SD card (photos, music, books, memos) and the firmware stay. Afterwards the phone starts like a new one and asks for screen calibration.

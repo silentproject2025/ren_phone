@@ -1,12 +1,12 @@
 # System and device tools
 
 - [Battery (INA219)](#battery-ina219-ok)
-- [Developer options](#developer-options-beta)
+- [Developer options](#developer-options-ok)
 - [OTA updates (per channel)](#ota-updates-per-channel)
-- [Settings Backup and Restore](#settings-backup-and-restore-beta)
-- [Crash log](#crash-log-beta)
+- [Settings Backup and Restore](#settings-backup-and-restore-ok)
+- [Crash log](#crash-log-ok)
 - [HWmonitor](#hwmonitor)
-- [WiFi Sensing](#wifi-sensing-beta)
+- [WiFi Sensing](#wifi-sensing-ok)
 - [Other utility apps](#other-utility-apps)
 
 ## Battery (INA219) `OK`
@@ -18,13 +18,13 @@ Power is read from the **INA219** sensor over I2C. The app has five tabs (Summar
 - charge detection, mAh in and out, an estimate of remaining time or time to full, and a cycle count;
 - full chip configuration (shunt, PGA, ADC resolution, *averaging*, operating mode), stored in NVS;
 - a **Current direction** option to flip the sign of the current if the shunt wiring is reversed, and a "Charging" status that triggers the lock-screen animation;
-- the **Per App** tab `BETA`: the mAh drawn from the battery is recorded per app (the app currently on screen; *Home* and *Locked* are separate categories), sorted from the most power-hungry. Statistics are stored in NVS and reset automatically when the battery is full (or with the Reset button). This is an estimate: background use (for example music) is attributed to the app that is open.
+- the **Per App** tab: the mAh drawn from the battery is recorded per app (the app currently on screen; *Home* and *Locked* are separate categories), sorted from the most power-hungry. Statistics are stored in NVS and reset automatically when the battery is full (or with the Reset button). This is an estimate: background use (for example music) is attributed to the app that is open.
 
 **Wiring:** VCC 3.3 V, GND, SDA 15, SCL 7 (on the ST7796 build the sensors use SDA 5 / SCL 4; see [Hardware](../hardware.md#35-st7796-display-variant)). The shunt resistor is placed in series with the battery's positive wire. Defaults: 100 mΩ shunt, gain /8, 2300 mAh capacity, 150 mΩ internal resistance.
 
 > The battery percentage is an **estimate** (there is no dedicated *fuel-gauge* chip). Fill in Capacity and internal R correctly on the Battery tab so the numbers make sense.
 
-## Developer options `BETA`
+## Developer options `OK`
 
 An Android-style **Developer options** page (inside Settings) for changing pins and reading the battery sensor, hidden until you unlock it.
 
@@ -55,7 +55,7 @@ Updates the firmware from GitHub without a cable, with several layers of protect
 - A branch that has never been built shows the message *Channel not published yet*. Run the build workflow for that branch once so the `channel-<branch>` Release is created.
 - Old firmware that does not contain the channel code has no branch picker; install it once through the flasher or the SD card.
 
-## Settings Backup and Restore `BETA`
+## Settings Backup and Restore `OK`
 
 Saves all NyxOS settings to the SD card and restores them, for example before reflashing with *erase flash* or when moving to another unit. Opened from **Settings → About → Backup & Restore** (it does not appear on the Home grid).
 
@@ -94,9 +94,9 @@ How it is protected:
 - If a chip has no usable unique ID, a random key is kept in NVS instead (the tab warns you). That backup cannot be restored after *erase flash*.
 - TLS: set `RP_REG_CA` in `devreg_conf.h` to verify the server. Left empty, the connection is not verified (like the other network modules); the data stays encrypted but the token could be intercepted by an active attacker on the same network.
 
-The file format and crypto are written as pure C++ (`backup_core.h`, `backup_crypto.h`, `backup_cloud.h`) and tested on a PC, including comparison against Python's `hashlib` and `cryptography` (`tests/backup/`). The **Cloud tab has been tested on a device** (back up, then restore). The **SD Card tab is not tested on a device yet.**
+The file format and crypto are written as pure C++ (`backup_core.h`, `backup_crypto.h`, `backup_cloud.h`) and tested on a PC, including comparison against Python's `hashlib` and `cryptography` (`tests/backup/`). The **Cloud tab and the SD Card tab have been tested on a device** (back up, then restore).
 
-## Crash log `BETA`
+## Crash log `OK`
 
 At boot, NyxOS reads the last reset reason. For an abnormal reset (panic, watchdog, brownout), one line is written to `/crashlog.txt` on the SD card: the time, the reason, the screen that was open, the remaining internal RAM (free, minimum, largest block), the uptime and, if flash core dump is enabled in the build, the task + crash address + backtrace (decode with `addr2line` against the ELF file from CI). The latest details appear in **About Phone**. The file is rotated at 32 KB (`/crashlog.old`).
 
@@ -106,7 +106,7 @@ Live monitoring on the device: per-core load, internal RAM, PSRAM and the *large
 
 The **Test Speaker** button plays a short 1 kHz tone through an optional MAX98357A module (wiring in [Hardware](../hardware.md)). Without the module nothing happens, and the rest of the phone is unaffected.
 
-## WiFi Sensing `BETA`
+## WiFi Sensing `OK`
 
 Detects **motion** and **presence**, and gives a rough **breathing rate**, without a camera. It reads the Channel State Information (CSI) of the packets your router sends to the phone, so only one ESP32-S3 and a router are needed. The source is `firmware/phone/wifisense_renphone.ino`; the app is in the *System* category on Home.
 
@@ -127,7 +127,7 @@ Detects **motion** and **presence**, and gives a rough **breathing rate**, witho
 - The custom core libraries must include `CONFIG_ESP_WIFI_CSI_ENABLED=y` (input `wifi_csi` of *Build Arduino Libs*, on by default; see [Building](../building.md)). The firmware build passes `-DWSENSE_FORCE=1`, so the app always compiles; if CSI is missing it shows a message instead of crashing.
 - WiFi must be connected (station mode).
 
-**Limits.** Not yet tested on a device; the sensitivity and breathing thresholds may need tuning in your room (that is what Calibrate and **-** / **+** are for). It shows only "motion" and "someone still is breathing", not pose, and cannot see through walls. Breathing needs the phone to stay still on a table or tripod, the person to stay still for 30 s within about 1-3 m, and a router that is not too far away. The labels on the screen are Indonesian only (not yet in the language dictionary). The signal processing is tested on a PC with synthetic signals (`tests/wifisense/`, see [Tests](../../tests/README.md)).
+**Limits.** The sensitivity and breathing thresholds may need tuning in your room (that is what Calibrate and **-** / **+** are for). It shows only "motion" and "someone still is breathing", not pose, and cannot see through walls. Breathing needs the phone to stay still on a table or tripod, the person to stay still for 30 s within about 1-3 m, and a router that is not too far away. The labels on the screen are Indonesian only (not yet in the language dictionary). The signal processing is tested on a PC with synthetic signals (`tests/wifisense/`, see [Tests](../../tests/README.md)).
 
 ## Other utility apps
 

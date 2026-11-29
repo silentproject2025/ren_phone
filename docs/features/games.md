@@ -6,7 +6,7 @@
 | **NES** | An emulator (Nofrendo core) on a separate task; `.nes` ROMs go in the SD card root. If the SD card cannot be read, the ROM list comes from the **FFat** root instead (upload over the web file manager, choose *Flash internal (FFat)*) and the picker shows `[FFat]`. The ROM is read into PSRAM before the emulator starts. |
 | **DOOM** | Based on doomgeneric, without sound (the build has `DOOM_NO_AUDIO` set; the game does not use the optional speaker module either, see [Known limitations](../limitations.md)). The `doom1.wad` file is provided by the user. |
 | **Maze** | A chase through a maze with touch and tilt controls. |
-| **Chess** | Online chess between phones over MQTT, or vs. AI (5 levels, including an AI that imitates the owner's style and the experimental Nyx level) `BETA`. See [Chess](./chess.md). |
+| **Chess** | Online chess between phones over MQTT, or vs. AI (5 levels, including an AI that imitates the owner's style and the experimental Nyx level): online `OK`, AI `BETA`. See [Chess](./chess.md). |
 | **Classics** | Snake, Flappy, 2048, TicTacToe, Breakout. |
 | **PPU Demo** | A demonstration of the NyxPPU engine `EXP`. See [Experimental](./experimental.md). |
 

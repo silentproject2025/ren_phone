@@ -22,7 +22,7 @@ Audio goes out through **Bluetooth TWS** earbuds, with the ESP32-CAM as the copr
 
 ## Online music (Jamendo)
 
-`BETA`: not yet compiled or tested on a device.
+`OK` with *Output: BT*; `BETA` with *Output: SPK* (speaker not yet tested on hardware).
 
 In the Music app, the **Online** chip next to the RYNE chip opens a page where you can search by title or artist, or browse popular tracks by tag. A **source chip** (*Jamendo* / *Audius*) next to the search box switches the catalogue; the choice is saved. **Partial titles work:** typing *ab* finds *ABCD*. The search matches anywhere in the track name (most popular first); if nothing matches it falls back to a normal search (artist names, tags, whole words). The list is then ordered so titles that start with what you typed come first, then titles with a word that starts with it, then the rest. Up to 40 results are shown; a longer query (*abc*) narrows the list. Tap a track to play it; when it ends, the next one in the list starts.
 

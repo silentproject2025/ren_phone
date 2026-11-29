@@ -1,4 +1,4 @@
-# Phone calls (SIP and LAN) `PARTIAL`
+# Phone calls (SIP and LAN) `OK` (SIP) / unconfirmed (LAN, TURN)
 
 A voice-calling app over WiFi with two operating modes. The source is `firmware/phone/call_renphone.ino`.
 
@@ -30,9 +30,9 @@ A voice-calling app over WiFi with two operating modes. The source is `firmware/
 
 ## Test status
 
-Tested on a real device with a `sip2sip.info` account (SIP over TCP): account registration succeeds, and outgoing and incoming calls between the Ren Phone and an Android phone (Linphone app) connect and work normally. A `sip.linphone.org` account was tried and only works in one direction (as a receiver), so `sip2sip.info` is recommended.
+SIP calls have also been tested between devices in different cities, with another developer. Tested on a real device with a `sip2sip.info` account (SIP over TCP): account registration succeeds, and outgoing and incoming calls between the Ren Phone and an Android phone (Linphone app) connect and work normally. A `sip.linphone.org` account was tried and only works in one direction (as a receiver), so `sip2sip.info` is recommended.
 
-What is **not** yet confirmed: LAN mode between two NyxOS devices, TURN, and varied NAT conditions.
+What is **not** yet confirmed: LAN mode between two NyxOS devices (a call between two cities cannot test it), TURN, and varied NAT conditions.
 
 ## Audio path
 

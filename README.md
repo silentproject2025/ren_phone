@@ -28,22 +28,21 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 
 > **A note on testing status.** Most features were tested by the maintainer on physical hardware. Please be aware of these exceptions up front:
 >
-> - **Phone calls** are only partially verified: they work with a `sip2sip.info` account (SIP over TCP); other SIP providers, LAN mode and TURN are unconfirmed.
+> - **Phone calls** (SIP) are `OK`: tested between devices in different cities, plus a `sip2sip.info` account (SIP over TCP). **LAN mode** and **TURN** are still unconfirmed (a call between two cities cannot test LAN mode).
 > - **NyxPPU** is an experiment (phase 1) and **SPI overclock** depends on cable quality.
-> - **New system gestures** (pull-to-refresh, edge swipe-back, panels that follow the finger) are `BETA`.
 > - **Nyx Apps** (native ELF apps) is `PARTIAL`. The ELF loader and the example app `hello` are **confirmed running on a real phone** (it shows text, a frame counter and reacts to touch). Not yet confirmed on a device: the **Nyx Store**, the SD-card vs. internal-flash storage choice, the other example apps (`bounce`, `memhog`, `notes`, `leaky`), the watchdog, and file access and HTTP from inside an app. The memory manager and the host API are also tested on a PC, and CI compiles the example apps to real ELF files and offers them on the web flasher. The loader is only present when the custom core libraries are built with the `elf_loader` option (on by default in that workflow). The normal automatic build does **not** create those libraries; see [what the automatic build does and does not do](#what-the-automatic-build-does-and-does-not-do).
-> - **Security hardening** (Web File Manager login, encrypted API keys, random Remote Control password, optional signed OTA updates) is `BETA`: its core logic is covered by PC tests (`tests/security/`) and the firmware glue is not yet confirmed on a device. Signed OTA stays off until you add a public key; see the [security notice](#security-notice).
-> - **SysMem** (the central memory manager for the main firmware) is `BETA`: its core logic is tested on a PC, its firmware glue is only syntax-checked.
-> - **Device registry** (anonymous, one-time registration with a public dashboard) is `BETA`; see the [security notice](#security-notice).
-> - **Backup & Restore**: the **Cloud** tab (back up and restore) is tested on a device; the **SD Card** tab is `BETA` (tested on a PC, not yet on a device). **Chess** (online and vs. AI) is `BETA`: the logic is tested on a PC but not yet on a device.
-> - **ST7796 display tricks beyond Home** are `BETA`: hardware scroll on other portrait screens (Settings, Files, Chat, Books and more) and row-diff screen push (`RP_PUSH_DIFF`, on by default in ST7796 and Aether builds). If the screen shows leftovers or corruption, build with `push_diff=0`. The **Aether Board** profile is `BETA` too.
+> - **Security hardening** (Web File Manager login, encrypted API keys, random Remote Control password, optional signed OTA updates) is `OK`: its core logic is covered by PC tests (`tests/security/`) and it has been used on devices. Signed OTA stays off until you add a public key; see the [security notice](#security-notice).
+> - **SysMem** (the central memory manager for the main firmware) is `OK`: its core logic is tested on a PC and the firmware has been run on devices.
+> - **Device registry** (anonymous, one-time registration with a public dashboard) is `OK`; see the [security notice](#security-notice).
+> - **Backup & Restore**: the **Cloud** tab (back up and restore) is tested on a device; the **SD Card** tab is `OK` too. **Chess** online is `OK`: tested between two devices in different cities over a real broker. The AI levels (Mirror, the Gemini referee) were tested on a PC; only the on-device measurements listed in the [Chess page](./docs/features/chess.md) are confirmed.
+> - **ST7796 display tricks beyond Home** are `OK`: hardware scroll on other portrait screens (Settings, Files, Chat, Books and more) and row-diff screen push (`RP_PUSH_DIFF`, on by default in ST7796 and Aether builds). If the screen shows leftovers or corruption, build with `push_diff=0`. The **Aether Board** profile is still `BETA`.
 >
 > - **Speaker output** (optional MAX98357A module: Music *Output: SPK*, call audio through the speaker, MP3 from internal flash) is `BETA`: not yet tested on hardware. Bluetooth stays the default output.
 >
-> - **Online music** (Jamendo search and streaming in the Music app, through the Bluetooth TWS earbuds or the optional speaker) is `BETA`: not yet compiled or tested on a device. It needs Wi-Fi and a Jamendo `client_id` in the build (`JAM_CLIENT_ID`, normally the GitHub Secret of the same name; forks without it get a placeholder and no results). The Audius source needs no key and is the default when the build has no Jamendo id.
+> - **Online music** (Jamendo search and streaming in the Music app, through the Bluetooth TWS earbuds or the optional speaker) is `OK` with *Output: BT* (the speaker path is still `BETA`, see above). It needs Wi-Fi and a Jamendo `client_id` in the build (`JAM_CLIENT_ID`, normally the GitHub Secret of the same name; forks without it get a placeholder and no results). The Audius source needs no key and is the default when the build has no Jamendo id.
 >
-> - **WiFi Sensing** (motion, presence and a rough breathing estimate from WiFi CSI) is `BETA`: the signal processing is tested with synthetic signals on a PC (`tests/wifisense/`) but not yet on a device. It needs CSI in the custom core libraries (input `wifi_csi`, on by default). The labels on its screen are still Indonesian only.
-> - **Automatic broker login** (Chat and Chess fetch their MQTT host, username and password from Supabase, plus the **Refetch** button) is `BETA`: not yet tested on a device. The login is **not secret**; see the [security notice](#security-notice).
+> - **WiFi Sensing** (motion, presence and a rough breathing estimate from WiFi CSI) is `OK`: the signal processing is tested with synthetic signals on a PC (`tests/wifisense/`) and the app has been run on devices. It needs CSI in the custom core libraries (input `wifi_csi`, on by default). The labels on its screen are still Indonesian only.
+> - **Automatic broker login** (Chat and Chess fetch their MQTT host, username and password from Supabase, plus the **Refetch** button) is `OK`: tested on devices. The login is **not secret**; see the [security notice](#security-notice).
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
 
@@ -80,33 +79,33 @@ Status markers used throughout the documentation:
 |---|---|---|
 | **System UI** | Home, Lock Screen, Control Center, themes, squircle icons, bento widgets, app open/close animations — [details](./docs/features/system-ui.md) | `OK` |
 | | Charging animation on the lock screen | `OK` |
-| | Redesigned File Explorer (glass rows, file tiles colored by type), Nyx Apps list and Nyx Store screens (squircle icons, detail cards) | `BETA` |
+| | Redesigned File Explorer (glass rows, file tiles colored by type), Nyx Apps list and Nyx Store screens (squircle icons, detail cards) | `OK` (File Explorer) / `PARTIAL` (Nyx Apps and Store screens) |
 | | Landscape Home with swipeable pages (widgets first, then apps) and ST7796 hardware scroll (portrait Home grid, landscape page swipes) — [details](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796) | `OK` (ST7796 builds) |
-| | Hardware scroll on other portrait screens (Settings, Files, Notepad, AI Chat, Chat, Books, Backup, About, Gallery grid and more) — [details](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796) | `BETA` (ST7796 builds) |
-| | Row-diff screen push (`RP_PUSH_DIFF`): only the rows that changed are sent to the panel | `BETA` (ST7796 and Aether, on by default) |
-| | New gestures (pull-to-refresh, edge swipe-back, finger-following panels) | `BETA` |
-| | Grouped notifications, swipe-to-dismiss, quick actions, App Switcher previews | `BETA` |
-| | [Developer options](./docs/features/system-tools.md#developer-options-beta): change pins without rebuilding (tried first, then confirmed), live ADC calculation or INA219 readings, found in *Settings > System*; unlock by tapping the *Firmware version* row in *About Phone* 7 times | `BETA` |
-| | Color emoji (built-in set and full set from SD) | `BETA` |
-| | Keyboard dictionary (word suggestions + autocorrect) | `BETA` |
+| | Hardware scroll on other portrait screens (Settings, Files, Notepad, AI Chat, Chat, Books, Backup, About, Gallery grid and more) — [details](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796) | `OK` (ST7796 builds) |
+| | Row-diff screen push (`RP_PUSH_DIFF`): only the rows that changed are sent to the panel | `OK` (ST7796; on by default in ST7796 and Aether) |
+| | New gestures (pull-to-refresh, edge swipe-back, finger-following panels) | `OK` |
+| | Grouped notifications, swipe-to-dismiss, quick actions, App Switcher previews | `OK` (the new App Switcher carousel and Control Center layout are `BETA` until tested) |
+| | [Developer options](./docs/features/system-tools.md#developer-options-ok): change pins without rebuilding (tried first, then confirmed), live ADC calculation or INA219 readings, found in *Settings > System*; unlock by tapping the *Firmware version* row in *About Phone* 7 times | `OK` |
+| | Color emoji (built-in set and full set from SD) | `OK` |
+| | Keyboard dictionary (word suggestions + autocorrect) | `OK` |
 | **Communication** | [Chat over an MQTT broker](./docs/features/chat.md) | `OK` |
-| | [Phone calls (SIP and LAN)](./docs/features/phone-calls.md) | `PARTIAL` |
-| | [Chess (online and vs. AI)](./docs/features/chess.md) | `BETA` |
-| | [Automatic broker login](./docs/features/chat.md#automatic-broker-login-beta) for Chat and Chess: fetched once from Supabase, with a **Refetch** button instead of the old *Set* button | `BETA` |
+| | [Phone calls (SIP and LAN)](./docs/features/phone-calls.md) | `OK` (SIP) / unconfirmed (LAN, TURN) |
+| | [Chess (online and vs. AI)](./docs/features/chess.md) | `OK` (online) / `BETA` (AI Mirror level and Gemini referee) |
+| | [Automatic broker login](./docs/features/chat.md#automatic-broker-login-ok) for Chat and Chess: fetched once from Supabase, with a **Refetch** button instead of the old *Set* button | `OK` |
 | **Remote** | [Remote Control (web) and web gamepad](./docs/features/remote-control.md) | `OK` |
 | **Media** | [Bluetooth music, AVI/MJPEG player, Gallery](./docs/features/media.md) | `OK` |
 | | [Camera (OV2640 on the ESP32-CAM)](./docs/features/camera.md) | `OK` |
 | | [Books (`.txt`, `.md`, `.epub`) and Project Gutenberg downloads](./docs/features/books.md) | `OK` |
 | | Optional speaker output (MAX98357A): Music *Output: SPK*, call audio without earbuds, MP3 from internal flash when there is no SD card — [details](./docs/features/media.md) | `BETA` |
-| | [Online music (Jamendo, Audius)](./docs/features/media.md#online-music-jamendo): search or browse by tag, then play through the TWS earbuds (*Output: BT*) or the speaker (*Output: SPK*) | `BETA` |
+| | [Online music (Jamendo, Audius)](./docs/features/media.md#online-music-jamendo): search or browse by tag, then play through the TWS earbuds (*Output: BT*) or the speaker (*Output: SPK*) | `OK` (*Output: BT*) / `BETA` (*Output: SPK*) |
 | **Voice and AI** | [Wake word "Hei Nyx", Gemini AI Chat, voice memo](./docs/features/voice-and-ai.md) | `OK` (voice commands `BETA`) |
-| **System** | [Battery (INA219), per-channel OTA with release notes, HWmonitor, crash log](./docs/features/system-tools.md) | `OK` (per-app energy and crash log `BETA`) |
-| | [Settings Backup & Restore](./docs/features/system-tools.md#settings-backup-and-restore-beta) | `OK` (Cloud) / `BETA` (SD Card) |
-| | [Device registry](./docs/security.md) (anonymous id, optional public username, public dashboard) | `BETA` |
+| **System** | [Battery (INA219), per-channel OTA with release notes, HWmonitor, crash log](./docs/features/system-tools.md) | `OK` |
+| | [Settings Backup & Restore](./docs/features/system-tools.md#settings-backup-and-restore-ok) | `OK` (Cloud and SD Card) |
+| | [Device registry](./docs/security.md) (anonymous id, optional public username, public dashboard) | `OK` |
 | | [Nyx Apps](./docs/features/native-apps.md): native ELF apps loaded from the SD card, or from internal flash when no SD card is inserted. Example apps are compiled by CI and downloadable from the web flasher, or installable on the phone itself through the **Nyx Store**. The loader and the `hello` example are confirmed on a device; the Store and the rest are not | `PARTIAL` (Store `BETA`) |
-| | [Security hardening](./docs/security.md): Web File Manager login (salted PBKDF2 hash, escalating lockout, only active while File Explorer is open), encrypted Gemini/NASA API keys, random Remote Control WiFi password, optional signed OTA updates (ECDSA P-256) | `BETA` |
-| | [SysMem](./docs/sysmem.md): per-feature memory accounting, budgets, reserve floor and one reclaim path for the main firmware | `BETA` |
-| | [WiFi Sensing](./docs/features/system-tools.md#wifi-sensing-beta): detects motion and presence and estimates breathing from WiFi CSI (router as transmitter, no camera); multi-subcarrier mode, per-router calibration | `BETA` |
+| | [Security hardening](./docs/security.md): Web File Manager login (salted PBKDF2 hash, escalating lockout, only active while File Explorer is open), encrypted Gemini/NASA API keys, random Remote Control WiFi password, optional signed OTA updates (ECDSA P-256) | `OK` |
+| | [SysMem](./docs/sysmem.md): per-feature memory accounting, budgets, reserve floor and one reclaim path for the main firmware | `OK` |
+| | [WiFi Sensing](./docs/features/system-tools.md#wifi-sensing-ok): detects motion and presence and estimates breathing from WiFi CSI (router as transmitter, no camera); multi-subcarrier mode, per-router calibration | `OK` |
 | **Games** | [Inferno, NES, DOOM, Maze, classics, PPU demo](./docs/features/games.md) | `OK` |
 | **Experimental** | [SPI overclock (`HW`), NyxPPU pixel engine (`EXP`)](./docs/features/experimental.md) | — |
 | **Platform** | Custom core libraries (mbedTLS and WiFi/lwIP buffers in PSRAM, larger CPU cache, optional ELF loader, optional WiFi CSI for WiFi Sensing). Built **manually** once with *Build Arduino Libs*; every CI firmware build then installs them automatically when they exist — [details](#what-the-automatic-build-does-and-does-not-do) | `OK` |
@@ -317,7 +316,7 @@ A short list; the full list is in [docs/limitations.md](./docs/limitations.md).
 - DOOM needs a contiguous block of about 6.25 MB of PSRAM for its full 6 MiB zone; with less it runs with a 5 or 4 MiB zone and big levels may fail. A WAD on FFat is streamed by a helper task and no longer has to fit in PSRAM (see [Games](./docs/features/games.md#doom-wad-files)).
 - Hardware scroll and row-diff push exist only on ST7796 and Aether builds. Vertical scrolling in landscape cannot use hardware scroll, because the panel can only scroll along its long (480-pixel) axis; landscape Home uses swipeable pages instead. Hardware scroll also steps aside while someone views Remote Control, in game mode, while an overlay is open and, on portrait Home, when a wallpaper is set (see [System UI](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796)).
 - Phone calls: partially tested; no ICE; TURN over UDP only; no PSTN numbers through free services.
-- WiFi Sensing reports only "motion" and "someone still is breathing" (no pose, no seeing through walls). Breathing needs the phone to be still, the person within about 1-3 m and a router that is not too far away. Not yet tested on a device.
+- WiFi Sensing reports only "motion" and "someone still is breathing" (no pose, no seeing through walls). Breathing needs the phone to be still, the person within about 1-3 m and a router that is not too far away.
 - TLS certificates are not verified (see the security notice). The Web File Manager uses HTTP Basic authentication over plain HTTP, so use it only on networks you trust.
 - Nyx Apps need the ELF loader, which is only in custom core libraries built with `elf_loader` enabled. The loader and the `hello` example run on a device; the Nyx Store, the storage choice and the other examples are not yet confirmed. App files on internal flash share the roughly 9 MB FFat partition. See [Nyx Apps](./docs/features/native-apps.md).
 - There is no memory compaction: native apps use real pointers, so blocks are never moved. Fragmentation is limited (per-app arenas, block merging, the TLS gate), not removed.
