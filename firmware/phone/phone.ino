@@ -6155,7 +6155,7 @@ void closeControlCenter(){
 // membesar penuh memenuhi kolom.
 int ccMarginX(){ return 8; }  // v12: inset kiri/kanan panel -> kesan mengambang
 int ccPanelW(){ return SCR_W - ccMarginX()*2; }
-int ccGap(){ return currentOrient==ORIENT_LANDSCAPE ? 6 : 10; } // landscape 6 kolom -> jarak dirapatkan biar label ("Pesawat") muat
+int ccGap(){ return currentOrient==ORIENT_LANDSCAPE ? 6 : 8; } // CC_UX_V4: portrait 10 -> 8 supaya 4 baris + slider muat di 320 px
 int ccCardW(){ return (ccPanelW() - ccGap()*(CC_COLS+1))/CC_COLS; } // lebar 1 kolom/sel
 int ccCircleD(){
   int cellW = ccCardW();
@@ -6164,11 +6164,31 @@ int ccCircleD(){
   if(d<24) d=24;
   return d;
 }
-int ccCardH(){ return currentOrient==ORIENT_LANDSCAPE ? 54 : 50; } // v109: TILE BESAR (ikon + label), bukan lingkaran polos lagi
 int ccGridX(){ return ccMarginX()+ccGap(); }
 #define CC_HDR_H 24   // CC_UX_V2: tinggi strip info (baterai | Wi-Fi) di atas tile
 int ccGridTop(){ return STATUS_H+6+CC_HDR_H; }
+// CC_UX_V4: tinggi tile dihitung dari sisa layar. Dulu tetap 50 px (portrait) -> total panel 330 px > 312 px yg tersedia,
+// jadi slider Kecerahan terpotong di portrait. Sekarang: sisa tinggi setelah strip info + slider + handle dibagi rata ke baris.
+int ccCardH(){
+  const int fixedBelow = 8+14+14+12;                       // jarak label, label->track, track, handle (sama dgn ccSliderLabelY..ccPanelH)
+  int avail = (SCR_H-8) - ccGridTop() - fixedBelow;
+  int h = (avail - (CC_ROWS-1)*ccGap()) / CC_ROWS;
+  const int hMax = currentOrient==ORIENT_LANDSCAPE ? 54 : 52;
+  if(h>hMax) h=hMax;
+  if(h<38) h=38;
+  return h;
+}
 int ccGridH(){ return CC_ROWS*ccCardH() + (CC_ROWS-1)*ccGap(); }
+// CC_UX_V4: posisi sel ke-i. Baris terakhir yg tidak penuh (11 tile -> 2 dari 3 kolom di portrait) DITENGAHKAN, bukan rata kiri.
+int ccCellX(int i){
+  int col=i%CC_COLS, row=i/CC_COLS;
+  int inRow = (row==CC_ROWS-1) ? (CC_ITEMS-row*CC_COLS) : CC_COLS;
+  int off = ((CC_COLS-inRow)*(ccCardW()+ccGap()))/2;
+  return ccGridX()+off+col*(ccCardW()+ccGap());
+}
+int ccCellY(int i){ return ccGridTop()+(i/CC_COLS)*(ccCardH()+ccGap()); }
+// CC_UX_V4: tile yg punya aksi tahan-lama (sinkron dgn ccLongPress) -> menampilkan bar progres selagi ditahan
+bool ccHasLong(int i){ return i!=2 && i!=8; }
 int ccSliderLabelY(){ return ccGridTop()+ccGridH()+8; }
 int ccSliderTrackY(){ return ccSliderLabelY()+14; } // v109: label Kecerahan + persen balik lagi, track turun dikit
 int ccContentBottom(){ return ccSliderTrackY()+14; }
@@ -6276,11 +6296,13 @@ void ccTick(){
     if(now-ccPressMs>=CC_PRESS_MS) ccPressIdx=-1;
     needRedraw=true;
   }
+  if(ccHoldIdx>=0) needRedraw=true;   // CC_UX_V4: bar progres tahan-lama
   { static unsigned long hdrMs=0; if(now-hdrMs>2000UL){ hdrMs=now; needRedraw=true; } }   // CC_UX_V3: segarkan strip info
 }
 void ccSliderSet(int x){
   int sx=ccGridX(), sw=ccPanelW()-ccGap()*2;
   int b=constrain(map(x-sx,0,sw,0,255),10,255);
+  { static bool atEnd=false; bool e=(b<=10||b>=255); if(e&&!atEnd&&b!=brightness) vibTap(); atEnd=e; }   // CC_UX_V4: tick di ujung slider
   if(b!=brightness){
     brightness=b;
     display.setBrightness(brightness);
@@ -6490,9 +6512,8 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
   int iconR = crad-5; if(iconR<9) iconR=9; if(iconR>16) iconR=16;
   unsigned long nowMs=millis();
   for(int i=0;i<CC_ITEMS;i++){
-    int col=i%CC_COLS, row=i/CC_COLS;
-    int x=gx+col*(cw+gap);
-    int y=top+row*(ch+gap);
+    int x=ccCellX(i);          // CC_UX_V4: baris terakhir ditengahkan
+    int y=ccCellY(i);
     int ccx=x+cw/2, ccy=y+ch/2;
 
     // pop-in bergantian: tombol ke-i mulai sedikit lebih lambat
@@ -6539,6 +6560,12 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
       s.setTextColor(lerpColor565(T().subtext, T().bg, a));
       s.setCursor(ccx-s.textWidth(lbuf)/2, ty+th2-13);
       s.print(lbuf);
+      // CC_UX_V4: selagi ditahan, bar tipis di tepi bawah tile terisi pelan = petunjuk bhw tahan-lama membuka pengaturan
+      if(ccHoldIdx==i && ccHasLong(i)){
+        float hp=(float)(nowMs-ccHoldStart)/(float)CC_LONG_MS; if(hp>1.0f) hp=1.0f;
+        int bw=(int)((tw2-2*trad)*hp);
+        if(bw>0) s.fillRect(tx+trad, ty+th2-3, bw, 2, a>0.5f ? T().bg : T().accent);
+      }
     }
   }
 
@@ -6655,6 +6682,7 @@ void drawControlCenter(LGFX_Sprite& s){
 void ccRunTap(int i){
   void(*actions[CC_ITEMS])() = { ccActWifi, ccActAirplane, ccActDnd, ccActTheme, ccActOrient, ccActShake, nullptr, ccActNeopixel, ccActSilent, ccActBluetooth, ccActScreenshot };
   if(i==6){ locked=true; lockScreenReset(); closeControlCenter(); return; }
+  vibTap();   // CC_UX_V4: getar halus tiap tombol (dulu senyap)
   if(actions[i]) actions[i]();
   needRedraw=true;
 }
@@ -6715,11 +6743,10 @@ void ccTouch(int x,int y){
     return;
   }
 
-  int cw=ccCardW(), ch=ccCardH(), gap=ccGap(), top=ccGridTop(), gx=ccGridX();
+  int cw=ccCardW(), ch=ccCardH();
   for(int i=0;i<CC_ITEMS;i++){
-    int col=i%CC_COLS, row=i/CC_COLS;
-    int bx=gx+col*(cw+gap);
-    int by=top+row*(ch+gap);
+    int bx=ccCellX(i);        // CC_UX_V4: sama persis dgn posisi gambar (baris terakhir ditengahkan)
+    int by=ccCellY(i);
     if(x>=bx&&x<=bx+cw&&y>=by&&y<=by+ch){
       ccPressIdx=i; ccPressMs=millis(); // v108: feedback tekan
       // CC-LONGPRESS: aksi ketuk dijalankan saat jari LEPAS (ccHoldTick); tahan >= CC_LONG_MS = buka pengaturannya
