@@ -6191,6 +6191,39 @@ void unlockFollowBegin(){
   ufX=SCR_W/2-sz/2; ufY=SCR_H-sz-30; ufW=sz; ufH=sz; ufR=(sz*11)/20;
   unlockFollowActive=true; unlockP=0.0f; unlockLastP=-1.0f; unlockMaxDy=0; ufHasPrev=false;
 }
+// UNLOCK_ROUND_V1 BEGIN -------------------------------------------------------------------------------
+// Sudut BAWAH lock screen (lapisan yg terangkat) dibulatkan, jadi terlihat seperti kartu yg diangkat dari atas Home.
+// Panel tidak bisa di-mask per piksel: piksel di luar lengkung dipulihkan dari Home (canvas, digeser 'par' spt di
+// unlockFollowDraw) dalam potongan kecil 1-2 baris, pola sama dgn navZoomCorners(). Matikan: -DUNLOCK_ROUND_R=0.
+#ifndef UNLOCK_ROUND_R
+#define UNLOCK_ROUND_R 16   // radius sudut (px) di tengah gerakan
+#endif
+static int unlockCornerR(float u,int off,int edge,int par){
+  float r=(float)UNLOCK_ROUND_R;
+  if(u>0.60f) r*=(1.0f-(u-0.60f)/0.35f);   // mengecil ke 0 menjelang penuh -> mendarat di layar persegi
+  if(r<0.0f) r=0.0f;
+  int rr=(int)lroundf(r);
+  int cap=(off*2)/3; if(rr>cap) rr=cap;    // baru muncul bertahap di awal tarikan (Home baru setinggi 'off')
+  if(rr>edge-par) rr=edge-par;             // jaga: baris sumber Home tidak boleh negatif
+  if(rr>SCR_W/2) rr=SCR_W/2;
+  return rr<2 ? 0 : rr;
+}
+static void unlockLockCorners(int edge,int par,int rr){
+  if(rr<2) return;
+  for(int i=0;i<rr;){
+    int hh=(i<rr/2)?1:2; if(i+hh>rr) hh=rr-i;           // dekat tepi lengkung curam -> baris tunggal
+    float dy=(float)rr-((float)i+(float)hh*0.5f);
+    int dx=rr-(int)(sqrtf((float)rr*(float)rr-dy*dy)+0.5f);
+    if(dx>0){
+      const int y=edge-i-hh;                             // dihitung dari tepi bawah lock screen ke atas
+      display.setClipRect(0,y,dx,hh);          canvas.pushSprite(0,par);
+      display.setClipRect(SCR_W-dx,y,dx,hh);   canvas.pushSprite(0,par);
+    }
+    i+=hh;
+  }
+  display.clearClipRect();
+}
+// UNLOCK_ROUND_V1 END ---------------------------------------------------------------------------------
 // u=0 sebesar ikon, u=1 layar penuh. Jendela cuma tumbuh/menyusut -> hanya area yg baru ditinggalkan yg dipulihkan.
 void unlockFollowDraw(float u){   // v126: unlock geser; v127: unlock anim (parallax + garis tepi)
   if(u<0.0f) u=0.0f; if(u>1.0f) u=1.0f;
@@ -6203,12 +6236,14 @@ void unlockFollowDraw(float u){   // v126: unlock geser; v127: unlock anim (para
   if(off<SCR_H){ display.setClipRect(0,0,SCR_W,edge); transShot.pushSprite(0,-off); }          // lock screen (naik)
   if(off>0){ display.setClipRect(0,edge,SCR_W,off); canvas.pushSprite(0,par); }                // Home (naik pelan, parallax)
   display.clearClipRect();
+  const int rr=(off>0 && off<SCR_H && UNLOCK_ROUND_R>0) ? unlockCornerR(u,off,edge,par) : 0;   // UNLOCK_ROUND_V1
+  if(rr>0) unlockLockCorners(edge,par,rr);
   if(off>0 && off<SCR_H){                              // garis tepi lembut: kesan lapisan terangkat
     // LOCK_UX_V2: bayangan 3 tingkat + pegangan kecil di tepi jendela Home
-    display.fillRect(0,edge,SCR_W,1,blend565(T().bg,TFT_WHITE,90));
-    display.fillRect(0,edge+1,SCR_W,1,blend565(T().bg,TFT_BLACK,170));
-    display.fillRect(0,edge+2,SCR_W,1,blend565(T().bg,TFT_BLACK,110));
-    display.fillRect(0,edge+3,SCR_W,1,blend565(T().bg,TFT_BLACK,55));
+    display.fillRect(rr,edge,SCR_W-2*rr,1,blend565(T().bg,TFT_WHITE,90));       // UNLOCK_ROUND_V1: garis berhenti di awal lengkung
+    display.fillRect(rr,edge+1,SCR_W-2*rr,1,blend565(T().bg,TFT_BLACK,170));
+    display.fillRect(rr,edge+2,SCR_W-2*rr,1,blend565(T().bg,TFT_BLACK,110));
+    display.fillRect(rr,edge+3,SCR_W-2*rr,1,blend565(T().bg,TFT_BLACK,55));
     if(off>=16) display.fillRoundRect(SCR_W/2-16,edge+8,32,4,2,blend565(T().bg,TFT_WHITE,170));
   }
   display.endWrite();

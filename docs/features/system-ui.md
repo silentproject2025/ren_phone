@@ -17,7 +17,7 @@ NyxOS delivers a modern-phone experience on a small screen (320×240, or 480×32
 
 | Component | Function |
 |---|---|
-| **Lock Screen** | Clock, custom wallpaper, swipe to unlock. While unlocking, the lock screen **rises with your finger** and reveals Home underneath. |
+| **Lock Screen** | Clock, custom wallpaper, swipe to unlock. While unlocking, the lock screen **rises with your finger** as a card with rounded bottom corners and reveals Home underneath. |
 | **Home** | Icon grid with search, a weather widget (Open-Meteo, no API key) and notification badges on icons. The weather card shows the condition in bold, the max/min and rain chance, and (on the tall portrait card) the humidity; text is shortened to stay inside the card. |
 | **Control Center** | Buttons for WiFi, Airplane, DND, Theme, Orientation, Shake, Lock, Neopixel, Silent, Bluetooth and Screenshot, plus a brightness slider. **Long-press** a button to open that feature's settings (WiFi, Theme, Rotation, Neopixel, Bluetooth, Gallery); long-pressing the **Lock** button opens the Power menu. A thin bar fills at the bottom of a tile while you hold it, and every tap gives a soft vibration. |
 | **Notification Shade** | Notification history grouped per app (a count chip on the right opens/closes a group). Swipe a row left/right to dismiss; **long-press** a row for quick actions (Open / Delete / Cancel). `OK` |
