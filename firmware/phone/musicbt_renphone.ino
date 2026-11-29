@@ -1885,8 +1885,10 @@ static void musCalcLayout() {   // MUS_FLAT_V1: cover lebih kecil + label status
   mPlayX = cx; mPrevX = cx - dPN; mNextX = cx + dPN; mShufX = cx - dSR; mRepX = cx + dSR;
   mBotH = 28; mBotY = H - BACK_H - 3 - 6 - mBotH;
   if (mLand) {
-    mCovX = 14; mCovY = 48; mCovS = 88;   // COVER_CLEAR_V1: 80 -> 88
-    int x0 = mCovX + mCovS + 16, rw = W - 12 - x0;
+    mCovS = 92; mCovY = 47;               // MUS_SLEEVE_V1: kotak komposisi (sampul + piringan di atasnya)
+    int slv = mCovS * 66 / 100;           // sisi sampul; kotak digeser supaya sampul rata dengan margin kiri 14
+    mCovX = 14 - (mCovS - slv) / 2;
+    int x0 = 14 + slv + 16, rw = W - 12 - x0;
     mTitX = x0; mTitY = 61; mTitW = rw; mSubY = 83;
     mVibeY = 96;
     mEqX = x0; mEqY = 108; mEqW = rw; mEqH = 16;
@@ -2026,12 +2028,14 @@ static void musArc(LGFX_Sprite& s, int cx, int cy, int r0, int r1, float a, floa
   if (e <= 360.f) s.fillArc(cx, cy, r0, r1, a, e, col);
   else { s.fillArc(cx, cy, r0, r1, a, 360.f, col); s.fillArc(cx, cy, r0, r1, 0.f, e - 360.f, col); }
 }
-static void musDrawDisc(LGFX_Sprite& s, int cx, int cy, int R, bool playing, uint32_t hsh) {
+static void musDrawDisc(LGFX_Sprite& s, int cx, int cy, int R, bool playing, uint32_t hsh, bool halo) {   // MUS_SLEEVE_V1: halo=false -> tanpa cahaya aksen
   const uint16_t VIN = MUS_RGB(22, 22, 26), GRV = MUS_RGB(42, 42, 48), RIM = MUS_RGB(70, 70, 78);
   uint16_t acc = musAcc();
   nyxAaCircle(s, cx, cy + 3, R + 3, blend565(T().bg, 0x0000, 30));                   // bayangan lembut
-  nyxAaCircle(s, cx, cy, R + 6, blend565(T().bg, acc, playing ? 22 : 10));            // cahaya aksen tipis di sekeliling
-  nyxAaCircle(s, cx, cy, R + 3, blend565(T().bg, acc, playing ? 38 : 18));
+  if (halo) {
+    nyxAaCircle(s, cx, cy, R + 6, blend565(T().bg, acc, playing ? 22 : 10));          // cahaya aksen tipis di sekeliling
+    nyxAaCircle(s, cx, cy, R + 3, blend565(T().bg, acc, playing ? 38 : 18));
+  }
   nyxAaCircle(s, cx, cy, R, VIN);
   nyxAaCircleRing(s, cx, cy, R, RIM);
 
@@ -2067,7 +2071,35 @@ static void musDrawDisc(LGFX_Sprite& s, int cx, int cy, int R, bool playing, uin
   nyxAaCircle(s, cx, cy, hr, T().bg);                                                   // lubang tengah
 }
 
-static void musDrawCover(LGFX_Sprite& s, bool playing, const char* title) {   // MUS_DISC_V1
+// MUS_SLEEVE_V1: sampul album persegi di depan, piringan hitam menyembul dari atasnya (gaya mockup vinyl).
+// Urutan gambar: piringan (label = cover, berputar) -> sampul menimpa separuh bawah piringan.
+static void musDrawSleeve(LGFX_Sprite& s, int x, int y, int sl, uint16_t lc) {
+  if (musCoverReady) {
+    LGFX_Sprite* cv = musCvP[musCoverCur];
+    if (cv->width() == MUS_COVER_SZ) {                                                 // cover asli memenuhi sampul
+      float z = (float)sl / MUS_COVER_SZ;
+      cv->pushRotateZoom(&s, x + sl / 2.0f, y + sl / 2.0f, 0.0f, z, z);
+      nyxAaRRRing(s, x - 1, y - 1, sl + 2, sl + 2, 2, musLn());
+      return;
+    }
+  }
+  const uint16_t INK = MUS_RGB(22, 22, 26);                                            // tanpa cover: sampul gelap + pendar warna label
+  const uint16_t LIN = blend565(INK, 0xFFFF, 150);
+  nyxAaRR(s, x, y, sl, sl, 2, INK);
+  s.setClipRect(x, y, sl, sl);
+  nyxAaCircle(s, x + sl * 88 / 100, y + sl * 96 / 100, sl * 52 / 100, blend565(INK, lc, 70));
+  nyxAaCircle(s, x + sl * 88 / 100, y + sl * 96 / 100, sl * 32 / 100, blend565(INK, lc, 130));
+  s.clearClipRect();
+  s.fillRect(x + sl / 10, y + sl * 34 / 100, sl * 62 / 100, 1, LIN);                   // garis tipis ala poster
+  s.fillRect(x + sl / 10, y + sl * 46 / 100, sl * 36 / 100, 1, LIN);
+  int ax = x + sl * 84 / 100, ay = y + sl * 16 / 100, al = sl * 10 / 100 + 2;          // panah kecil kanan atas
+  s.drawLine(ax - al, ay + al, ax, ay, LIN);
+  s.drawLine(ax - al, ay, ax, ay, LIN);
+  s.drawLine(ax, ay, ax, ay + al, LIN);
+  nyxAaRRRing(s, x - 1, y - 1, sl + 2, sl + 2, 2, musLn());
+}
+
+static void musDrawCover(LGFX_Sprite& s, bool playing, const char* title) {   // MUS_SLEEVE_V1
   uint32_t now = millis();
   float dt = musAnimMs ? (float)(now - musAnimMs) * 0.001f : 0.f;
   musAnimMs = now;
@@ -2075,18 +2107,13 @@ static void musDrawCover(LGFX_Sprite& s, bool playing, const char* title) {   //
   if (playing) { musDiscAng += dt * 80.f; if (musDiscAng >= 360.f) musDiscAng -= 360.f; }   // ~4,5 dtk per putaran; berhenti saat jeda
   uint32_t hsh = 5381;
   for (const char* q = title; *q; q++) hsh = hsh * 33 + (uint8_t)*q;
-  int R = mCovS / 2;
-  if (musCoverReady) {   // COVER_CLEAR_V1: ada cover asli -> kotak album penuh (jelas), bukan label kecil di piringan
-    LGFX_Sprite* cv = musCvP[musCoverCur];
-    if (cv->width() == MUS_COVER_SZ) {
-      float z = (float)mCovS / MUS_COVER_SZ;
-      nyxAaRR(s, mCovX - 1, mCovY + 2, mCovS + 2, mCovS + 2, 4, blend565(T().bg, 0x0000, 40));   // bayangan tipis
-      cv->pushRotateZoom(&s, mCovX + mCovS / 2.0f, mCovY + mCovS / 2.0f, 0.0f, z, z);
-      nyxAaRRRing(s, mCovX - 1, mCovY - 1, mCovS + 2, mCovS + 2, 3, musLn());                    // bingkai tipis
-      return;
-    }
-  }
-  musDrawDisc(s, mCovX + R, mCovY + R, R, playing, hsh);
+  int S = mCovS;                                                                       // kotak komposisi (tinggi = sampul + piringan yg menyembul)
+  int sl = S * 66 / 100; if (sl < 24) sl = 24;                                         // sisi sampul
+  int sx = mCovX + (S - sl) / 2, sy = mCovY + S - sl;                                  // sampul rata bawah kotak, di tengah
+  int R = sl * 46 / 100;                                                               // piringan sedikit lebih kecil dari sampul
+  int dcx = sx + sl / 2, dcy = sy - sl * 5 / 100;                                      // pusat piringan sedikit di atas tepi atas sampul
+  musDrawDisc(s, dcx, dcy, R, playing, hsh, false);
+  musDrawSleeve(s, sx, sy, sl, MUS_CVPAL[hsh % 8]);
 }
 
 static void musDrawEq(LGFX_Sprite& s, bool playing) {   // MUS_FLAT_V1: batang kotak, satu warna
