@@ -1006,14 +1006,17 @@ void drawWeatherWidget(LGFX_Sprite& s, int x, int y, int w, int h) {
   s.setCursor(tx + tw + 9, cy - 8); s.print("C");
 
   int dx = tx + tw + 9 + 6 + 14;
-  uiText(s, dx, cy - 11, wxDesc(wxCode), T().text, false, true);   // UI-POLISH-V2: deskripsi tebal
+  char ds[28]; strncpy(ds, wxDesc(wxCode), sizeof(ds) - 1); ds[sizeof(ds) - 1] = 0;   // WX_FIT_V1: deskripsi dipotong bila melebihi kartu
+  { const int aw = x + w - 8 - dx; while (strlen(ds) > 3 && s.textWidth(ds) + 1 > aw) ds[strlen(ds) - 1] = 0; }
+  uiText(s, dx, cy - 11, ds, T().text, false, true);   // UI-POLISH-V2: deskripsi tebal
   char dl[48];
   snprintf(dl, sizeof(dl), "%d/%d C  Hujan %d%%  RH %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain, wxHum);
   s.setTextColor(T().subtext);
   s.setCursor(dx, cy + 2);
-  if (dx + s.textWidth(dl) > x + w - 8) {                 // layar sempit (portrait): ringkas
-    snprintf(dl, sizeof(dl), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
-  }
+  const int availW = x + w - 8 - dx;                       // WX_FIT_V1: ringkas bertahap sampai muat di dalam kartu
+  if (s.textWidth(dl) > availW) snprintf(dl, sizeof(dl), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
+  if (s.textWidth(dl) > availW) snprintf(dl, sizeof(dl), "%d/%d C  %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
+  if (s.textWidth(dl) > availW) snprintf(dl, sizeof(dl), "%d/%d C", (int)lroundf(wxMax), (int)lroundf(wxMin));
   s.print(dl);
 }
 

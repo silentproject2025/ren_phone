@@ -8178,6 +8178,7 @@ void openAppSwitcher(){
   swClosing=false; swAnimating=true; swProg=0.0f; swFrom=0.0f; swAnimStartMs=millis();
   for(int i=0;i<SWITCHER_MAX;i++){ swCardOff[i]=0.0f; swCardOffY[i]=0.0f; } // v125
   swPos=0.0f; swTarget=0; swHDrag=false; swMode=0; swDragPos0=0.0f;   // SW_UX_V3: mulai dari app terbaru
+  swBgDimGet();   // SW_BGCACHE_V2: siapkan latar ber-dim SEKARANG (jari masih ditahan diam), bukan di tengah animasi
   needRedraw=true;
 }
 void closeAppSwitcherNow(){
@@ -8315,7 +8316,7 @@ void drawAppSwitcher(LGFX_Sprite& s){
   const float e = swProg; // v107: 0..1, lihat switcherAnimTick()
   uint8_t dimA=(uint8_t)(120.0f*e);
   if(wallpaperReady){
-    if(dimA>=120 && swBgDimGet()) swBgDim.pushSprite(&s,0,0);   // SW_BGCACHE_V1: 1 salinan, tanpa alpha-blend layar penuh
+    if(swBgDimGet()) swBgDim.pushSprite(&s,0,0);   // SW_BGCACHE_V2: latar ber-dim statis sepanjang animasi (1 salinan, tanpa alpha-blend)
     else {
       wallpaperImg.pushSprite(&s,0,0);
       if(dimA>0) s.fillRectAlpha(0,0,SCR_W,SCR_H,dimA,TFT_BLACK); // dim overlay -- kartu kaca di atasnya tetap kebaca jelas
