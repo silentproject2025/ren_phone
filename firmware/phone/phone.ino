@@ -469,6 +469,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include "esp_heap_caps.h"
 #include "sysmem_fw.h"   // SYSMEM_V1: API manajer memori firmware (tipe sysmem:: harus terbaca sebelum prototipe otomatis)
 #include "nyxhost.h"   // NYXAPP_V1: tipe nyx:: harus terbaca sebelum prototipe otomatis arduino-cli
+#include "wpblur_core.h"   // WP_BLUR_V1: blur wallpaper utk kaca widget Home (logika murni, diuji di tests/wallpaper/test_wpblur.cpp)
 #include <Update.h>   // OTA: flashing firmware baru (dari SD lokal atau WiFi)
 #include <esp_ota_ops.h> // OTA guard/rollback (ota_check_renphone.ino): tipe esp_partition_t dipakai di prototype
 #include <math.h>     // dipakai boot sequence (cosf/sinf utk animasi logo) + sensor 3D
@@ -1740,6 +1741,7 @@ void nyxShotThumbCapture(const char*); void nyxShotThumbHide(); bool nyxShotThum
 // HW_SCROLL_V1 (apply_hw_scroll.py, hwscroll_renphone.ino): hardware vertical scroll ST7796, portrait saja
 bool hwsIsActive(); bool hwsFrame(); bool hwsBandPush(); bool hwsPushHook(); void hwsLoopGuard(); void hwsLeave(const char*,int);
 int hwsModeGet(); bool hwsModeSet(int); const char* hwsModeText(int); bool hwsFlatBgNow();   // HWS_FLATBG_V1
+void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
@@ -4710,7 +4712,8 @@ void drawGlassCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,ui
 #ifndef FROST_RIM_HI
 #define FROST_RIM_HI    150   // terang rim atas (0-255)
 #endif
-void drawFrostCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
+// WP_BLUR_V1: jalur LAMA (sampel 3x2 titik). Dipakai bila salinan buram belum siap / flat-bg / sprite bukan layar penuh.
+void drawFrostCardSampled(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
   if(w<=0||h<=0||y>=SCR_H||y+h<=0) return;
   const bool flat=hwsFlatBgNow();   // HWS_FLATBG_V1
   const int NS=6;                    // jumlah segmen horizontal per baris
@@ -4777,6 +4780,131 @@ void drawFrostCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,ui
         s.drawPixel(x,y+r+j,cc); s.drawPixel(x+w-1,y+r+j,blend565(rimDim,0xFFFF,(uint8_t)(al/2)));
       } } }
   if(w-2*r>0) s.drawFastHLine(x+r,y+h-1,w-2*r,blend565(midC,0xFFFF,24));      // tepi bawah redup
+}
+
+// WP_BLUR_V1: kaca widget memakai salinan wallpaper yg diburamkan SEKALI (wpblur_core.h), bukan sampel 3x2 titik.
+// Salinan = 1/WPB_DIV resolusi layar di PSRAM (~77 KB utk 320x480), dibuat di akhir loadWallpaper(). Wallpaper diam di
+// layar, jadi kartu cukup membaca salinan itu di koordinat layarnya sendiri -> yg tampak di balik kaca adalah foto yg
+// BENAR-BENAR buram (seperti Style "Blur" di app Wallpaper), bukan kabut warna. Bake gagal (PSRAM tipis, buffer sprite tak
+// cocok) -> wpbReady=false -> drawFrostCard() otomatis pakai jalur lama. -DWP_BLUR_CARD=0 mematikan fitur seluruhnya.
+// Kekuatan blur: WPB_RADIUS / WPB_PASSES / WPB_DIV di wpblur_core.h (-D... utk menimpa).
+#ifndef WP_BLUR_CARD
+#define WP_BLUR_CARD 1
+#endif
+static uint16_t* wpbBuf = nullptr;
+static int  wpbBw = 0, wpbBh = 0;
+static bool wpbReady = false;
+void wpBlurFree(){
+  wpbReady = false;
+  if(wpbBuf){ heap_caps_free(wpbBuf); wpbBuf = nullptr; }
+  wpbBw = wpbBh = 0;
+}
+void wpBlurBake(){
+#if WP_BLUR_CARD
+  wpBlurFree();
+  if(SCR_W<=0 || SCR_H<=0) return;
+  const uint16_t* raw=(const uint16_t*)wallpaperImg.getBuffer();   // sprite 16-bit = big-endian (swap565)
+  if(!raw || wallpaperImg.getColorDepth()!=16 || wallpaperImg.width()!=SCR_W || wallpaperImg.height()!=SCR_H) return;
+  const int bw=wpbDimW(SCR_W), bh=wpbDimH(SCR_H);
+  if(bw>WPB_MAX_W) return;
+  const size_t bytes=wpbBytes(SCR_W,SCR_H);
+  if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < bytes*2 + 1200000UL) return;   // sisakan PSRAM utk Doom/NES/dll (pola sama dgn thumbnail Switcher)
+  uint16_t* a=(uint16_t*)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  uint16_t* b=(uint16_t*)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  int32_t* sums=(int32_t*)heap_caps_malloc((size_t)bw*3*sizeof(int32_t), MALLOC_CAP_8BIT);
+  if(!a || !b || !sums){
+    if(a) heap_caps_free(a); if(b) heap_caps_free(b); if(sums) heap_caps_free(sums);
+    return;
+  }
+  wpbDownscaleBE(raw, SCR_W, SCR_H, a);
+  wpbBlur(a, b, bw, bh, WPB_RADIUS, WPB_PASSES, sums);
+  heap_caps_free(b); heap_caps_free(sums);
+  wpbBuf=a; wpbBw=bw; wpbBh=bh; wpbReady=true;
+#endif
+}
+
+#if WP_BLUR_CARD
+// Sama dgn drawFrostCardSampled() (bayangan 2 lapis, kilau diagonal, pendar bibir, rim bergradasi, konstanta FROST_*),
+// tapi isi kaca = salinan buram wallpaper di koordinat layar kartu. Tiap (baris, segmen) = satu campuran affine:
+// hasil = latar*wb + warnaKonstan*(1-wb), dgn tint/susu/kilau/pendar digabung jadi satu warnaKonstan -> 1 campuran per piksel.
+// Piksel digambar per baris lewat pushImage() sehingga clip pita/pager milik Home tetap dihormati (clip tidak disentuh).
+static void drawFrostCardBlur(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
+  if(y>=SCR_H || y+h<=0) return;
+  const int NS=6;
+  int aEi=((int)a*FROST_GLASS_A)/224; if(aEi>255) aEi=255; if(aEi<0) aEi=0;
+  const float aE=(float)aEi/255.0f, mk=(float)FROST_MILK/255.0f;
+  const float tr=(float)((tint>>11)&0x1F), tg=(float)((tint>>5)&0x3F), tb=(float)(tint&0x1F);
+  // warna dasar utk bayangan/siluet/rim: pembacaan di tengah kartu (atas & bawah)
+  const int cx=x+w/2;
+  uint16_t sTop=wpbAt(wpbBuf,wpbBw,wpbBh,cx,y+2), sMid=wpbAt(wpbBuf,wpbBw,wpbBh,cx,y+h/4), sBot=wpbAt(wpbBuf,wpbBw,wpbBh,cx,y+(h*3)/4);
+  uint16_t base=blend565(sMid,sBot,128);
+  uint16_t midC=blend565(blend565(base,tint,(uint8_t)aEi),0xFFFF,FROST_MILK);
+  uint16_t cTopC=blend565(blend565(sTop,tint,(uint8_t)aEi),0xFFFF,FROST_MILK);
+  // bayangan 2 lapis
+  nyxAaRR(s, x-1,y+4,w+2,h,r+1,blend565(base,0x0000,34));   // ambient lebar
+  nyxAaRR(s, x,y+2,w,h,r,blend565(base,0x0000,62));          // kontak tipis
+  nyxAaRR(s, x,y,w,h,r,midC);                                 // siluet bulat (tepi AA)
+  static uint16_t rowBE[WPB_MAX_W];
+  int xs[NS+1]; for(int k=0;k<=NS;k++) xs[k]=x+(w*k)/NS;
+  for(int dy=0;dy<h;dy++){
+    const int sy=y+dy;
+    if(sy<0 || sy>=SCR_H) continue;
+    const float t=(float)dy/(float)h;
+    int inset=0;
+    if(dy<r){ float d=(float)(r-dy)-0.5f; float q=(float)r*(float)r-d*d; if(q<0) q=0; inset=(int)ceilf((float)r-sqrtf(q)); }
+    else if(dy>=h-r){ float d=(float)(dy-(h-r))+0.5f; float q=(float)r*(float)r-d*d; if(q<0) q=0; inset=(int)ceilf((float)r-sqrtf(q)); }
+    int xl=x+inset, xr=x+w-inset;
+    if(xl<0) xl=0; if(xr>SCR_W) xr=SCR_W;                  // rowBE hanya sebesar layar
+    if(xr-xl<=0) continue;
+    float lp=0.0f;                                         // pendar bibir bawah (20% terbawah)
+    if(t>0.80f){ int al=(int)((t-0.80f)/0.20f*22.0f); if(al>1) lp=(float)al/255.0f; }
+    for(int k=0;k<NS;k++){
+      int a0=xs[k]<xl?xl:xs[k], a1=xs[k+1]>xr?xr:xs[k+1];
+      if(a1<=a0) continue;
+      float sp=0.0f;                                       // kilau diagonal: jendela 50% tinggi di kiri, makin ke kanan makin pendek
+      float hl=1.0f-(t+0.24f*(float)k/(float)(NS-1))/0.50f;
+      if(hl>0.0f){ int al=(int)((float)FROST_SPEC*hl*hl); if(al>1) sp=(float)al/255.0f; }
+      const float keep=(1.0f-mk)*(1.0f-sp)*(1.0f-lp);
+      const float wt=aE*keep, wb=(1.0f-aE)*keep, ww=1.0f-wb-wt, ca=1.0f-wb;   // bobot: tint, latar, putih; ca = total warna konstan
+      uint32_t cp=0, a5=0;
+      if(ca>0.001f){
+        int rr=(int)((tr*wt+31.0f*ww)/ca+0.5f), gg=(int)((tg*wt+63.0f*ww)/ca+0.5f), bb=(int)((tb*wt+31.0f*ww)/ca+0.5f);
+        if(rr>31) rr=31; if(gg>63) gg=63; if(bb>31) bb=31;
+        cp=wpbSpread((uint16_t)((rr<<11)|(gg<<5)|bb));
+        a5=(uint32_t)(ca*32.0f+0.5f);
+      }
+      wpbComposeSpan(wpbBuf,wpbBw,wpbBh,a0,sy,a1-a0,cp,a5,rowBE+(a0-xl));
+    }
+    s.pushImage(xl,sy,xr-xl,1,(const lgfx::swap565_t*)rowBE);
+  }
+  // rim bergradasi: lingkar redup, lalu bagian atas & sisi atas lebih terang
+  uint16_t rimDim=blend565(midC,0xFFFF,44);
+  uint16_t rimHi =blend565(cTopC,0xFFFF,FROST_RIM_HI);
+  nyxAaRRRing(s, x,y,w,h,r,rimDim);
+  if(w-2*r>0){
+    s.drawFastHLine(x+r,y,w-2*r,rimHi);                                      // tepi atas terang
+    s.drawFastHLine(x+r,y+1,w-2*r,blend565(cTopC,0xFFFF,(uint8_t)(FROST_RIM_HI/3)));   // garis dalam, lebih lembut
+  }
+  { int vh=(h-2*r)*45/100; if(vh>0){                                         // sisi kiri/kanan: terang di atas, memudar ke bawah
+      for(int j=0;j<vh;j++){
+        uint8_t al=(uint8_t)((float)FROST_RIM_HI*(1.0f-(float)j/(float)vh)*0.75f);
+        uint16_t cc=blend565(rimDim,0xFFFF,al);
+        s.drawPixel(x,y+r+j,cc); s.drawPixel(x+w-1,y+r+j,blend565(rimDim,0xFFFF,(uint8_t)(al/2)));
+      } } }
+  if(w-2*r>0) s.drawFastHLine(x+r,y+h-1,w-2*r,blend565(midC,0xFFFF,24));      // tepi bawah redup
+}
+#endif
+
+// Titik masuk kartu widget Home (jam, musik, baterai, cuaca): kaca buram asli bila salinan buram siap, selain itu jalur lama.
+void drawFrostCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
+  if(w<=0||h<=0||y>=SCR_H||y+h<=0) return;
+#if WP_BLUR_CARD
+  if(wpbReady && w<=WPB_MAX_W && s.width()==SCR_W && s.height()==SCR_H && !hwsFlatBgNow()){   // HWS_FLATBG_V1: mode flat = latar polos -> jalur lama
+    drawFrostCardBlur(s,x,y,w,h,r,tint,a);
+    return;
+  }
+#endif
+  drawFrostCardSampled(s,x,y,w,h,r,tint,a);
 }
 
 // Teks dgn bayangan 1px (biar kebaca di wallpaper apapun) & opsi "tebal"
@@ -8660,6 +8788,7 @@ int wallpaperJpegDrawCallback(JPEGDRAW* pDraw){
 
 bool loadWallpaper(){
   wallpaperReady=false;
+  wpBlurFree(); // WP_BLUR_V1: salinan buram lama tak berlaku lagi
   wallpaperImg.deleteSprite(); // lepas punya lama dulu (kalau ada) -- jaga2 dipanggil ulang pas ganti orientasi/upload baru
 
   // v47: SD Card diprioritaskan (sama kaya Gemini key) -- FFat cuma
@@ -8694,6 +8823,7 @@ bool loadWallpaper(){
   wallpaperJpeg->decode(dx,dy,scale);
   wallpaperJpeg->close();
   f.close();
+  wpBlurBake(); // WP_BLUR_V1: bake salinan buram utk kaca widget (gagal = jalur lama, tidak fatal)
   wallpaperReady=true;
   needRedrawNow();
   return true;

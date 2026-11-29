@@ -6,6 +6,9 @@ T="${TMPDIR:-/tmp}/wl_test.$$"; mkdir -p "$T"
 g++ -std=c++11 -Wall -Wextra -I"$ROOT/firmware/phone" -o "$T/t_wall" "$ROOT/tests/wallpaper/test_wallcore.cpp"
 "$T/t_wall" "$T"
 python3 "$ROOT/tests/wallpaper/check.py" "$T"
+# WP_BLUR_V1: blur wallpaper utk kaca widget (logika murni, ASan + UBSan)
+g++ -std=c++11 -Wall -Wextra -O1 -fsanitize=address,undefined -I"$ROOT/firmware/phone" -o "$T/t_wpb" "$ROOT/tests/wallpaper/test_wpblur.cpp"
+"$T/t_wpb"
 # jalur progresif: butuh firmware/phone/stb_image.h
 if [ -f "$ROOT/firmware/phone/stb_image.h" ]; then
   g++ -std=c++11 -O1 -I"$ROOT/firmware/phone" -o "$T/t_prog" "$ROOT/tests/wallpaper/test_prog.cpp"
