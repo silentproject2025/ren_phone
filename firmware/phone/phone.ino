@@ -1139,6 +1139,8 @@ uint16_t glassSampleAvg(LGFX_Sprite& s, int x,int y,int w,int h, int sampleN=5){
 //      garis hairline flat -- kesan pantulan cahaya di kaca lebih lembut,
 //      bukan garis tegas.
 bool ccNoShadow=false;   // SMOOTH_FX_V1: CC tanpa bayangan (konsisten saat bergerak & diam)
+unsigned long glassMoveUntilMs=0;   // PERF_MOVE_V1: sampai kapan jari dianggap 'sedang menggeser' (panel kaca -> rata)
+#define PERF_MOVE_HOLD_MS 220UL
 void shadowSoft(LGFX_Sprite& s, int x,int y,int w,int h,int radius){
   if(ccNoShadow) return;
   // Nyampel warna ASLI di posisi shadow (spt glassColor di bawah), lalu
@@ -1154,6 +1156,14 @@ void drawGlassPanel(LGFX_Sprite& s, int x,int y,int w,int h,int radius, uint16_t
     if(w>2 && h>2){
       nyxAaRR(s, x,y,w,h,radius, T().divider);
       nyxAaRR(s, x+1,y+1,w-2,h-2,radius>1?radius-1:radius, blend565(T().bg,tint,tintAlpha));
+    }
+    return;
+  }
+  if((long)(glassMoveUntilMs-millis())>0){   // PERF_MOVE_V1: jari menggeser -> panel rata, tanpa bayangan/gradasi (jauh lebih ringan)
+    if(w>2 && h>2){
+      uint16_t gc = blend565(glassSampleAvg(s,x,y,w,h,3), tint, tintAlpha);
+      nyxAaRR(s, x,y,w,h,radius, gc);
+      nyxAaRRRing(s, x,y,w,h,radius, blend565(gc, T().text, 55));
     }
     return;
   }
@@ -7994,6 +8004,21 @@ bool switcherSuppressUntilRelease=false;
 // atas otomatis diabaikan & switcher TETAP kebuka sampe user beneran
 // sentuh/interaksi ulang dgn panel-nya.
 bool switcherHasRealTouch=false;
+// SW_BGCACHE_V1: wallpaper + dim (120) disimpan SEKALI selagi switcher penuh terbuka -> frame swipe cukup 1 salinan.
+static LGFX_Sprite swBgDim(&display);
+static bool swBgDimOk=false;
+static void swBgDimFree(){ if(swBgDim.getBuffer()) swBgDim.deleteSprite(); swBgDimOk=false; }
+static bool swBgDimGet(){
+  if(!wallpaperReady) return false;
+  if(swBgDimOk && swBgDim.getBuffer() && swBgDim.width()==SCR_W && swBgDim.height()==SCR_H) return true;
+  swBgDimFree();
+  if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < (size_t)SCR_W*(size_t)SCR_H*2 + 1500000UL) return false;   // sisakan PSRAM utk Doom/NES/dll
+  swBgDim.setColorDepth(16); swBgDim.setPsram(true);
+  if(!swBgDim.createSprite(SCR_W,SCR_H)){ swBgDimFree(); return false; }
+  wallpaperImg.pushSprite(&swBgDim,0,0);
+  swBgDim.fillRectAlpha(0,0,SCR_W,SCR_H,120,TFT_BLACK);
+  swBgDimOk=true; return true;
+}
 #define SWITCHER_TITLE_H 30   // SW_UX_V3: tinggi area judul; kartu berada di bawahnya (dulu daftar vertikal SWITCHER_ROW_*)
 #define SWITCHER_DISMISS_PX 70
 
@@ -8156,7 +8181,7 @@ void openAppSwitcher(){
   needRedraw=true;
 }
 void closeAppSwitcherNow(){
-  appSwitcherOpen=false; swAnimating=false; swClosing=false; swProg=1.0f; swGhostOn=false;
+  appSwitcherOpen=false; swAnimating=false; swClosing=false; swProg=1.0f; swGhostOn=false; swBgDimFree();   // SW_BGCACHE_V1
   needRedraw=true;
 }
 void closeAppSwitcher(){
@@ -8238,7 +8263,7 @@ void switcherAnimTick(){
   swProg = swFrom + (target-swFrom)*e;
   if(t>=1.0f){
     swAnimating=false;
-    if(swClosing){ swClosing=false; appSwitcherOpen=false; swProg=1.0f; }
+    if(swClosing){ swClosing=false; appSwitcherOpen=false; swProg=1.0f; swBgDimFree(); }   // SW_BGCACHE_V1
   }
   needRedraw=true;
 }
@@ -8290,8 +8315,11 @@ void drawAppSwitcher(LGFX_Sprite& s){
   const float e = swProg; // v107: 0..1, lihat switcherAnimTick()
   uint8_t dimA=(uint8_t)(120.0f*e);
   if(wallpaperReady){
-    wallpaperImg.pushSprite(&s,0,0);
-    if(dimA>0) s.fillRectAlpha(0,0,SCR_W,SCR_H,dimA,TFT_BLACK); // dim overlay -- kartu kaca di atasnya tetap kebaca jelas
+    if(dimA>=120 && swBgDimGet()) swBgDim.pushSprite(&s,0,0);   // SW_BGCACHE_V1: 1 salinan, tanpa alpha-blend layar penuh
+    else {
+      wallpaperImg.pushSprite(&s,0,0);
+      if(dimA>0) s.fillRectAlpha(0,0,SCR_W,SCR_H,dimA,TFT_BLACK); // dim overlay -- kartu kaca di atasnya tetap kebaca jelas
+    }
   } else {
     s.fillSprite(dimA>0 ? blend565(T().bg,0x0000,dimA) : T().bg);   // SW_PERF_V1: hasil sama, tanpa alpha-blend satu layar tiap frame
   }
@@ -23479,6 +23507,13 @@ void loop(){
   bool touched=getInputPoint(tp); // touchscreen fisik (lihat getInputPoint())
   int tx=touched?(int)tp.x:0,ty=touched?(int)tp.y:0;
   bool newT=touched&&!wasTouched;
+  {   // PERF_MOVE_V1: jari bergeser >=3 px -> clock boost + kaca rata selama menggeser (berlaku utk semua layar/list)
+    static int pmx=0, pmy=0;
+    if(touched){
+      if(newT){ pmx=tx; pmy=ty; }
+      else if(abs(tx-pmx)+abs(ty-pmy)>=3){ pmx=tx; pmy=ty; glassMoveUntilMs=millis()+PERF_MOVE_HOLD_MS; uiBoostKick(); }
+    }
+  }
   if(kbQueueDrain(newT,tx,ty)) newT=false;   // KB_FASTPATH_V1: ketukan tuts sudah diputar dari antrean
   kbFastTick();                              // KB_FASTPATH_V1: lepas efek tekan (area keyboard saja)
   kbHoldTick(touched,tx,ty);                 // KB_UX_V1: tahan HAPUS = hapus berulang
