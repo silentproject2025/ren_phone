@@ -1141,6 +1141,7 @@ uint16_t glassSampleAvg(LGFX_Sprite& s, int x,int y,int w,int h, int sampleN=5){
 bool ccNoShadow=false;   // SMOOTH_FX_V1: CC tanpa bayangan (konsisten saat bergerak & diam)
 unsigned long glassMoveUntilMs=0;   // PERF_MOVE_V1: sampai kapan jari dianggap 'sedang menggeser' (panel kaca -> rata)
 #define PERF_MOVE_HOLD_MS 220UL
+Screen curScreen();   // PERF_MOVE_V2: fwd-decl (enum Screen sudah ada di atas)
 void shadowSoft(LGFX_Sprite& s, int x,int y,int w,int h,int radius){
   if(ccNoShadow) return;
   // Nyampel warna ASLI di posisi shadow (spt glassColor di bawah), lalu
@@ -1159,7 +1160,7 @@ void drawGlassPanel(LGFX_Sprite& s, int x,int y,int w,int h,int radius, uint16_t
     }
     return;
   }
-  if((long)(glassMoveUntilMs-millis())>0){   // PERF_MOVE_V1: jari menggeser -> panel rata, tanpa bayangan/gradasi (jauh lebih ringan)
+  if(curScreen()!=SCR_HOME && (long)(glassMoveUntilMs-millis())>0){   // PERF_MOVE_V2 (Home dikecualikan, diurus hwscroll) / PERF_MOVE_V1: jari menggeser -> panel rata, tanpa bayangan/gradasi (jauh lebih ringan)
     if(w>2 && h>2){
       uint16_t gc = blend565(glassSampleAvg(s,x,y,w,h,3), tint, tintAlpha);
       nyxAaRR(s, x,y,w,h,radius, gc);
