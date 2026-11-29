@@ -4686,34 +4686,97 @@ void drawGlassCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,ui
   nyxAaRRRing(s, x,y,w,h,r,blend565(fillC,0xFFFF,70));
 }
 
-// FROST_WIDGET_V1: kaca "BURAM" (frosted) utk 4 kartu widget Home (jam, musik, baterai, cuaca).
-// Beda dgn drawGlassCard: (1) warna latar disampel di 2 separuh kartu (atas & bawah) dgn 36 titik tiap separuh,
-// lalu dibuat gradasi vertikal halus -> wallpaper di belakang terbaca sbg kabut warna, bukan satu warna rata;
-// (2) tint lebih pekat (detail wallpaper hilang total) + sedikit pemutih "susu" 14/255; (3) pantulan atas lebih lembut.
-// Biaya: ~72 pembacaan piksel + 1 garis per baris kartu -- tetap ringan utk scroll Home.
+// GLASS_WIDGET_V2 "Liquid Glass": kartu widget Home (jam, musik, baterai, cuaca) -- kaca bening berlapis.
+// Naik dari FROST_WIDGET_V1 (kaca buram datar). Yang baru, tetap MURAH (tanpa blur per-piksel, dan TANPA
+// setClipRect/clearClipRect -- Home menggambar di bawah clip pita/pager, jadi clip tidak boleh disentuh):
+//  1) Latar disampel 3 kolom x 2 baris (bukan cuma atas/bawah) -> wallpaper terbaca sbg kabut warna
+//     kiri->kanan DAN atas->bawah, digambar 6 segmen horizontal per baris (gradasi 2D halus).
+//  2) Tint lebih tipis (FROST_GLASS_A) -> wallpaper "tembus" lebih banyak; teks tetap kebaca krn
+//     tint + sedikit pemutih susu masih ada & wallpaper sudah dirata-ratakan.
+//  3) Kilau spekular DIAGONAL di bagian atas (terang di kiri-atas, memudar ke kanan-bawah).
+//  4) Bibir bawah: pendar tipis cahaya yg menembus kaca di tepi bawah.
+//  5) Rim bergradasi: tepi atas/atas-samping terang, sisi bawah redup (kaca tebal kena cahaya dari atas).
+//  6) Bayangan 2 lapis (ambient lebar + kontak tipis) -> kartu terasa melayang.
+// Sesuaikan selera lewat 4 konstanta di bawah (makin kecil = makin bening).
+#ifndef FROST_GLASS_A
+#define FROST_GLASS_A   150   // opasitas tint (0-255). V1 = 224 (buram). 120 = sangat bening, 180 = agak pekat
+#endif
+#ifndef FROST_MILK
+#define FROST_MILK      10    // pemutih susu (0-255)
+#endif
+#ifndef FROST_SPEC
+#define FROST_SPEC      52    // kekuatan kilau atas (0-255)
+#endif
+#ifndef FROST_RIM_HI
+#define FROST_RIM_HI    150   // terang rim atas (0-255)
+#endif
 void drawFrostCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
   if(w<=0||h<=0||y>=SCR_H||y+h<=0) return;
   const bool flat=hwsFlatBgNow();   // HWS_FLATBG_V1
-  const int hh=h/2>0?h/2:1;
-  uint16_t bTop=flat?T().bg:glassSampleAvg(s,x,y,w,hh,6);
-  uint16_t bBot=flat?T().bg:glassSampleAvg(s,x,y+h/2,w,h-h/2>0?h-h/2:1,6);
-  uint16_t base=blend565(bTop,bBot,128);
-  uint16_t fillC=blend565(blend565(base,tint,a),0xFFFF,14);
-  nyxAaRR(s, x,y+2,w,h,r,blend565(base,0x0000,60));   // bayangan tipis
-  nyxAaRR(s, x,y,w,h,r,fillC);                          // siluet bulat (tepi AA)
+  const int NS=6;                    // jumlah segmen horizontal per baris
+  const int hh=h/2>0?h/2:1, hb=(h-h/2)>0?(h-h/2):1;
+  // alpha efektif: skala dari alpha pemanggil (224 = normal V1) ke FROST_GLASS_A
+  int aE=((int)a*FROST_GLASS_A)/224; if(aE>255) aE=255; if(aE<0) aE=0;
+  // 1) sampel latar SEBELUM menggambar apa pun: 3 kolom x 2 baris
+  uint16_t sT[3], sB[3];
+  for(int i=0;i<3;i++){
+    int sx=x+(w*i)/3, sw=w/3>0?w/3:1;
+    sT[i]=flat?T().bg:glassSampleAvg(s,sx,y,sw,hh,3);
+    sB[i]=flat?T().bg:glassSampleAvg(s,sx,y+h/2,sw,hb,3);
+  }
+  // warna tiap segmen di tepi atas & bawah (interpolasi horizontal dari 3 sampel), sudah + tint + susu
+  uint16_t cT[NS], cB[NS];
+  for(int k=0;k<NS;k++){
+    float u=((float)k+0.5f)/(float)NS*2.0f;       // 0..2 -> antar sampel 0,1,2
+    int i0=(int)u; if(i0>1) i0=1; uint8_t f=(uint8_t)((u-(float)i0)*255.0f);
+    uint16_t bt=blend565(sT[i0],sT[i0+1],f), bb=blend565(sB[i0],sB[i0+1],f);
+    cT[k]=blend565(blend565(bt,tint,(uint8_t)aE),0xFFFF,FROST_MILK);
+    cB[k]=blend565(blend565(bb,tint,(uint8_t)aE),0xFFFF,FROST_MILK);
+  }
+  uint16_t base=blend565(sT[1],sB[1],128);
+  uint16_t midC=blend565(cT[NS/2],cB[NS/2],128);
+  // 6) bayangan 2 lapis
+  nyxAaRR(s, x-1,y+4,w+2,h,r+1,blend565(base,0x0000,34));   // ambient lebar
+  nyxAaRR(s, x,y+2,w,h,r,blend565(base,0x0000,62));          // kontak tipis
+  nyxAaRR(s, x,y,w,h,r,midC);                                 // siluet bulat (tepi AA)
+  // 2-4) badan kaca per baris: gradasi vertikal + kilau diagonal + pendar bibir bawah
+  int xs[NS+1]; for(int k=0;k<=NS;k++) xs[k]=x+(w*k)/NS;
   for(int dy=0;dy<h;dy++){
     if(y+dy<0 || y+dy>=SCR_H) continue;
-    float t=(float)dy/(float)h;
-    uint16_t rowC=blend565(blend565(blend565(bTop,bBot,(uint8_t)(t*255.0f)),tint,a),0xFFFF,14);
-    float hl=1.0f-t; uint8_t al=(uint8_t)(30.0f*hl*hl);
-    if(al>1) rowC=blend565(rowC,0xFFFF,al);
+    const float t=(float)dy/(float)h;
     int inset=0;
     if(dy<r){ float d=(float)(r-dy)-0.5f; float q=(float)r*(float)r-d*d; if(q<0) q=0; inset=(int)ceilf((float)r-sqrtf(q)); }
     else if(dy>=h-r){ float d=(float)(dy-(h-r))+0.5f; float q=(float)r*(float)r-d*d; if(q<0) q=0; inset=(int)ceilf((float)r-sqrtf(q)); }
-    if(w-2*inset<=0) continue;
-    s.drawFastHLine(x+inset,y+dy,w-2*inset,rowC);
+    const int xl=x+inset, xr=x+w-inset;            // [xl,xr) = bagian kartu yg terisi di baris ini
+    if(xr-xl<=0) continue;
+    const uint8_t tv=(uint8_t)(t*255.0f);
+    for(int k=0;k<NS;k++){
+      int a0=xs[k]<xl?xl:xs[k], a1=xs[k+1]>xr?xr:xs[k+1];
+      if(a1<=a0) continue;
+      uint16_t c=blend565(cT[k],cB[k],tv);
+      // kilau diagonal: jendela 50% tinggi di kiri, makin ke kanan makin pendek
+      float hl=1.0f-(t+0.24f*(float)k/(float)(NS-1))/0.50f;
+      if(hl>0.0f){ uint8_t al=(uint8_t)((float)FROST_SPEC*hl*hl); if(al>1) c=blend565(c,0xFFFF,al); }
+      // pendar bibir bawah (20% terbawah)
+      if(t>0.80f){ uint8_t al=(uint8_t)((t-0.80f)/0.20f*22.0f); if(al>1) c=blend565(c,0xFFFF,al); }
+      s.drawFastHLine(a0,y+dy,a1-a0,c);
+    }
   }
-  nyxAaRRRing(s, x,y,w,h,r,blend565(fillC,0xFFFF,60));  // rim tipis & lembut
+  // 5) rim bergradasi: lingkar redup, lalu bagian atas & sisi atas lebih terang
+  uint16_t rimDim=blend565(midC,0xFFFF,44);
+  uint16_t rimHi =blend565(cT[NS/2],0xFFFF,FROST_RIM_HI);
+  nyxAaRRRing(s, x,y,w,h,r,rimDim);
+  if(w-2*r>0){
+    s.drawFastHLine(x+r,y,w-2*r,rimHi);                                      // tepi atas terang
+    s.drawFastHLine(x+r,y+1,w-2*r,blend565(cT[NS/2],0xFFFF,(uint8_t)(FROST_RIM_HI/3)));   // garis dalam, lebih lembut
+  }
+  { int vh=(h-2*r)*45/100; if(vh>0){                                         // sisi kiri/kanan: terang di atas, memudar ke bawah
+      for(int j=0;j<vh;j++){
+        uint8_t al=(uint8_t)((float)FROST_RIM_HI*(1.0f-(float)j/(float)vh)*0.75f);
+        uint16_t cc=blend565(rimDim,0xFFFF,al);
+        s.drawPixel(x,y+r+j,cc); s.drawPixel(x+w-1,y+r+j,blend565(rimDim,0xFFFF,(uint8_t)(al/2)));
+      } } }
+  if(w-2*r>0) s.drawFastHLine(x+r,y+h-1,w-2*r,blend565(midC,0xFFFF,24));      // tepi bawah redup
 }
 
 // Teks dgn bayangan 1px (biar kebaca di wallpaper apapun) & opsi "tebal"
