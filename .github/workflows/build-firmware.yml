@@ -314,6 +314,7 @@ jobs:
           cp firmware/phone/nyxextras_renphone.ino build_sketch/
           cp firmware/phone/theme_renphone.ino build_sketch/     # THEME_BUILTIN_V1: app Wallpaper (Picsum + Unsplash)
           cp firmware/phone/wallpaper_core.h build_sketch/       # WALL_UNSPLASH_V1: URL, JSON Unsplash, skala cover, encoder JPEG (di-include theme_renphone.ino)
+          cp firmware/phone/wpblur_core.h build_sketch/          # WP_BLUR_V1: blur wallpaper utk kaca widget Home (di-include phone.ino lewat rp_types.h)
           cp firmware/phone/nyxhost.h build_sketch/
           cp firmware/phone/nyx_app.h build_sketch/
           cp firmware/phone/nyxmem.h build_sketch/
