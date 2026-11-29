@@ -7774,9 +7774,7 @@ bool switcherSuppressUntilRelease=false;
 // atas otomatis diabaikan & switcher TETAP kebuka sampe user beneran
 // sentuh/interaksi ulang dgn panel-nya.
 bool switcherHasRealTouch=false;
-#define SWITCHER_ROW_TOP 34
-#define SWITCHER_ROW_H   58   // v133: dulu 44 -- kartu sekarang memuat preview 64x48
-#define SWITCHER_ROW_GAP 8
+#define SWITCHER_TITLE_H 30   // SW_UX_V3: tinggi area judul; kartu berada di bawahnya (dulu daftar vertikal SWITCHER_ROW_*)
 #define SWITCHER_DISMISS_PX 70
 
 // ---------------------------------------------------------------
@@ -7792,9 +7790,17 @@ bool switcherHasRealTouch=false;
 #ifndef SW_THUMB_ENABLE
 #define SW_THUMB_ENABLE 1
 #endif
-#define SW_THUMB_H     48
-#define SW_THUMB_MAXW  64
+#define SW_THUMB_MAXW  176   // SW_UX_V3: preview 3x lebih besar (dulu 64x48) -> kartu carousel
 #define SW_THUMB_SLOTS 8
+// SW_UX_V3: ukuran preview = ukuran tampil (1:1, tanpa skala). Portrait 120x160, landscape 170x128 (maks ~44 KB per app, di PSRAM).
+static inline int swThumbH(){ return currentOrient==ORIENT_LANDSCAPE ? 128 : 160; }
+static inline int swThumbW(){ int w=(swThumbH()*SCR_W)/SCR_H; return w>SW_THUMB_MAXW ? SW_THUMB_MAXW : w; }
+#define SW_CARD_HDR 28   // baris judul kartu (ikon + nama + umur)
+#define SW_CARD_GAP 10
+static inline int swCardW(){ return swThumbW()+12; }
+static inline int swCardH(){ return SW_CARD_HDR+swThumbH()+8; }
+static inline int swPitch(){ return swCardW()+SW_CARD_GAP; }
+static inline int swCardTop(){ int t=SWITCHER_TITLE_H, b=SCR_H-30; int y=t+((b-t)-swCardH())/2; return y<t ? t : y; }
 struct SwThumb { int app; uint16_t w, h; uint16_t* px; unsigned long ms; };
 SwThumb swThumb[SW_THUMB_SLOTS];   // px==nullptr -> slot kosong
 bool swLastFrameApp=false;         // true bila frame terakhir di canvas = layar app polos (tanpa overlay/Switcher/lock)
@@ -7812,8 +7818,8 @@ void swThumbDrop(int app){ swThumbFree(swThumbFind(app)); }
 void swThumbCaptureCurrent(){
   if(!SW_THUMB_ENABLE || !swLastFrameApp) return;
   int ai=appIndexForScreen(curScreen()); if(ai<0) return;
-  int th=SW_THUMB_H;
-  int tw=(th*SCR_W)/SCR_H; if(tw>SW_THUMB_MAXW) tw=SW_THUMB_MAXW;
+  int th=swThumbH();
+  int tw=swThumbW();
   if(tw<8 || SCR_W<=0 || SCR_H<=0) return;
   int slot=swThumbFind(ai);
   if(slot>=0 && (swThumb[slot].w!=tw || swThumb[slot].h!=th)){ swThumbFree(slot); slot=-1; } // orientasi berubah
@@ -7824,6 +7830,7 @@ void swThumbCaptureCurrent(){
       if(swThumb[i].ms<om){ om=swThumb[i].ms; oldest=i; }
     }
     if(slot<0){ swThumbFree(oldest); slot=oldest; }
+    if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < (size_t)tw*th*2 + 1500000UL) return;   // SW_UX_V3: preview lebih besar -> sisakan PSRAM utk Doom/NES/dll
     uint16_t* buf=(uint16_t*)heap_caps_malloc((size_t)tw*th*2, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if(!buf) return;                                   // PSRAM penuh/tak ada -> kartu pakai placeholder
     swThumb[slot].px=buf; swThumb[slot].w=(uint16_t)tw; swThumb[slot].h=(uint16_t)th; swThumb[slot].app=ai;
@@ -7901,7 +7908,14 @@ const float SW_ANIM_MS = 260.0f;   // SW_UX_V2: 220 -> 260 (pegas iOS, melandai 
 #endif
 #define SW_FLY_MS 170UL
 #define SW_FLICK_VEL 0.65f
-bool swGhostOn=false; int swGhostAi=-1, swGhostBy=0; float swGhostFrom=0.0f; unsigned long swGhostMs=0;
+bool swGhostOn=false; int swGhostAi=-1, swGhostBx=0; float swGhostFrom=0.0f; unsigned long swGhostMs=0;
+// SW_UX_V3: carousel horizontal. swPos = posisi geser dalam satuan kartu (kartu i berada di tengah bila swPos==i).
+int   swMode=0;                 // jenis gestur yg sedang berjalan: 0 belum/diabaikan, 1 geser kartu, 2 tarik kartu ke atas, 3 usap area kosong
+float swPos=0.0f, swDragPos0=0.0f;
+int   swTarget=0;               // kartu tujuan snap
+bool  swHDrag=false;            // jari sedang menggeser carousel (posisi mengikuti jari)
+float swCardOffY[SWITCHER_MAX]={0};   // offset VERTIKAL per kartu (meluncur balik setelah ditarik kurang jauh)
+static inline int swCardX(int i){ return (int)lroundf((float)SCR_W*0.5f-(float)swCardW()*0.5f+((float)i-swPos)*(float)swPitch()+swCardOff[i]); }
 
 void openAppSwitcher(){
   if(appSwitcherOpen) return;
@@ -7911,7 +7925,8 @@ void openAppSwitcher(){
   switcherSuppressUntilRelease=true; // v97 FIX: lihat catatan di deklarasi var-nya
   switcherHasRealTouch=false; // v103 FIX: lihat catatan di deklarasi var-nya
   swClosing=false; swAnimating=true; swProg=0.0f; swFrom=0.0f; swAnimStartMs=millis();
-  for(int i=0;i<SWITCHER_MAX;i++) swCardOff[i]=0.0f; // v125
+  for(int i=0;i<SWITCHER_MAX;i++){ swCardOff[i]=0.0f; swCardOffY[i]=0.0f; } // v125
+  swPos=0.0f; swTarget=0; swHDrag=false; swMode=0; swDragPos0=0.0f;   // SW_UX_V3: mulai dari app terbaru
   needRedraw=true;
 }
 void closeAppSwitcherNow(){
@@ -7930,16 +7945,25 @@ void switcherDismissCard(int idx,float fromDY){
   if(apps[ai].onLowMem) apps[ai].onLowMem(); // v96: nutup dr switcher beneran lepas cache RAM app itu
   appLastUsedMs[ai]=0;
   swThumbDrop(ai); // v133: preview ikut dibuang (RAM + privasi)
-  swGhostAi=ai; swGhostBy=SWITCHER_ROW_TOP+idx*(SWITCHER_ROW_H+SWITCHER_ROW_GAP);
+  swGhostAi=ai; swGhostBx=swCardX(idx);
   swGhostFrom=fromDY; swGhostMs=millis(); swGhostOn=true;
-  // v125: kartu di bawahnya pindah 1 slot ke atas; offset-nya dimulai dari 1 slot (+ sisa offset lama) lalu meluruh -> naik halus
+  // SW_UX_V3: kartu di sisi kanannya pindah 1 slot ke kiri; offset-nya dimulai dari 1 pitch (+ sisa offset lama) lalu meluruh -> menggeser halus mengisi celah.
+  // Bila kartu yg dibuang ada di KIRI kartu tujuan, indeks tujuan ikut turun: posisi dikoreksi supaya tampilan tidak loncat.
+  const float P=(float)swPitch();
+  const bool leftOfTarget = idx<swTarget;
   for(int k=idx;k<switcherN-1;k++){
     switcherIdx[k]=switcherIdx[k+1];
-    swCardOff[k]=swCardOff[k+1]+(float)(SWITCHER_ROW_H+SWITCHER_ROW_GAP);
+    swCardOff[k]=swCardOff[k+1]+(leftOfTarget ? 0.0f : P);
+    swCardOffY[k]=swCardOffY[k+1];
   }
-  swCardOff[switcherN-1]=0.0f;
+  swCardOff[switcherN-1]=0.0f; swCardOffY[switcherN-1]=0.0f;
+  if(leftOfTarget){
+    swTarget--; swPos-=1.0f;
+    for(int k=0;k<idx;k++) swCardOff[k]-=P;
+  }
   swCardLastMs=millis();
   switcherN--;
+  if(swTarget>=switcherN) swTarget = switcherN>0 ? switcherN-1 : 0;
   vibTap(); // konfirmasi kartu kebuang -- KONSEKUENSI gestur (kartu hilang permanen), msh sesuai kebijakan v96
   if(switcherN==0) closeAppSwitcher();
   needRedraw=true;
@@ -7953,12 +7977,27 @@ void switcherAnimTick(){
     swCardLastMs=nowMs;
     float k=expf(-dtc/62.0f);
     for(int i=0;i<SWITCHER_MAX;i++){
-      if(swCardOff[i]!=0.0f){   // SW_UX_V2: boleh negatif (kartu dilepas sebelum ambang -> meluncur balik ke slot)
+      if(swCardOff[i]!=0.0f){   // boleh negatif; SW_UX_V3: sekarang offset HORIZONTAL
         swCardOff[i]*=k;
         if(fabsf(swCardOff[i])<0.5f) swCardOff[i]=0.0f; else any=true;
       }
+      if(swCardOffY[i]!=0.0f){  // SW_UX_V3: offset vertikal (kartu meluncur balik ke slot)
+        swCardOffY[i]*=k;
+        if(fabsf(swCardOffY[i])<0.5f) swCardOffY[i]=0.0f; else any=true;
+      }
     }
     if(any){ uiBoostKick(); needRedraw=true; }
+  }
+  { // SW_UX_V3: snap carousel ke kartu tujuan (eksponensial berbasis waktu, time-constant 75 ms)
+    static unsigned long pl=0;
+    if(!swHDrag){
+      float dd=(float)swTarget-swPos;
+      if(fabsf(dd)>0.002f){
+        unsigned long nm=millis(); float dtp=pl?(float)(nm-pl):16.0f; pl=nm; if(dtp>60.0f) dtp=60.0f;
+        swPos+=dd*(1.0f-expf(-dtp/75.0f));
+        uiBoostKick(); needRedraw=true;
+      } else { swPos=(float)swTarget; pl=0; }
+    } else pl=0;
   }
   if(swGhostOn){   // SW_UX_V2: kartu hantu terbang keluar
     uiBoostKick(); needRedraw=true;
@@ -7978,111 +8017,139 @@ void switcherAnimTick(){
   needRedraw=true;
 }
 
-// SW_UX_V2: gambar SATU kartu (dipakai kartu biasa & kartu hantu yg terbang keluar).
-// dyOff = geser vertikal (negatif = ke atas); ci = 0..1 progres muncul/memudar; pressed = jari menekan kartu.
-static void swDrawCard(LGFX_Sprite& s,int ai,int by,int dyOff,float ci,bool pressed,bool fast){
-  const int bx = 16, bw = SCR_W-32;
+// SW_UX_V3: gambar SATU kartu (dipakai kartu biasa & kartu hantu yg terbang keluar).
+// bx,by = pojok kiri-atas kartu; dyOff = geser vertikal (negatif = ke atas); ci = 0..1 progres muncul/memudar;
+// pressed = jari menekan kartu; focus = kartu ini yg sedang di tengah (diberi cincin aksen).
+static void swDrawCard(LGFX_Sprite& s,int ai,int bx,int by,int dyOff,float ci,bool pressed,bool fast,bool focus){
+  const int bw=swCardW(), bh=swCardH();
   // makin ditarik jauh (lewat ambang buang), kartu makin merah + makin pudar -- sinyal visual "bakal ditutup"
   bool armed = -dyOff>SWITCHER_DISMISS_PX;
   uint8_t tintA = armed ? (uint8_t)max(30, 90-(int)((-dyOff-SWITCHER_DISMISS_PX)/2)) : (pressed ? 200 : 150);
   if(ci<1.0f) tintA=(uint8_t)(tintA*ci); // panel "memudar" selagi naik / terbang keluar
   bool prevNS=ccNoShadow; if(fast) ccNoShadow=true;   // SW_FAST_PANEL: panel rata selagi bergerak
-  drawGlassPanel(s, bx, by+dyOff, bw, SWITCHER_ROW_H, 12, armed?T().danger:T().surface2, tintA);
+  drawGlassPanel(s, bx, by+dyOff, bw, bh, 14, armed?T().danger:T().surface2, tintA);
   ccNoShadow=prevNS;
   if(ci<0.45f) return; // isi kartu (ikon+teks gak bisa di-fade) baru muncul / sudah hilang di ambang ini
-  // v104: chevron kecil di tengah-atas kartu -- hint diskrit "usap ke atas buat nutup"
-  int chevY = by+dyOff+5;
-  s.drawLine(bx+bw/2-4, chevY+3, bx+bw/2, chevY, T().subtext);
-  s.drawLine(bx+bw/2, chevY, bx+bw/2+4, chevY+3, T().subtext);
-  // v133: PREVIEW KARTU -- thumbnail layar terakhir (64x48) di kiri; ikon kecil + nama + umur di kanan.
-  const int tbW=SW_THUMB_MAXW, tbH=SW_THUMB_H;
-  int tbx=bx+6, tby=by+dyOff+(SWITCHER_ROW_H-tbH)/2;
-  int tsl=swThumbFind(ai);
-  if(tsl>=0){
-    int tw2=swThumb[tsl].w, th2=swThumb[tsl].h;
-    int ix=tbx+(tbW-tw2)/2, iy=tby+(tbH-th2)/2;
-    s.pushImage(ix,iy,tw2,th2,(lgfx::swap565_t*)swThumb[tsl].px);
-    s.drawRect(ix-1,iy-1,tw2+2,th2+2,T().divider);
-  } else {
-    nyxAaRR(s, tbx,tby,tbW,tbH,6,T().surface);
-    drawAppIcon(s, apps[ai].sym, tbx+tbW/2, tby+tbH/2, 14, apps[ai].color);
-  }
-  int txx=tbx+tbW+10, midY=by+dyOff+SWITCHER_ROW_H/2;
-  drawAppIcon(s, apps[ai].sym, txx+8, midY-9, 8, T().surface2);
+  const int y0=by+dyOff;
+  if(focus && !armed) nyxAaRRRing(s, bx,y0,bw,bh,14,blend565(T().surface2,T().accent,150));
+  // baris judul: ikon app + nama + umur
+  drawAppIcon(s, apps[ai].sym, bx+17, y0+14, 9, apps[ai].color);
   char nm[28]; strncpy(nm,RPTR(apps[ai].name),sizeof(nm)-1); nm[sizeof(nm)-1]=0;
-  int nmMaxW=(bx+bw-8)-(txx+22);
-  while(strlen(nm)>2 && s.textWidth(nm)>nmMaxW) nm[strlen(nm)-1]=0;   // potong bila kepanjangan (portrait lebih sempit)
-  s.setTextColor(T().text); s.setTextSize(1);
-  s.setCursor(txx+22, midY-13); s.print(nm);
+  const int nmX=bx+32, nmMaxW=bw-32-8;
+  while(strlen(nm)>2 && s.textWidth(nm)>nmMaxW) nm[strlen(nm)-1]=0;   // potong bila kepanjangan
+  s.setTextSize(1);
+  s.setTextColor(T().text);    s.setCursor(nmX, y0+5);  s.print(nm);
   unsigned long ago=millis()-appLastUsedMs[ai];
   char ag[16];
   if(appLastUsedMs[ai]==0 || ago<60000UL) snprintf(ag,sizeof(ag),"baru saja");   // appLastUsedMs=0 (kartu hantu) -> jangan tampil "jam lalu" raksasa
   else if(ago<3600000UL) snprintf(ag,sizeof(ag),"%lu mnt lalu",ago/60000UL);
   else snprintf(ag,sizeof(ag),"%lu jam lalu",ago/3600000UL);
-  s.setTextColor(T().subtext);
-  s.setCursor(txx, midY+4); s.print(ag);
+  s.setTextColor(T().subtext); s.setCursor(nmX, y0+16); s.print(ag);
+  // preview besar (1:1 dari thumbnail, tanpa skala -> murah digambar)
+  const int aw=swThumbW(), ah=swThumbH();
+  const int ax=bx+(bw-aw)/2, ay=y0+SW_CARD_HDR;
+  int tsl=swThumbFind(ai);
+  if(tsl>=0){
+    int tw2=swThumb[tsl].w, th2=swThumb[tsl].h;
+    int ix=ax+(aw-tw2)/2, iy=ay+(ah-th2)/2;
+    s.pushImage(ix,iy,tw2,th2,(lgfx::swap565_t*)swThumb[tsl].px);
+    s.drawRect(ix-1,iy-1,tw2+2,th2+2,T().divider);
+  } else {
+    nyxAaRR(s, ax,ay,aw,ah,10,T().surface);
+    drawAppIcon(s, apps[ai].sym, ax+aw/2, ay+ah/2, 24, apps[ai].color);
+  }
 }
 
 void drawAppSwitcher(LGFX_Sprite& s){
   const float e = swProg; // v107: 0..1, lihat switcherAnimTick()
   if(wallpaperReady) wallpaperImg.pushSprite(&s,0,0); else s.fillSprite(T().bg);
-  uint8_t dimA=(uint8_t)(110.0f*e);
+  uint8_t dimA=(uint8_t)(120.0f*e);
   if(dimA>0) s.fillRectAlpha(0,0,SCR_W,SCR_H,dimA,TFT_BLACK); // dim overlay -- kartu kaca di atasnya tetap kebaca jelas
+  s.setTextSize(1);
   if(e>0.35f){ // teks judul baru muncul setelah dim cukup gelap (teks gak bisa di-fade)
-    s.setTextColor(T().text); s.setTextSize(1);
+    s.setTextColor(T().text);
     s.setCursor(16,12-(int)((1.0f-e)*10.0f)); s.print(RPTR("Aplikasi Terakhir"));
   }
   if(switcherN==0 && !swGhostOn){
-    if(e>0.6f){
-      s.setTextColor(T().subtext);
-      s.setCursor(16,SWITCHER_ROW_TOP+16); s.print(RPTR("Belum ada aplikasi lain yg dibuka."));
+    if(e>0.6f){   // keadaan kosong: lingkaran + teks di tengah layar
+      nyxAaCircleRing(s, SCR_W/2, SCR_H/2-22, 16, T().subtext);
+      nyxAaRR(s, SCR_W/2-7, SCR_H/2-29, 14, 14, 3, T().subtext);
+      const char* m=RPTR("Belum ada aplikasi lain yg dibuka.");
+      s.setTextColor(T().subtext); s.setCursor((SCR_W-(int)s.textWidth(m))/2, SCR_H/2+6); s.print(m);
     }
     return;
   }
-  // SW_FAST_PANEL: ada gerakan? (animasi buka/tutup, drag, kartu hantu, kartu naik mengisi slot)
+  // SW_FAST_PANEL: ada gerakan? (animasi buka/tutup, geser, drag, kartu hantu, kartu naik mengisi slot)
   bool fast=false;
   if(SW_FAST_PANEL){
-    fast = swAnimating || swGhostOn || (switcherDragIdx>=0 && switcherDragDY!=0.0f);
-    for(int i=0;i<switcherN && !fast;i++) if(fabsf(swCardOff[i])>0.5f) fast=true;
+    fast = swAnimating || swGhostOn || swHDrag || fabsf(swPos-(float)swTarget)>0.01f || (switcherDragIdx>=0 && switcherDragDY!=0.0f);
+    for(int i=0;i<switcherN && !fast;i++) if(fabsf(swCardOff[i])>0.5f || fabsf(swCardOffY[i])>0.5f) fast=true;
   }
+  const int cw=swCardW(), ctop=swCardTop();
   // v107: rentang progres per kartu (stagger) -- kartu ke-i mulai sedikit lebih lambat
   float swSpan = 1.0f - SW_STAGGER*(float)(switcherN>1?switcherN-1:0);
   if(swSpan<0.3f) swSpan=0.3f;
   for(int i=0;i<switcherN;i++){
-    int by = SWITCHER_ROW_TOP + i*(SWITCHER_ROW_H+SWITCHER_ROW_GAP);
-    if(by+SWITCHER_ROW_H>SCR_H-6) break;
-    // v104: kartu digeser VERTIKAL pas ditarik -- swipe ke ATAS = tutup app (dyOff cuma pernah negatif, lihat switcherTouch())
-    int dyOff = (switcherDragIdx==i)? (int)switcherDragDY : 0;
-    // v107: progres kartu ini (0..1) + geser naik dari bawah selagi belum "sampai"
+    int bx = swCardX(i);
+    if(bx>=SCR_W || bx+cw<=0) continue;   // di luar layar
+    int dyOff = (switcherDragIdx==i && swMode==2) ? (int)switcherDragDY : 0;
     float ci=(e-SW_STAGGER*(float)i)/swSpan; if(ci<0.0f) ci=0.0f; if(ci>1.0f) ci=1.0f;
     if(ci<=0.0f) continue;
-    dyOff += (int)((1.0f-ci)*44.0f);
-    if(fabsf(swCardOff[i])>0.5f) dyOff += (int)lroundf(swCardOff[i]); // v125: kartu mengisi slot kosong dgn naik halus / SW_UX_V2: meluncur balik
-    bool pressed = (switcherDragIdx==i && switcherDragDY==0.0f);   // SW_UX_V2: umpan balik tekan
-    swDrawCard(s, switcherIdx[i], by, dyOff, ci, pressed, fast);
+    dyOff += (int)((1.0f-ci)*44.0f);                                        // naik dari bawah saat dibuka
+    if(fabsf(swCardOffY[i])>0.5f) dyOff += (int)lroundf(swCardOffY[i]);   // meluncur balik ke slot setelah dilepas sebelum ambang
+    bool pressed = (switcherDragIdx==i && swMode==0 && switcherDragDY==0.0f);
+    bool focus   = fabsf((float)i-swPos)<0.4f;
+    swDrawCard(s, switcherIdx[i], bx, ctop, dyOff, ci, pressed, fast, focus);
   }
-  if(swGhostOn){   // SW_UX_V2: kartu yg baru dibuang terbang ke atas sambil memudar, DI ATAS kartu lain
+  if(swGhostOn){   // kartu yg baru dibuang terbang ke atas sambil memudar, DI ATAS kartu lain
     float gp=(float)(millis()-swGhostMs)/(float)SW_FLY_MS; if(gp>1.0f) gp=1.0f;
     float ge=1.0f-(1.0f-gp)*(1.0f-gp);   // ease-out: melesat lalu melambat
-    float target=-(float)(swGhostBy+SWITCHER_ROW_H+8);
+    float target=-(float)(ctop+swCardH()+8);
     int gdy=(int)(swGhostFrom+(target-swGhostFrom)*ge);
-    swDrawCard(s, swGhostAi, swGhostBy, gdy, 1.0f-gp, false, fast);
+    swDrawCard(s, swGhostAi, swGhostBx, ctop, gdy, 1.0f-gp, false, fast, false);
+  }
+  // indikator halaman: titik; yg di tengah memanjang & berwarna aksen (mengikuti posisi geser secara halus)
+  if(switcherN>1 && e>0.5f){
+    const int dy0=ctop+swCardH()+12;
+    int total=0; int wd[SWITCHER_MAX];
+    for(int i=0;i<switcherN;i++){ float cl=1.0f-fabsf((float)i-swPos); if(cl<0.0f) cl=0.0f; wd[i]=6+(int)(10.0f*cl); total+=wd[i]+6; }
+    int x=(SCR_W-(total-6))/2;
+    for(int i=0;i<switcherN;i++){
+      float cl=1.0f-fabsf((float)i-swPos); if(cl<0.0f) cl=0.0f;
+      nyxAaRR(s, x, dy0, wd[i], 6, 3, lerpColor565(blend565(T().subtext,T().bg,110), T().accent, cl));
+      x+=wd[i]+6;
+    }
+  }
+  // petunjuk gestur (diskrit)
+  if(switcherN>0 && e>0.6f && SCR_H-14>ctop+swCardH()+22){
+    const char* hn=RPTR("Usap ke atas untuk menutup");
+    s.setTextColor(blend565(T().subtext,T().bg,90)); s.setCursor((SCR_W-(int)s.textWidth(hn))/2, SCR_H-14); s.print(hn);
   }
   // v133: chip "Tutup semua" di kanan atas judul (tap = buang semua kartu)
   if(switcherN>0 && e>0.35f){
     const char* lbl=RPTR("Tutup semua");
-    int cw=s.textWidth(lbl)+16, cx0=SCR_W-16-cw;
-    nyxAaRR(s, cx0,6,cw,18,9,T().surface2);
+    int cw2=s.textWidth(lbl)+16, cx0=SCR_W-16-cw2;
+    nyxAaRR(s, cx0,6,cw2,18,9,T().surface2);
     s.setTextColor(T().text); s.setCursor(cx0+8,11); s.print(lbl);
   }
 }
 
+// kartu di bawah jari (-1 = tidak ada)
+static int swHitCard(int tx,int ty){
+  const int by=swCardTop(), bh=swCardH(), bw=swCardW();
+  if(ty<by || ty>by+bh) return -1;
+  for(int i=0;i<switcherN;i++){ int bx=swCardX(i); if(tx>=bx && tx<=bx+bw) return i; }
+  return -1;
+}
+
 // Dipanggil dari loop() (blok early-return sendiri, mirip pola
 // controlCenterOpen/notifShadeOpen) -- selagi appSwitcherOpen==true.
+// SW_UX_V3: geser HORIZONTAL = pindah kartu (flick + snap), usap ke ATAS di kartu = tutup app,
+// ketuk kartu = buka app, ketuk area kosong / usap vertikal di area kosong = tutup switcher.
 void switcherTouch(bool touched, bool newT, int tx, int ty){
   static int stx=0, sty=0; static bool moved=false;
   static bool armedPrev=false; // v133: getar 1x saat drag kartu melewati ambang buang
-  static float vy=0.0f; static int lastTy=0; static unsigned long lastMs=0;   // SW_UX_V2: kecepatan jari (px/ms, negatif = ke atas)
+  static float vy=0.0f, vx=0.0f; static int lastTy=0, lastTx=0; static unsigned long lastMs=0;   // kecepatan jari (px/ms)
   // v103 FIX: lihat catatan lengkap di deklarasi switcherHasRealTouch --
   // tolak proses SAMPAI ada newT sungguhan, biar event "jari diangkat"
   // palsu (nyusul abis switcherSuppressUntilRelease kelar) gak disalah-
@@ -8091,58 +8158,79 @@ void switcherTouch(bool touched, bool newT, int tx, int ty){
   if(!newT && !switcherHasRealTouch) return;
   if(newT){
     switcherHasRealTouch=true;
-    stx=tx; sty=ty; moved=false; switcherDragIdx=-1; switcherDragDY=0; armedPrev=false;
-    vy=0.0f; lastTy=ty; lastMs=millis();
-    for(int i=0;i<switcherN;i++){
-      int by=SWITCHER_ROW_TOP+i*(SWITCHER_ROW_H+SWITCHER_ROW_GAP);
-      if(ty>=by && ty<=by+SWITCHER_ROW_H){ switcherDragIdx=i; needRedraw=true; break; }   // SW_UX_V2: needRedraw -> kartu langsung tampil "tertekan"
-    }
+    stx=tx; sty=ty; moved=false; switcherDragDY=0; armedPrev=false;
+    vy=0.0f; vx=0.0f; lastTy=ty; lastTx=tx; lastMs=millis();
+    swMode=0; swHDrag=false; swDragPos0=swPos;
+    switcherDragIdx=swHitCard(tx,ty);
+    if(switcherDragIdx>=0) needRedraw=true;   // kartu langsung tampil "tertekan"
     return;
   }
   if(touched){
     int dx=tx-stx, dy=ty-sty;
-    { unsigned long nowMs=millis(); unsigned long dt=nowMs-lastMs;   // SW_UX_V2: low-pass kecepatan jari
-      if(dt>=6){ float inst=(float)(ty-lastTy)/(float)dt; vy=vy*0.55f+inst*0.45f; lastTy=ty; lastMs=nowMs; } }
-    if(abs(dx)>10 || abs(dy)>10) moved=true;
-    // v104: cuma gerak ke ATAS (dy negatif) yg dianggap drag kartu -- geser
-    // ke bawah/samping diabaikan (switcherDragDY tetap 0), persis kelakuan
-    // App Switcher iOS asli (kartu cuma bisa "dilempar" ke atas, gak ke arah lain).
-    if(switcherDragIdx>=0 && dy<0 && abs(dy)>abs(dx)){ switcherDragDY=dy; needRedraw=true; }
-    bool armedNow = (switcherDragIdx>=0 && dy<0 && abs(dy)>abs(dx) && -dy>SWITCHER_DISMISS_PX);
-    if(armedNow && !armedPrev) vibExit(); // v133: 1 denyut halus = "lepas sekarang, kartu ditutup"
-    armedPrev=armedNow;
+    { unsigned long nowMs=millis(); unsigned long dt=nowMs-lastMs;   // low-pass kecepatan jari
+      if(dt>=6){
+        float ix=(float)(tx-lastTx)/(float)dt, iy=(float)(ty-lastTy)/(float)dt;
+        vx=vx*0.55f+ix*0.45f; vy=vy*0.55f+iy*0.45f; lastTx=tx; lastTy=ty; lastMs=nowMs;
+      } }
+    if(!moved && (abs(dx)>10 || abs(dy)>10)){
+      moved=true;   // tentukan jenis gestur SEKALI, saat jari mulai bergerak
+      if(switcherN>0 && abs(dx)>=abs(dy)){ swMode=1; swHDrag=true; }          // geser kartu
+      else if(switcherDragIdx>=0)         swMode=(dy<0)?2:0;                  // tarik kartu ke atas (ke bawah = diabaikan)
+      else                                swMode=3;                           // usap di area kosong
+    }
+    if(swMode==1){
+      float hi=(float)(switcherN>0?switcherN-1:0);
+      float raw=swDragPos0-(float)dx/(float)swPitch();
+      if(raw<0.0f) raw*=0.35f; else if(raw>hi) raw=hi+(raw-hi)*0.35f;       // karet di ujung daftar
+      if(raw!=swPos){ swPos=raw; uiBoostKick(); needRedraw=true; }
+    } else if(swMode==2){
+      float ndy = dy<0 ? (float)dy : 0.0f;
+      if(ndy!=switcherDragDY){ switcherDragDY=ndy; needRedraw=true; }
+      bool armedNow = (-dy>SWITCHER_DISMISS_PX);
+      if(armedNow && !armedPrev) vibExit(); // v133: 1 denyut halus = "lepas sekarang, kartu ditutup"
+      armedPrev=armedNow;
+    }
     return;
   }
   // jari diangkat -- putuskan aksinya
   if(!moved){
     if(switcherDragIdx>=0){
-      int ai=switcherIdx[switcherDragIdx];
+      int idx=switcherDragIdx, ai=switcherIdx[idx];
+      int cbx=swCardX(idx), cby=swCardTop();
       closeAppSwitcherNow(); // v107: HARUS instan -- navPush() langsung render layar app & transisinya sendiri
-      { int cby=SWITCHER_ROW_TOP+switcherDragIdx*(SWITCHER_ROW_H+SWITCHER_ROW_GAP);   // v118: kartu yg diketuk membesar jadi layar app
-        navZoomArm(16,cby,SCR_W-32,SWITCHER_ROW_H,12,apps[ai].color);
-        navZoomCloseApp=ai; }
+      navZoomArm(cbx,cby,swCardW(),swCardH(),14,apps[ai].color);   // v118: kartu yg diketuk membesar jadi layar app
+      navZoomCloseApp=ai;
       navPush(apps[ai].screen);
-    } else if(switcherN>0 && sty<SWITCHER_ROW_TOP-6 && stx>SCR_W-104){
+    } else if(switcherN>0 && sty<SWITCHER_TITLE_H-2 && stx>SCR_W-104){
       switcherCloseAll(); // v133: chip "Tutup semua"
       vibTap();
       closeAppSwitcher();
     } else {
       closeAppSwitcher(); // tap area kosong = tutup switcher, gak jadi pindah app
     }
-    switcherDragIdx=-1; return;
+    switcherDragIdx=-1; swMode=0; return;
   }
-  if(switcherDragIdx>=0){
-    // SW_UX_V2: buang kartu bila ditarik cukup jauh ATAU di-flick cepat ke atas
+  if(swMode==1){
+    // lepas: lempar sesuai kecepatan, lalu snap ke kartu terdekat (maks 2 kartu dari titik awal)
+    swHDrag=false;
+    float proj=swPos-vx*220.0f/(float)swPitch();
+    int base=(int)lroundf(swDragPos0);
+    int t=(int)lroundf(proj);
+    if(t>base+2) t=base+2; if(t<base-2) t=base-2;
+    if(t>switcherN-1) t=switcherN-1; if(t<0) t=0;
+    swTarget=t;
+  } else if(swMode==2 && switcherDragIdx>=0){
+    // buang kartu bila ditarik cukup jauh ATAU di-flick cepat ke atas
     bool flick = (vy<-SW_FLICK_VEL && switcherDragDY<-18.0f);
     if(abs(switcherDragDY)>SWITCHER_DISMISS_PX || flick){
       switcherDismissCard(switcherDragIdx, switcherDragDY);
-    } else if(switcherDragDY<0.0f){   // SW_UX_V2: belum cukup jauh -> kartu meluncur balik ke slotnya (bukan loncat)
-      swCardOff[switcherDragIdx]=switcherDragDY; swCardLastMs=millis();
+    } else if(switcherDragDY<0.0f){   // belum cukup jauh -> kartu meluncur balik ke slotnya (bukan loncat)
+      swCardOffY[switcherDragIdx]=switcherDragDY; swCardLastMs=millis();
     }
-  } else {
-    closeAppSwitcher(); // drag mulai di area kosong -> anggap swipe-dismiss switcher
+  } else if(swMode==3){
+    closeAppSwitcher(); // usap vertikal di area kosong -> anggap swipe-dismiss switcher
   }
-  switcherDragIdx=-1; switcherDragDY=0; needRedraw=true;
+  switcherDragIdx=-1; switcherDragDY=0; swMode=0; needRedraw=true;
 }
 
 
