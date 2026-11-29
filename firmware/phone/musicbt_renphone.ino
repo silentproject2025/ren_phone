@@ -1885,7 +1885,7 @@ static void musCalcLayout() {   // MUS_FLAT_V1: cover lebih kecil + label status
   mPlayX = cx; mPrevX = cx - dPN; mNextX = cx + dPN; mShufX = cx - dSR; mRepX = cx + dSR;
   mBotH = 28; mBotY = H - BACK_H - 3 - 6 - mBotH;
   if (mLand) {
-    mCovX = 14; mCovY = 48; mCovS = 80;
+    mCovX = 14; mCovY = 48; mCovS = 88;   // COVER_CLEAR_V1: 80 -> 88
     int x0 = mCovX + mCovS + 16, rw = W - 12 - x0;
     mTitX = x0; mTitY = 61; mTitW = rw; mSubY = 83;
     mVibeY = 96;
@@ -2076,6 +2076,16 @@ static void musDrawCover(LGFX_Sprite& s, bool playing, const char* title) {   //
   uint32_t hsh = 5381;
   for (const char* q = title; *q; q++) hsh = hsh * 33 + (uint8_t)*q;
   int R = mCovS / 2;
+  if (musCoverReady) {   // COVER_CLEAR_V1: ada cover asli -> kotak album penuh (jelas), bukan label kecil di piringan
+    LGFX_Sprite* cv = musCvP[musCoverCur];
+    if (cv->width() == MUS_COVER_SZ) {
+      float z = (float)mCovS / MUS_COVER_SZ;
+      nyxAaRR(s, mCovX - 1, mCovY + 2, mCovS + 2, mCovS + 2, 4, blend565(T().bg, 0x0000, 40));   // bayangan tipis
+      cv->pushRotateZoom(&s, mCovX + mCovS / 2.0f, mCovY + mCovS / 2.0f, 0.0f, z, z);
+      nyxAaRRRing(s, mCovX - 1, mCovY - 1, mCovS + 2, mCovS + 2, 3, musLn());                    // bingkai tipis
+      return;
+    }
+  }
   musDrawDisc(s, mCovX + R, mCovY + R, R, playing, hsh);
 }
 
