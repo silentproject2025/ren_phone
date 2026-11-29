@@ -654,8 +654,6 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               SCR_CHESS,
               // Nyx Apps: app native (ELF) dari SD -- lihat nyxapp_renphone.ino  // NYXAPP_V1
               SCR_NYX,
-              // WiFi Sensing (CSI: gerak + napas) -- lihat wifisense_renphone.ino  // WSENSE_V1
-              SCR_WSENSE,
               // Opsi Developer: ubah pin, pantau ADC / INA219 -- lihat devopt_renphone.ino + devpins.h  // DEVPINS_V1
               SCR_DEVOPT,
               // Wallpaper acak dari picsum.photos (pengganti app ELF Theme) -- lihat theme_renphone.ino  // THEME_BUILTIN_V1
@@ -7415,12 +7413,6 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       nyxAaCircle(s, cx,cy,max(2,rr/5),ic);
       break;
     }
-    case 'x': { // WiFi Sensing: tiga busur + titik  // WSENSE_V1
-      int rr=max(8,r-6); int by=cy+rr/2;
-      for(int k=1;k<=3;k++){ int ro=rr*k/3+1, ri=ro-max(2,rr/8); s.fillArc(cx,by,ri,ro,225.0f,315.0f,ic); }
-      nyxAaCircle(s, cx,by,max(2,rr/8),ic);
-      break;
-    }
     case 'i': { // About Phone
       int rr=max(8,r-6);
       nyxAaCircleRing(s, cx,cy,rr,ic); nyxAaCircleRing(s, cx,cy,rr-1,ic);
@@ -7617,9 +7609,6 @@ bool rpHLBootOn(); bool rpHLWanted(); void rpHLToggle();   // HEAPLOG_TOGGLE_V1
 
 void aboutEnter(); void aboutExit(); void drawAbout(LGFX_Sprite&); void aboutTouch(int,int,bool,bool);
 void aboutLoopPoll();
-// ---- wifisense_renphone.ino: WiFi Sensing (CSI) ----  // WSENSE_V1
-void wsenseEnter(); void wsenseExit(); void drawWsense(LGFX_Sprite&); void wsenseTouch(int,int,bool,bool);
-void wsenseLoopPoll();
 // ---- devopt_renphone.ino: Opsi Developer (pin runtime, ADC, INA219) ----  // DEVPINS_V1
 void devoptEnter(); void devoptExit(); void drawDevopt(LGFX_Sprite&); void devoptTouch(int,int,bool,bool);
 void devoptLoopPoll(); void devoptUnlock(); void pwrReleaseHold();
@@ -7708,14 +7697,12 @@ AppDef apps[] = {  // ukuran otomatis
   { "Catur",   'q', 0, chessEnter,  chessExit,  drawChess,  chessTouch,  SCR_CHESS  },
   // ---- Nyx Apps: jalankan app native (ELF) dari SD ----  // NYXAPP_V1
   { "Nyx Apps", 'n', 0, nyxAppEnter, nyxAppExit, drawNyxApp, nyxAppTouch, SCR_NYX },
-  // ---- WiFi Sensing: deteksi gerak / kehadiran + napas dari CSI WiFi ----  // WSENSE_V1
-  { "WiFi Sensing", 'x', 0, wsenseEnter, wsenseExit, drawWsense, wsenseTouch, SCR_WSENSE },
   // ---- Opsi Developer: pin yang bisa diubah + pantau ADC / INA219 (disembunyikan dari grid; buka dgn ketuk judul About Phone 7x) ----  // DEVPINS_V1
   { "Opsi Developer", 'd', 0, devoptEnter, devoptExit, drawDevopt, devoptTouch, SCR_DEVOPT },
   // ---- Wallpaper: ganti wallpaper Home dari Picsum (disembunyikan dari grid; ada di Setting > Tampilan) ----  // THEME_BUILTIN_V1
   { "Wallpaper", 'W', 0, thEnter, thExit, drawTheme, themeTouch, SCR_THEME },
 };
-#define APP_COUNT (48 - RP_NASA_N)   // NO_NASAAPPS_V1
+#define APP_COUNT (47 - RP_NASA_N)   // NO_NASAAPPS_V1
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
 // =============================================
@@ -7889,7 +7876,7 @@ void initAppColors(){
   apps[40 - RP_NASA_N].color=0xF9A0; // Kamera - oranye
   apps[41 - RP_NASA_N].color=0xE68A; // Buku - krem kecokelatan (kertas)
   apps[43 - RP_NASA_N].color=0xFE60; // Catur - emas
-  apps[46 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
+  apps[45 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
   for(int i=0;i<APP_COUNT;i++) apps[i].color=modernTone(apps[i].color); // UI-MODERN: lembutkan warna neon
 }
 
@@ -8591,7 +8578,7 @@ uint8_t homeCatOfScreen(Screen sc){
     case SCR_APOD: case SCR_NEOWS: case SCR_EPIC: case SCR_NASAIMG:
       return 4; // NASA
     case SCR_SETTINGS: case SCR_BATTERY: case SCR_UPDATE: case SCR_HWMON: case SCR_SENSOR:
-    case SCR_ABOUT: case SCR_OWNER: case SCR_HOMEEDIT: case SCR_REMOTE: case SCR_BACKUP: case SCR_WSENSE: case SCR_DEVOPT:
+    case SCR_ABOUT: case SCR_OWNER: case SCR_HOMEEDIT: case SCR_REMOTE: case SCR_BACKUP: case SCR_DEVOPT:
       return 5; // Sistem
     default:
       return 3; // Alat (Jam, Kalkulator, Notepad, Canvas, AI Chat, Files, Neopixel, Pomodoro, Wake Word, Stopwatch, Chat, Telepon)
@@ -24057,7 +24044,6 @@ void loop(){
     ownerLoopPoll(); // Profil: tutup Galeri setelah foto profil dipilih
     backupAutoPoll(); // simpan salinan otomatis seluruh NVS ke SD kalau ada yang berubah (tiap 10 mnt)
     if(curScreen()==SCR_ABOUT) aboutLoopPoll();
-    if(curScreen()==SCR_WSENSE) wsenseLoopPoll(); // WSENSE_V1: bin CSI 10 Hz + deteksi gerak/napas
     devoptLoopPoll();                             // DEVPINS_V1: pengingat konfirmasi pin baru + refresh live saat app terbuka
     if(curScreen()==SCR_NYX && nyxWantsRedraw() && millis()-lastSen>33){ needRedraw=true; lastSen=millis(); } // NYXAPP_V1: app native jalan ~30 fps
     // v58 FIX bug "Labirin gak bisa digerakin sama sekali": SCR_MAZE lupa
