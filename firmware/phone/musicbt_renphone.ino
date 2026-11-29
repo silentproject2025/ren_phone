@@ -181,8 +181,7 @@ static int musPage = 0;       // 0 pemutar, 1 daftar, 2 cari TWS
 static int musListTop = 0;
 
 // ---- WINAMP_SKIN_V1: keadaan skin "Amp" (gaya Winamp klasik). musSkin: 1 = Amp (bawaan), 0 = pemutar lama ----
-static int      musSkin = 2;                // WINAMP_MODERN_V1: 1 Amp Klasik, 2 Amp Modern (bawaan), 0 pemutar lama
-static int      musSkinLast = 2;            // WINAMP_MODERN_V1: skin Amp terakhir (untuk chip "Amp")
+static int      musSkin = 1;
 static int      musWaPress = 0;             // tombol Amp yang sedang ditekan: 1 prev, 2 play, 3 pause, 4 stop, 5 next, 6 eject, 7 SHUF, 8 REP, 9 BT, 10 RY, 11 SK
 static float    musWaPx = 0.f;              // posisi gulir playlist (piksel dari atas)
 static float    musWaVel = 0.f;             // px/ms
@@ -1474,9 +1473,7 @@ static void musBegin() {
     musShufMode = p.getInt("smode", p.getBool("shuf", false) ? 1 : 0);
     musCur = p.getInt("cur", 0);
     musOutSpk = p.getBool("spk", false);
-    musSkin = p.getInt("skin", 2);   // WINAMP_SKIN_V1
-    if (musSkin < 0 || musSkin > 2) musSkin = 2;   // WINAMP_MODERN_V1
-    if (musSkin) musSkinLast = musSkin;
+    musSkin = p.getInt("skin", 1);   // WINAMP_SKIN_V1
     jamSetSource((uint8_t)p.getInt("jsrc", jamSrcDefault()));   // AUDIUS_V1
     p.end();
   }
@@ -3410,7 +3407,7 @@ static void musWaUp(int mode, int pr, uint32_t now) {
 }
 static void musWaGlideTick(uint32_t now) {
   if (!musWaGlide) return;
-  if (musPage != 0 || (musSkin != 1 && musSkin != 2) || musPtrMode == 8) { musWaGlide = false; musWaVel = 0.f; return; }
+  if (musPage != 0 || musSkin != 1 || musPtrMode == 8) { musWaGlide = false; musWaVel = 0.f; return; }
   musWaLayout();
   uint32_t dt = now - musWaGlideT;
   if (dt == 0) return;
@@ -3436,7 +3433,7 @@ static void musWaTouch(int x, int y, bool held, bool isNew) {
       vibTap(); needRedraw = true; musWaPress = 9 + i;
       if (i == 0)      { musPage = 2; musPost('a', 0, nullptr); musWaPress = 0; }
       else if (i == 1) { musPage = 3; ryvTab = 0; ryvCell = -1; ryvInfo[0] = 0; musWaPress = 0; }
-      else             { musSkin = (musSkin == 1) ? 2 : (musSkin == 2 ? 0 : 1); if (musSkin) musSkinLast = musSkin; musPrefsDirty = true; musPrefsMs = millis(); musWaPress = 0; showToast(musSkin == 1 ? RPTR("Skin: Amp Klasik") : (musSkin == 2 ? RPTR("Skin: Amp Modern") : RPTR("Skin: Pemutar"))); }   // WINAMP_MODERN_V1
+      else             { musSkin = 0; musPrefsDirty = true; musPrefsMs = millis(); musWaPress = 0; showToast(RPTR("Skin: Klasik")); }
       return;
     }
     return;
@@ -3495,236 +3492,6 @@ static void musWaTouch(int x, int y, bool held, bool isNew) {
   }
 }
 
-// =====================================================================
-//  WINAMP_MODERN_V1 -- skin "Amp Modern" (musSkin == 2): tata letak sama dengan skin Amp klasik (semua koordinat dari
-//  musWaLayout, jadi hit-test sentuh TIDAK berubah), tapi digambar mulus ala Nyx OS: panel membulat, tombol pil,
-//  segmen waktu membulat, spektrum & volume & seek berupa bar halus (bukan LED kotak). Warna = tema aktif (T()):
-//  accent2 (teal pada tema Nyx) untuk data, accent (violet) hanya untuk tombol play & baris terpilih.
-// =====================================================================
-static void waPanelM(LGFX_Sprite& s, int x, int y, int w, int h, int r, uint16_t fill) {
-  nyxAaRR(s, x, y, w, h, r, T().divider);
-  nyxAaRR(s, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : r, fill);
-}
-static void waDigitM(LGFX_Sprite& s, int x, int y, int w, int h, int t, int d, uint16_t on, uint16_t off) {
-  static const uint8_t M[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
-  uint8_t m = (d >= 0 && d <= 9) ? M[d] : 0;
-  int hh = h / 2;
-  int sx[7] = {x + t, x + w - t, x + w - t, x + t, x, x, x + t};                       // a b c d e f g
-  int sy[7] = {y, y + 1, y + hh + 1, y + h - t, y + hh + 1, y + 1, y + hh - t / 2};
-  int sw[7] = {w - 2 * t, t, t, w - 2 * t, t, t, w - 2 * t};
-  int sh[7] = {t, hh - 2, hh - 2, t, hh - 2, hh - 2, t};
-  for (int i = 0; i < 7; i++) {
-    int r = (sw[i] < sh[i] ? sw[i] : sh[i]) / 2; if (r < 1) r = 1;
-    nyxAaRR(s, sx[i], sy[i], sw[i], sh[i], r, ((m >> i) & 1) ? on : off);
-  }
-}
-static void waDrawTimeM(LGFX_Sprite& s, uint32_t ms, bool neg) {
-  uint32_t sec = ms / 1000;
-  int mm = (int)((sec / 60) % 100), ss = (int)(sec % 60);
-  int x = waDigX, y = waL1Y + waP, colW = waDigT * 2;
-  uint16_t on = T().accent2, off = blend565(T().surface, T().accent2, 30);
-  if (neg) nyxAaRR(s, x - 8, y + waDigH / 2 - waDigT / 2, 6, waDigT, 1, on);
-  waDigitM(s, x, y, waDigW, waDigH, waDigT, mm / 10, on, off); x += waDigW + waDigG;
-  waDigitM(s, x, y, waDigW, waDigH, waDigT, mm % 10, on, off); x += waDigW + waDigG;
-  nyxAaRR(s, x + (colW - waDigT) / 2, y + waDigH / 3 - waDigT / 2, waDigT, waDigT, waDigT / 2, on);
-  nyxAaRR(s, x + (colW - waDigT) / 2, y + (2 * waDigH) / 3 - waDigT / 2, waDigT, waDigT, waDigT / 2, on);
-  x += colW + waDigG;
-  waDigitM(s, x, y, waDigW, waDigH, waDigT, ss / 10, on, off); x += waDigW + waDigG;
-  waDigitM(s, x, y, waDigW, waDigH, waDigT, ss % 10, on, off);
-}
-static void waDrawStateM(LGFX_Sprite& s, bool playing, bool paused) {
-  int cx = waL1X + 9, cy = waL1Y + waP + waDigH / 2;
-  if (playing)     s.fillTriangle(cx - 3, cy - 5, cx - 3, cy + 5, cx + 4, cy, T().accent2);
-  else if (paused) { nyxAaRR(s, cx - 4, cy - 5, 3, 10, 1, T().subtext); nyxAaRR(s, cx + 1, cy - 5, 3, 10, 1, T().subtext); }
-  else             nyxAaCircle(s, cx, cy, 3, T().subtext);
-}
-static void waSpecM(LGFX_Sprite& s, int x, int y, int w, int h, bool playing) {
-  uint32_t now = millis();
-  float dt = musWaAnimT ? (float)(now - musWaAnimT) * 0.001f : 0.f;
-  musWaAnimT = now;
-  if (dt > 0.25f) dt = 0.25f;
-  const int step = waBig ? 7 : 4, bw = step - 2;
-  int nb = w / step; if (nb > 24) nb = 24; if (nb < 4) nb = 4;
-  int x0 = x + (w - (nb * step - (step - bw))) / 2;
-  for (int i = 0; i < nb; i++) {
-    float tgt = 0.f;
-    if (playing) {
-      float f = 1.f - 0.5f * (float)i / (float)nb;
-      tgt = f * (0.2f + 0.8f * fabsf(sinf(now * 0.0021f * (1.f + 0.23f * i) + i * 1.7f) * cosf(now * 0.0013f + i * 0.9f)));
-    }
-    float& e = musWaEq[i];
-    float k = dt * 16.f; if (k > 1.f) k = 1.f;
-    if (tgt > e) e += (tgt - e) * k; else { e -= dt * 1.4f; if (e < tgt) e = tgt; }
-    float& pk = musWaPk[i];
-    if (e >= pk) pk = e; else { pk -= dt * 0.45f; if (pk < e) pk = e; }
-    int bx = x0 + i * step;
-    int bh = (int)(e * (float)h + 0.5f); if (bh < bw) bh = bw;                       // diam: titik bulat kecil
-    uint16_t col = (e < 0.03f) ? blend565(T().surface, T().accent2, 70) : blend565(T().accent2, 0xFFFF, (uint8_t)(e * 110.f));
-    nyxAaRR(s, bx, y + h - bh, bw, bh, bw / 2, col);
-    int py = y + h - (int)(pk * (float)h + 0.5f) - 3;
-    if (pk > e + 0.06f && py >= y) nyxAaRR(s, bx, py, bw, 2, 1, blend565(T().surface, T().text, 150));
-  }
-}
-static void waTbBtnM(LGFX_Sprite& s, int i, const char* lbl, bool down) {
-  int x = waTbBX[i], y = waTbBY, o = down ? 1 : 0;
-  nyxAaRR(s, x, y, waTbBW, waTbBH, waTbBH / 2, down ? T().divider : blend565(T().surface, T().text, 22));
-  s.setTextSize(1); s.setTextColor(T().text);
-  int tw = s.textWidth(lbl);
-  if (i == 0) {                                      // BT: titik status TWS
-    uint16_t dc;
-    if (musOutSpk)                      dc = T().accent2;
-    else if (!musCamAlive)              dc = T().danger;
-    else if (musBtConn)                 dc = T().good;
-    else if (musConnecting)             dc = ((millis() / 300) & 1) ? T().accent2 : T().subtext;
-    else                                dc = T().subtext;
-    nyxAaCircle(s, x + 7 + o, y + waTbBH / 2 + o, 2, dc);
-    s.setCursor(x + 12 + o, y + (waTbBH - 8) / 2 + o);
-  } else {
-    s.setCursor(x + (waTbBW - tw) / 2 + o, y + (waTbBH - 8) / 2 + o);
-  }
-  s.print(lbl);
-}
-static void waToggleM(LGFX_Sprite& s, int x, const char* lbl, bool on, bool down) {
-  nyxAaRR(s, x, waTgY, waTgW, waBH, waBH / 2, down ? T().divider : T().surface2);
-  if (on) nyxAaRRRing(s, x, waTgY, waTgW, waBH, waBH / 2, T().accent2);
-  s.setTextSize(1); s.setTextColor(on ? T().accent2 : T().text);
-  int tw = s.textWidth(lbl);
-  s.setCursor(x + (waTgW - tw) / 2, waTgY + (waBH - 8) / 2);
-  s.print(lbl);
-}
-static void waDrawListM(LGFX_Sprite& s) {
-  int n = waListN(), cur = waListCur();
-  waPanelM(s, waX, waPlY, waW, waPlB - waPlY, 10, T().surface);
-  s.setTextSize(1); s.setTextColor(T().subtext);
-  s.setCursor(waX + 10, waPlY + 2 + (waStrH - 8) / 2); s.print("PLAYLIST");
-  { char cb[24]; snprintf(cb, sizeof(cb), "%d/%d", (cur >= 0 && cur < n) ? cur + 1 : 0, n);
-    s.setCursor(waX + waW - 10 - s.textWidth(cb), waPlY + 2 + (waStrH - 8) / 2); s.print(cb); }
-
-  float mx = (float)waMax(n);
-  if (cur != musWaLastCur && musPtrMode != 8 && !musWaGlide) {
-    musWaLastCur = cur;
-    if (cur >= 0 && cur < n) musWaPx = (float)(cur * waRowH - (waListH - waRowH) / 2);
-  }
-  if (musWaPx > mx) musWaPx = mx;
-  if (musWaPx < 0.f) musWaPx = 0.f;
-
-  s.setClipRect(waListX + 1, waListY + 1, waListW - 2, waListH - 2);
-  s.setTextSize(1); s.setTextWrap(false, false);
-  if (n <= 0) {
-    s.setTextColor(T().subtext);
-    const char* em = RPTR("Daftar kosong");
-    s.setCursor(waListX + (waListW - s.textWidth(em)) / 2, waListY + waListH / 2 - 4); s.print(em);
-  } else {
-    int first = (int)(musWaPx / (float)waRowH), frac = (int)musWaPx - first * waRowH;
-    int maxc = (waListW - 20) / 6;
-    char row[96];
-    for (int r = 0; ; r++) {
-      int idx = first + r, yy = waListY + 1 - frac + r * waRowH;
-      if (idx >= n || yy >= waListY + waListH) break;
-      bool isCur = (idx == cur), isPrs = (idx == musPressRow && musPtrMode == 7);
-      if (isCur)      nyxAaRR(s, waListX + 2, yy + 1, waListW - 10, waRowH - 2, (waRowH - 2) / 2, T().accent);
-      else if (isPrs) nyxAaRR(s, waListX + 2, yy + 1, waListW - 10, waRowH - 2, (waRowH - 2) / 2, T().surface2);
-      waRowText(row, sizeof(row), idx);
-      musTrunc(row, maxc);
-      s.setTextColor(isCur ? T().bg : T().text);
-      s.setCursor(waListX + 9, yy + (waRowH - 8) / 2); s.print(row);
-    }
-  }
-  s.clearClipRect();
-  if (mx > 0.f) {
-    int th = waListH - 6, bh = (th * (waListH - 2)) / (n * waRowH);
-    if (bh < 10) bh = 10; if (bh > th) bh = th;
-    int by = waListY + 3 + (int)((float)(th - bh) * musWaPx / mx);
-    nyxAaRR(s, waListX + waListW - 6, by, 3, bh, 1, blend565(T().surface, T().text, 70));
-  }
-}
-static void musWaDrawM(LGFX_Sprite& s) {
-  musWaLayout();
-  const uint16_t cBg = T().bg, cPan = T().surface, cPan2 = T().surface2, cAc = T().accent, cTl = T().accent2, cTx = T().text, cSb = T().subtext, cDv = T().divider;
-  bool loaded = musLoaded, playing = musLoaded && !musPaused;
-  s.setTextWrap(false, false);
-  s.fillRect(waX, waY, waW, waPlB - waY, cBg);
-
-  // bilah judul
-  s.setTextSize(1); s.setTextColor(cTx);
-  { const char* lb = "NYX AMP"; int tw = s.textWidth(lb);
-    s.setCursor(waX + 6, waY + (waTbH - 8) / 2); s.print(lb);
-    int lx = waX + 6 + tw + 8, lw = waTbBX[0] - 6 - lx;
-    if (lw > 4) nyxAaRR(s, lx, waY + waTbH / 2 - 1, lw, 2, 1, cDv); }
-  waTbBtnM(s, 0, "BT", musWaPress == 9);
-  waTbBtnM(s, 1, "RY", musWaPress == 10);
-  waTbBtnM(s, 2, "SK", musWaPress == 11);
-
-  // panel 1: waktu + spektrum
-  waPanelM(s, waL1X, waL1Y, waL1W, waL1H, 8, cPan);
-  uint32_t shown = loaded ? musPlayedMs : 0; bool neg = false;
-  if (musWaRemain && loaded && musDurMs > 0) { shown = (musDurMs > musPlayedMs) ? (musDurMs - musPlayedMs) : 0; neg = true; }
-  waDrawTimeM(s, shown, neg);
-  waDrawStateM(s, playing, loaded && musPaused);
-  waSpecM(s, waL1X + 6, waL1Y + waP + waDigH + waP, waL1W - 12, waSpecH, playing);
-
-  // panel 2: judul berjalan, info, volume
-  waPanelM(s, waL2X, waL2Y, waL2W, waL2H, 8, cPan);
-  char title[72], mq[112];
-  if (musNetMode) { snprintf(title, sizeof(title), "%s - %s", musNetArtist, musNetTitle); snprintf(mq, sizeof(mq), "%d. %s", (int)musNetCur + 1, title); }
-  else { char t0[64]; musGetTitle(t0, sizeof(t0), musCur); snprintf(mq, sizeof(mq), "%d. %s", musCur + 1, t0); }
-  waMarquee(s, mq, waL2X + 8, waL2Y + (waBig ? 5 : 3), waL2W - 16, waTitSz, cTl);
-  {
-    char inf[40];
-    if (loaded && musKbps) snprintf(inf, sizeof(inf), "%ukbps %u.%ukHz", (unsigned)musKbps, (unsigned)(musSr / 1000), (unsigned)((musSr % 1000) / 100));
-    else                   snprintf(inf, sizeof(inf), "--kbps --kHz");
-    s.setTextSize(1); s.setTextColor(cSb);
-    int iy = waL2Y + (waBig ? 26 : 14);
-    s.setCursor(waL2X + 8, iy); s.print(inf);
-    const char* tag = musNetMode ? "NET" : (musOutSpk ? "SPK" : (musBtConn ? "TWS" : "---"));
-    s.setTextColor(cTl);
-    s.setCursor(waL2X + waL2W - 8 - s.textWidth(tag), iy); s.print(tag);
-    s.setTextColor(musVol == 0 ? T().danger : cSb);
-    s.setCursor(waL2X + 8, waVolY + (waVolH - 8) / 2); s.print("VOL");
-    int vh = waVolH > 8 ? 8 : waVolH, vy = waVolY + (waVolH - vh) / 2;
-    nyxAaRR(s, waVolX, vy, waVolW, vh, vh / 2, cDv);
-    int kx = waVolX + (waVolW * musVol) / 127;
-    if (kx < waVolX + vh / 2) kx = waVolX + vh / 2;
-    if (kx > waVolX + waVolW - vh / 2) kx = waVolX + waVolW - vh / 2;
-    if (musVol > 0) nyxAaRR(s, waVolX, vy, kx - waVolX + vh / 2, vh, vh / 2, cTl);
-    nyxAaCircle(s, kx, vy + vh / 2, vh / 2 + 1, cTx);
-  }
-
-  // seek (tampilan saja)
-  {
-    int th = 4, ty = waSkY + (waSkH - th) / 2;
-    nyxAaRR(s, waSkX, ty, waSkW, th, 2, cDv);
-    if (loaded) {
-      float pr = (musDurMs > 0) ? (float)musPlayedMs / (float)musDurMs : 0.f;
-      if (pr > 1.f) pr = 1.f; if (pr < 0.f) pr = 0.f;
-      int kr = waSkH / 2 - 1; if (kr < 3) kr = 3;
-      int kx = waSkX + kr + (int)((float)(waSkW - 2 * kr) * pr);
-      nyxAaRR(s, waSkX, ty, kx - waSkX + 1, th, 2, cTl);
-      nyxAaCircle(s, kx, waSkY + waSkH / 2, kr, cTx);
-    }
-  }
-
-  // tombol transport (pil)
-  for (int i = 0; i < 6; i++) {
-    bool dn = (musWaPress == i + 1), isPlay = (i == 1);
-    uint16_t bg = isPlay ? (dn ? blend565(cAc, cBg, 70) : cAc) : (dn ? cDv : cPan2);
-    nyxAaRR(s, waBX[i], waBY, waBW, waBH, waBH / 2, bg);
-    uint16_t ic = isPlay ? cBg : cTx;
-    if (i == 2 && loaded && musPaused) ic = cTl;
-    waIcon(s, i, waBX[i] + waBW / 2 + (dn ? 1 : 0), waBY + waBH / 2 + (dn ? 1 : 0), ic);
-  }
-  {
-    bool narrow = waTgW < 30;
-    const char* sl = musShufMode == 2 ? "AI" : (narrow ? "SH" : "SHUF");
-    const char* rl = musRepeat == 2 ? (narrow ? "R1" : "REP1") : (narrow ? "RP" : "REP");
-    waToggleM(s, waTgX[0], sl, musShufMode != 0, musWaPress == 7);
-    waToggleM(s, waTgX[1], rl, musRepeat != 0, musWaPress == 8);
-  }
-
-  waDrawListM(s);
-}
-
-
 void drawMusic(LGFX_Sprite& s) {
   musCalcLayout();
   s.fillSprite(T().bg); drawStatusBar(s);
@@ -3734,7 +3501,6 @@ void drawMusic(LGFX_Sprite& s) {
   else if (musPage == 4) musDrawJam(s);          // JAM_UI_V1
   else if (musPage == 5) musDrawBig(s);          // MUS_COVER_V2
   else if (musSkin == 1) musWaDraw(s);           // WINAMP_SKIN_V1
-  else if (musSkin == 2) musWaDrawM(s);          // WINAMP_MODERN_V1
   else                   musDrawPlayer(s);
   if (musPage == 4 && musJamKbOn()) drawKb(s); else drawBack(s);
   drawToast(s);
@@ -3745,7 +3511,7 @@ void musicTouch(int x, int y, bool held, bool isNew) {
   if (isNew) musUiTouch++;                          // sinyal 'interaksi' utk RYNE
   if (!isNew && !held) { musPtrUp(); return; }      // MUS_UX_V1: jari diangkat
 
-  if (musPage == 0 && (musSkin == 1 || musSkin == 2)) { musWaTouch(x, y, held, isNew); return; }   // WINAMP_MODERN_V1   // WINAMP_SKIN_V1: skin Amp menangani semua sentuhan halaman pemutar
+  if (musPage == 0 && musSkin == 1) { musWaTouch(x, y, held, isNew); return; }   // WINAMP_SKIN_V1: skin Amp menangani semua sentuhan halaman pemutar
 
   // slider volume: boleh di-drag (event held)
   if (musPage == 0 && (isNew || held) && musHit(x, y, mVolSX - 6, mVolY - 4, mVolSW + 12, 20)) {
@@ -3810,7 +3576,7 @@ void musicTouch(int x, int y, bool held, bool isNew) {
   { int cx, cw; bool vr = mVibeY >= 0 && musHit(x, y, mTitX, mVibeY - 3, mTitW, 14);          // chip RYNE / ketuk baris vibe
     if (vr || (ryvChipRect(&cx, &cw) && musHit(x, y, cx, mHdrY - 3, cw, mChipH + 6))) { musPage = 3; ryvTab = 0; ryvCell = -1; ryvInfo[0] = 0; vibTap(); needRedraw = true; return; } }
   { int jx, jw; if (musJamChipRect(&jx, &jw) && musHit(x, y, jx, mHdrY - 3, jw, mChipH + 6)) { musOpenJam(); vibTap(); needRedraw = true; return; } }   // JAM_UI_V1
-  { int ax, aw; if (musAmpChipRect(&ax, &aw) && musHit(x, y, ax, mHdrY - 3, aw, mChipH + 6)) { musSkin = musSkinLast; musPrefsDirty = true; musPrefsMs = millis(); showToast(musSkin == 2 ? RPTR("Skin: Amp Modern") : RPTR("Skin: Amp Klasik")); vibTap(); needRedraw = true; return; } }   // WINAMP_SKIN_V1
+  { int ax, aw; if (musAmpChipRect(&ax, &aw) && musHit(x, y, ax, mHdrY - 3, aw, mChipH + 6)) { musSkin = 1; musPrefsDirty = true; musPrefsMs = millis(); showToast(RPTR("Skin: Amp")); vibTap(); needRedraw = true; return; } }   // WINAMP_SKIN_V1
   if (musHit(x, y, mTwsX, mHdrY - 3, mTwsW, mChipH + 6)) { musPage = 2; musPost('a', 0, nullptr); vibTap(); needRedraw = true; return; }
 
   if (musHitC(x, y, mPlayX, mCtlCY, mPlayR + 6)) { musPost('u', 0, nullptr); musPressCtl = 1; vibTap(); needRedraw = true; return; }
