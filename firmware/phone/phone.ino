@@ -8195,7 +8195,8 @@ unsigned long swCardLastMs=0;
 float swProg=1.0f, swFrom=0.0f;
 unsigned long swAnimStartMs=0;
 const float SW_ANIM_MS = 260.0f;   // SW_UX_V2: 220 -> 260 (pegas iOS, melandai di akhir)
-const float SW_CLOSE_MS = 200.0f;  // SW_XFADE_V1: 150 -> 200 (crossfade menghapus loncat di akhir, jadi frame ekstra terasa halus, bukan patah)
+const float SW_CLOSE_MS = 170.0f;  // SW_CLOSE_FAST_V1: 200 -> 170
+#define SW_CLOSE_END 0.06f   // SW_CLOSE_FAST_V1: tutup dianggap selesai saat progres < ini (buntut pegas yg lambat dibuang)
 #define SW_STAGGER 0.07f // jeda antar kartu (fraksi progres)
 // SW_UX_V2: kartu yg dibuang tidak lagi hilang seketika -- "kartu hantu" terbang ke atas sambil memudar
 // (kartu di bawahnya sudah naik mengisi slot lewat swCardOff, jadi daftar tetap konsisten).
@@ -8313,6 +8314,7 @@ void switcherAnimTick(){
   float e=navSpringEase(t, swClosing ? NAV_SPRING_W+2.0f : NAV_SPRING_W); // SW_UX_V2: pegas critically-damped, konsisten dgn zoom buka/tutup app (dulu ease-out cubic)
   float target = swClosing ? 0.0f : 1.0f;
   swProg = swFrom + (target-swFrom)*e;
+  if(swClosing && swProg<SW_CLOSE_END) t=1.0f;   // SW_CLOSE_FAST_V1: potong buntut pegas -> kartu tidak 'melayang turun' lama di akhir
   if(t>=1.0f){
     swAnimating=false;
     if(swClosing){ swClosing=false; appSwitcherOpen=false; swProg=1.0f; swBgDimFree(); swUnderFree(); rpPushForceFull(); }   // SW_BGCACHE_V1 + SW_XFADE_V1 + GHOST_FIX_V1
@@ -8407,6 +8409,7 @@ void drawAppSwitcher(LGFX_Sprite& s){
     int dyOff = (switcherDragIdx==i && swMode==2) ? (int)switcherDragDY : 0;
     float ci=(e-SW_STAGGER*(float)i)/swSpan; if(ci<0.0f) ci=0.0f; if(ci>1.0f) ci=1.0f;
     if(ci<=0.0f) continue;
+    if(swClosing && ci<0.25f) continue;   // SW_CLOSE_FAST_V1: saat menutup, panel polos yg sudah pudar tidak digambar lagi
     dyOff += (int)((1.0f-ci)*44.0f);                                        // naik dari bawah saat dibuka
     if(fabsf(swCardOffY[i])>0.5f) dyOff += (int)lroundf(swCardOffY[i]);   // meluncur balik ke slot setelah dilepas sebelum ambang
     bool pressed = (switcherDragIdx==i && swMode==0 && switcherDragDY==0.0f);
