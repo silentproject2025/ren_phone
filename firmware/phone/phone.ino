@@ -7929,13 +7929,19 @@ void swThumbCaptureCurrent(){
     swThumb[slot].px=buf; swThumb[slot].w=(uint16_t)tw; swThumb[slot].h=(uint16_t)th; swThumb[slot].app=ai;
   }
   uint16_t* out=swThumb[slot].px;
+  // SW_PERF_V1: baca buffer canvas langsung (sprite 16-bit = big-endian/swap565) -- readPixel per titik ~puluhan ribu kali
+  // tiap buka Switcher / pindah app adalah sumber tersendat utama. Fallback ke readPixel kalau buffer tak cocok.
+  const uint16_t* rawB=(canvas.getBuffer() && canvas.getColorDepth()==16 && canvas.width()==SCR_W && canvas.height()==SCR_H)
+                        ? (const uint16_t*)canvas.getBuffer() : nullptr;
   for(int ty=0;ty<th;ty++){
     int sy0=(ty*SCR_H)/th, sy1=((ty+1)*SCR_H)/th; if(sy1<=sy0) sy1=sy0+1;
     for(int tx=0;tx<tw;tx++){
       int sx0=(tx*SCR_W)/tw, sx1=((tx+1)*SCR_W)/tw; if(sx1<=sx0) sx1=sx0+1;
       uint32_t r=0,g=0,b=0; int c=0;
       for(int y=sy0;y<sy1;y+=2) for(int x=sx0;x<sx1;x+=2){
-        uint16_t px=canvas.readPixel(x,y);
+        uint16_t px;
+        if(rawB){ uint16_t rw=rawB[(size_t)y*(size_t)SCR_W+(size_t)x]; px=(uint16_t)((rw>>8)|(rw<<8)); }
+        else px=canvas.readPixel(x,y);
         r+=(px>>11)&0x1F; g+=(px>>5)&0x3F; b+=px&0x1F; c++;
       }
       uint16_t v=(uint16_t)(((r/c)<<11)|((g/c)<<5)|(b/c));
@@ -8155,9 +8161,13 @@ static void swDrawCard(LGFX_Sprite& s,int ai,int bx,int by,int dyOff,float ci,bo
 
 void drawAppSwitcher(LGFX_Sprite& s){
   const float e = swProg; // v107: 0..1, lihat switcherAnimTick()
-  if(wallpaperReady) wallpaperImg.pushSprite(&s,0,0); else s.fillSprite(T().bg);
   uint8_t dimA=(uint8_t)(120.0f*e);
-  if(dimA>0) s.fillRectAlpha(0,0,SCR_W,SCR_H,dimA,TFT_BLACK); // dim overlay -- kartu kaca di atasnya tetap kebaca jelas
+  if(wallpaperReady){
+    wallpaperImg.pushSprite(&s,0,0);
+    if(dimA>0) s.fillRectAlpha(0,0,SCR_W,SCR_H,dimA,TFT_BLACK); // dim overlay -- kartu kaca di atasnya tetap kebaca jelas
+  } else {
+    s.fillSprite(dimA>0 ? blend565(T().bg,0x0000,dimA) : T().bg);   // SW_PERF_V1: hasil sama, tanpa alpha-blend satu layar tiap frame
+  }
   s.setTextSize(1);
   if(e>0.35f){ // teks judul baru muncul setelah dim cukup gelap (teks gak bisa di-fade)
     s.setTextColor(T().text);
