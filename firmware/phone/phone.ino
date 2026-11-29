@@ -2034,7 +2034,11 @@ String geminiApiKey = "";
 
 void initSD(){
   if(sdReady) return; // PREFS_SD_V1: bisa dipanggil lebih awal oleh SdPrefs; jangan mount dua kali
-#if RP_SD_SPI
+#if RP_SD_REMOTE
+  // ACCRETION V3: kartu SD ada di slot TF Luckfox. RPC file ke Luckfox belum ada -> jangan menyentuh pin S3 apa pun
+  // (38/39/40 dipakai link SPI). sdReady tetap false: semua fitur memakai fallback FFat / NVS seperti HP tanpa SD.
+  Serial.println("[sd] remote (Luckfox): RPC file belum tersedia -> tanpa SD, pakai FFat");
+#elif RP_SD_SPI
   // Pastikan CS layar & CS SD sama-sama HIGH sebelum bus dipakai (initSD bisa jalan sebelum display.init()).
   pinMode(rpPinV[DP_TFT_CS],OUTPUT); digitalWrite(rpPinV[DP_TFT_CS],HIGH);
   pinMode(rpPinV[DP_SD_CS],OUTPUT);  digitalWrite(rpPinV[DP_SD_CS],HIGH);

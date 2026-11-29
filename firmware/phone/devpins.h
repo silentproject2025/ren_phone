@@ -67,6 +67,9 @@
 #if RP_SD_SPI
   #define DPA_SD_SPI 1
   #define DPA_SD_MMC 0
+#elif RP_SD_REMOTE            // Accretion v3: SD ada di Luckfox, pin SD S3 tidak ada
+  #define DPA_SD_SPI 0
+  #define DPA_SD_MMC 0
 #else
   #define DPA_SD_SPI 0
   #define DPA_SD_MMC 1
@@ -117,7 +120,13 @@
   X(I2S_LRC,  "Speaker LRC",      "Speaker (I2S)",          AUDIO_I2S_LRC,  1,           0)       \
   X(I2S_DOUT, "Speaker DOUT",     "Speaker (I2S)",          AUDIO_I2S_DOUT, 1,           0)       \
   X(UART_RX,  "ESP32-CAM RX",     "ESP32-CAM (UART)",       42,             1,           0)       \
-  X(UART_TX,  "ESP32-CAM TX",     "ESP32-CAM (UART)",       41,             1,           0)
+  X(UART_TX,  "ESP32-CAM TX",     "ESP32-CAM (UART)",       41,             1,           0)       \
+  X(LFX_CLK,  "Luckfox CLK",      "Luckfox (SPI link)",     RP_LFX_PIN_CLK, RP_LFX_LINK, DPF_OPT | DPF_LOCK) \
+  X(LFX_MOSI, "Luckfox MOSI",     "Luckfox (SPI link)",     RP_LFX_PIN_MOSI,RP_LFX_LINK, DPF_OPT | DPF_LOCK) \
+  X(LFX_MISO, "Luckfox MISO",     "Luckfox (SPI link)",     RP_LFX_PIN_MISO,RP_LFX_LINK, DPF_OPT | DPF_LOCK) \
+  X(LFX_CS,   "Luckfox CS",       "Luckfox (SPI link)",     RP_LFX_PIN_CS,  RP_LFX_LINK, DPF_OPT | DPF_LOCK) \
+  X(LFX_HS,   "Luckfox HS",       "Luckfox (SPI link)",     RP_LFX_PIN_HS,  RP_LFX_LINK, DPF_OPT | DPF_LOCK) \
+  X(LFX_AUX,  "Luckfox AUX",      "Luckfox (SPI link)",     RP_LFX_PIN_AUX, RP_LFX_LINK, DPF_OPT | DPF_LOCK)
 
 #define DP_X_ENUM(id, nm, grp, def, av, fl) DP_##id,
 enum DpId { DP_LIST(DP_X_ENUM) DP_COUNT };

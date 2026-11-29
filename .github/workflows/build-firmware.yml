@@ -46,12 +46,13 @@ jobs:
     #   ili9341 = layar lama 320x240 + XPT2046 (perilaku/nama rilis TIDAK berubah)
     #   st7796  = layar 3,5" ST7796 480x320 + FT6236 (-DRP_DISPLAY_ST7796)
     #   aether  = Aether Board: ST7796 + FT6336U + SD lewat SPI berbagi bus (-DRP_BOARD_AETHER)
+    #   accretion3 = Accretion v3: turunan v2 + coprocessor Luckfox lewat SPI, SD di Luckfox (-DRP_BOARD_ACCRETION_V3)
     name: Build (${{ matrix.variant }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        variant: [ ili9341, st7796, aether ]
+        variant: [ ili9341, st7796, aether, accretion3 ]
     env:
       VARIANT: ${{ matrix.variant }}
 
@@ -223,6 +224,7 @@ jobs:
           # varian layar lain = channel OTA sendiri (HP ILI9341 tidak pernah menarik firmware ST7796)
           if [ "$VARIANT" = "st7796" ]; then RP_BRANCH="${RP_BRANCH}-st7796"; fi
           if [ "$VARIANT" = "aether" ]; then RP_BRANCH="${RP_BRANCH}-aether"; fi
+          if [ "$VARIANT" = "accretion3" ]; then RP_BRANCH="${RP_BRANCH}-accretion3"; fi
           echo "RP_BRANCH=$RP_BRANCH" >> "$GITHUB_ENV"
           echo "RP_BASE_REV=$MY_BASE" >> "$GITHUB_ENV"
 
@@ -423,6 +425,7 @@ jobs:
           DISP_FLAG=""
           [ "$VARIANT" = "st7796" ] && DISP_FLAG="-DRP_DISPLAY_ST7796"
           [ "$VARIANT" = "aether" ] && DISP_FLAG="-DRP_BOARD_AETHER"
+          [ "$VARIANT" = "accretion3" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3"
           PD_FLAG=""
           case "$PUSH_DIFF_IN" in
             0|1) if [ "$VARIANT" != "ili9341" ]; then PD_FLAG=" -DRP_PUSH_DIFF=$PUSH_DIFF_IN"; fi ;;
@@ -513,6 +516,7 @@ jobs:
           DISP_FLAG=""
           [ "$VARIANT" = "st7796" ] && DISP_FLAG="-DRP_DISPLAY_ST7796"
           [ "$VARIANT" = "aether" ] && DISP_FLAG="-DRP_BOARD_AETHER"
+          [ "$VARIANT" = "accretion3" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3"
           arduino-cli compile --fqbn esp32:esp32:esp32s3 \
             --board-options "FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB" \
             --build-property "compiler.cpp.extra_flags=-DWSENSE_FORCE=1 ${DISP_FLAG} -I${NOF_INCLUDE}" \
@@ -546,6 +550,7 @@ jobs:
           MERGED=ren_phone_s3_merged.bin
           [ "$VARIANT" = "st7796" ] && MERGED=ren_phone_s3_st7796_merged.bin
           [ "$VARIANT" = "aether" ] && MERGED=ren_phone_s3_aether_merged.bin
+          [ "$VARIANT" = "accretion3" ] && MERGED=ren_phone_s3_accretion3_merged.bin
           cp build/build_sketch.ino.merged.bin "$MERGED"
           echo "MERGED=$MERGED" >> "$GITHUB_ENV"
           VER=dev; [ -f VERSION ] && VER="$(tr -d ' \r\n' < VERSION)"; [ -n "$VER" ] || VER=dev
@@ -617,6 +622,13 @@ jobs:
             PRE="--prerelease"
             cp firmware.bin firmware-aether.bin
             FILES="firmware-aether.bin $MERGED"
+          fi
+          if [ "$VARIANT" = "accretion3" ]; then
+            TAG="accretion3-${{ github.run_number }}"
+            TITLE="Firmware v${VER} Accretion v3 (build ${{ github.run_number }})"
+            PRE="--prerelease"
+            cp firmware.bin firmware-accretion3.bin
+            FILES="firmware-accretion3.bin $MERGED"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber

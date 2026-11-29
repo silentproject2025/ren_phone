@@ -21,19 +21,20 @@ frame and the master never clocks into nothing.
 | `luckfox/spi_master_test.c` | Master test program. |
 | `tests/splink/test_splink.cpp` | PC test of the framing. |
 
-## Wiring (test defaults, override with `-DSL_PIN_*`)
+## Wiring (defaults = Accretion v3 link pins, override with `-DSL_PIN_*`)
 | Signal | ESP32-S3 | Luckfox |
 |---|---|---|
 | CLK | GPIO 39 | SPI0 CLK |
 | MOSI (master→slave) | GPIO 38 | SPI0 MOSI |
 | MISO (slave→master) | GPIO 40 | SPI0 MISO |
-| CS | GPIO 1 | SPI0 CS0 |
-| HS (S3 → Luckfox) | GPIO 9 | any free GPIO (input) |
+| CS | GPIO 9 | SPI0 CS0 |
+| HS (S3 → Luckfox) | GPIO 8 | any free GPIO (input) |
 | GND | GND | GND |
 
 All 3.3 V. Keep wires short and the same length; add GND wires between signal wires at higher clocks.
-GPIO 38/39/40 are the old SD pins; GPIO 1 is the battery ADC on the Aether Board and
-GPIO 9 is touch on some boards, so the final per-board pin choice comes later (see `devpins.h`).
+These are the Accretion v3 pins (`RP_LFX_PIN_*` in `display_conf.h`, see `docs/hardware.md`).
+GPIO 38/39/40 are the old SD pins, so on a real Accretion v2 phone with the SD card still wired,
+test with a bare S3 board or disconnect the SD lines first. Accretion v1 and Aether are not supported by this link.
 
 ## Luckfox setup (check against the current Luckfox docs)
 1. Enable SPI0 (the on-device `luckfox-config` tool, Advanced Options) and reboot. You should get `/dev/spidev0.0`.

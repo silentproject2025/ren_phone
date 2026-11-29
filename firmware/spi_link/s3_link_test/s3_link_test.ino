@@ -1,8 +1,8 @@
 // ============================================================
 //  s3_link_test.ino -- ESP32-S3 sebagai SPI SLAVE (tes link ke Luckfox)
 //  Sketsa mandiri untuk papan S3 polos (bukan firmware Ren Phone penuh).
-//  Pin bisa diganti dengan -D... atau edit di bawah. Pin default ini hanya
-//  untuk tes; penempatan final per papan diputuskan nanti (lihat devpins.h).
+//  Pin default = pin link Accretion v3 (CLK 39, MOSI 38, MISO 40, CS 9, HS 8; lihat display_conf.h).
+//  Bisa diganti dengan -DSL_PIN_*=<pin>. Di S3 polos semua pin ini bebas dipakai.
 //
 //  Alur: siapkan frame balasan -> arm transaksi (HS naik) -> master clock 4096 B
 //        -> HS turun -> verifikasi frame masuk -> ulangi.
@@ -23,10 +23,10 @@
 #define SL_PIN_MISO  40      // slave -> master  (bekas SD D0)
 #endif
 #ifndef SL_PIN_CS
-#define SL_PIN_CS    1
+#define SL_PIN_CS    9       // bekas CS XPT2046
 #endif
 #ifndef SL_PIN_HS
-#define SL_PIN_HS    9       // data-ready -> pin GPIO input di Luckfox
+#define SL_PIN_HS    8       // data-ready -> pin GPIO input di Luckfox
 #endif
 // SPI3 di S3 setahuku tidak punya jalur IOMUX langsung (selalu lewat GPIO matrix),
 // jadi batas clock slave lebih rendah daripada SPI2. Mulai 10 MHz dari sisi master.

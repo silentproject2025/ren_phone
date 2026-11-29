@@ -12,7 +12,8 @@
 // Semua nilai di bawah bisa ditimpa lewat -D... tanpa mengedit file ini.
 //
 // NAMA BOARD (RP_BOARD_NAME, dibaca About Phone): ILI9341 = "Accretion v1", ST7796 = "Accretion v2",
-// Aether Board = "Aether Board". Hanya nama tampilan: RP_DISP_ID / RP_CH_SUFFIX (channel OTA,
+// Aether Board = "Aether Board", Accretion v3 = "Accretion v3" (ST7796 + coprocessor Luckfox, -DRP_BOARD_ACCRETION_V3;
+// RP_DISP_ID "accretion3", channel OTA "-accretion3"). Hanya nama tampilan: RP_DISP_ID / RP_CH_SUFFIX (channel OTA,
 // pencocokan display= di info.txt) TIDAK berubah. Bisa ditimpa: -DRP_BOARD_NAME='"Nama Lain"'.
 
 // =====================================================================
@@ -62,6 +63,48 @@
   #endif
 #endif
 
+// =====================================================================
+// ACCRETION v3  (-DRP_BOARD_ACCRETION_V3)
+// Turunan Accretion v2: ST7796 480x320 + sentuh FT6236, pin layar/sentuh/sensor/mic/UART-CAM SAMA dgn v2
+// (diambil dari blok default di bawah). Tambahan: coprocessor Luckfox Pico Mini B lewat SPI
+// (S3 = SPI slave di SPI3, Luckfox = master; lihat firmware/spi_link/).
+// Kartu SD pindah ke slot TF Luckfox -> pin SD bekas (38/39/40) dipakai jalur SPI link.
+// RP_SD_REMOTE=1: S3 TIDAK me-mount SD sendiri (RPC file ke Luckfox menyusul; sementara fallback FFat).
+// Varian lain (v1, v2, Aether) tidak berubah sama sekali: semua blok ini hanya aktif dgn flag di atas.
+// =====================================================================
+#if defined(RP_BOARD_ACCRETION_V3)
+  #ifndef RP_DISPLAY_ST7796
+  #define RP_DISPLAY_ST7796
+  #endif
+  #define RP_DISP_ID          "accretion3"
+  #define RP_DISP_NAME        "Accretion v3: ST7796 480x320, sentuh FT6236, coprocessor Luckfox"
+  #ifndef RP_BOARD_NAME
+  #define RP_BOARD_NAME       "Accretion v3"
+  #endif
+  #define RP_CH_SUFFIX        "-accretion3"
+  #define RP_SD_REMOTE        1
+  #define RP_LFX_LINK         1
+  // Link SPI ke Luckfox (S3 = slave). Pin bebas di v2 setelah SD dipindah. Timpa dgn -DRP_LFX_PIN_*=<pin>.
+  #ifndef RP_LFX_PIN_CLK
+  #define RP_LFX_PIN_CLK      39       // bekas SD CLK
+  #endif
+  #ifndef RP_LFX_PIN_MOSI
+  #define RP_LFX_PIN_MOSI     38       // master -> slave (bekas SD CMD)
+  #endif
+  #ifndef RP_LFX_PIN_MISO
+  #define RP_LFX_PIN_MISO     40       // slave -> master (bekas SD D0)
+  #endif
+  #ifndef RP_LFX_PIN_CS
+  #define RP_LFX_PIN_CS       9        // bekas CS XPT2046 (tidak dipakai di build ST7796)
+  #endif
+  #ifndef RP_LFX_PIN_HS
+  #define RP_LFX_PIN_HS       8        // S3 -> Luckfox: "slave siap" (data-ready)
+  #endif
+  #ifndef RP_LFX_PIN_AUX
+  #define RP_LFX_PIN_AUX      1        // cadangan: ATTN (S3 punya data) atau enable daya Luckfox
+  #endif
+#endif
+
 // Pin default (= nilai LAMA yg dulu tertulis langsung di phone.ino -> build non-Aether tidak berubah)
 #ifndef RP_PIN_SCLK
 #define RP_PIN_SCLK         12
@@ -74,6 +117,18 @@
 #endif
 #ifndef RP_SD_SPI
 #define RP_SD_SPI           0
+#endif
+#ifndef RP_SD_REMOTE
+#define RP_SD_REMOTE        0          // 1 = kartu SD ada di coprocessor (Accretion v3), S3 tidak me-mount SD
+#endif
+#ifndef RP_LFX_LINK
+#define RP_LFX_LINK         0          // 1 = ada link SPI ke Luckfox (hanya Accretion v3)
+#define RP_LFX_PIN_CLK      (-1)
+#define RP_LFX_PIN_MOSI     (-1)
+#define RP_LFX_PIN_MISO     (-1)
+#define RP_LFX_PIN_CS       (-1)
+#define RP_LFX_PIN_HS       (-1)
+#define RP_LFX_PIN_AUX      (-1)
 #endif
 
 #if defined(RP_DISPLAY_ST7796)
@@ -204,4 +259,16 @@
   #define RP_DOOM_VIEW_X      0
   #define RP_DOOM_VIEW_Y      20
   #define RP_INF_MAX_COLS     320
+#endif
+
+// ---- Accretion v3: pin link Luckfox tidak boleh sama dgn pin lain yang dikenal build ini ----
+#if RP_LFX_LINK
+  #define RP_LFX_CLASH(p) ((p)==RP_PIN_SCLK || (p)==RP_PIN_MOSI || (p)==RP_PIN_MISO || (p)==RP_PIN_TFT_CS || \
+                           (p)==RP_PIN_TFT_DC || (p)==RP_PIN_TFT_RST || (p)==RP_PIN_TFT_BL || \
+                           (p)==RP_TOUCH_SDA || (p)==RP_TOUCH_SCL || (p)==RP_SENS_SDA || (p)==RP_SENS_SCL || \
+                           (p)==18 || (p)==48 || (p)==47 || (p)==46 || (p)==45 || (p)==41 || (p)==42)
+  #if RP_LFX_CLASH(RP_LFX_PIN_CLK) || RP_LFX_CLASH(RP_LFX_PIN_MOSI) || RP_LFX_CLASH(RP_LFX_PIN_MISO) || \
+      RP_LFX_CLASH(RP_LFX_PIN_CS)  || RP_LFX_CLASH(RP_LFX_PIN_HS)   || RP_LFX_CLASH(RP_LFX_PIN_AUX)
+    #error "Pin link Luckfox (RP_LFX_PIN_*) bentrok dengan pin layar/sentuh/sensor/mic/UART-CAM/getar/Neopixel"
+  #endif
 #endif
