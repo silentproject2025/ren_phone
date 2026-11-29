@@ -5,6 +5,7 @@
 - [ESP32-CAM assembly notes](#esp32-cam-assembly-notes)
 - [3.5″ ST7796 display variant](#35-st7796-display-variant)
 - [Aether Board variant](#aether-board-variant)
+- [Accretion v3 variant](#accretion-v3-variant)
 
 ## Components
 
@@ -103,3 +104,19 @@ The variant is selected with `-DRP_BOARD_AETHER`. Its profile is at the top of `
 | Battery voltage (ADC) | GPIO 1 (`RP_BATT_ADC_PIN`, ADC1_CH0, safe with Wi-Fi) through a 10 kΩ + 10 kΩ divider (battery+ → 10k → GPIO1 → 10k → GND). Used when no INA219 is found. `vBat = pinVoltage × 2.0 + 0.032` (the +0.032 V is a multimeter calibration; override with `-DRP_BATT_DIV` / `-DRP_BATT_CAL_V`). Voltage only: the percentage comes from the voltage curve, and charging is not detected. A 100 nF capacitor from GPIO1 to GND steadies the reading |
 
 The display colors are inverted by default on this board (`RP_ST7796_INVERT 1`). The other options in the ST7796 troubleshooting table (`RP_ST7796_RGB_ORDER`, `RP_TOUCH_SWAP_XY`, `RP_TOUCH_FLIP_X`, `RP_TOUCH_FLIP_Y`) work here too.
+
+## Accretion v3 variant
+
+Accretion v3 is Accretion v2 (ST7796 480×320, FT6236 touch) plus a **Luckfox Pico Mini B** (Rockchip RV1103) as a second coprocessor next to the ESP32-CAM. The ESP32-S3 is the SPI **slave**, the Luckfox is the **master**, and the microSD card moves to the Luckfox's TF slot. The other boards (Accretion v1, v2 and Aether) are not affected.
+
+Selected with `-DRP_BOARD_ACCRETION_V3` (profile in `display_conf.h`). Display id `accretion3`, OTA channel suffix `-accretion3`, release tag `accretion3-N`, files `firmware-accretion3.bin` and `ren_phone_s3_accretion3_merged.bin`, built by its own job in **Build Firmware Binaries**. Display, touch, sensor, microphone and ESP32-CAM pins are the same as Accretion v2.
+
+| Block | Signal → GPIO |
+|---|---|
+| Link to Luckfox (SPI3, S3 = slave) | CLK 39 · MOSI 38 (master→slave) · MISO 40 (slave→master) · CS 9 |
+| Handshake | HS 8 (S3 → Luckfox, "slave armed") |
+| Spare | AUX 1 (planned: ATTN "S3 has data" or Luckfox power enable) |
+
+GPIO 38/39/40 are the old SDMMC pins and GPIO 9 was the unused XPT2046 CS, which is why v3 only exists as a separate profile. Override with `-DRP_LFX_PIN_CLK / _MOSI / _MISO / _CS / _HS / _AUX`; the build stops with an error if a link pin collides with a display, touch, sensor, microphone, ESP32-CAM, vibration or Neopixel pin.
+
+**SD card (`RP_SD_REMOTE=1`).** The S3 no longer mounts an SD card. Until the file RPC to the Luckfox exists, the phone behaves like a v2 without an SD card (FFat and NVS fallbacks). The link test lives in [`firmware/spi_link`](../firmware/spi_link/README.md).

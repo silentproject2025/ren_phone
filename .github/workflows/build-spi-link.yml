@@ -1,0 +1,64 @@
+name: Build SPI Link (Luckfox <-> ESP32-S3)
+
+on:
+  push:
+    branches: [ "main", "master", "remote-control", "accretion-v3" ]
+    paths: [ "firmware/spi_link/**", "tests/splink/**", ".github/workflows/build-spi-link.yml" ]
+  pull_request:
+    paths: [ "firmware/spi_link/**", "tests/splink/**" ]
+  workflow_dispatch:
+
+jobs:
+  pc-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: splink.h harus identik di dua sisi
+        run: cmp firmware/spi_link/luckfox/splink.h firmware/spi_link/s3_link_test/splink.h
+      - name: Tes PC protokol (framing, CRC, frame rusak) + ASan/UBSan
+        run: |
+          g++ -std=c++11 -O1 -Wall -Wextra -fsanitize=address,undefined \
+              -Ifirmware/spi_link/luckfox -o /tmp/test_splink tests/splink/test_splink.cpp
+          /tmp/test_splink
+      - name: Compile master untuk host (peringatan dianggap error)
+        run: make -C firmware/spi_link/luckfox CFLAGS="-O2 -Wall -Wextra -Werror"
+
+  s3-slave:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Pasang core ESP32 (dipin sama seperti build S3)
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config set board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          for try in 1 2 3 4; do
+            arduino-cli core install esp32:esp32@3.3.6 && break
+            [ "$try" = 4 ] && exit 1
+            echo "Unduhan core gagal (percobaan $try), ulangi 20 dtk lagi..."; sleep 20
+          done
+      - name: Compile sketsa slave S3
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 \
+            --board-options "FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB" \
+            firmware/spi_link/s3_link_test --output-dir build_s3_link
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s3-link-test-binaries
+          path: build_s3_link/*.bin
+
+  luckfox-master:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cross-compile master (ARM 32-bit hard-float, statis)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf
+          make -C firmware/spi_link/luckfox CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+          file firmware/spi_link/luckfox/spi_master_test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luckfox-spi-master-test
+          path: firmware/spi_link/luckfox/spi_master_test
