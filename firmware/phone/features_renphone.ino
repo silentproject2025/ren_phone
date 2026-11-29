@@ -986,10 +986,24 @@ void drawWeatherWidget(LGFX_Sprite& s, int x, int y, int w, int h) {
     s.setTextSize(1);
     nyxAaCircleRing(s, txn + twn + 4, icy - 6, 2, T().text);
     s.setCursor(txn + twn + 9, icy - 8); s.print("C");
-    uiText(s, x + 12, y + h - 30, wxDesc(wxCode), T().text, false, true);
-    char dn[28]; snprintf(dn, sizeof(dn), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
+    // WX_PORTRAIT_V1: deskripsi tebal seperti landscape, dipotong/diringkas supaya tidak keluar kartu
+    const int nawW = w - 24;                                   // margin 12 px kiri & kanan
+    const bool tall = (h >= 70);                               // kartu 76 px: 3 baris (deskripsi, suhu+hujan, kelembapan)
+    char dsn[28]; strncpy(dsn, wxDesc(wxCode), sizeof(dsn) - 1); dsn[sizeof(dsn) - 1] = 0;
+    while (strlen(dsn) > 3 && s.textWidth(dsn) + 1 > nawW) dsn[strlen(dsn) - 1] = 0;
+    const int yDesc = tall ? (y + h - 38) : (y + h - 30);
+    uiText(s, x + 12, yDesc, dsn, T().text, false, true);
+    char dn[32];
+    snprintf(dn, sizeof(dn), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
+    if (s.textWidth(dn) > nawW) snprintf(dn, sizeof(dn), "%d/%d C  %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
+    if (s.textWidth(dn) > nawW) snprintf(dn, sizeof(dn), "%d/%d C", (int)lroundf(wxMax), (int)lroundf(wxMin));
     s.setTextColor(T().subtext);
-    s.setCursor(x + 12, y + h - 15); s.print(dn);
+    s.setCursor(x + 12, yDesc + 13); s.print(dn);
+    if (tall) {
+      char hm[24]; snprintf(hm, sizeof(hm), "Lembap %d%%", wxHum);
+      if (s.textWidth(hm) > nawW) snprintf(hm, sizeof(hm), "RH %d%%", wxHum);
+      s.setCursor(x + 12, yDesc + 25); s.print(hm);
+    }
     return;
   }
   int r = (h >= 46) ? 13 : 11;

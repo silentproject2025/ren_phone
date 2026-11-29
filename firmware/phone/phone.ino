@@ -8216,6 +8216,7 @@ bool  swHDrag=false;            // jari sedang menggeser carousel (posisi mengik
 float swCardOffY[SWITCHER_MAX]={0};   // offset VERTIKAL per kartu (meluncur balik setelah ditarik kurang jauh)
 static inline int swCardX(int i){ return (int)lroundf((float)SCR_W*0.5f-(float)swCardW()*0.5f+((float)i-swPos)*(float)swPitch()+swCardOff[i]); }
 
+void rpPushForceFull();   // GHOST_FIX_V1: definisi dekat push()
 void openAppSwitcher(){
   if(appSwitcherOpen) return;
   swThumbCaptureCurrent(); // v133: app yg sedang aktif juga dapat preview utk kartu-nya nanti
@@ -8232,6 +8233,7 @@ void openAppSwitcher(){
 }
 void closeAppSwitcherNow(){
   appSwitcherOpen=false; swAnimating=false; swClosing=false; swProg=1.0f; swGhostOn=false; swBgDimFree(); swUnderFree();   // SW_BGCACHE_V1 + SW_XFADE_V1
+  rpPushForceFull();   // GHOST_FIX_V1: frame berikutnya dikirim PENUH (salinan diff-push dianggap basi)
   needRedraw=true;
 }
 void closeAppSwitcher(){
@@ -8313,7 +8315,7 @@ void switcherAnimTick(){
   swProg = swFrom + (target-swFrom)*e;
   if(t>=1.0f){
     swAnimating=false;
-    if(swClosing){ swClosing=false; appSwitcherOpen=false; swProg=1.0f; swBgDimFree(); swUnderFree(); }   // SW_BGCACHE_V1 + SW_XFADE_V1
+    if(swClosing){ swClosing=false; appSwitcherOpen=false; swProg=1.0f; swBgDimFree(); swUnderFree(); rpPushForceFull(); }   // SW_BGCACHE_V1 + SW_XFADE_V1 + GHOST_FIX_V1
   }
   needRedraw=true;
 }
@@ -14894,6 +14896,13 @@ void push(){ if(nyxThFreezeFrame()) return;
   display.touchPoll();
 #endif
   rcFrameMark(); }
+// GHOST_FIX_V1: tandai salinan diff-push (isi panel) basi -> push() berikutnya mengirim layar PENUH.
+// Dipanggil saat App Switcher selesai ditutup supaya sisa kartu di panel pasti tertimpa frame Home/app.
+void rpPushForceFull(){
+#if RP_PUSH_DIFF
+  rpShValid=false;
+#endif
+}
 // CC_CACHE_V1: snapshot latar. Selama CC bergerak latar (Home/app) diam -> disalin, bukan digambar ulang.
 static LGFX_Sprite ccBg(&display);
 static void ccBgFree(){ if(ccBg.getBuffer()) ccBg.deleteSprite(); ccBgValid=false; }
