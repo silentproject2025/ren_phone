@@ -1148,7 +1148,15 @@ void shadowSoft(LGFX_Sprite& s, int x,int y,int w,int h,int radius){
   nyxAaRR(s, x-1,y+3,w+2,h+2,radius+1,blend565(base,0x0000,55));
   nyxAaRR(s, x,y+2,w,h,radius,blend565(base,0x0000,35));
 }
+bool rpFlatLandscape();   // FLAT_LANDSCAPE_V1 (definisi di hwscroll_renphone.ino)
 void drawGlassPanel(LGFX_Sprite& s, int x,int y,int w,int h,int radius, uint16_t tint, uint8_t tintAlpha){
+  if(rpFlatLandscape()){   // FLAT_LANDSCAPE_V1: landscape = panel datar, tanpa sampling wallpaper (ringan, scroll mulus)
+    if(w>2 && h>2){
+      nyxAaRR(s, x,y,w,h,radius, T().divider);
+      nyxAaRR(s, x+1,y+1,w-2,h-2,radius>1?radius-1:radius, blend565(T().bg,tint,tintAlpha));
+    }
+    return;
+  }
   shadowSoft(s,x,y,w,h,radius);
   if(ccNoShadow){   // CC_FLAT_PANEL_V1: panel CC = satu warna rata, tanpa bingkai/rim/highlight
     nyxAaRR(s, x,y,w,h,radius, blend565(glassSampleAvg(s,x,y,w,h), tint, tintAlpha));

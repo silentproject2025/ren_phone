@@ -24,6 +24,10 @@
 // Bagian antara HWS_PURE_BEGIN / HWS_PURE_END tidak bergantung Arduino/LovyanGFX dan diuji di PC
 // (tests_hwscroll/). -DRP_HW_SCROLL=0 mematikan semuanya (fungsi hook jadi no-op).
 // =====================================================================
+// FLAT_LANDSCAPE_V1: true = landscape, bukan Home, tidak terkunci -> semua kaca digambar datar (ringan, scroll mulus).
+bool rpFlatLandscape(){
+  return currentOrient == ORIENT_LANDSCAPE && !locked && curScreen() != SCR_HOME;
+}
 #ifndef RP_HW_SCROLL
 #define RP_HW_SCROLL 1
 #endif
@@ -462,7 +466,7 @@ static bool hwsGenScreenOk(){
 // HWS_FLATBG_V1: true = layar generik yang boleh hardware scroll (portrait, mode != Mati) -> backdrop polos.
 // Sengaja TIDAK memeriksa overlay (CC/kunci/dll) supaya latar tidak berganti-ganti saat overlay muncul.
 bool hwsFlatBgNow(){
-  return hwsModeGet() != 0 && currentOrient == ORIENT_PORTRAIT && hwsGenScreenOk();
+  return (hwsModeGet() != 0 && currentOrient == ORIENT_PORTRAIT && hwsGenScreenOk()) || rpFlatLandscape();   // FLAT_LANDSCAPE_V1
 }
 static bool hwsGenAlloc(){
   if(hwsSm) return true;
@@ -689,7 +693,7 @@ void hwsLoopGuard(){
 #else   // ---- build tanpa HW scroll (ILI9341 / -DRP_HW_SCROLL=0): semua hook no-op ----
 bool hwsFrame(){ return false; }
 bool hwsIsActive(){ return false; }
-bool hwsFlatBgNow(){ return false; }   // HWS_FLATBG_V1
+bool hwsFlatBgNow(){ return rpFlatLandscape(); }   // HWS_FLATBG_V1 + FLAT_LANDSCAPE_V1
 bool hwsBandPush(){ return false; }
 bool hwsPushHook(){ return false; }
 void hwsLoopGuard(){}
