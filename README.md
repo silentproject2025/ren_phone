@@ -8,7 +8,7 @@
 [![Build CAM](https://github.com/silentproject2025/ren_phone/actions/workflows/build-cam-coprocessor.yml/badge.svg)](https://github.com/silentproject2025/ren_phone/actions/workflows/build-cam-coprocessor.yml)
 [![Build Nyx Apps](https://github.com/silentproject2025/ren_phone/actions/workflows/build-nyxapps.yml/badge.svg)](https://github.com/silentproject2025/ren_phone/actions/workflows/build-nyxapps.yml)
 [![Nyx Apps tests](https://github.com/silentproject2025/ren_phone/actions/workflows/nyxapp-tests.yml/badge.svg)](https://github.com/silentproject2025/ren_phone/actions/workflows/nyxapp-tests.yml)
-![Version](https://img.shields.io/badge/version-1.0.3-green)
+![Version](https://img.shields.io/badge/version-1.0.4-green)
 ![MCU](https://img.shields.io/badge/MCU-ESP32--S3-red)
 ![Framework](https://img.shields.io/badge/framework-Arduino-00979D)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](./LICENSE)
@@ -23,7 +23,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 | **Built-in apps** | 47 |
 | **Code size** | ~67,000 lines of main firmware + ~1,500 lines of coprocessor firmware (third-party code and generated data tables excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
-| **Version** | 1.0.3 (see [`VERSION`](./VERSION)) |
+| **Version** | 1.0.4 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
 
 > **A note on testing status.** Most features were tested by the maintainer on physical hardware. Please be aware of these exceptions up front:
@@ -85,6 +85,7 @@ Status markers used throughout the documentation:
 | | Row-diff screen push (`RP_PUSH_DIFF`): only the rows that changed are sent to the panel | `OK` (ST7796; on by default in ST7796 and Aether) |
 | | New gestures (pull-to-refresh, edge swipe-back, finger-following panels) | `OK` |
 | | Grouped notifications, swipe-to-dismiss, quick actions, App Switcher previews | `OK` (the new App Switcher carousel and Control Center layout are `BETA` until tested) |
+| | App Switcher closes faster without a lingering card; the portrait weather card shows the bold description and humidity inside its box — [details](./docs/features/system-ui.md) | `BETA` (not yet tested on a device) |
 | | [Developer options](./docs/features/system-tools.md#developer-options-ok): change pins without rebuilding (tried first, then confirmed), live ADC calculation or INA219 readings, found in *Settings > System*; unlock by tapping the *Firmware version* row in *About Phone* 7 times | `OK` |
 | | Color emoji (built-in set and full set from SD) | `OK` |
 | | Keyboard dictionary (word suggestions + autocorrect) | `OK` |
