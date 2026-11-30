@@ -5168,6 +5168,10 @@ void drawStatusBar(LGFX_Sprite& s){
   s.setTextSize(1);
   char tb[6]; if(ok) sprintf(tb,"%02d:%02d",t.tm_hour,t.tm_min); else strcpy(tb,"--:--");
   uiText(s,10,7,tb,ok?fg:fg2,wp,true);
+  { // SYSUI_STATUS_V1: titik aksen di kanan jam = ada notifikasi belum dibersihkan
+    extern int notifHistCount;
+    if(notifHistCount>0) nyxAaCircle(s, 10+s.textWidth(tb)+7, 11, 2, T().accent);
+  }
 
   int rx = SCR_W-8; // kursor kanan, bergerak ke kiri tiap elemen ditambah
 
@@ -5235,6 +5239,17 @@ void drawStatusBar(LGFX_Sprite& s){
   // --- DND ---
   if(dndMode){
     rx -= 18; uiText(s,rx,7,"DND",T().accent,wp,false);
+    rx -= 8;
+  }
+  // --- Mode senyap (SYSUI_STATUS_V1): getar mati -> lonceng dicoret ---
+  if(!vibEnabled){
+    rx -= 10;
+    int lx=rx, ly=6;
+    s.fillTriangle(lx+5,ly, lx,ly+8, lx+10,ly+8, fg2);   // badan lonceng
+    s.fillRect(lx,ly+8,11,2,fg2);
+    nyxAaCircle(s, lx+5,ly+12,1,fg2);                    // klapper
+    s.drawLine(lx-1,ly+1,lx+11,ly+12,T().danger);        // coretan
+    s.drawLine(lx-1,ly+2,lx+11,ly+13,T().danger);
   }
 }
 
