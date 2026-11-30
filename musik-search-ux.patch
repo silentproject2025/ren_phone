@@ -1,0 +1,365 @@
+diff --git a/firmware/phone/musicbt_renphone.ino b/firmware/phone/musicbt_renphone.ino
+index ff6fc93..841cd94 100644
+--- a/firmware/phone/musicbt_renphone.ino
++++ b/firmware/phone/musicbt_renphone.ino
+@@ -159,6 +159,9 @@ static volatile bool musNetMode = false;     // true = yg diputar berasal dari d
+ static volatile int  musNetCur  = -1;        // indeks di daftar Jamendo
+ static char          musNetTitle[64] = "";
+ static char          musNetArtist[40] = "";
++static char          musNetUrl[JAM_URL_LEN] = "";   // MUS_PLST_V2: salinan lagu online yg sedang diputar (indeks musNetCur bisa basi kalau daftar dicari ulang)
++static char          musNetImg[JAM_IMG_LEN] = "";
++static int           musNetDurSec = 0;
+ static String        musJamQuery;            // target keyboard (kotak cari)
+ static int           musJamTop  = 0;         // baris pertama yg tampak
+ static int           musJamTag  = 0;         // chip aktif (0 Hits, 1 Pop, 2 Rock, 3 Lofi, 4 Jazz); -1 = hasil cari teks
+@@ -969,6 +972,9 @@ static bool musStartNet(int idx, int prevHow) {
+   musCredit = 0; musSentSince = 0;
+   strncpy(musNetTitle,  jamTitle(idx),  sizeof(musNetTitle) - 1);  musNetTitle[sizeof(musNetTitle) - 1] = 0;
+   strncpy(musNetArtist, jamArtist(idx), sizeof(musNetArtist) - 1); musNetArtist[sizeof(musNetArtist) - 1] = 0;
++  strncpy(musNetUrl, jamUrl(idx), sizeof(musNetUrl) - 1); musNetUrl[sizeof(musNetUrl) - 1] = 0;   // MUS_PLST_V2
++  strncpy(musNetImg, jamImg(idx), sizeof(musNetImg) - 1); musNetImg[sizeof(musNetImg) - 1] = 0;
++  musNetDurSec = (int)jamDurSec(idx);
+   if (musOutSpk) {
+     if (!spkPlayUrl(jamUrl(idx))) { musToast("Speaker gagal dimulai"); return false; }
+   } else {                                      // BT_NET_V1
+@@ -2174,6 +2180,9 @@ static void musDrawChips(LGFX_Sprite& s) {   // MUS_FLAT_V1: kotak berbingkai ti
+   s.setTextColor(T().text); s.setCursor(mTwsX + 20, mHdrY + 5); s.print(st);
+ }
+ 
++static bool musNetInPlst();                                                                        // MUS_PLST_V2 (definisi di blok playlist Online)
++static void musNetPlstToggle();
++static void musDrawPlPill(LGFX_Sprite& s, int x, int y, int w, int h, bool on, bool down);
+ static void musDrawPlayer(LGFX_Sprite& s) {
+   bool playing = musLoaded && !musPaused;
+   char title[64];
+@@ -2230,13 +2239,15 @@ static void musDrawPlayer(LGFX_Sprite& s) {
+     if (vp > 0) snprintf(sub, sizeof(sub), "%d/%d   %s %d%%", musCur + 1, musListCount(), RY_VIBE_NAME[vi], vp);
+     else        snprintf(sub, sizeof(sub), "%d/%d", musCur + 1, musListCount());
+   }
++  const int plW = 76;                                  // MUS_PLST_V2: lebar tombol "+ Playlist"
+   if (musNetMode) {                                    // JAM_UI_V1: artis + posisi di daftar online
+     snprintf(sub, sizeof(sub), "%s  %d/%d", musNetArtist, (int)musNetCur + 1, jamCount());
+-    musTrunc(sub, (mTitW - 24) / 6);
++    musTrunc(sub, (mTitW - plW - 12) / 6);
+   }
+   s.setTextSize(1); s.setTextColor(T().subtext);
+   int sw = s.textWidth(sub);
+-  s.setCursor(mLand ? mTitX : mTitX + (mTitW - sw) / 2, mSubY); s.print(sub);
++  s.setCursor((mLand || musNetMode) ? mTitX : mTitX + (mTitW - sw) / 2, mSubY); s.print(sub);
++  if (musNetMode) musDrawPlPill(s, mTitX + mTitW - plW, mSubY - 4, plW, 14, musNetInPlst(), false);   // MUS_PLST_V2
+   if (!musNetMode) musDrawHeart(s, mTitX + mTitW - 8, mSubY + 4, musLiked ? (uint16_t)T().danger : blend565(T().bg, T().text, 70));
+ 
+   if (!musOutSpk && !musCamAlive) {                    // diagnosa: apa yg masuk dari CAM?
+@@ -2489,6 +2500,8 @@ static void musDrawList(LGFX_Sprite& s) {   // MUS_FLAT_V1: baris datar + garis
+ //  JAM_UI_V1: halaman ONLINE (musPage == 4) -- cari / jelajah lagu Jamendo, ketuk = putar
+ // =====================================================================
+ #define MJ_GO_W 46
++#define MJ_PL_W  96                                 // MUS_PLST_V2: lebar tombol Playlist di bar bawah
++#define MJ_ADD_HIT 72                               // MUS_PLST_V2: area sentuh tombol +/- di kanan baris (px dari tepi kanan)
+ #define MJ_SRC_W 54                                 // AUDIUS_V1: chip sumber (Jamendo / Audius)
+ static int musJamSrcX() { return SCR_W - 12 - MJ_GO_W - 4 - MJ_SRC_W; }
+ static const char* const MJ_CHIP_LB[5]  = { "Hits", "Pop", "Rock", "Lofi", "Jazz" };
+@@ -2624,23 +2637,24 @@ static int musPlstFind(const char* url) {
+ }
+ static void musPlstClean(char* t) { for (; *t; t++) if (*t == '\t' || *t == '\n' || *t == '\r') *t = ' '; }
+ // 1 = ditambah, 0 = sudah ada, -1 = gagal/tak ada URL, -2 = penuh, -3 = gagal simpan
+-static int musPlstAddJam(int idx) {
++// MUS_PLST_V2: versi mentah (judul/artis/durasi/url/cover diberikan langsung) supaya halaman player bisa menambah lagu yang sedang diputar
++static int musPlstAddRaw(const char* title, const char* artist, int dur, const char* u, const char* img) {
+   if (!musPlstEnsure()) return -1;
+-  const char* u = jamUrl(idx);
+   if (!u || !u[0]) return -1;
+   if (musPlstFind(u) >= 0) return 0;
+   if (musPlstCount() >= MUS_PLST_MAX) return -2;
+   char t[JAM_TITLE_LEN], a[JAM_ARTIST_LEN], im[JAM_IMG_LEN];
+-  strncpy(t, jamTitle(idx), sizeof(t) - 1);   t[sizeof(t) - 1] = 0;   musPlstClean(t);
+-  strncpy(a, jamArtist(idx), sizeof(a) - 1);  a[sizeof(a) - 1] = 0;   musPlstClean(a);
+-  strncpy(im, jamImg(idx), sizeof(im) - 1);   im[sizeof(im) - 1] = 0; musPlstClean(im);
++  strncpy(t, title ? title : "", sizeof(t) - 1);    t[sizeof(t) - 1] = 0;   musPlstClean(t);
++  strncpy(a, artist ? artist : "", sizeof(a) - 1);  a[sizeof(a) - 1] = 0;   musPlstClean(a);
++  strncpy(im, img ? img : "", sizeof(im) - 1);      im[sizeof(im) - 1] = 0; musPlstClean(im);
+   static char line[JAM_TITLE_LEN + JAM_ARTIST_LEN + JAM_URL_LEN + JAM_IMG_LEN + 24];
+-  int L = snprintf(line, sizeof(line), "%s\t%s\t%d\t%s\t%s\n", t, a, jamDurSec(idx), u, im);
++  int L = snprintf(line, sizeof(line), "%s\t%s\t%d\t%s\t%s\n", t, a, dur, u, im);
+   if (L <= 0 || L >= (int)sizeof(line) || musPlstLen + L >= MUS_PLST_CAP) return -2;
+   memcpy(musPlstBuf + musPlstLen, line, (size_t)L); musPlstLen += L; musPlstBuf[musPlstLen] = 0;
+   if (!musPlstSave()) { musPlstLen -= L; musPlstBuf[musPlstLen] = 0; return -3; }
+   return 1;
+ }
++static int musPlstAddJam(int idx) { return musPlstAddRaw(jamTitle(idx), jamArtist(idx), (int)jamDurSec(idx), jamUrl(idx), jamImg(idx)); }
+ static bool musPlstRemoveAt(int n) {
+   if (!musPlstEnsure() || n < 0) return false;
+   const char* p = musPlstBuf; int k = 0;
+@@ -2683,6 +2697,12 @@ static void musPlstShow() {
+   if (musJamKbOn()) { kbVisible = false; kbTarget = nullptr; }
+   musJamTop = 0; musLsFrac = 0; needRedraw = true;
+ }
++static void musPlstToastAdd(int r) {
++  if (r == 1)       showToast(RPTR("Ditambahkan ke playlist"));
++  else if (r == 0)  showToast(RPTR("Sudah ada di playlist"));
++  else if (r == -2) showToast(RPTR("Playlist penuh"));
++  else              showToast(RPTR("Gagal menyimpan playlist"));
++}
+ // ketuk ikon di baris ke-idx daftar online: tambah / hapus
+ static void musPlstToggle(int idx) {
+   if (idx < 0 || idx >= jamCount()) return;
+@@ -2693,23 +2713,52 @@ static void musPlstToggle(int idx) {
+       if (musJamTag == -2) { int keep = musJamTop; musPlstShow(); int mx = jamCount() - 1; if (mx < 0) mx = 0; musJamTop = keep < mx ? keep : mx; }
+     } else showToast(RPTR("Gagal menyimpan playlist"));
+   } else {
+-    int r = musPlstAddJam(idx);
+-    if (r == 1)       showToast(RPTR("Ditambahkan ke playlist"));
+-    else if (r == 0)  showToast(RPTR("Sudah ada di playlist"));
+-    else if (r == -2) showToast(RPTR("Playlist penuh"));
+-    else              showToast(RPTR("Gagal menyimpan playlist"));
++    musPlstToastAdd(musPlstAddJam(idx));
+   }
+   needRedraw = true;
+ }
+-// ikon bulat di kanan baris: "+" = belum, centang = sudah di playlist
+-static void musPlstIcon(LGFX_Sprite& s, int cx, int cy, bool on) {
+-  if (on) {
+-    nyxAaCircle(s, cx, cy, 8, T().accent);
+-    s.drawLine(cx - 4, cy, cx - 1, cy + 3, T().bg);     s.drawLine(cx - 1, cy + 3, cx + 4, cy - 3, T().bg);
+-    s.drawLine(cx - 4, cy + 1, cx - 1, cy + 4, T().bg); s.drawLine(cx - 1, cy + 4, cx + 4, cy - 2, T().bg);
++// MUS_PLST_V2: lagu online yang sedang diputar sudah ada di playlist?
++static bool musNetInPlst() { return musNetMode && musNetUrl[0] && musPlstFind(musNetUrl) >= 0; }
++// MUS_PLST_V2: tombol "+ Playlist" di halaman player: tambah / hapus lagu yang sedang diputar
++// (memakai salinan musNetUrl, bukan indeks daftar -> aman walau daftar Online sudah dicari ulang; daftar tidak dimuat ulang jadi indeks musNetCur tetap valid)
++static void musNetPlstToggle() {
++  if (!musNetMode || !musNetUrl[0]) { showToast(RPTR("Tidak ada lagu online")); return; }
++  int at = musPlstFind(musNetUrl);
++  if (at >= 0) {
++    if (musPlstRemoveAt(at)) showToast(RPTR("Dihapus dari playlist"));
++    else showToast(RPTR("Gagal menyimpan playlist"));
+   } else {
+-    nyxAaCircleRing(s, cx, cy, 8, musLn());
+-    s.drawFastHLine(cx - 3, cy, 7, T().subtext); s.drawFastVLine(cx, cy - 3, 7, T().subtext);
++    musPlstToastAdd(musPlstAddRaw(musNetTitle, musNetArtist, musNetDurSec, musNetUrl, musNetImg));
++  }
++  needRedraw = true;
++}
++// pil "+ Playlist" / "Di Playlist" untuk halaman player
++static void musDrawPlPill(LGFX_Sprite& s, int x, int y, int w, int h, bool on, bool down) {
++  uint16_t fg;
++  if (on)        { nyxAaRR(s, x, y, w, h, h / 2, T().accent); fg = T().bg; }
++  else if (down) { nyxAaRR(s, x, y, w, h, h / 2, blend565(T().bg, T().accent, 110)); fg = T().text; }
++  else           { nyxAaRRRing(s, x, y, w, h, h / 2, musLn()); fg = T().text; }
++  const char* lb = on ? RPTR("Di Playlist") : RPTR("+ Playlist");
++  s.setTextSize(1); s.setTextColor(fg);
++  s.setCursor(x + (w - s.textWidth(lb)) / 2, y + (h - 8) / 2); s.print(lb);
++}
++// MUS_PLST_V2: tombol di kanan baris: pil 44x22 (area sentuh MJ_ADD_HIT px, jauh lebih mudah dari ikon bulat 16 px).
++//   "+" = belum di playlist, centang = sudah, "x" merah = hapus (hanya di tampilan Playlist)
++static void musPlstBtn(LGFX_Sprite& s, int rowY, bool on, bool rem, bool down) {
++  const int w = 44, h = 22;
++  int x = SCR_W - 18 - 4 - w, y = rowY + 4, cx = x + w / 2, cy = y + h / 2;
++  uint16_t gc;
++  if (down)            { nyxAaRR(s, x, y, w, h, h / 2, blend565(T().bg, T().accent, 110)); gc = T().text; }
++  else if (on && !rem) { nyxAaRR(s, x, y, w, h, h / 2, T().accent);                        gc = T().bg; }
++  else if (rem)        { nyxAaRRRing(s, x, y, w, h, h / 2, T().danger);                     gc = T().danger; }
++  else                 { nyxAaRRRing(s, x, y, w, h, h / 2, musLn());                        gc = T().text; }
++  if (rem) {
++    for (int d = 0; d < 2; d++) { s.drawLine(cx - 4 + d, cy - 4, cx + 4 + d, cy + 4, gc); s.drawLine(cx + 4 + d, cy - 4, cx - 4 + d, cy + 4, gc); }
++  } else if (on) {
++    s.drawLine(cx - 5, cy, cx - 2, cy + 4, gc);     s.drawLine(cx - 2, cy + 4, cx + 5, cy - 4, gc);
++    s.drawLine(cx - 5, cy + 1, cx - 2, cy + 5, gc); s.drawLine(cx - 2, cy + 5, cx + 5, cy - 3, gc);
++  } else {
++    s.fillRect(cx - 5, cy - 1, 11, 2, gc); s.fillRect(cx - 1, cy - 5, 2, 11, gc);
+   }
+ }
+ 
+@@ -2744,7 +2793,7 @@ static void musPtrUp() {
+   if (mode == 7 || mode == 8) {
+     musWaUp(mode, pr, now);
+   } else if (mode == 1 && pr >= 0 && now - musPtrT0 < 700 && pr < musLsN()) {            // ketuk baris
+-    if (musPage == 4 && musPtrX0 >= SCR_W - 36) { musPlstToggle(pr); vibTap(); }   // MUS_PLST_V1: ikon playlist
++    if (musPage == 4 && musPtrX0 >= SCR_W - MJ_ADD_HIT) { musPlstToggle(pr); vibTap(); }   // MUS_PLST_V2: tombol +/- (area sentuh lebar)
+     else {
+     if (musPage == 4) musPost('J', pr, nullptr); else musPost('p', pr, nullptr);
+     musPage = 0; vibTap();
+@@ -2801,6 +2850,35 @@ static void musJamSwitchSrc() {
+   else                { musJamTag = 0;  musJamFetch("", ""); }
+ }
+ 
++// MUS_PLST_V2: mini-player di bar bawah halaman Online: lagu yang sedang main + progres; ketuk lingkaran = putar/jeda, ketuk sisanya = buka pemutar
++static void musDrawMiniBar(LGFX_Sprite& s, int x, int w) {
++  bool loaded = musLoaded, playing = musLoaded && !musPaused;
++  char t1[64] = "", t2[40] = "";
++  if (musNetMode) { strncpy(t1, musNetTitle, sizeof(t1) - 1); strncpy(t2, musNetArtist, sizeof(t2) - 1); }
++  else if (loaded && musCur >= 0) { musGetTitle(t1, sizeof(t1), musCur); strncpy(t2, RPTR("Daftar lagu"), sizeof(t2) - 1); }
++  if (!t1[0]) { strncpy(t1, RPTR("Belum ada lagu"), sizeof(t1) - 1); strncpy(t2, RPTR("Ketuk untuk buka pemutar"), sizeof(t2) - 1); }
++  nyxAaRR(s, x, mBotY, w, mBotH, mBotH / 2, blend565(T().bg, T().accent, 48));
++  int cx = x + 16, cy = mBotY + mBotH / 2;
++  nyxAaCircle(s, cx, cy, 10, T().accent);
++  if (playing) { s.fillRect(cx - 4, cy - 5, 3, 10, T().bg); s.fillRect(cx + 1, cy - 5, 3, 10, T().bg); }
++  else         s.fillTriangle(cx - 3, cy - 5, cx - 3, cy + 5, cx + 5, cy, T().bg);
++  int maxc = (w - 34 - 24) / 6;
++  musTrunc(t1, maxc); musTrunc(t2, maxc);
++  s.setTextSize(1);
++  s.setTextColor(T().text);    s.setCursor(x + 34, mBotY + 3);  s.print(t1);
++  s.setTextColor(T().subtext); s.setCursor(x + 34, mBotY + 13); s.print(t2);
++  int ax = x + w - 14;                                              // chevron: buka pemutar
++  for (int d = 0; d < 2; d++) { s.drawLine(ax - 2 + d, cy - 5, ax + 2 + d, cy, T().subtext); s.drawLine(ax + 2 + d, cy, ax - 2 + d, cy + 5, T().subtext); }
++  int lx = x + 34, lw = w - 34 - 24;                                // progres
++  if (lw > 8) {
++    nyxAaRR(s, lx, mBotY + mBotH - 5, lw, 2, 1, blend565(T().bg, T().text, 40));
++    if (loaded && musDurMs > 0) {
++      float pr = (float)musPlayedMs / (float)musDurMs; if (pr > 1.f) pr = 1.f;
++      int fw = (int)(pr * lw); if (fw > 2) nyxAaRR(s, lx, mBotY + mBotH - 5, fw, 2, 1, T().accent);
++    }
++  }
++}
++
+ static void musDrawJam(LGFX_Sprite& s) {
+   uint16_t chip = musLn();
+   bool kbOn = musJamKbOn();
+@@ -2853,7 +2931,7 @@ static void musDrawJam(LGFX_Sprite& s) {
+       }
+     } else if (musJamTag == -2) {                                              // MUS_PLST_V1
+       s.setTextColor(T().text);    s.setCursor(12, tY);      s.print(RPTR("Playlist masih kosong."));
+-      s.setTextColor(T().subtext); s.setCursor(12, tY + 14); s.print(RPTR("Ketuk ikon + di lagu online untuk menambah."));
++      s.setTextColor(T().subtext); s.setCursor(12, tY + 14); s.print(RPTR("Ketuk tombol + di lagu online, atau + Playlist di pemutar."));
+     } else if (jamSrc == JAM_SRC_JAMENDO && strcmp(JAM_CLIENT_ID, "ISI_CLIENT_ID_KAMU") == 0) {   // AUDIUS_V1
+       s.setTextColor(T().danger);  s.setCursor(12, tY);      s.print("JAM_CLIENT_ID belum diisi.");
+       s.setTextColor(T().subtext); s.setCursor(12, tY + 14); s.print("Daftar gratis: devportal.jamendo.com");
+@@ -2870,7 +2948,7 @@ static void musDrawJam(LGFX_Sprite& s) {
+       s.setTextColor(T().subtext); s.setCursor(12, tY);      s.print(RPTR("Ketuk Cari atau pilih genre."));
+     }
+   }
+-  int maxc = (SCR_W - 46 - 80) / 6;   // MUS_PLST_V1: ruang ikon playlist
++  int maxc = (SCR_W - 46 - 112) / 6;  // MUS_PLST_V2: ruang tombol playlist (lebih lebar)
+   int bot = musJamBot();
+   s.setClipRect(0, top, SCR_W, bot - top);          // MUS_UX_V1: baris boleh terpotong di tepi saat digeser
+   for (int r = 0; ; r++) {
+@@ -2879,7 +2957,8 @@ static void musDrawJam(LGFX_Sprite& s) {
+     int y = top + r * 30 - musLsFrac;
+     if (y >= bot) break;
+     bool cur = (musNetMode && idx == musNetCur), prs = (idx == musPressRow);
+-    musRowBg(s, y, cur, prs);                                                // MUS_FLAT_V1
++    bool addPrs = prs && musPtrX0 >= SCR_W - MJ_ADD_HIT;                     // MUS_PLST_V2: yang ditekan tombolnya, bukan barisnya
++    musRowBg(s, y, cur, prs && !addPrs);                                     // MUS_FLAT_V1
+     char num[12]; snprintf(num, sizeof(num), "%d", idx + 1);
+     s.setTextColor(cur ? T().accent : T().subtext);
+     s.setCursor(34 - s.textWidth(num), y + 10); s.print(num);
+@@ -2887,22 +2966,21 @@ static void musDrawJam(LGFX_Sprite& s) {
+     char ar[40]; strncpy(ar, jamArtist(idx), sizeof(ar) - 1); ar[sizeof(ar) - 1] = 0; musTrunc(ar, maxc);
+     s.setTextColor(T().text);    s.setCursor(46, y + 4);  s.print(nm);
+     s.setTextColor(T().subtext); s.setCursor(46, y + 15); s.print(ar);
+-    if (cur) musMiniEq(s, SCR_W - 18 - 14 - 24, y + 22, musLoaded && !musPaused, T().accent);
+-    else { int d = jamDurSec(idx); if (d > 0) { char dt[12]; musFmtTime(dt, (uint32_t)d * 1000u); s.setTextColor(T().subtext); s.setCursor(SCR_W - 44 - s.textWidth(dt), y + 10); s.print(dt); } }
+-    musPlstIcon(s, SCR_W - 17, y + 14, musPlstFind(jamUrl(idx)) >= 0);   // MUS_PLST_V1
++    if (cur) musMiniEq(s, SCR_W - 18 - 14 - 24 - 32, y + 22, musLoaded && !musPaused, T().accent);
++    else { int d = jamDurSec(idx); if (d > 0) { char dt[12]; musFmtTime(dt, (uint32_t)d * 1000u); s.setTextColor(T().subtext); s.setCursor(SCR_W - MJ_ADD_HIT - 6 - s.textWidth(dt), y + 10); s.print(dt); } }
++    { bool inP = musPlstFind(jamUrl(idx)) >= 0;                              // MUS_PLST_V2
++      musPlstBtn(s, y, inP, inP && musJamTag == -2, addPrs); }
+   }
+   s.clearClipRect();
+   musLsDrawBar(s, top, bot, n);                     // MUS_UX_V1: scrollbar mengikuti posisi piksel
+ 
+-  if (!kbOn) {                                      // bar bawah: ▲ ▼ Playlist Pemutar   (MUS_PLST_V1: 3 -> 4 tombol)
+-    int bw4 = (SCR_W - 24 - 18) / 4;
+-    int bx0 = 12, bx1 = 12 + bw4 + 6, bx2 = 12 + 2 * (bw4 + 6), bx3 = 12 + 3 * (bw4 + 6);
+-    musBtnGhost(s, bx0, bw4); musArrow(s, bx0, bw4, true);
+-    musBtnGhost(s, bx1, bw4); musArrow(s, bx1, bw4, false);
+-    if (musJamTag == -2) { musBtnSolid(s, bx2, bw4, T().accent2); musDrawLabel(s, RPTR("Playlist"), bx2, mBotY, bw4, mBotH, T().bg); }
+-    else                 { musBtnGhost(s, bx2, bw4);              musDrawLabel(s, RPTR("Playlist"), bx2, mBotY, bw4, mBotH, T().accent2); }
+-    musBtnSolid(s, bx3, bw4, T().accent);
+-    musDrawLabel(s, RPTR("Pemutar"), bx3, mBotY, bw4, mBotH, T().bg);
++  if (!kbOn) {                                      // MUS_PLST_V2: bar bawah = [Playlist] + mini-player. Panah & tombol Pemutar dibuang (daftar bisa digeser, ketuk lagu sudah membuka pemutar)
++    int plw = MJ_PL_W, mx = 12 + plw + 6, mw = SCR_W - 12 - mx;
++    char lb[24]; int pc = musPlstEnsure() ? musPlstCount() : 0;
++    if (pc > 0) snprintf(lb, sizeof(lb), "%s %d", RPTR("Playlist"), pc); else snprintf(lb, sizeof(lb), "%s", RPTR("Playlist"));
++    if (musJamTag == -2) { musBtnSolid(s, 12, plw, T().accent2); musDrawLabel(s, lb, 12, mBotY, plw, mBotH, T().bg); }
++    else                 { musBtnGhost(s, 12, plw);              musDrawLabel(s, lb, 12, mBotY, plw, mBotH, T().accent2); }
++    musDrawMiniBar(s, mx, mw);
+   }
+ }
+ 
+@@ -2932,12 +3010,18 @@ static void musJamTouch(int x, int y) {
+   }
+   int n = jamCount(), rows = musJamRows();
+   if (musLsDown(x, y)) return;                      // MUS_UX_V1: daftar -- ketuk dijalankan saat jari dilepas, bisa digeser
+-  int bw4 = (SCR_W - 24 - 18) / 4;                  // MUS_PLST_V1: 4 tombol
+-  int bx0 = 12, bx1 = 12 + bw4 + 6, bx2 = 12 + 2 * (bw4 + 6), bx3 = 12 + 3 * (bw4 + 6);
+-  if (musHit(x, y, bx0, mBotY, bw4, mBotH)) { musJamTop -= rows; if (musJamTop < 0) musJamTop = 0; musLsFrac = 0; vibTap(); needRedraw = true; return; }
+-  if (musHit(x, y, bx1, mBotY, bw4, mBotH)) { if (musJamTop + rows < n) musJamTop += rows; musLsFrac = 0; vibTap(); needRedraw = true; return; }
+-  if (musHit(x, y, bx2, mBotY, bw4, mBotH)) { vibTap(); musPlstShow(); needRedraw = true; return; }
+-  if (musHit(x, y, bx3, mBotY, bw4, mBotH)) { musPage = 0; vibTap(); needRedraw = true; return; }
++  (void)n; (void)rows;
++  int plw = MJ_PL_W, mx = 12 + plw + 6, mw = SCR_W - 12 - mx;      // MUS_PLST_V2: [Playlist] + mini-player
++  if (musHit(x, y, 12, mBotY - 3, plw, mBotH + 6)) {                // Playlist: bolak-balik Playlist <-> Online (Hits)
++    vibTap();
++    if (musJamTag == -2) {
++      if (WiFi.status() != WL_CONNECTED) showToast(RPTR("WiFi belum terhubung"));
++      else { musJamTag = 0; musJamFetch("", ""); }
++    } else musPlstShow();
++    needRedraw = true; return;
++  }
++  if (musHit(x, y, mx, mBotY - 3, 36, mBotH + 6)) { musPost('u', 0, nullptr); vibTap(); needRedraw = true; return; }   // putar / jeda
++  if (musHit(x, y, mx, mBotY - 3, mw, mBotH + 6))  { musPage = 0; vibTap(); needRedraw = true; return; }                  // buka pemutar
+ }
+ 
+ static void musDrawScan(LGFX_Sprite& s) {   // MUS_FLAT_V1
+@@ -3287,6 +3371,13 @@ static void musWaLayout() {
+   waListH = waPlB - 3 - waListY; if (waListH < waRowH) waListH = waRowH;
+ }
+ 
++// MUS_PLST_V2: tombol "+ Playlist" di LCD judul Amp (hanya lagu online; menggantikan teks "--kbps --kHz" yang selalu kosong untuk stream)
++static void waPlRect(int* x, int* y, int* w, int* h) {
++  *w = waBig ? 84 : 72; *h = waBig ? 16 : 12;
++  *x = waL2X + (waBig ? 8 : 6);
++  *y = waL2Y + (waBig ? 23 : 12);
++}
++
+ // ---- primitif ----
+ static void waBevel(LGFX_Sprite& s, int x, int y, int w, int h, bool raised) {
+   uint16_t hi = raised ? WA_HI : WA_LO, lo = raised ? WA_LO : WA_HI;
+@@ -3528,7 +3619,15 @@ static void musWaDraw(LGFX_Sprite& s) {
+     else                   snprintf(inf, sizeof(inf), "--kbps --kHz");
+     s.setTextSize(1); s.setTextColor(WA_LCD_DIM);
+     int iy = waL2Y + (waBig ? 26 : 14);
+-    s.setCursor(waL2X + 6, iy); s.print(inf);
++    if (musNetMode) {                                                          // MUS_PLST_V2
++      int px, py, pw, ph; waPlRect(&px, &py, &pw, &ph);
++      bool inP = musNetInPlst(), dn = (musWaPress == 12);
++      waBtn(s, px, py, pw, ph, dn);
++      const char* pl = inP ? RPTR("Di Playlist") : RPTR("+ Playlist");
++      s.setTextColor(inP ? WA_LCD : WA_ICON);
++      s.setCursor(px + (pw - s.textWidth(pl)) / 2 + (dn ? 1 : 0), py + (ph - 8) / 2 + (dn ? 1 : 0)); s.print(pl);
++      s.setTextColor(WA_LCD_DIM);
++    } else { s.setCursor(waL2X + 6, iy); s.print(inf); }
+     const char* tag = musNetMode ? "NET" : (musOutSpk ? "SPK" : (musBtConn ? "TWS" : "---"));
+     s.setCursor(waL2X + waL2W - 6 - s.textWidth(tag), iy); s.print(tag);
+     s.setTextColor(musVol == 0 ? WA_RED : WA_LCD);
+@@ -3644,6 +3743,10 @@ static void musWaTouch(int x, int y, bool held, bool isNew) {
+     if (musVol > 0) { musMuteVol = musVol; musSetVol(0); } else musSetVol(musMuteVol > 0 ? musMuteVol : 80);
+     vibTap(); needRedraw = true; return;
+   }
++  if (musNetMode) {                                            // MUS_PLST_V2: + Playlist
++    int px, py, pw, ph; waPlRect(&px, &py, &pw, &ph);
++    if (musHit(x, y, px - 6, py - 2, pw + 12, ph + 3)) { musWaPress = 12; vibTap(); musNetPlstToggle(); needRedraw = true; return; }
++  }
+   for (int i = 0; i < 6; i++) {                                // tombol transport
+     if (!musHit(x, y, waBX[i], waBY - 3, waBW, waBH + 6)) continue;
+     musWaPress = i + 1; vibTap(); needRedraw = true;
+@@ -3869,7 +3972,8 @@ static void musWaDrawM(LGFX_Sprite& s) {
+     else                   snprintf(inf, sizeof(inf), "--kbps --kHz");
+     s.setTextSize(1); s.setTextColor(cSb);
+     int iy = waL2Y + (waBig ? 26 : 14);
+-    s.setCursor(waL2X + 8, iy); s.print(inf);
++    if (musNetMode) { int px, py, pw, ph; waPlRect(&px, &py, &pw, &ph); musDrawPlPill(s, px, py, pw, ph, musNetInPlst(), musWaPress == 12); }   // MUS_PLST_V2
++    else            { s.setCursor(waL2X + 8, iy); s.print(inf); }
+     const char* tag = musNetMode ? "NET" : (musOutSpk ? "SPK" : (musBtConn ? "TWS" : "---"));
+     s.setTextColor(cTl);
+     s.setCursor(waL2X + waL2W - 8 - s.textWidth(tag), iy); s.print(tag);
+@@ -4019,6 +4123,9 @@ void musicTouch(int x, int y, bool held, bool isNew) {
+   if (!musNetMode && musHitC(x, y, mTitX + mTitW - 8, mSubY + 4, 14)) {          // hati = suka
+     musPost('k', 0, nullptr); musLiked = !musLiked; vibTap(); needRedraw = true; return;
+   }
++  if (musNetMode && musHit(x, y, mTitX + mTitW - 76 - 8, mSubY - 10, 76 + 16, 19)) {   // MUS_PLST_V2: + Playlist
++    musNetPlstToggle(); vibTap(); needRedraw = true; return;
++  }
+   if (musHitC(x, y, mRepX, mCtlCY, 20)) { musPressCtl = 5; musRepeat = (musRepeat + 1) % 3; musPrefsDirty = true; musPrefsMs = millis(); vibTap(); needRedraw = true; return; }
+ 
+   if (musHitC(x, y, mVolIcX, mVolY + 7, 12)) {      // ikon speaker = bisu / kembalikan

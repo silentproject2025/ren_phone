@@ -5346,6 +5346,7 @@ bool          diPressActive = false;
 bool          diPressLongFired = false;
 unsigned long diPressStartMs = 0;
 int           diPressX = 0, diPressY = 0;
+bool          diPressMoved = false;   // SYSUI_UX_V1: jari sudah bergeser ke samping -> bukan ketukan
 #define DI_LONGPRESS_MS 550
 
 // ease "back": dikit overshoot lalu balik pas ke target -- beda dr navEase
@@ -6631,6 +6632,7 @@ bool  ccSliderDrag=false;
 // CC-LONGPRESS: tahan tile >= CC_LONG_MS = buka pengaturan fitur itu; ketuk biasa = aksi (diproses saat jari lepas)
 const unsigned long CC_LONG_MS=450;
 int  ccHoldIdx=-1;            // tile yg sedang ditekan (-1 = tidak ada)
+bool ccSwArm=false; int ccSwX0=0, ccSwY0=0;   // SYSUI_UX_V1: geser ke atas = tutup Control Center
 unsigned long ccHoldStart=0;
 int  ccHoldX0=0, ccHoldY0=0;
 int  settJumpCode=0;          // saat Pengaturan digambar: lompat ke 1 Wi-Fi, 2 Tema, 3 Rotasi, 4 Sensor & layar
@@ -6985,6 +6987,7 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
       char lbuf[20]; strlcpy(lbuf, ccLbl[i], sizeof(lbuf));
       if(i==0 && wifiConnected && ccSsid()[0]) strlcpy(lbuf, ccSsid(), sizeof(lbuf));
       else if(i==3) strlcpy(lbuf, themes[themeIdx].name, sizeof(lbuf));
+      else if(i==4) strlcpy(lbuf, autoRotateEnabled ? "Auto" : RPTR("Kunci"), sizeof(lbuf));   // SYSUI_UX_V1
       else if(i==9) strlcpy(lbuf, btCcConnected() ? RPTR("Terhubung") : (btCcEnabled() ? RPTR("Aktif") : "BT"), sizeof(lbuf));
       ccFitLabel(s, lbuf, sizeof(lbuf), tw2-8);
       s.setTextColor(lerpColor565(T().subtext, T().bg, a));
@@ -23872,8 +23875,20 @@ void loop(){
 
   if(controlCenterOpen){
     ccTick(); // v108: animasi warna tombol + feedback tekan
-    if(newT) ccTouch(tx,ty);
+    if(newT){
+      ccTouch(tx,ty);
+      ccSwArm=(controlCenterOpen && !ccAnimating && !ccSliderDrag);   // SYSUI_UX_V1
+      ccSwX0=tx; ccSwY0=ty;
+    }
     else if(touched && ccSliderDrag) ccSliderSet(tx); // v108: drag slider Brightness
+    if(touched && ccSwArm && !ccSliderDrag && !ccAnimating){   // SYSUI_UX_V1
+      int up=ccSwY0-ty;
+      if(up>=28 && abs(tx-ccSwX0)<=up){
+        ccSwArm=false; ccHoldIdx=-1; ccPressIdx=-1;
+        vibTap(); closeControlCenter();
+      }
+    }
+    if(!touched) ccSwArm=false;
     ccHoldTick(touched,tx,ty); // CC-LONGPRESS: tahan tile = buka pengaturannya; ketuk = aksi saat jari lepas
     if(!touched) ccSliderDrag=false;
     if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
@@ -23909,7 +23924,7 @@ void loop(){
     // Sekarang cuma DICATAT titik & waktu mulainya; aksi sebenarnya baru
     // diputuskan di blok hold-check & blok "jari diangkat" di bawah.
     if(diHitTest(tx,ty)){
-      diPressActive=true; diPressLongFired=false;
+      diPressActive=true; diPressLongFired=false; diPressMoved=false;
       diPressStartMs=millis(); diPressX=tx; diPressY=ty;
       gGestureDone=true;
     }
@@ -24039,8 +24054,16 @@ void loop(){
       diPressActive=false; diPressLongFired=true; // v101: dipinjam sbg "sudah ditangani", spy blok rilis di bawah gak ikut nembak diHandleTap()
       openNotifShade();
       vibExit();
-    } else if(abs(mdx)>14 || mdy<-10){
-      diPressActive=false; // geser ke samping/atas -- bukan gestur DI, batalkan tracking
+    } else if(abs(mdx)>=30 && abs(mdy)<=14){   // SYSUI_UX_V1: usap ke samping = tutup pil
+      diPressActive=false; diPressLongFired=true;
+      diHide(); vibTap();
+      { char qI; String qT,qB; uint16_t qC; unsigned long qE; bool qP;
+        if(diQueuePop(qI,qT,qC,qB,qE,qP)) diShowNow(qI,qT,qC,qE,qP,qB); }
+      needRedrawNow();
+    } else if(mdy<-10 || (abs(mdx)>14 && abs(mdy)>14)){
+      diPressActive=false; // geser diagonal/ke atas -- bukan gestur DI, batalkan tracking
+    } else if(abs(mdx)>14){
+      diPressMoved=true;   // SYSUI_UX_V1: sedang menggeser ke samping; tunggu 30 px, lepas sebelum itu bukan ketukan
     } else if(millis()-diPressStartMs > DI_LONGPRESS_MS){
       diPressLongFired=true;
       openDiMenu();
@@ -24051,7 +24074,7 @@ void loop(){
   // pendek biasa, baru sekarang diHandleTap() beneran ditembak (perilaku
   // lama: ketuk pil compact -> mekar lagi / ketuk yg ada link -> pindah app).
   if(!touched && diPressActive){
-    if(!diPressLongFired) diHandleTap();
+    if(!diPressLongFired && !diPressMoved) diHandleTap();   // SYSUI_UX_V1
     diPressActive=false;
   }
 
