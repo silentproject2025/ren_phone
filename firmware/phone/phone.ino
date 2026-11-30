@@ -13414,7 +13414,7 @@ void fileExpTouch(int x,int y,bool held,bool isNew){
 const char* MJPEG_FOLDER = "/"; // scan langsung di root SD Card
 #define MJPEG_MAX_FILES 30
 String  mjpegFileList[MJPEG_MAX_FILES];
-uint32_t mjpegFileSizes[MJPEG_MAX_FILES];
+uint32_t mjpegFileSizes[MJPEG_MAX_FILES] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 int mjpegFileCount   = 0;
 int mjpegScrollPage  = 0;
 int mjpegSelectedIdx = -1;
@@ -13428,8 +13428,8 @@ volatile bool mjpegStopRequested = false;
 #define MJ_TH_H      48
 uint16_t* mjpegThumbBuf = nullptr;                    // MJPEG_MAX_FILES x 64x48 RGB565 (PSRAM)
 uint8_t   mjpegThumbSt[MJPEG_MAX_FILES];              // 0 = belum dibuat, 1 = siap, 2 = gagal
-uint32_t  mjpegThumbDur[MJPEG_MAX_FILES];             // durasi (ms), 0 = tdk diketahui
-uint32_t  mjpegResumeMs[MJPEG_MAX_FILES];             // posisi terakhir ditonton (ms), 0 = belum
+uint32_t  mjpegThumbDur[MJPEG_MAX_FILES] EXT_RAM_BSS_ATTR;             // durasi (ms), 0 = tdk diketahui
+uint32_t  mjpegResumeMs[MJPEG_MAX_FILES] EXT_RAM_BSS_ATTR;             // posisi terakhir ditonton (ms), 0 = belum
 bool      mjpegThumbWant = false;                     // ada thumbnail kosong di halaman yg terlihat
 
 int mjpegItemsPerPage(){
@@ -16509,7 +16509,15 @@ TriviaPage triviaPage = TRV_SETUP;
 
 #define TRIVIA_MAX_Q 20
 struct TriviaQuestion{ String question; String answers[4]; int correctIdx; };
-TriviaQuestion triviaQs[TRIVIA_MAX_Q];
+TriviaQuestion* triviaQs = nullptr;   // PSRAM_MOVE_V1: dialokasikan di PSRAM oleh triviaQsEnsure() (dipanggil triviaEnter() & pembangun soal)
+#include <new>
+static bool triviaQsEnsure(){
+  if(triviaQs) return true;
+  TriviaQuestion* q=(TriviaQuestion*)rpAllocPs(sizeof(TriviaQuestion)*TRIVIA_MAX_Q);
+  if(!q) return false;
+  for(int i=0;i<TRIVIA_MAX_Q;i++) new (&q[i]) TriviaQuestion();
+  triviaQs=q; return true;
+}
 int triviaCount=0, triviaCur=0, triviaScore=0, triviaCorrectCount=0;
 int triviaSelected=-1; bool triviaAnswered=false;
 unsigned long triviaAnswerAtMs=0;
@@ -16601,6 +16609,7 @@ void triviaFetchQuestions(){
     triviaPage=TRV_ERROR; needRedrawNow(); return;
   }
 
+  if(!triviaQsEnsure()){ triviaPage=TRV_ERROR; needRedrawNow(); return; }   // PSRAM_MOVE_V1
   String resultsArr = triviaExtractResultsArray(body);
   String objs[TRIVIA_MAX_Q];
   int n = triviaSplitObjects(resultsArr, objs, TRIVIA_MAX_Q);
@@ -16688,7 +16697,7 @@ void triviaPeriodicUpdate(){
   if(triviaPage==TRV_QUESTION && triviaAnswered && millis()-triviaAnswerAtMs>1400) triviaAdvance();
 }
 
-void triviaEnter(){ triviaPage=TRV_SETUP; triviaCatScrollY=0; }
+void triviaEnter(){ triviaPage=TRV_SETUP; triviaCatScrollY=0; triviaQsEnsure(); }   // PSRAM_MOVE_V1
 void triviaExit(){}
 
 void drawTriviaSetup(LGFX_Sprite& s){

@@ -688,11 +688,11 @@ static bool     chsAiAbort = false, chsAiCheckTime = false;
 static int      chsAiHistN = 0;
 
 // ---- model gaya + buku pembuka pribadi (disimpan ke NVS oleh pembungkus di bawah) ----
-static float    chsNet[CHS_NP];
+static float    chsNet[CHS_NP] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 static bool     chsNetReady = false;
 #define CHS_HAB_N     (6 * 64 + 64)              // kebiasaan petak: [bidak 6][petak tujuan 64] + [petak asal 64]
 #define CHS_HAB_LEN   (4 + 2 * CHS_HAB_N)
-static float    chsHab[CHS_HAB_N];
+static float    chsHab[CHS_HAB_N] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 static float    chsAcc = 0.0f;                   // akurasi tebakan (rata-rata bergerak): apakah pilihan teratas model = langkah user?
 static int      chsAccN = 0;                     // berapa langkah yg sudah dihitung (maks 20)
 static int8_t   chsLastHit = -1;                 // hasil tebakan di langkah belajar terakhir (-1 = tidak dihitung)
@@ -700,9 +700,9 @@ static bool     chsRbDirty = false;
 static uint32_t chsTrainN = 0;
 static int      chsRbN = 0, chsRbPos = 0;
 static bool     chsStyleDirty = false;
-static uint32_t chsBkH[CHS_BK_N];
-static uint16_t chsBkM[CHS_BK_N];
-static uint8_t  chsBkC[CHS_BK_N];
+static uint32_t chsBkH[CHS_BK_N] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
+static uint16_t chsBkM[CHS_BK_N] EXT_RAM_BSS_ATTR;
+static uint8_t  chsBkC[CHS_BK_N] EXT_RAM_BSS_ATTR;
 static int      chsBkN = 0;
 static uint16_t chsBkNext = 0;
 
