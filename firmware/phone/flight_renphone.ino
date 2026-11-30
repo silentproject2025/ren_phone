@@ -10,7 +10,7 @@
 //   pilih (baris terbuka: registrasi, squawk, laju naik/turun, jarak km). Geser vertikal = gulir daftar.
 // * Tombol radius: 25 / 50 / 100 mil laut (disimpan di NVS "flt"). Tombol Muat = segarkan. Otomatis
 //   menyegarkan tiap 15 detik selagi app terbuka.
-// * FLIGHT_CITY_V1: kota bisa dipilih sendiri -- ketuk nama kota di kiri atas, ketik >= 3 huruf, ketuk Cari (Open-Meteo\n//   Geocoding). Baris pertama \"Ikut kota Cuaca\" mengembalikan ke kota app Cuaca (bawaan). Disimpan di NVS \"flt\".\n//   Titik pesawat diwarnai menurut ketinggian (oranye < 5000 ft, hijau < FL200, biru >= FL200).\n// * Parser ada di flight_core.h (teruji di PC: tests/flight/run.sh). File ini hanya UI + jaringan.
+// * Parser ada di flight_core.h (teruji di PC: tests/flight/run.sh). File ini hanya UI + jaringan.
 // Dipasang ke phone.ino lewat tools/patches/apply_flight_app.py (enum SCR_FLIGHT, apps[], ikon 'a').
 // ATURAN PROYEK: fungsi publik hanya bertipe primitif / LGFX_Sprite& (bug prototype arduino-cli).
 // =====================================================================
@@ -19,7 +19,7 @@
 #define FLT_ROW_H       26
 #define FLT_SEL_EXTRA   12
 #define FLT_REFRESH_MS  15000UL
-#define FLT_BTN_W       44
+#define FLT_BTN_W       50
 
 static const uint8_t FLT_RAD[3] = { 25, 50, 100 };   // mil laut
 static uint8_t fltRadIdx = 1;
@@ -39,23 +39,6 @@ static float fltScroll = 0;
 static bool  fltDrag = false;
 static int   fltLastY = 0;
 static int   fltRx = 0, fltRy = 0, fltRd = 0, fltLx = 0, fltLy = 0, fltLw = 0, fltLh = 0;   // tata letak (fltLayout)
-static volatile uint8_t fltTmpSrc = 0, fltTaskGen = 0;
-static uint8_t fltSrc = 0, fltGen = 0;               // 0 = airplanes.live, 1 = adsb.fi; fltGen naik tiap ganti kota/radius (buang hasil lama)
-static char  fltQLat[16] = "", fltQLon[16] = "";     // salinan koordinat yang dipakai task unduhan
-// FLIGHT_CITY_V1: kota sendiri
-static uint8_t fltMode = 0;                          // 0 = radar, 1 = pilih kota
-static bool  fltOwn = false;                         // true = kota pilihan sendiri; false = ikut app Cuaca
-static char  fltOLat[16] = "", fltOLon[16] = "", fltOCity[32] = "";
-static String fltQuery;
-static char  fltQBuf[48] = "";
-static FltCity fltCities[FLT_MAX_CITY];
-static volatile int  fltCN = 0;
-static volatile bool fltCBusy = false, fltCSearched = false;
-static char  fltCErr[40] = "";
-static TaskHandle_t fltCTaskHandle = NULL;
-static StackType_t* fltCTaskStack = nullptr;
-static StaticTask_t fltCTaskTCB;
-#define FLT_CROW_H 34
 static TaskHandle_t fltTaskHandle = NULL;
 static StackType_t* fltTaskStack = nullptr;
 static StaticTask_t fltTaskTCB;
@@ -64,28 +47,14 @@ static void fltLoadRad() {
   Preferences p;
   if (!p.begin("flt", true)) return;
   uint8_t r = p.getUChar("rad", 1);
-  uint8_t own = p.getUChar("own", 0);
-  String la = p.getString("lat", ""), lo = p.getString("lon", ""), c = p.getString("city", "");
   p.end();
   if (r < 3) fltRadIdx = r;
-  fltOwn = false;
-  if (own && la.length() > 0 && la.length() < 16 && lo.length() > 0 && lo.length() < 16) {
-    la.toCharArray(fltOLat, sizeof(fltOLat)); lo.toCharArray(fltOLon, sizeof(fltOLon)); c.toCharArray(fltOCity, sizeof(fltOCity));
-    fltOwn = true;
-  }
 }
 static void fltSaveRad() {
   Preferences p;
   if (!p.begin("flt", false)) return;
   p.putUChar("rad", fltRadIdx);
-  p.putUChar("own", fltOwn ? 1 : 0);
-  p.putString("lat", fltOLat); p.putString("lon", fltOLon); p.putString("city", fltOCity);
   p.end();
-}
-// koordinat yang dipakai sekarang: kota sendiri, atau kota app Cuaca
-static void fltCoords(const char** la, const char** lo, const char** city) {
-  if (fltOwn && fltOLat[0] && fltOLon[0]) { *la = fltOLat; *lo = fltOLon; *city = fltOCity; }
-  else { wxLoadLoc(); *la = wxLat; *lo = wxLon; *city = wxCity; }
 }
 
 // ---------------------------------------------------------------------
@@ -98,19 +67,19 @@ static void fltTaskFunc(void* parameter) {
   if (WiFi.status() == WL_CONNECTED) {
     nasaWaitForHeap();
     int rad = FLT_RAD[fltRadIdx];
-    double clat = atof(fltQLat), clon = atof(fltQLon);
+    double clat = atof(wxLat), clon = atof(wxLon);
     for (int attempt = 0; attempt < 2 && n < 0; attempt++) {
       WiFiClientSecure client; client.setInsecure(); client.setTimeout(10000);
       HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(10000);
       char url[144];
-      if (attempt == 0) snprintf(url, sizeof(url), "https://api.airplanes.live/v2/point/%s/%s/%d", fltQLat, fltQLon, rad);
-      else              snprintf(url, sizeof(url), "https://opendata.adsb.fi/api/v2/lat/%s/lon/%s/dist/%d", fltQLat, fltQLon, rad);
+      if (attempt == 0) snprintf(url, sizeof(url), "https://api.airplanes.live/v2/point/%s/%s/%d", wxLat, wxLon, rad);
+      else              snprintf(url, sizeof(url), "https://opendata.adsb.fi/api/v2/lat/%s/lon/%s/dist/%d", wxLat, wxLon, rad);
       if (http.begin(client, url)) {
         int code = http.GET();
         if (code == HTTP_CODE_OK) {
           String body = rpHttpBody(http, 200 * 1024);
           n = fltParse(body.c_str(), clat, clon, fltTmp, FLT_MAX_AC);
-          if (n < 0) fltErrCode = 3; else fltTmpSrc = (uint8_t)attempt;
+          if (n < 0) fltErrCode = 3;
         } else { fltErrCode = 2; fltHttp = code; }
         http.end();
       } else fltErrCode = 4;
@@ -128,92 +97,11 @@ static void fltStart() {
   if (fltBusy || fltTaskHandle != NULL || !wifiConnected) return;
   fltLastTry = millis();
   if (!nasaHeapReadyForTask()) { fltErrCode = 5; needRedraw = true; return; }
-  { const char *la, *lo, *ci; fltCoords(&la, &lo, &ci); strlcpy(fltQLat, la, sizeof(fltQLat)); strlcpy(fltQLon, lo, sizeof(fltQLon)); }
-  fltTaskGen = fltGen;
+  wxLoadLoc();
   fltErrCode = 0; fltDone = false; fltBusy = true;
   BaseType_t res = createTaskPsramStack(fltTaskFunc, "fltTask", 12288, NULL, &fltTaskStack, &fltTaskTCB, &fltTaskHandle, 1);
   if (res != pdPASS) { fltBusy = false; fltTaskHandle = NULL; fltErrCode = 5; }
   needRedraw = true;
-}
-
-// ganti kota / radius: buang data lama, ambil ulang
-static void fltRefetch() {
-  fltGen++;
-  fltN = 0; fltSel = -1; fltSelHx[0] = 0; fltScroll = 0; fltLastOk = 0; fltErrCode = 0;
-  if (fltBusy || fltTaskHandle != NULL) fltAgain = true;      // unduhan lama masih jalan: fltPoll() mengambil ulang begitu selesai
-  else { fltLastTry = 0; fltStart(); }
-  needRedraw = true;
-}
-
-// ---------------------------------------------------------------------
-// FLIGHT_CITY_V1: pencarian kota (Open-Meteo Geocoding; task terpisah)
-// ---------------------------------------------------------------------
-static void fltCityTaskFunc(void* parameter) {
-  (void)parameter;
-  bool ok = false;
-  fltCErr[0] = 0;
-  if (WiFi.status() == WL_CONNECTED) {
-    nasaWaitForHeap();
-    WiFiClientSecure client; client.setInsecure(); client.setTimeout(12000);
-    HTTPClient http; http.setTimeout(12000); http.setConnectTimeout(12000);
-    char enc[160]; fltUrlEnc(fltQBuf, enc, sizeof(enc));
-    char url[256]; snprintf(url, sizeof(url), "https://geocoding-api.open-meteo.com/v1/search?count=5&language=id&format=json&name=%s", enc);
-    if (http.begin(client, url)) {
-      int code = http.GET();
-      if (code == HTTP_CODE_OK) {
-        String body = rpHttpBody(http, 48 * 1024);
-        int n = fltParseCities(body.c_str(), fltCities, FLT_MAX_CITY);
-        if (n >= 0) { fltCN = n; ok = true; } else strlcpy(fltCErr, "Data tidak dikenali", sizeof(fltCErr));
-      } else snprintf(fltCErr, sizeof(fltCErr), "HTTP %d", code);
-      http.end();
-    } else strlcpy(fltCErr, "Gagal konek", sizeof(fltCErr));
-  } else strlcpy(fltCErr, "WiFi belum terhubung", sizeof(fltCErr));
-  if (!ok && !fltCErr[0]) strlcpy(fltCErr, "Gagal memuat", sizeof(fltCErr));
-  fltCSearched = true;
-  fltCBusy = false;
-  fltDone = true;                                              // fltPoll() menyalakan needRedraw
-  fltCTaskHandle = NULL;
-  vTaskDelete(NULL);
-}
-
-static void fltCitySearch() {
-  if (fltCBusy || fltCTaskHandle != NULL) return;
-  if (!wifiConnected) { showToast(RPTR("WiFi belum terhubung")); vibWarn(); return; }
-  String q = fltQuery; q.trim();
-  if (q.length() < 3) { showToast(RPTR("Ketik minimal 3 huruf")); vibWarn(); return; }
-  if (!nasaHeapReadyForTask()) { showToast(RPTR("Memori belum cukup")); vibWarn(); return; }
-  strlcpy(fltQBuf, q.c_str(), sizeof(fltQBuf));
-  fltCN = 0; fltCSearched = false; fltCErr[0] = 0; fltCBusy = true;
-  BaseType_t res = createTaskPsramStack(fltCityTaskFunc, "fltCity", 12288, NULL, &fltCTaskStack, &fltCTaskTCB, &fltCTaskHandle, 1);
-  if (res != pdPASS) { fltCBusy = false; fltCTaskHandle = NULL; fltCSearched = true; strlcpy(fltCErr, "Memori belum cukup", sizeof(fltCErr)); }
-  needRedraw = true;
-}
-
-static void fltCloseKb() { if (kbVisible && kbTarget == &fltQuery) { kbVisible = false; kbTarget = nullptr; } }
-
-static void fltOpenPicker() {
-  fltMode = 1; fltCN = 0; fltCSearched = false; fltCErr[0] = 0; fltQuery = "";
-  kbTarget = &fltQuery; kbVisible = true; kbMode = KB_LOWER;
-  needRedraw = true;
-}
-static void fltClosePicker() { fltCloseKb(); fltMode = 0; needRedraw = true; }
-
-static void fltPickCity(int i) {
-  if (i < 0 || i >= fltCN) return;
-  strlcpy(fltOCity, fltCities[i].name, sizeof(fltOCity));
-  strlcpy(fltOLat, fltCities[i].lat, sizeof(fltOLat));
-  strlcpy(fltOLon, fltCities[i].lon, sizeof(fltOLon));
-  fltOwn = true; fltSaveRad();
-  fltClosePicker();
-  showToast(fltOCity);
-  fltRefetch();
-}
-static void fltUseWeatherCity() {
-  fltOwn = false; fltSaveRad();
-  fltClosePicker();
-  wxLoadLoc();
-  showToast(wxCity[0] ? wxCity : RPTR("Ikut kota Cuaca"));
-  fltRefetch();
 }
 
 static void fltReselect() {
@@ -227,16 +115,14 @@ static void fltReselect() {
 void fltPoll() {
   if (fltReady) {
     fltReady = false;
-    if (fltTaskGen == fltGen) {                                // hasil kota/radius lama dibuang
-      int n = fltTmpN; if (n > FLT_MAX_AC) n = FLT_MAX_AC;
-      if (n > 0) memcpy(fltAc, fltTmp, sizeof(FltAc) * (size_t)n);
-      fltN = n; fltLastOk = millis(); fltSrc = fltTmpSrc;
-      fltReselect();
-    }
+    int n = fltTmpN; if (n > FLT_MAX_AC) n = FLT_MAX_AC;
+    if (n > 0) memcpy(fltAc, fltTmp, sizeof(FltAc) * (size_t)n);
+    fltN = n; fltLastOk = millis();
+    fltReselect();
     needRedraw = true;
   }
   if (fltDone) { fltDone = false; needRedraw = true; }
-  if (curScreen() != SCR_FLIGHT || locked || gameModeActive || fltMode != 0) return;
+  if (curScreen() != SCR_FLIGHT || locked || gameModeActive) return;
   if (fltAgain && !fltBusy && fltTaskHandle == NULL) { fltAgain = false; fltLastTry = 0; }
   if (!fltBusy && fltTaskHandle == NULL && wifiConnected && (fltLastTry == 0 || millis() - fltLastTry > FLT_REFRESH_MS)) fltStart();
 }
@@ -289,7 +175,7 @@ static void fltGlyph(LGFX_Sprite& s, int px, int py, int trk, uint16_t col, int 
 static uint16_t fltColor(int i) {
   if (fltEmergency(fltAc[i])) return T().danger;
   if (fltAc[i].gnd) return T().subtext;
-  return fltAltRgb(fltAltBand(fltAc[i]));                      // oranye rendah / hijau menengah / biru tinggi
+  return T().accent;
 }
 
 static void fltPlanePos(int i, int cx, int cy, float sc, int* px, int* py) {
@@ -311,11 +197,6 @@ static void fltDrawRadar(LGFX_Sprite& s) {
   s.setCursor(cx + 3, fltRy + 5); s.print("N");
   char rb[10]; snprintf(rb, sizeof(rb), "%d nm", rad);
   s.setCursor(fltRx + 7, fltRy + fltRd - 14); s.print(rb);
-  s.setCursor(fltRx + fltRd - 12, cy - 10); s.print("E");
-  s.setCursor(cx + 3, fltRy + fltRd - 14);  s.print("S");
-  s.setCursor(fltRx + 6, cy - 10);          s.print("W");
-  s.setTextColor(blend565(T().surface, T().subtext, 200));    // legenda warna ketinggian
-  { int lgx = fltRx + fltRd - 10; for (int k = 2; k >= 0; k--) { s.fillCircle(lgx, fltRy + fltRd - 9, 2, fltAltRgb(k)); lgx -= 8; } }
   const float sc = (float)R / (float)rad;
   for (int pass = 0; pass < 2; pass++) {                       // pass 1 = yang terpilih (di atas)
     for (int i = 0; i < fltN; i++) {
@@ -337,40 +218,28 @@ static void fltDrawRadar(LGFX_Sprite& s) {
     }
   }
   s.fillCircle(cx, cy, 2, T().good);                           // titik pusat (kota)
-  if (fltN > 0) {                                              // status kecil di sudut radar
-    if (fltBusy) { s.setTextColor(T().accent); s.setCursor(fltRx + 8, fltRy + 5); s.print("..."); }
-    else if (fltErrCode != 0) { s.setTextColor(T().danger); s.setCursor(fltRx + 8, fltRy + 5); s.print("!"); }
-  }
   s.clearClipRect();
-}
-
-static void fltErrText(char* o, size_t cap) {
-  switch (fltErrCode) {
-    case 1: snprintf(o, cap, "%s", RPTR("WiFi belum terhubung")); break;
-    case 2: snprintf(o, cap, "HTTP %d", (int)fltHttp); break;
-    case 3: snprintf(o, cap, "%s", RPTR("Data tidak dikenali")); break;
-    case 4: snprintf(o, cap, "%s", RPTR("Gagal konek")); break;
-    case 5: snprintf(o, cap, "%s", RPTR("Memori belum cukup")); break;
-    default: snprintf(o, cap, "%s", RPTR("Gagal memuat")); break;
-  }
 }
 
 static void fltDrawList(LGFX_Sprite& s) {
   drawGlassPanel(s, fltLx, fltLy, fltLw, fltLh, 14, T().surface, 190);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   if (fltN == 0) {
-    char eb[28]; const char* m; const char* hint = nullptr; uint16_t col = T().subtext;
+    const char* m; uint16_t col = T().subtext;
     if (!wifiConnected) m = RPTR("WiFi belum terhubung");
-    else if (fltBusy || (fltLastOk == 0 && fltErrCode == 0)) m = RPTR("Memuat pesawat...");
-    else if (fltErrCode != 0) { fltErrText(eb, sizeof(eb)); m = eb; hint = RPTR("Ketuk untuk coba lagi"); col = T().danger; }
-    else { m = RPTR("Tidak ada pesawat"); hint = RPTR("Coba radius lebih besar"); }
-    int my = fltLy + fltLh / 2 - (hint ? 10 : 4);
+    else if (fltBusy || fltLastOk == 0) {
+      if (fltErrCode == 0) m = RPTR("Memuat pesawat...");
+      else if (fltErrCode == 1) m = RPTR("WiFi belum terhubung");
+      else if (fltErrCode == 3) m = RPTR("Data tidak dikenali");
+      else if (fltErrCode == 4) m = RPTR("Gagal konek");
+      else if (fltErrCode == 5) m = RPTR("Memori belum cukup");
+      else m = RPTR("Gagal memuat");
+    } else m = RPTR("Tidak ada pesawat");
+    if (!fltBusy && fltErrCode != 0 && fltErrCode != 1) col = T().danger;
+    char hb[24];
+    if (fltErrCode == 2) { snprintf(hb, sizeof(hb), "HTTP %d", (int)fltHttp); m = hb; }   // tampilkan kode juga selagi mencoba cadangan
     s.setTextColor(col);
-    s.setCursor(fltLx + (fltLw - (int)s.textWidth(m)) / 2, my); s.print(m);
-    if (hint) {
-      s.setTextColor(T().subtext);
-      s.setCursor(fltLx + (fltLw - (int)s.textWidth(hint)) / 2, my + 14); s.print(hint);
-    }
+    s.setCursor(fltLx + (fltLw - (int)s.textWidth(m)) / 2, fltLy + fltLh / 2 - 4); s.print(m);
     return;
   }
   fltClampScroll();
@@ -383,9 +252,8 @@ static void fltDrawList(LGFX_Sprite& s) {
     const FltAc& a = fltAc[i];
     uint16_t c1 = fltEmergency(a) ? T().danger : T().text;
     char dist[12]; snprintf(dist, sizeof(dist), "%.1f nm", (double)a.dnm);
-    s.fillCircle(fltLx + 12, top + 7, 3, fltColor(i));                   // titik warna = ketinggian
-    s.setTextColor(c1);        s.setCursor(fltLx + 19, top + 3); s.print(a.cs);
-    s.setTextColor(T().subtext); s.setCursor(fltLx + 70, top + 3); s.print(a.ty[0] ? a.ty : "-");
+    s.setTextColor(c1);        s.setCursor(fltLx + 12, top + 3); s.print(a.cs);
+    s.setTextColor(T().subtext); s.setCursor(fltLx + 66, top + 3); s.print(a.ty[0] ? a.ty : "-");
     s.setTextColor(T().accent); s.setCursor(fltLx + fltLw - 12 - (int)s.textWidth(dist), top + 3); s.print(dist);
     char at[12]; fltAltText(a, at, sizeof(at));
     char l2[40], gsb[10], hdb[8];
@@ -393,12 +261,12 @@ static void fltDrawList(LGFX_Sprite& s) {
     if (a.trk >= 0) snprintf(hdb, sizeof(hdb), "%03d", (int)a.trk); else strlcpy(hdb, "-", sizeof(hdb));
     const char* vt = (a.vr >= 300) ? " ^" : (a.vr <= -300) ? " v" : "";
     snprintf(l2, sizeof(l2), "%s   %s   %s%s", at, gsb, hdb, vt);
-    s.setTextColor(T().subtext); s.setCursor(fltLx + 19, top + 14); s.print(l2);
+    s.setTextColor(T().subtext); s.setCursor(fltLx + 12, top + 14); s.print(l2);
     if (sel) {
       char l3[56];
       snprintf(l3, sizeof(l3), "%s  Sqk %s%u  %d fpm  %.1f km",
                a.rg[0] ? a.rg : "-", a.sq ? "" : "-", a.sq ? (unsigned)a.sq : 0u, (int)a.vr, (double)(a.dnm * 1.852f));
-      s.setTextColor(T().text); s.setCursor(fltLx + 19, top + 26); s.print(l3);
+      s.setTextColor(T().text); s.setCursor(fltLx + 12, top + 26); s.print(l3);
     }
   }
   s.clearClipRect();
@@ -417,13 +285,7 @@ static int fltBtnX1() { return fltBtnX2() - 6 - FLT_BTN_W; }     // radius
 static void fltDrawHeader(LGFX_Sprite& s) {
   drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  const char *la, *lo, *city; fltCoords(&la, &lo, &city);
-  s.fillCircle(18, 34, 4, T().accent);                         // ikon pin: ketuk nama kota = ganti kota
-  s.fillTriangle(14, 36, 22, 36, 18, 44, T().accent);
-  s.fillCircle(18, 34, 1, T().bg);
-  char title[32]; strlcpy(title, city[0] ? city : RPTR("Pesawat"), sizeof(title));
-  ccFitLabel(s, title, sizeof(title), fltBtnX1() - 4 - 30 - 10);
-  iosTitle(s, 30, 26, title);
+  iosTitle(s, 10, 26, RPTR("Pesawat"));
   char rb[10]; snprintf(rb, sizeof(rb), "%d nm", (int)FLT_RAD[fltRadIdx]);
   nyxAaRR(s, fltBtnX1(), 29, FLT_BTN_W, 20, 10, blend565(T().bg, T().text, 28));
   s.setTextColor(T().text);
@@ -435,76 +297,12 @@ static void fltDrawHeader(LGFX_Sprite& s) {
 }
 
 static void fltDrawFooter(LGFX_Sprite& s) {
-  char ft[64]; uint16_t col = T().subtext;
-  const char* src = (fltSrc == 1) ? "adsb.fi" : "airplanes.live";
-  if (fltN > 0 && !fltBusy && fltErrCode != 0) {               // data lama masih tampil, tapi pembaruan gagal
-    char eb[28]; fltErrText(eb, sizeof(eb));
-    snprintf(ft, sizeof(ft), "%s | %s", RPTR("Gagal memperbarui"), eb); col = T().danger;
-  } else if (fltLastOk) snprintf(ft, sizeof(ft), "%s | %d %s | %ds %s", src, fltN, RPTR("pesawat"), (int)((millis() - fltLastOk) / 1000UL), RPTR("lalu"));
-  else snprintf(ft, sizeof(ft), "%s", src);
+  char ft[64];
+  if (fltLastOk) snprintf(ft, sizeof(ft), "airplanes.live | %d %s | %ds %s", fltN, RPTR("pesawat"), (int)((millis() - fltLastOk) / 1000UL), RPTR("lalu"));
+  else           snprintf(ft, sizeof(ft), "airplanes.live");
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  s.setTextColor(col);
+  s.setTextColor(T().subtext);
   s.setCursor((SCR_W - (int)s.textWidth(ft)) / 2, SCR_H - 12); s.print(ft);
-}
-
-// ---------------------------------------------------------------------
-// FLIGHT_CITY_V1: layar pilih kota
-// ---------------------------------------------------------------------
-#define FLT_GO_W 52
-static bool fltHitGo(int x, int y)  { return y >= 24 && y < 54 && x >= SCR_W - 10 - FLT_GO_W - 2 && x < SCR_W - 4; }
-static bool fltHitBox(int x, int y) { return y >= 24 && y < 54 && x >= 8 && x < SCR_W - 10 - FLT_GO_W - 4; }
-static int  fltCRows() {                                       // baris yang muat: 1 (ikut Cuaca) + hasil
-  int fit = (SCR_H - 18 - 62) / FLT_CROW_H; if (fit < 1) fit = 1;
-  int n = 1 + (int)fltCN; return n < fit ? n : fit;
-}
-static int fltCRowAt(int x, int y) {
-  if (x < 8 || x >= SCR_W - 8 || y < 62) return -1;
-  int i = (y - 62) / FLT_CROW_H;
-  return (i >= 0 && i < fltCRows()) ? i : -1;
-}
-
-static void fltDrawPicker(LGFX_Sprite& s) {
-  bool kbOn = kbVisible && kbTarget == &fltQuery;
-  drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
-  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  int bx = 10, bw = SCR_W - 10 - FLT_GO_W - 4 - bx;
-  nyxAaRR(s, bx, 29, bw, 20, 10, blend565(T().bg, T().text, 28));
-  char q[44]; strlcpy(q, fltQuery.c_str(), sizeof(q));
-  ccFitLabel(s, q, sizeof(q), bw - 20);
-  s.setTextColor(q[0] ? T().text : T().subtext);
-  s.setCursor(bx + 10, 35); s.print(q[0] ? q : RPTR("Cari kota"));
-  if (kbOn && q[0]) { int cx = bx + 11 + (int)s.textWidth(q); if (cx < bx + bw - 8) s.fillRect(cx, 33, 1, 12, T().accent); }
-  nyxAaRR(s, SCR_W - 10 - FLT_GO_W, 29, FLT_GO_W, 20, 10, T().accent);
-  s.setTextColor(T().bg);
-  const char* g = RPTR("Cari");
-  s.setCursor(SCR_W - 10 - FLT_GO_W + (FLT_GO_W - (int)s.textWidth(g)) / 2, 35); s.print(g);
-
-  const int rh = FLT_CROW_H, nrow = fltCRows();
-  for (int i = 0; i < nrow; i++) {
-    int ry = 62 + i * rh;
-    drawGlassPanel(s, 8, ry, SCR_W - 16, rh - 4, 12, T().surface, 190);
-    char a[32], b[52]; bool cur;
-    if (i == 0) {
-      wxLoadLoc();
-      strlcpy(a, RPTR("Ikut kota Cuaca"), sizeof(a));
-      strlcpy(b, wxCity[0] ? wxCity : RPTR("Kota bawaan"), sizeof(b));
-      cur = !fltOwn;
-    } else {
-      strlcpy(a, fltCities[i - 1].name, sizeof(a)); strlcpy(b, fltCities[i - 1].reg, sizeof(b));
-      cur = fltOwn && strcmp(fltOCity, fltCities[i - 1].name) == 0 && strcmp(fltOLat, fltCities[i - 1].lat) == 0;
-    }
-    ccFitLabel(s, a, sizeof(a), SCR_W - 56); ccFitLabel(s, b, sizeof(b), SCR_W - 56);
-    s.setTextColor(T().text);    s.setCursor(18, ry + 5);  s.print(a);
-    s.setTextColor(T().subtext); s.setCursor(18, ry + 18); s.print(b);
-    if (cur) { s.fillCircle(SCR_W - 26, ry + (rh - 4) / 2, 4, T().accent); }   // penanda pilihan aktif
-  }
-  int sy = 62 + nrow * rh + 6;                                  // status pencarian di bawah daftar
-  if (fltCBusy) { s.setTextColor(T().accent); s.setCursor(16, sy); s.print(RPTR("Mencari...")); }
-  else if (fltCSearched && fltCN == 0) {
-    s.setTextColor(fltCErr[0] ? T().danger : T().subtext); s.setCursor(16, sy);
-    s.print(fltCErr[0] ? fltCErr : RPTR("Tidak ada hasil"));
-  }
-  if (kbOn) drawKb(s);
 }
 
 // ---------------------------------------------------------------------
@@ -513,63 +311,48 @@ static void fltDrawPicker(LGFX_Sprite& s) {
 void fltEnter() {
   wxLoadLoc();
   fltLoadRad();
-  fltMode = 0; fltCN = 0; fltCSearched = false; fltCErr[0] = 0;
   fltN = 0; fltSel = -1; fltSelHx[0] = 0; fltScroll = 0; fltDrag = false;
-  fltLastTry = 0; fltLastOk = 0; fltErrCode = 0; fltAgain = false; fltGen++;
+  fltLastTry = 0; fltLastOk = 0; fltErrCode = 0; fltAgain = false;
   needRedraw = true;
 }
 
 void fltExit() {
   fltDrag = false;
-  fltCloseKb();
-  fltMode = 0;
 }
 
 void drawFlt(LGFX_Sprite& s) {
   if (wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s);
   drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
-  if (fltMode == 1) fltDrawPicker(s);
-  else {
-    fltLayout();
-    fltDrawHeader(s);
-    fltDrawRadar(s);
-    fltDrawList(s);
-    fltDrawFooter(s);
-  }
+  fltLayout();
+  fltDrawHeader(s);
+  fltDrawRadar(s);
+  fltDrawList(s);
+  fltDrawFooter(s);
   drawBack(s); drawToast(s);
 }
 
 void fltTouch(int x, int y, bool held, bool isNew) {
   if (!isNew) {                                  // jari ditahan = gulir daftar
-    if (held && fltDrag && fltMode == 0) {
+    if (held && fltDrag) {
       fltScroll += (float)(fltLastY - y); fltLastY = y;
       fltClampScroll(); needRedraw = true;
     }
     return;
   }
   fltDrag = false;
-  bool kbOn = kbVisible && kbTarget == &fltQuery;
-  if (kbOn && y >= kbY() - 2) { kbTouch(x, y); needRedraw = true; return; }
-  if (isBack(x, y)) { if (fltMode == 1) fltClosePicker(); else navBack(); return; }
-  if (fltMode == 1) {                            // pilih kota
-    if (fltHitGo(x, y)) { fltCloseKb(); vibTap(); fltCitySearch(); needRedraw = true; return; }
-    if (fltHitBox(x, y)) { kbTarget = &fltQuery; kbVisible = true; kbMode = KB_LOWER; needRedraw = true; return; }
-    int r = fltCRowAt(x, y);
-    if (r == 0) { vibTap(); fltUseWeatherCity(); return; }
-    if (r > 0)  { vibTap(); fltPickCity(r - 1); return; }
-    if (kbOn) { fltCloseKb(); needRedraw = true; }
-    return;
-  }
+  if (isBack(x, y)) { navBack(); return; }
   fltLayout();
   if (y >= 22 && y < 56) {                       // header: tombol
     if (x >= fltBtnX2()) { vibTap(); fltLastTry = 0; fltStart(); }
     else if (x >= fltBtnX1()) {
       vibTap();
       fltRadIdx = (uint8_t)((fltRadIdx + 1) % 3); fltSaveRad();
-      fltRefetch();
+      fltN = 0; fltSel = -1; fltSelHx[0] = 0; fltScroll = 0; fltLastOk = 0;
+      if (fltBusy || fltTaskHandle != NULL) fltAgain = true;   // unduhan lama masih jalan: fltPoll() mengambil ulang begitu selesai
+      else { fltLastTry = 0; fltStart(); }
+      needRedraw = true;
     }
-    else if (x < fltBtnX1() - 4) { vibTap(); fltOpenPicker(); }   // ketuk nama kota
     return;
   }
   if (x >= fltRx && x < fltRx + fltRd && y >= fltRy && y < fltRy + fltRd) {   // radar: pilih pesawat terdekat dari jari
@@ -589,10 +372,6 @@ void fltTouch(int x, int y, bool held, bool isNew) {
     return;
   }
   if (x >= fltLx && x < fltLx + fltLw && y >= fltLy && y < fltLy + fltLh) {   // daftar: pilih baris + mulai gulir
-    if (fltN == 0) {                             // kosong/error: ketuk = coba lagi
-      if (!fltBusy && fltTaskHandle == NULL) { vibTap(); fltLastTry = 0; fltStart(); }
-      return;
-    }
     int rel = y - (fltLy + 4) + (int)fltScroll;
     for (int i = 0; i < fltN; i++) {
       if (rel >= fltRowTop(i) && rel < fltRowTop(i) + fltRowHeight(i)) { vibTap(); fltSelect(i); break; }
