@@ -144,3 +144,92 @@ static inline void fltAltText(const FltAc& a, char* o, size_t cap) {
   else snprintf(o, cap, "%d ft", (int)a.alt);
 }
 static inline bool fltEmergency(const FltAc& a) { return a.sq == 7700 || a.sq == 7600 || a.sq == 7500; }
+
+// ---------------------------------------------------------------------
+// Pencarian kota (Open-Meteo Geocoding) -- dipakai pemilih kota app Pesawat   // FLIGHT_CITY_V1
+// JSON: {"results":[{"id":1,"name":"Jakarta","latitude":-6.21,"longitude":106.84,...,"country":"Indonesia","admin1":"Jakarta"},...]}
+// ---------------------------------------------------------------------
+#define FLT_MAX_CITY 5
+struct FltCity {
+  char name[32];
+  char reg[52];     // "Provinsi, Negara"
+  char lat[12];     // teks, mis. "-6.2146"
+  char lon[12];
+};
+
+// string JSON dengan spasi dipertahankan; byte non-ASCII dibuang (font layar hanya ASCII)
+static inline bool fltGetText(const char* seg, const char* segEnd, const char* key, char* out, size_t cap) {
+  out[0] = 0;
+  const char* p = fltFind(seg, segEnd, key);
+  if (!p || p >= segEnd || *p != '"') return false;
+  p++;
+  size_t w = 0;
+  while (p < segEnd && *p != '"') {
+    unsigned char c = (unsigned char)*p;
+    if (c == '\\') {
+      if (p + 1 < segEnd && p[1] == 'u') p += (p + 6 <= segEnd) ? 6 : (segEnd - p);   // \uXXXX dilewati
+      else p += (p + 1 < segEnd) ? 2 : 1;
+      continue;
+    }
+    if (c >= 32 && c < 127 && w + 1 < cap) out[w++] = (char)c;
+    p++;
+  }
+  while (w > 0 && out[w - 1] == ' ') w--;
+  out[w] = 0;
+  return w > 0;
+}
+
+// Mengembalikan jumlah kota (0..maxN); -1 kalau bukan JSON hasil pencarian. Tanpa "results" (tidak ada hasil) = 0.
+static inline int fltParseCities(const char* js, FltCity* out, int maxN) {
+  if (!js || maxN <= 0) return -1;
+  const char* rs = strstr(js, "\"results\":[");
+  if (!rs) return strstr(js, "\"generationtime_ms\"") ? 0 : -1;
+  const char* end = js + strlen(js);
+  const char* TOK = "{\"id\":";
+  int cnt = 0;
+  const char* p = strstr(rs, TOK);
+  while (p && cnt < maxN) {
+    const char* nx = strstr(p + 6, TOK);
+    const char* segEnd = nx ? nx : end;
+    double la, lo;
+    char nm[32], ad[24], co[24];
+    if (fltGetText(p, segEnd, "name", nm, sizeof(nm)) && fltGetNum(p, segEnd, "latitude", &la) && fltGetNum(p, segEnd, "longitude", &lo)) {
+      fltGetText(p, segEnd, "admin1", ad, sizeof(ad));
+      fltGetText(p, segEnd, "country", co, sizeof(co));
+      FltCity& c = out[cnt];
+      snprintf(c.name, sizeof(c.name), "%s", nm);
+      if (ad[0] && co[0]) snprintf(c.reg, sizeof(c.reg), "%s, %s", ad, co);
+      else snprintf(c.reg, sizeof(c.reg), "%s", ad[0] ? ad : co);
+      snprintf(c.lat, sizeof(c.lat), "%.4f", la);
+      snprintf(c.lon, sizeof(c.lon), "%.4f", lo);
+      cnt++;
+    }
+    p = nx;
+  }
+  return cnt;
+}
+
+// URL-encode sederhana (spasi -> %20, dst); mengembalikan panjang
+static inline size_t fltUrlEnc(const char* in, char* out, size_t cap) {
+  static const char* HEXD = "0123456789ABCDEF";
+  size_t w = 0;
+  for (; *in && w + 4 < cap; in++) {
+    unsigned char c = (unsigned char)*in;
+    if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_' || c == '.') out[w++] = (char)c;
+    else { out[w++] = '%'; out[w++] = HEXD[c >> 4]; out[w++] = HEXD[c & 15]; }
+  }
+  out[w] = 0;
+  return w;
+}
+
+// warna menurut ketinggian (RGB565): rendah = oranye, menengah = hijau, tinggi = biru
+static inline uint16_t fltAltRgb(int band) {
+  static const uint16_t C[3] = { 0xFD43, 0x5EEF, 0x5D7F };
+  return C[band < 0 ? 0 : (band > 2 ? 2 : band)];
+}
+static inline int fltAltBand(const FltAc& a) {
+  if (a.alt < 0) return 1;
+  if (a.alt < 5000) return 0;
+  if (a.alt < 20000) return 1;
+  return 2;
+}

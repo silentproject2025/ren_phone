@@ -43,6 +43,8 @@ int main() {
   CHECK(fltParse("{\"error\":\"x\"}", 0, 0, a, FLT_MAX_AC) == -1);
   CHECK(fltParse("{\"ac\":[],\"msg\":\"No error\"}", 0, 0, a, FLT_MAX_AC) == 0);
   CHECK(fltParse(nullptr, 0, 0, a, FLT_MAX_AC) == -1);
+  // adsb.fi (readsb) memakai kunci "aircraft", bukan "ac"
+  CHECK(fltParse("{\"now\":1,\"aircraft\":[{\"hex\":\"abc123\",\"lat\":0.1,\"lon\":0.1}]}", 0, 0, a, FLT_MAX_AC) == 1);
   // terpotong di tengah objek: tidak crash
   CHECK(fltParse("{\"ac\":[{\"hex\":\"abc123\",\"lat\":1.0,\"lo", 0, 0, a, FLT_MAX_AC) >= 0);
 
@@ -53,6 +55,23 @@ int main() {
   int k = fltParse(big, 0, 0, a, FLT_MAX_AC);
   CHECK(k == FLT_MAX_AC);
   for (int i = 1; i < k; i++) CHECK(a[i - 1].dnm <= a[i].dnm);
+
+  // ---- pencarian kota ----
+  FltCity cc[FLT_MAX_CITY];
+  const char* gj = "{\"results\":[{\"id\":1642911,\"name\":\"Jakarta\",\"latitude\":-6.21462,\"longitude\":106.84513,\"elevation\":8.0,"
+                   "\"country_code\":\"ID\",\"timezone\":\"Asia/Jakarta\",\"country\":\"Indonesia\",\"admin1\":\"Jakarta\"},"
+                   "{\"id\":2,\"name\":\"Kota Padang\",\"latitude\":-0.94924,\"longitude\":100.35427,\"country\":\"Indonesia\",\"admin1\":\"Sumatera Barat\"}],\"generationtime_ms\":0.5}";
+  int gn = fltParseCities(gj, cc, FLT_MAX_CITY);
+  CHECK(gn == 2);
+  CHECK(strcmp(cc[0].name, "Jakarta") == 0 && strcmp(cc[0].lat, "-6.2146") == 0 && strcmp(cc[0].lon, "106.8451") == 0);
+  CHECK(strcmp(cc[1].name, "Kota Padang") == 0);                       // spasi dipertahankan
+  CHECK(strcmp(cc[1].reg, "Sumatera Barat, Indonesia") == 0);
+  CHECK(fltParseCities("{\"generationtime_ms\":0.3}", cc, FLT_MAX_CITY) == 0);   // tidak ada hasil
+  CHECK(fltParseCities("{\"error\":true}", cc, FLT_MAX_CITY) == -1);
+  CHECK(fltParseCities(nullptr, cc, FLT_MAX_CITY) == -1);
+  CHECK(fltParseCities("{\"results\":[{\"id\":1,\"name\":\"Zu", cc, FLT_MAX_CITY) >= 0);   // terpotong: tidak crash
+  char eb[40]; fltUrlEnc("Kota Padang", eb, sizeof eb); CHECK(strcmp(eb, "Kota%20Padang") == 0);
+  CHECK(fltAltBand(a[0]) >= 0 && fltAltBand(a[0]) <= 2);
 
   printf(fails ? "ADA %d GAGAL\n" : "SEMUA LULUS\n", fails);
   return fails ? 1 : 0;

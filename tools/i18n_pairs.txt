@@ -1061,3 +1061,8 @@ Gagal konek ::: Connection failed
 Gagal memuat ::: Failed to load
 pesawat ::: aircraft
 lalu ::: ago
+# --- Pesawat: pilih kota (FLIGHT_CITY_V1) ---
+Ikut kota Cuaca ::: Follow Weather city
+Kota bawaan ::: Default city
+Coba radius lebih besar ::: Try a larger radius
+Gagal memperbarui ::: Update failed

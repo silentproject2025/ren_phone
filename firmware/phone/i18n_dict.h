@@ -1016,5 +1016,9 @@ static const I18nPair I18N_DICT[] = {
   { "Gagal memuat", "Failed to load" },
   { "pesawat", "aircraft" },
   { "lalu", "ago" },
+  { "Ikut kota Cuaca", "Follow Weather city" },
+  { "Kota bawaan", "Default city" },
+  { "Coba radius lebih besar", "Try a larger radius" },
+  { "Gagal memperbarui", "Update failed" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));
