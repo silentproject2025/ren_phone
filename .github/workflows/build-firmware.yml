@@ -368,6 +368,8 @@ jobs:
           cp firmware/phone/brokercfg_renphone.ino build_sketch/   # BROKERCFG_V1: kredensial broker Chat/Catur dari Supabase
           cp firmware/phone/factory_renphone.ino build_sketch/     # FACTORY_RESET_V1: Reset Pabrik
           cp firmware/phone/weather_renphone.ino build_sketch/   # WEATHER_APP_V1: app Cuaca
+          cp firmware/phone/flight_core.h build_sketch/        # FLIGHT_APP_V1: parser app Pesawat
+          cp firmware/phone/flight_renphone.ino build_sketch/   # FLIGHT_APP_V1: app Pesawat
           cp firmware/phone/partitions.csv build_sketch/   # PART_3M5_V1
 
           mkdir -p build_sketch/src

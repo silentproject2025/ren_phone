@@ -1051,3 +1051,13 @@ Ketik minimal 3 huruf ::: Type at least 3 letters
 Memori belum cukup ::: Not enough memory
 Gagal memuat cuaca ::: Failed to load weather
 Cuaca ::: Weather
+# --- Pesawat (FLIGHT_APP_V1) ---
+Pesawat ::: Flights
+Muat ::: Load
+Memuat pesawat... ::: Loading flights...
+Tidak ada pesawat ::: No aircraft nearby
+Data tidak dikenali ::: Unrecognized data
+Gagal konek ::: Connection failed
+Gagal memuat ::: Failed to load
+pesawat ::: aircraft
+lalu ::: ago

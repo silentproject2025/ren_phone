@@ -659,7 +659,9 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               // Wallpaper acak dari picsum.photos (pengganti app ELF Theme) -- lihat theme_renphone.ino  // THEME_BUILTIN_V1
               SCR_THEME,
               // Cuaca: prakiraan 5 hari + pilih kota -- lihat weather_renphone.ino  // WEATHER_APP_V1
-              SCR_WEATHER };
+              SCR_WEATHER,
+              // Pesawat: radar ADS-B di sekitar kota Cuaca -- lihat flight_renphone.ino + flight_core.h  // FLIGHT_APP_V1
+              SCR_FLIGHT };
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -7576,6 +7578,15 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       nyxAaCircleRing(s, cx,cy+2,max(2,bh/5),ic);
       break;
     }
+    case 'a': { // FLIGHT_APP_V1: Pesawat: dilihat dari atas (badan + sayap + ekor)
+      int rr=max(8,r-6);
+      nyxAaRR(s, cx-rr/6, cy-rr, rr/3+1, rr*2, rr/6+1, ic);
+      s.fillTriangle(cx, cy-rr/4, cx-rr, cy+rr/3, cx-rr/6, cy+rr/6, ic);
+      s.fillTriangle(cx, cy-rr/4, cx+rr, cy+rr/3, cx+rr/6, cy+rr/6, ic);
+      s.fillTriangle(cx, cy+rr*2/3, cx-rr/2, cy+rr, cx-rr/12, cy+rr/2, ic);
+      s.fillTriangle(cx, cy+rr*2/3, cx+rr/2, cy+rr, cx+rr/12, cy+rr/2, ic);
+      break;
+    }
     case 'x': { // WEATHER_APP_V1: Cuaca: matahari di belakang awan
       int rr=max(8,r-6);
       nyxAaCircle(s, cx+rr/3, cy-rr/3, rr*2/3, ic);
@@ -7852,6 +7863,7 @@ bool devoptIsOn(); void devoptSetOn(bool);   // DEVOPT_IN_SETTINGS_V1
 // ---- theme_renphone.ino: Wallpaper acak (Picsum)  // THEME_BUILTIN_V1 ----
 void thEnter(); void thExit(); void drawTheme(LGFX_Sprite&); void themeTouch(int,int,bool,bool); void thLoopTick();
 void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,int,bool,bool);   // WEATHER_APP_V1
+void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,int,bool,bool); void fltPoll();   // FLIGHT_APP_V1
 // ---- backup_renphone.ino: Backup & Restore pengaturan ----
 void backupEnter(); void backupExit(); void drawBackup(LGFX_Sprite&); void backupTouch(int,int,bool,bool);
 void backupAutoBoot(); void backupAutoPoll();   // backup otomatis NVS -> SD (/backup/auto.nbk) + pulihkan otomatis saat NVS kosong
@@ -7940,8 +7952,10 @@ AppDef apps[] = {  // ukuran otomatis
   { "Wallpaper", 'W', 0, thEnter, thExit, drawTheme, themeTouch, SCR_THEME },
   // ---- Cuaca: cuaca sekarang + prakiraan 5 hari, kota bisa dipilih ----  // WEATHER_APP_V1
   { "Cuaca", 'x', 0, wxaEnter, wxaExit, drawWxa, wxaTouch, SCR_WEATHER },
+  // ---- Pesawat: radar ADS-B di sekitar kota Cuaca (airplanes.live) ----  // FLIGHT_APP_V1
+  { "Pesawat", 'a', 0, fltEnter, fltExit, drawFlt, fltTouch, SCR_FLIGHT },
 };
-#define APP_COUNT (48 - RP_NASA_N)   // NO_NASAAPPS_V1
+#define APP_COUNT (49 - RP_NASA_N)   // NO_NASAAPPS_V1
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
 // =============================================

@@ -174,3 +174,9 @@ The logic is tested on a PC (`tests/dictionary/`) and the feature has been used 
 Not yet compiled on the real build or tested on a device.
 
 The **Cuaca** app shows the current weather (temperature, condition, feels-like, humidity, wind, rain chance) an hourly forecast for the next 24 hours (swipe the strip left and right) and a 5-day forecast (Open-Meteo, no API key). Tap anywhere outside the hourly strip to refresh. **Ganti** opens a city search: type at least 3 letters, tap **Cari**, then tap a result. The city is saved in NVS (`wx`: `city`, `lat`, `lon`) and is also used by the Home weather card and the Lock Screen weather line. Without a saved city the old default coordinates are used. Names are shown in plain ASCII (accented letters are dropped).
+
+## Flights app (FLIGHT_APP_V1) `BETA`
+
+Not yet compiled on the real build or tested on a device.
+
+The **Pesawat** app draws the aircraft around the city chosen in the Weather app (north up; centre dot = the city). Arrows show the direction of travel, red means an emergency squawk, grey means on the ground. The list is sorted by distance; tap a row (or a plane on the radar) for registration, squawk, vertical rate and distance in km, tap again to close, drag to scroll. The radius button cycles 25 / 50 / 100 nautical miles; **Muat** refreshes now, and the app refreshes by itself every 15 s while open. Needs WiFi. Data comes from airplanes.live (free, non-commercial, 1 request per second) with adsb.fi as a fallback; coverage depends on volunteer receivers, so remote areas can look empty. Altitudes are barometric (FL = hundreds of feet above 18 000 ft).

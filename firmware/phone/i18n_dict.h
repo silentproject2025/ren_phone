@@ -1007,5 +1007,14 @@ static const I18nPair I18N_DICT[] = {
   { "Memori belum cukup", "Not enough memory" },
   { "Gagal memuat cuaca", "Failed to load weather" },
   { "Cuaca", "Weather" },
+  { "Pesawat", "Flights" },
+  { "Muat", "Load" },
+  { "Memuat pesawat...", "Loading flights..." },
+  { "Tidak ada pesawat", "No aircraft nearby" },
+  { "Data tidak dikenali", "Unrecognized data" },
+  { "Gagal konek", "Connection failed" },
+  { "Gagal memuat", "Failed to load" },
+  { "pesawat", "aircraft" },
+  { "lalu", "ago" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));
