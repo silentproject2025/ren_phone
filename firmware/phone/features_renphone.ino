@@ -815,6 +815,12 @@ static StaticTask_t wxTaskTCB;
 static float wxDMax[5], wxDMin[5];
 static int   wxDCode[5], wxDRain[5];
 static bool  wxDValid = false;
+// WX_HOURLY_V1: prakiraan per jam (24 jam ke depan, mulai jam sekarang)
+#define WX_HOURS 24
+static int8_t  wxHT[WX_HOURS];                                     // suhu (C, dibulatkan)
+static uint8_t wxHC[WX_HOURS], wxHR[WX_HOURS], wxHD[WX_HOURS], wxHHr[WX_HOURS];   // kode cuaca, peluang hujan %, siang?, jam (0-23)
+static int     wxHN = 0;
+static bool    wxHValid = false;
 static char  wxLat[16] = WX_LAT_DEF, wxLon[16] = WX_LON_DEF, wxCity[32] = "";
 static bool  wxLocLoaded = false;
 static void wxLoadLoc() {
@@ -889,6 +895,46 @@ static bool wxParse(const String& body) {
     wxDValid = (a >= 5 && b >= 5 && c >= 5);
     if (wxDValid) for (int i = 0; i < 5; i++) { wxDMax[i] = mx[i]; wxDMin[i] = mn[i]; wxDCode[i] = (int)(cd[i] + 0.5f); wxDRain[i] = (int)(rn[i] + 0.5f); }
   }
+  {   // WX_HOURLY_V1: prakiraan per jam, mulai dari jam sekarang
+    wxHValid = false; wxHN = 0;
+    int hr = body.indexOf("\"hourly\":{");              // "hourly_units" tidak cocok dgn pola ini
+    if (hr >= 0) {
+      float tt[48], cc[48], pp[48], dd[48];
+      for (int i = 0; i < 48; i++) { tt[i] = 0; cc[i] = 0; pp[i] = 0; dd[i] = 1; }
+      int nt = wxArrN(body, hr, "temperature_2m", tt, 48);
+      int nc = wxArrN(body, hr, "weather_code", cc, 48);
+      wxArrN(body, hr, "precipitation_probability", pp, 48);
+      wxArrN(body, hr, "is_day", dd, 48);
+      char curT[14] = "";                                   // "2026-11-30T19" = tanggal + jam sekarang
+      int ct = body.indexOf("\"time\":\"", cur);
+      if (ct >= 0) { ct += 8; body.substring(ct, ct + 13).toCharArray(curT, sizeof(curT)); }
+      uint8_t th[48]; int nh = 0, start = -1;
+      int tp = body.indexOf("\"time\":[\"", hr);
+      if (tp >= 0) {
+        const char* b = body.c_str(); int L = (int)body.length(); int p = tp + 9;
+        while (nh < 48 && p + 13 <= L) {
+          if (start < 0 && curT[0] && strncmp(b + p, curT, 13) == 0) start = nh;   // jam sekarang = awal strip
+          th[nh++] = (uint8_t)((b[p + 11] - '0') * 10 + (b[p + 12] - '0'));
+          int q = body.indexOf("\",\"", p);
+          if (q < 0) break;
+          p = q + 3;
+        }
+      }
+      if (start < 0) start = 0;
+      int n = nt; if (nc < n) n = nc; if (nh < n) n = nh;
+      n -= start; if (n > WX_HOURS) n = WX_HOURS;
+      if (n >= 6) {
+        for (int i = 0; i < n; i++) {
+          wxHT[i] = (int8_t)lroundf(tt[start + i]);
+          wxHC[i] = (uint8_t)((int)(cc[start + i] + 0.5f));
+          int rp = (int)(pp[start + i] + 0.5f); wxHR[i] = (uint8_t)(rp < 0 ? 0 : (rp > 100 ? 100 : rp));
+          wxHD[i] = dd[start + i] > 0.5f ? 1 : 0;
+          wxHHr[i] = th[start + i];
+        }
+        wxHN = n; wxHValid = true;
+      }
+    }
+  }
   return true;
 }
 
@@ -901,7 +947,8 @@ static void wxTaskFunc(void* parameter) {
     String url = String("https://api.open-meteo.com/v1/forecast?latitude=") + wxLat + "&longitude=" + wxLon +
                         "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m"
                         "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code"
-                        "&timezone=auto&forecast_days=5";
+                        "&hourly=temperature_2m,precipitation_probability,weather_code,is_day"   // WX_HOURLY_V1
+                        "&timezone=auto&forecast_days=5&forecast_hours=24";
     if (http.begin(client, url)) {
       int code = http.GET();
       if (code == HTTP_CODE_OK) {

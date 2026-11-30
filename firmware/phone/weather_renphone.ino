@@ -7,6 +7,8 @@
 // * Ganti kota: ketuk "Ganti", ketik minimal 3 huruf, ketuk "Cari". Pencarian memakai Open-Meteo Geocoding
 //   (geocoding-api.open-meteo.com/v1/search, 5 hasil). Pilihan disimpan di NVS ("wx": city/lat/lon).
 // * Ketuk di mana saja pada layar cuaca = segarkan.
+// * WX_HOURLY_V1: strip prakiraan PER JAM (24 jam ke depan) -- geser kiri-kanan dengan jari. Data diambil bersama
+//   cuaca sekarang (hourly=... & forecast_hours=24 di wxTaskFunc), di-parse di wxParse().
 // Dipasang ke phone.ino lewat tools/patches/apply_weather_app.py (enum SCR_WEATHER, apps[], ikon 'x').
 // ATURAN PROYEK: fungsi publik hanya bertipe primitif / LGFX_Sprite& (bug prototype arduino-cli).
 // =====================================================================
@@ -29,6 +31,15 @@ static char     wxaRLon[WXA_MAXRES][16];
 static TaskHandle_t wxaTaskHandle = NULL;
 static StackType_t* wxaTaskStack = nullptr;
 static StaticTask_t wxaTaskTCB;
+
+// WX_HOURLY_V1: strip per jam, bisa digeser horizontal
+#define WXA_HCW 46                                // lebar satu kolom jam (px)
+#define WXA_HH  70                                // tinggi strip (px)
+static bool  wxaHOn = false;                      // strip sedang tampil (dipakai wxaTouch utk hit-test)
+static int   wxaHx = 0, wxaHy = 0, wxaHw = 0, wxaHh = 0;
+static float wxaHScroll = 0;
+static bool  wxaHDrag = false;
+static int   wxaHLastX = 0;
 
 // ---------------------------------------------------------------------
 // JSON mini (hanya yang dibutuhkan)
@@ -150,7 +161,7 @@ static void wxaPick(int i) {
   strlcpy(wxLat, wxaRLat[i], sizeof(wxLat));
   strlcpy(wxLon, wxaRLon[i], sizeof(wxLon));
   wxSaveLoc();
-  wxValid = false; wxDValid = false; wxLastTryMs = 0;
+  wxValid = false; wxDValid = false; wxHValid = false; wxaHScroll = 0; wxLastTryMs = 0;   // WX_HOURLY_V1
   wxaCloseKb();
   wxaMode = 0;
   if (wxFetching || wxTaskHandle != NULL) wxaPending = true; else wxStartFetch();
@@ -255,6 +266,47 @@ static void wxaDrawForecast(LGFX_Sprite& s, int fx, int fy, int fw, int fh) {
   }
 }
 
+// WX_HOURLY_V1 ---------------------------------------------------------
+static float wxaHMax() {
+  float m = (float)(wxHN * WXA_HCW) - (float)(wxaHw - 8);
+  return m > 0 ? m : 0;
+}
+
+static void wxaDrawHourly(LGFX_Sprite& s, int fx, int fy, int fw, int fh) {
+  drawGlassPanel(s, fx, fy, fw, fh, 14, T().surface, 190);
+  wxaHx = fx; wxaHy = fy; wxaHw = fw; wxaHh = fh; wxaHOn = true;
+  float mx = wxaHMax();
+  if (wxaHScroll > mx) wxaHScroll = mx;
+  if (wxaHScroll < 0) wxaHScroll = 0;
+  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+  s.setClipRect(fx + 3, fy + 2, fw - 6, fh - 4);         // isi tidak keluar dari panel saat digeser
+  for (int i = 0; i < wxHN; i++) {
+    int cx = fx + 4 + i * WXA_HCW + WXA_HCW / 2 - (int)wxaHScroll;
+    if (cx + WXA_HCW / 2 < fx || cx - WXA_HCW / 2 > fx + fw) continue;
+    if (i > 0 && wxHHr[i] == 0) s.drawFastVLine(cx - WXA_HCW / 2, fy + 8, fh - 22, T().divider);   // pergantian hari
+    char hb[8];
+    if (i == 0) strlcpy(hb, RPTR("Kini"), sizeof(hb)); else snprintf(hb, sizeof(hb), "%02d", (int)wxHHr[i]);
+    s.setTextColor(i == 0 ? T().accent : T().subtext);
+    s.setCursor(cx - (int)s.textWidth(hb) / 2, fy + 7); s.print(hb);
+    wxIcon(s, cx, fy + 29, 8, (int)wxHC[i], wxHD[i] != 0);
+    char tb[10]; snprintf(tb, sizeof(tb), "%d C", (int)wxHT[i]);
+    s.setTextColor(T().text);
+    s.setCursor(cx - (int)s.textWidth(tb) / 2, fy + 43); s.print(tb);
+    if (wxHR[i] >= 20) {
+      char rb[8]; snprintf(rb, sizeof(rb), "%d%%", (int)wxHR[i]);
+      s.setTextColor(T().accent);
+      s.setCursor(cx - (int)s.textWidth(rb) / 2, fy + 55); s.print(rb);
+    }
+  }
+  s.clearClipRect();
+  if (mx > 0) {                                           // penunjuk posisi geser
+    int tw = fw - 28, bw = (int)((float)tw * (float)(fw - 8) / (float)(wxHN * WXA_HCW));
+    if (bw < 12) bw = 12;
+    int bx = fx + 14 + (int)((float)(tw - bw) * wxaHScroll / mx);
+    s.fillRect(bx, fy + fh - 6, bw, 2, blend565(T().surface, T().subtext, 160));
+  }
+}
+
 static void wxaDrawView(LGFX_Sprite& s) {
   // kepala: nama kota + tombol Ganti
   drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
@@ -267,14 +319,20 @@ static void wxaDrawView(LGFX_Sprite& s) {
   const char* g = RPTR("Ganti");
   s.setCursor(SCR_W - 10 - WXA_GO_W + (WXA_GO_W - (int)s.textWidth(g)) / 2, 35); s.print(g);
   const int top = 60, bot = SCR_H - 18;
-  if (SCR_W > SCR_H) {                      // landscape: kiri hero, kanan prakiraan
+  const bool hrOn = wxHValid && !wxaPending;   // WX_HOURLY_V1: strip per jam hanya kalau datanya ada
+  wxaHOn = false;
+  if (SCR_W > SCR_H) {                      // landscape: kiri hero, kanan prakiraan, strip per jam di bawah (selebar layar)
+    int cb = hrOn ? bot - WXA_HH - 6 : bot;
     int hw = SCR_W / 2 - 12;
-    wxaDrawHero(s, 8, top, hw, bot - top);
-    wxaDrawForecast(s, SCR_W / 2 + 4, top, SCR_W / 2 - 12, bot - top);
-  } else {                                  // portrait: hero di atas, prakiraan di bawah
+    wxaDrawHero(s, 8, top, hw, cb - top);
+    wxaDrawForecast(s, SCR_W / 2 + 4, top, SCR_W / 2 - 12, cb - top);
+    if (hrOn) wxaDrawHourly(s, 8, cb + 6, SCR_W - 16, WXA_HH);
+  } else {                                  // portrait: hero, strip per jam, lalu prakiraan 5 hari
     int hh = 100;
+    int y2 = top + hh + 6;
     wxaDrawHero(s, 8, top, SCR_W - 16, hh);
-    wxaDrawForecast(s, 8, top + hh + 6, SCR_W - 16, bot - (top + hh + 6));
+    if (hrOn) { wxaDrawHourly(s, 8, y2, SCR_W - 16, WXA_HH); y2 += WXA_HH + 6; }
+    wxaDrawForecast(s, 8, y2, SCR_W - 16, bot - y2);
   }
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   s.setTextColor(T().subtext);
@@ -326,6 +384,7 @@ static void wxaDrawSearch(LGFX_Sprite& s) {
 void wxaEnter() {
   wxLoadLoc();
   wxaMode = 0; wxaN = 0; wxaSearched = false; wxaErr[0] = 0;
+  wxaHScroll = 0; wxaHDrag = false; wxaHOn = false;   // WX_HOURLY_V1
   needRedraw = true;
 }
 
@@ -351,8 +410,17 @@ void drawWxa(LGFX_Sprite& s) {
 }
 
 void wxaTouch(int x, int y, bool held, bool isNew) {
-  (void)held;
-  if (!isNew) return;
+  if (!isNew) {                             // WX_HOURLY_V1: jari ditahan = geser strip per jam
+    if (held && wxaHDrag && wxaMode == 0) {
+      wxaHScroll += (float)(wxaHLastX - x); wxaHLastX = x;
+      float mx = wxaHMax();
+      if (wxaHScroll < 0) wxaHScroll = 0;
+      if (wxaHScroll > mx) wxaHScroll = mx;
+      needRedraw = true;
+    }
+    return;
+  }
+  wxaHDrag = false;
   bool kbOn = kbVisible && kbTarget == &wxaQuery;
   if (kbOn && y >= kbY() - 2) { kbTouch(x, y); needRedraw = true; return; }
   if (isBack(x, y)) {
@@ -374,5 +442,9 @@ void wxaTouch(int x, int y, bool held, bool isNew) {
     needRedraw = true;
     return;
   }
-  weatherRefreshNow();                      // ketuk di mana saja = segarkan
+  if (wxaHOn && x >= wxaHx && x < wxaHx + wxaHw && y >= wxaHy && y < wxaHy + wxaHh) {   // WX_HOURLY_V1: sentuh strip = mulai geser (bukan segarkan)
+    wxaHDrag = true; wxaHLastX = x;
+    return;
+  }
+  weatherRefreshNow();                      // ketuk di luar strip = segarkan
 }

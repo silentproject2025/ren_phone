@@ -869,6 +869,7 @@ static const I18nPair I18N_DICT[] = {
   { "Isi", "Enter" },
   { "Siap diunduh", "Ready to download" },
   { "Hari ini", "Today" },
+  { "Kini", "Now" },
   { "Kemarin", "Yesterday" },
   { "Belum ada pesan", "No messages yet" },
   { "Tulis yang pertama!", "Write the first one!" },
