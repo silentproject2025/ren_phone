@@ -1769,6 +1769,16 @@ bool btCcConnected() { return musStarted && musBtOn && musBtConn; }
 bool homeMusStarted() { return musStarted; }
 bool homeMusLoaded()  { return musStarted && musLoaded; }
 bool homeMusPlaying() { return musStarted && musLoaded && !musPaused; }
+// HOME_MUS_TIME_V1: teks waktu untuk kartu musik Home. mode 0 = "1:23 / 3:45", 1 = "Dijeda 1:23", 2 = "1:23" saja
+bool homeMusTimeStr(char* out, int cap, int mode) {
+  if (!musStarted || !musLoaded || musDurMs == 0) return false;
+  char a[12], b[12];
+  musFmtTime(a, musPlayedMs); musFmtTime(b, musDurMs);
+  if (mode == 1) snprintf(out, cap, "Dijeda %s", a);
+  else if (mode == 2) snprintf(out, cap, "%s", a);
+  else snprintf(out, cap, "%s / %s", a, b);
+  return true;
+}
 float homeMusProgress() {
   if (!musStarted || !musLoaded || musDurMs == 0) return 0.0f;
   float p = (float)musPlayedMs / (float)musDurMs;

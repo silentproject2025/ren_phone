@@ -3918,7 +3918,7 @@ extern bool panelPullActive; void panelPullBegin(bool shade,int startY); void pa
 void ptrPointerTick(bool touched,bool wasT,int tx,int ty); void ptrDraw(LGFX_Sprite& s); // ptr_renphone.ino: pull-to-refresh + swipe-back tepi kiri
 // UI-OVERHAUL: API musik utk widget Home/Lock (definisi di musicbt_renphone.ino)
 bool homeMusStarted(); bool homeMusLoaded(); bool homeMusPlaying(); float homeMusProgress();
-void homeMusTitle(char* out,int cap); void homeMusToggle(); void homeMusNext();
+void homeMusTitle(char* out,int cap); void homeMusToggle(); void homeMusNext(); bool homeMusTimeStr(char* out,int cap,int mode); // HOME_MUS_TIME_V1
 bool homeMusCoverDraw(LGFX_Sprite& s,int x,int y,int size); // MUS_COVER_V2 (definisi di musicbt_renphone.ino)
 const char* homeGreeting(int hour);   // definisi di dekat drawHome
 uint16_t appIconInk(uint16_t c);      // definisi di dekat drawAppIcon
@@ -5025,6 +5025,14 @@ void drawMusicMini(LGFX_Sprite& s,int x,int y,int w,int h,bool ctrl){
   if(started) homeMusTitle(title,sizeof(title)); else strcpy(title,"Musik");
   const char* sub=!started?"Ketuk untuk membuka":(!loaded?"Siap diputar":(playing?"Sedang diputar":"Dijeda"));
   s.setTextSize(1);
+  char tmb[28];   // HOME_MUS_TIME_V1: saat lagu dimuat, baris status = waktu (ikon play/jeda sudah menunjukkan status)
+  if(started&&loaded){
+    int tm=playing?0:1;
+    if(homeMusTimeStr(tmb,sizeof(tmb),tm)){
+      if(s.textWidth(tmb)>(maxX-tx)) homeMusTimeStr(tmb,sizeof(tmb),2);
+      if(s.textWidth(tmb)<=(maxX-tx)) sub=tmb;
+    }
+  }
   int n=(int)strlen(title); bool cut=false;
   while(n>3 && s.textWidth(title)>(maxX-tx)){ title[--n]=0; cut=true; }
   if(cut && n>=2){ title[n-1]='.'; title[n-2]='.'; }
