@@ -986,24 +986,10 @@ void drawWeatherWidget(LGFX_Sprite& s, int x, int y, int w, int h) {
     s.setTextSize(1);
     nyxAaCircleRing(s, txn + twn + 4, icy - 6, 2, T().text);
     s.setCursor(txn + twn + 9, icy - 8); s.print("C");
-    // WX_PORTRAIT_V1: deskripsi tebal seperti landscape, dipotong/diringkas supaya tidak keluar kartu
-    const int nawW = w - 24;                                   // margin 12 px kiri & kanan
-    const bool tall = (h >= 70);                               // kartu 76 px: 3 baris (deskripsi, suhu+hujan, kelembapan)
-    char dsn[28]; strncpy(dsn, wxDesc(wxCode), sizeof(dsn) - 1); dsn[sizeof(dsn) - 1] = 0;
-    while (strlen(dsn) > 3 && s.textWidth(dsn) + 1 > nawW) dsn[strlen(dsn) - 1] = 0;
-    const int yDesc = tall ? (y + h - 38) : (y + h - 30);
-    uiText(s, x + 12, yDesc, dsn, T().text, false, true);
-    char dn[32];
-    snprintf(dn, sizeof(dn), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
-    if (s.textWidth(dn) > nawW) snprintf(dn, sizeof(dn), "%d/%d C  %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
-    if (s.textWidth(dn) > nawW) snprintf(dn, sizeof(dn), "%d/%d C", (int)lroundf(wxMax), (int)lroundf(wxMin));
+    uiText(s, x + 12, y + h - 30, wxDesc(wxCode), T().text, false, true);
+    char dn[28]; snprintf(dn, sizeof(dn), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
     s.setTextColor(T().subtext);
-    s.setCursor(x + 12, yDesc + 13); s.print(dn);
-    if (tall) {
-      char hm[24]; snprintf(hm, sizeof(hm), "Lembap %d%%", wxHum);
-      if (s.textWidth(hm) > nawW) snprintf(hm, sizeof(hm), "RH %d%%", wxHum);
-      s.setCursor(x + 12, yDesc + 25); s.print(hm);
-    }
+    s.setCursor(x + 12, y + h - 15); s.print(dn);
     return;
   }
   int r = (h >= 46) ? 13 : 11;
@@ -1020,17 +1006,14 @@ void drawWeatherWidget(LGFX_Sprite& s, int x, int y, int w, int h) {
   s.setCursor(tx + tw + 9, cy - 8); s.print("C");
 
   int dx = tx + tw + 9 + 6 + 14;
-  char ds[28]; strncpy(ds, wxDesc(wxCode), sizeof(ds) - 1); ds[sizeof(ds) - 1] = 0;   // WX_FIT_V1: deskripsi dipotong bila melebihi kartu
-  { const int aw = x + w - 8 - dx; while (strlen(ds) > 3 && s.textWidth(ds) + 1 > aw) ds[strlen(ds) - 1] = 0; }
-  uiText(s, dx, cy - 11, ds, T().text, false, true);   // UI-POLISH-V2: deskripsi tebal
+  uiText(s, dx, cy - 11, wxDesc(wxCode), T().text, false, true);   // UI-POLISH-V2: deskripsi tebal
   char dl[48];
   snprintf(dl, sizeof(dl), "%d/%d C  Hujan %d%%  RH %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain, wxHum);
   s.setTextColor(T().subtext);
   s.setCursor(dx, cy + 2);
-  const int availW = x + w - 8 - dx;                       // WX_FIT_V1: ringkas bertahap sampai muat di dalam kartu
-  if (s.textWidth(dl) > availW) snprintf(dl, sizeof(dl), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
-  if (s.textWidth(dl) > availW) snprintf(dl, sizeof(dl), "%d/%d C  %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
-  if (s.textWidth(dl) > availW) snprintf(dl, sizeof(dl), "%d/%d C", (int)lroundf(wxMax), (int)lroundf(wxMin));
+  if (dx + s.textWidth(dl) > x + w - 8) {                 // layar sempit (portrait): ringkas
+    snprintf(dl, sizeof(dl), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
+  }
   s.print(dl);
 }
 
