@@ -3919,6 +3919,9 @@ void ptrPointerTick(bool touched,bool wasT,int tx,int ty); void ptrDraw(LGFX_Spr
 // UI-OVERHAUL: API musik utk widget Home/Lock (definisi di musicbt_renphone.ino)
 bool homeMusStarted(); bool homeMusLoaded(); bool homeMusPlaying(); float homeMusProgress();
 void homeMusTitle(char* out,int cap); void homeMusToggle(); void homeMusNext(); bool homeMusTimeStr(char* out,int cap,int mode); // HOME_MUS_TIME_V1
+bool sysRecActive();                          // SYSUI_REC_V1 (features_renphone.ino)
+bool lockWxText(char* out,int cap,int level); // SYSUI_LOCK_WX_V1 (features_renphone.ino)
+void sysMusDiPoll();                          // SYSUI_DI_MUSIC_V1 (musicbt_renphone.ino)
 bool homeMusCoverDraw(LGFX_Sprite& s,int x,int y,int size); // MUS_COVER_V2 (definisi di musicbt_renphone.ino)
 const char* homeGreeting(int hour);   // definisi di dekat drawHome
 uint16_t appIconInk(uint16_t c);      // definisi di dekat drawAppIcon
@@ -5168,9 +5171,10 @@ void drawStatusBar(LGFX_Sprite& s){
   s.setTextSize(1);
   char tb[6]; if(ok) sprintf(tb,"%02d:%02d",t.tm_hour,t.tm_min); else strcpy(tb,"--:--");
   uiText(s,10,7,tb,ok?fg:fg2,wp,true);
+  int clockRight = 10 + s.textWidth(tb) + 2;   // SYSUI_ROT_V1/SYSUI_MUS_V1: batas kiri utk ikon prioritas rendah
   { // SYSUI_STATUS_V1: titik aksen di kanan jam = ada notifikasi belum dibersihkan
     extern int notifHistCount;
-    if(notifHistCount>0) nyxAaCircle(s, 10+s.textWidth(tb)+7, 11, 2, T().accent);
+    if(notifHistCount>0){ nyxAaCircle(s, 10+s.textWidth(tb)+7, 11, 2, T().accent); clockRight += 10; }
   }
 
   int rx = SCR_W-8; // kursor kanan, bergerak ke kiri tiap elemen ditambah
@@ -5194,6 +5198,10 @@ void drawStatusBar(LGFX_Sprite& s){
   rx -= pctW;
   uiText(s,rx,7,pctBuf,bc,wp,false);
   rx -= 8;
+  // --- SYSUI_REC_V1: titik merah = mikrofon/kamera sedang dipakai. Digambar PERTAMA (paling kanan) supaya tidak pernah tergeser. ---
+  if(sysRecActive()){
+    rx -= 4; nyxAaCircle(s, rx, 11, 3, 0xF800); rx -= 6;
+  }
 
   // --- Wifi / pesawat / tanpa sinyal (pola sama dgn drawCCIcon idx 0/1) ---
   if(airplaneMode){
@@ -5251,6 +5259,33 @@ void drawStatusBar(LGFX_Sprite& s){
     s.drawLine(lx-1,ly+1,lx+11,ly+12,T().danger);        // coretan
     s.drawLine(lx-1,ly+2,lx+11,ly+13,T().danger);
   }
+  // --- SYSUI_ROT_V1: auto-rotate mati -> ikon rotasi terkunci (panah melingkar + gembok kecil).
+  //     Prioritas rendah: dilewati kalau sisa ruang kiri tinggal menabrak jam / titik notifikasi. ---
+  if(!autoRotateEnabled && rx-14>clockRight){
+    rx -= 12;
+    const int rcx=rx+5, rcy=12;
+    s.drawArc(rcx,rcy,6,5,30,300,fg2);                     // cincin terbuka di kanan-atas
+    {
+      float th=300.0f*0.0174532925f;                       // kepala panah di ujung busur, searah jarum jam
+      int px=rcx+(int)lroundf(cosf(th)*5.5f), py=rcy+(int)lroundf(sinf(th)*5.5f);
+      int tx=(int)lroundf(-sinf(th)*3.0f), ty=(int)lroundf(cosf(th)*3.0f);
+      int nx=(int)lroundf(cosf(th)*2.0f),  ny=(int)lroundf(sinf(th)*2.0f);
+      s.fillTriangle(px+tx,py+ty, px+nx,py+ny, px-nx,py-ny, fg2);
+    }
+    s.fillRect(rcx-2,rcy,5,4,fg2);                         // badan gembok
+    s.drawFastHLine(rcx-1,rcy-2,3,fg2);                    // busur gembok
+    s.drawFastVLine(rcx-1,rcy-1,1,fg2); s.drawFastVLine(rcx+1,rcy-1,1,fg2);
+    rx -= 4;
+  }
+  // --- SYSUI_MUS_V1: not musik kecil saat lagu SEDANG diputar (tetap terlihat di app lain). Prioritas rendah juga. ---
+  if(homeMusPlaying() && rx-14>clockRight){
+    rx -= 10;
+    uint16_t mc = wp ? (uint16_t)0xFFFF : T().accent;
+    nyxAaCircle(s, rx+2, 16, 2, mc);                        // kepala not
+    s.drawFastVLine(rx+3, 6, 11, mc);                       // tangkai
+    s.drawLine(rx+3,6, rx+7,9, mc); s.drawLine(rx+3,7, rx+7,10, mc);   // bendera
+    rx -= 4;
+  }
 }
 
 // =============================================
@@ -5296,6 +5331,7 @@ String   diTitle = "", diBadge = ""; // v17: diSubtitle dihapus -- cuma 1 baris 
 uint16_t diColor = 0;
 float    diProgress = -1;   // -1 = tanpa progress bar
 bool     diPulse = false;   // true = ada live activity latar (tetap COMPACT & berdenyut)
+bool     diMusCover = false; // SYSUI_DI_MUSIC_V1: ikon pil = cover mini lagu yg sedang diputar (di-reset tiap diShowNow)
 unsigned long diExpandedUntil = 0;
 Screen   diLinkedScreen = SCR_HOME;
 bool     diHasLink = false;
@@ -5375,7 +5411,7 @@ void diFitTitle(const String& title){
 // MAUPUN oleh diUpdate() pas notif sebelumnya kelar & ada antrean nunggu.
 void diShowNow(char icon, const String& title, uint16_t color,
                unsigned long expandMs, bool keepAliveCompact, const String& badge){
-  diIcon=icon; diFitTitle(title); diColor=color;
+  diIcon=icon; diFitTitle(title); diColor=color; diMusCover=false; // SYSUI_DI_MUSIC_V1
   diPulse=keepAliveCompact; diBadge=badge; diProgress=-1; diHasLink=false;
   diShowPercentUntil=0; // v101: reset "lagi nampilin angka %" -- jangan nyisa dr activity sebelumnya
   diExpandedUntil = millis()+expandMs;
@@ -5601,7 +5637,8 @@ void drawDynamicIsland(LGFX_Sprite& s){
     int iconR = max(6,(h-6)/2);
     int iconCx=x+8+iconR, iconCy=y+h/2;
     uint16_t icCol = blend565(pillC, diColor, (uint8_t)(255.0f*ca)); // UI-POLISH-V2: isi memudar masuk/keluar
-    drawAppIcon(s, diIcon, iconCx, iconCy, iconR, icCol);
+    if(!(diMusCover && diIcon=='m' && homeMusCoverDraw(s, iconCx-iconR, iconCy-iconR, iconR*2)))   // SYSUI_DI_MUSIC_V1: cover mini, jatuh ke ikon not kalau belum ada
+      drawAppIcon(s, diIcon, iconCx, iconCy, iconR, icCol);
     s.setTextColor(blend565(pillC, 0xFFFF, (uint8_t)(255.0f*ca))); s.setTextSize(1);
     int textX = iconCx+iconR+6;
     // v17: cuma SATU baris title -- subtitle dihapus total (lihat catatan
@@ -5703,6 +5740,12 @@ void lockNotifTick();
 // tapi jauh lebih hemat drpd lock screen biasa yg terang penuh + wallpaper.
 // Sentuhan apapun langsung membangunkan (lihat lockScreenInput()).
 #define AOD_IDLE_MS 8000
+// SYSUI_SAVER_V1: mode hemat baterai (tombol Control Center). Tidak disimpan ke NVS: kembali mati setelah restart.
+#define SAVER_BRIGHT_MAX        70      // kecerahan maksimum saat hemat (0..255)
+#define AOD_IDLE_SAVER_MS       4000    // AOD lock screen masuk lebih cepat (normal AOD_IDLE_MS)
+#define HOME_AOD_IDLE_SAVER_MS  6000    // AOD Home masuk lebih cepat (normal HOME_AOD_IDLE_MS)
+bool batSaverOn=false;
+int  batSaverPrevBright=-1;
 #define AOD_BRIGHTNESS 12
 #define AOD_CLOCK_REFRESH_MS 15000 // selagi locked, redraw berkala spy jam gak basi (baik mode AOD maupun lock biasa)
 bool aodActive=false;
@@ -5841,7 +5884,7 @@ void lockIdleTick(bool touched){
   if(touched){ aodWakeSmooth(); return; }
   // v110: swipe batal -> jam & kartu musik "meluncur" balik pelan (peluruhan eksponensial), bukan loncat langsung ke 0
   if(!lockDragging && lockDragY>0.5f){ lockDragY*=0.70f; if(lockDragY<0.5f) lockDragY=0; needRedraw=true; }
-  if(!aodActive && millis()-lastLockActivityMs>AOD_IDLE_MS){
+  if(!aodActive && millis()-lastLockActivityMs>(batSaverOn?AOD_IDLE_SAVER_MS:AOD_IDLE_MS)){   // SYSUI_SAVER_V1
     aodFxBegin(false);   // AOD_FX_V1: potret frame + mulai redup halus (atau instan kalau PSRAM tipis)
     aodActive=true;
     needRedraw=true;
@@ -5887,7 +5930,7 @@ void homeAodWakeSmooth(){   // AOD_FX_V1: sentuhan = bangun halus
 void homeIdleTick(bool touched){
   aodFxStep();   // AOD_FX_V1
   if(touched){ homeAodWakeSmooth(); return; }
-  if(!homeAodActive && millis()-lastHomeActivityMs>HOME_AOD_IDLE_MS){
+  if(!homeAodActive && millis()-lastHomeActivityMs>(batSaverOn?HOME_AOD_IDLE_SAVER_MS:HOME_AOD_IDLE_MS)){   // SYSUI_SAVER_V1
     aodFxBegin(true);   // AOD_FX_V1
     homeAodActive=true;
     needRedraw=true;
@@ -6163,7 +6206,22 @@ void drawLockScreen(LGFX_Sprite& s){
 
   // NOTIF-LOCK: kartu notifikasi di antara jam dan kartu musik (atau hint kalau tak ada musik)
   {
-    lockNotifTop=ty+lift+fh+10;
+    // SYSUI_LOCK_WX_V1: ringkasan cuaca 1 baris di bawah jam (Font0, rata tengah, "29 C  Berawan"; ringkas jadi "29 C"
+    // kalau tidak muat). Tidak digambar kalau data cuaca belum ada / tidak ada ruang. Kartu notifikasi turun 12 px.
+    int wxPush=0;
+    {
+      const int wxLimit=(homeMusStarted() && homeMusLoaded()) ? SCR_H-100-4 : SCR_H-30;
+      char wxl[40]; bool got=false;
+      for(int lv=0; lv<2 && !got; lv++){
+        if(!lockWxText(wxl,sizeof(wxl),lv)) break;
+        if((int)s.textWidth(wxl)<=SCR_W-28) got=true;
+      }
+      if(got && ty+fh+14<wxLimit){
+        uiText(s, SCR_W/2-(int)s.textWidth(wxl)/2, ty+fh+3, wxl, fg2, true, false);
+        wxPush=12;
+      }
+    }
+    lockNotifTop=ty+lift+fh+10+wxPush;
     lockNotifBottom=(homeMusStarted() && homeMusLoaded()) ? SCR_H-100-6 : SCR_H-52-6;
     lockNotifDraw(s,lift,fg,fg2);
   }
@@ -6415,7 +6473,7 @@ void ccCacheFree(){ if(ccCache.getBuffer()) ccCache.deleteSprite(); ccCacheValid
 float ccAnimFromH=0, ccAnimToH=0;
 unsigned long ccAnimStartMs=0;
 const float CC_ANIM_MS = 200.0f;
-#define CC_ITEMS 11 // +Bluetooth (index 9), +Tangkap layar (index 10)
+#define CC_ITEMS 12 // +Bluetooth (index 9), +Tangkap layar (index 10), +Hemat baterai (index 11, SYSUI_SAVER_V1)
 int ccCols(){ return currentOrient==ORIENT_LANDSCAPE ? 6 : 3; } // landscape 6x2, portrait 3x4 -> 11 tombol muat
 void ccActScreenshot(); // definisi di features_renphone.ino
 extern bool powerMenuOpen; void powerMenuShow(); void drawPowerMenu(LGFX_Sprite&); void powerMenuTouch(bool,int,int); // power_renphone.ino
@@ -6465,12 +6523,13 @@ int ccCircleD(){
   return d;
 }
 int ccGridX(){ return ccMarginX()+ccGap(); }
+#define CC_MUS_H 28   // SYSUI_CC_MUSIC_V1: tinggi kartu musik (di bawah grid tile, di atas slider)
 #define CC_HDR_H 24   // CC_UX_V2: tinggi strip info (baterai | Wi-Fi) di atas tile
 int ccGridTop(){ return STATUS_H+6+CC_HDR_H; }
 // CC_UX_V4: tinggi tile dihitung dari sisa layar. Dulu tetap 50 px (portrait) -> total panel 330 px > 312 px yg tersedia,
 // jadi slider Kecerahan terpotong di portrait. Sekarang: sisa tinggi setelah strip info + slider + handle dibagi rata ke baris.
 int ccCardH(){
-  const int fixedBelow = 8+14+14+12;                       // jarak label, label->track, track, handle (sama dgn ccSliderLabelY..ccPanelH)
+  const int fixedBelow = ccGap()+CC_MUS_H+8+14+14+12;      // SYSUI_CC_MUSIC_V1: + jarak + kartu musik                       // jarak label, label->track, track, handle (sama dgn ccSliderLabelY..ccPanelH)
   int avail = (SCR_H-8) - ccGridTop() - fixedBelow;
   int h = (avail - (CC_ROWS-1)*ccGap()) / CC_ROWS;
   const int hMax = currentOrient==ORIENT_LANDSCAPE ? 54 : 52;
@@ -6488,8 +6547,9 @@ int ccCellX(int i){
 }
 int ccCellY(int i){ return ccGridTop()+(i/CC_COLS)*(ccCardH()+ccGap()); }
 // CC_UX_V4: tile yg punya aksi tahan-lama (sinkron dgn ccLongPress) -> menampilkan bar progres selagi ditahan
-bool ccHasLong(int i){ return i!=2 && i!=8; }
-int ccSliderLabelY(){ return ccGridTop()+ccGridH()+8; }
+bool ccHasLong(int i){ return i!=2 && i!=8 && i!=11; }   // SYSUI_SAVER_V1: tile 11 (Hemat) tanpa aksi tahan-lama
+int ccMusY(){ return ccGridTop()+ccGridH()+ccGap(); }   // SYSUI_CC_MUSIC_V1
+int ccSliderLabelY(){ return ccMusY()+CC_MUS_H+8; }
 int ccSliderTrackY(){ return ccSliderLabelY()+14; } // v109: label Kecerahan + persen balik lagi, track turun dikit
 int ccContentBottom(){ return ccSliderTrackY()+14; }
 int ccPanelH(){
@@ -6533,6 +6593,21 @@ void ccActSilent(){
   saveVibPref(); // v94: simpen ke NVS spy gak balik ke default tiap restart HP
   showToast(vibEnabled? RPTR("Getar aktif") : RPTR("Mode senyap: getar mati"));
 }
+// SYSUI_SAVER_V1: mode hemat baterai -- kecerahan diturunkan (nilai asli diingat & dipulihkan), animasi cuaca Home mati
+// (cek di featuresLoopPoll), AOD masuk lebih cepat (lihat AOD_IDLE_SAVER_MS). Tidak disimpan ke NVS.
+void ccActBatSaver(){
+  batSaverOn=!batSaverOn;
+  if(batSaverOn){
+    batSaverPrevBright=brightness;
+    if(brightness>SAVER_BRIGHT_MAX){ brightness=SAVER_BRIGHT_MAX; display.setBrightness((uint8_t)brightness); }
+    showToast(RPTR("Mode hemat baterai aktif"));
+  } else {
+    if(batSaverPrevBright>0 && brightness<=SAVER_BRIGHT_MAX){ brightness=batSaverPrevBright; display.setBrightness((uint8_t)brightness); }
+    batSaverPrevBright=-1;
+    showToast(RPTR("Mode hemat baterai mati"));
+  }
+  needRedrawNow();
+}
 
 // =============================================
 // v108 CONTROL CENTER MINIMALIS + SMOOTH (permintaan user: "perbarui aja
@@ -6570,6 +6645,7 @@ bool ccActiveState(int i){
     case 7: return npxOn;
     case 8: return !vibEnabled;
     case 9: return btCcEnabled(); // Bluetooth nyala = tombol terisi
+    case 11: return batSaverOn;   // SYSUI_SAVER_V1
     default: return false; // 3 Tema, 4 Orientasi, 6 Kunci = aksi sekali tekan, bukan toggle
   }
 }
@@ -6579,6 +6655,7 @@ void ccSnapBtnAnim(){
   for(int i=0;i<CC_ITEMS;i++) ccBtnAnim[i]=ccActiveState(i)?1.0f:0.0f;
   ccPressIdx=-1; ccSliderDrag=false; ccTickLastMs=0;
 }
+unsigned long ccMusPendingMs=0;   // SYSUI_CC_MUSIC_V1: redraw tertunda ~250 ms setelah ketuk play/next (status musik berubah async)
 // Dipanggil tiap frame dari loop() selagi controlCenterOpen.
 void ccTick(){
   unsigned long now=millis();
@@ -6597,7 +6674,8 @@ void ccTick(){
     needRedraw=true;
   }
   if(ccHoldIdx>=0) needRedraw=true;   // CC_UX_V4: bar progres tahan-lama
-  { static unsigned long hdrMs=0; if(now-hdrMs>2000UL){ hdrMs=now; needRedraw=true; } }   // CC_UX_V3: segarkan strip info
+  { static unsigned long hdrMs=0; if(now-hdrMs>2000UL){ hdrMs=now; needRedraw=true; } }   // CC_UX_V3: segarkan strip info (kartu musik ikut tersegarkan tiap 2 dtk)
+  if(ccMusPendingMs && now-ccMusPendingMs>250UL){ ccMusPendingMs=0; needRedraw=true; }   // SYSUI_CC_MUSIC_V1
 }
 void ccSliderSet(int x){
   int sx=ccGridX(), sw=ccPanelW()-ccGap()*2;
@@ -6703,6 +6781,12 @@ void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uin
       nyxAaCircle(s, cx,cy,3,ic);
       break;
     }
+    case 11: { // SYSUI_SAVER_V1 Hemat baterai: baterai kecil + tanda plus
+      nyxAaRRRing(s, cx-9,cy-5,16,11,2,ic);
+      s.fillRect(cx+7,cy-2,2,5,ic);
+      s.drawFastHLine(cx-4,cy,6,ic); s.drawFastVLine(cx-2,cy-3,7,ic);
+      break;
+    }
     case 8: { // Mode Senyap: lonceng, dicoret kalau getar lg dimatikan (active=true -> getar OFF)
       s.fillTriangle(cx,cy-8,cx-7,cy+3,cx+7,cy+3,ic);
       nyxAaRR(s, cx-3,cy+4,6,3,1,ic);
@@ -6787,6 +6871,50 @@ static void ccDrawHeader(LGFX_Sprite& s){
 }
 // ===== CC_UX_V2 END =====
 
+// SYSUI_CC_MUSIC_V1: kartu musik kecil di Control Center = [cover / ikon] [judul] [play/jeda] [next].
+// Data dari API musik yg sudah ada (homeMus*). Tinggi tetap CC_MUS_H supaya tata letak panel stabil (tanpa lagu: "Tidak ada lagu").
+// Judul dipotong ".." sampai muat; area sentuh ada di ccTouch() (play: lebar-57..lebar-29, next: lebar-29..lebar).
+static void ccDrawMusicCard(LGFX_Sprite& s){
+  const int gx=ccGridX(), w=ccPanelW()-ccGap()*2, y=ccMusY(), h=CC_MUS_H;
+  const bool has=homeMusStarted() && homeMusLoaded();
+  const bool pl=homeMusPlaying();
+  const uint16_t chipC=blend565(T().surface2,0xFFFF,24);
+  nyxAaRR(s, gx,y,w,h,h/2,chipC);
+  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+  const int cs=20, cx0=gx+6, cy0=y+(h-cs)/2;
+  if(!(has && homeMusCoverDraw(s,cx0,cy0,cs))){            // cover asli kalau ada, kalau tidak cakram + not
+    uint16_t dc = has ? T().accent : blend565(chipC,T().text,40);
+    uint16_t nc = has ? T().bg : T().subtext;
+    nyxAaCircle(s, cx0+cs/2, cy0+cs/2, cs/2, dc);
+    nyxAaCircle(s, cx0+7, cy0+14, 2, nc);
+    s.drawFastVLine(cx0+8, cy0+5, 10, nc);
+    s.drawLine(cx0+8,cy0+5, cx0+12,cy0+8, nc); s.drawLine(cx0+8,cy0+6, cx0+12,cy0+9, nc);
+  }
+  const int by=y+h/2, nxp=gx+w-15, plp=gx+w-43;
+  const uint16_t ic = has ? T().text : T().subtext;
+  if(has) nyxAaCircle(s, plp, by, 11, T().accent);
+  const uint16_t pc = has ? T().bg : T().subtext;
+  if(pl){ s.fillRect(plp-4,by-5,3,10,pc); s.fillRect(plp+2,by-5,3,10,pc); }
+  else s.fillTriangle(plp-3,by-6, plp-3,by+6, plp+5,by, pc);
+  s.fillTriangle(nxp-5,by-5, nxp-5,by+5, nxp+3,by, ic);
+  s.fillRect(nxp+4,by-5,2,10,ic);
+  const int tx=cx0+cs+8, maxW=(plp-14)-tx-4;
+  if(maxW>12){
+    char tb[48];
+    if(has) homeMusTitle(tb,sizeof(tb)); else strlcpy(tb,RPTR("Tidak ada lagu"),sizeof(tb));
+    if((int)s.textWidth(tb)>maxW){                         // ringkas bertahap, jaga batas karakter UTF-8
+      int L=(int)strlen(tb); char t2[52];
+      while(L>3){
+        L--; while(L>1 && (((unsigned char)tb[L])&0xC0)==0x80) L--;
+        tb[L]=0; snprintf(t2,sizeof(t2),"%s..",tb);
+        if((int)s.textWidth(t2)<=maxW){ strlcpy(tb,t2,sizeof(tb)); break; }
+      }
+    }
+    s.setTextColor(has ? T().text : T().subtext);
+    s.setCursor(tx, y+(h-8)/2); s.print(tb);
+  }
+}
+
 static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast);
 static void ccDrawLiveH(LGFX_Sprite& s, int ph, bool withToast){   // CC_NO_SHADOW_V1
   ccNoShadow=true; ccDrawLiveH_impl(s,ph,withToast); ccNoShadow=false;
@@ -6841,11 +6969,13 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
     nyxAaRRRing(s, tx,ty,tw2,th2,trad,blend565(fillC,0xFFFF,50));
     s.drawFastHLine(tx+trad,ty+1,max(0,tw2-2*trad),blend565(fillC,0xFFFF,a>0.5f?90:40));   // CC_UX_V3: kilap tipis
     if(li>=0.85f){ // ikon + label baru muncul setelah tile hampir penuh
-      static const char* ccLbl[CC_ITEMS]={"Wi-Fi","Pesawat","DND","Tema","Rotasi","Goyang","Kunci","LED","Senyap","BT","Tangkap"};
+      static const char* ccLbl[CC_ITEMS]={"Wi-Fi","Pesawat","DND","Tema","Rotasi","Goyang","Kunci","LED","Senyap","BT","Tangkap","Hemat"};
       uint16_t icC = lerpColor565(T().text, T().bg, a);
       int ir = iconR>14 ? 14 : iconR;
       // CC_UX_V2: ikon di atas lingkaran lembut + titik kecil di pojok tile yang aktif
-      int bcy=ty+th2/2-7, br=ir+3; if(br>15) br=15;
+      int br=ir+3; if(br>15) br=15;
+      { int brMax=(th2-16)/2; if(br>brMax) br=brMax; if(ir>br-3) ir=br-3; if(ir<5) ir=5; }   // SYSUI_CC_MUSIC_V1: tile pendek (portrait 240x320 = 38 px) -> badge mengecil, tidak menabrak label
+      int bcy=(th2>=44) ? ty+th2/2-7 : ty+2+br;
       uint16_t badgeC=blend565(fillC,0xFFFF,(uint8_t)(a>0.5f?46:20));
       nyxAaCircle(s, ccx,bcy,br,badgeC);
       drawCCIcon(s, i, ccx, bcy, ir, a>0.5f, icC, badgeC);
@@ -6868,6 +6998,8 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
       }
     }
   }
+
+  if(openP>0.62f) ccDrawMusicCard(s);   // SYSUI_CC_MUSIC_V1
 
   // Slider Brightness: label + persen (v109), garis tebal + knob.
   if(openP>0.7f){
@@ -6980,7 +7112,7 @@ void drawControlCenter(LGFX_Sprite& s){
 
 // CC-LONGPRESS ---------------------------------------------------------------
 void ccRunTap(int i){
-  void(*actions[CC_ITEMS])() = { ccActWifi, ccActAirplane, ccActDnd, ccActTheme, ccActOrient, ccActShake, nullptr, ccActNeopixel, ccActSilent, ccActBluetooth, ccActScreenshot };
+  void(*actions[CC_ITEMS])() = { ccActWifi, ccActAirplane, ccActDnd, ccActTheme, ccActOrient, ccActShake, nullptr, ccActNeopixel, ccActSilent, ccActBluetooth, ccActScreenshot, ccActBatSaver };
   if(i==6){ locked=true; lockScreenReset(); closeControlCenter(); return; }
   vibTap();   // CC_UX_V4: getar halus tiap tombol (dulu senyap)
   if(actions[i]) actions[i]();
@@ -7043,6 +7175,17 @@ void ccTouch(int x,int y){
     return;
   }
 
+  { // SYSUI_CC_MUSIC_V1: kartu musik. Tanpa lagu / ketuk judul = buka app Musik; kanan = play/jeda dan next.
+    const int mx0=ccGridX(), mw=ccPanelW()-ccGap()*2, my=ccMusY();
+    if(y>=my && y<=my+CC_MUS_H && x>=mx0 && x<=mx0+mw){
+      if(!(homeMusStarted() && homeMusLoaded())){ ccJump((int)SCR_MUSIC,0); return; }
+      if(x>=mx0+mw-29){ vibTap(); homeMusNext(); }
+      else if(x>=mx0+mw-57){ vibTap(); homeMusToggle(); }
+      else { ccJump((int)SCR_MUSIC,0); return; }
+      ccMusPendingMs=millis(); needRedraw=true;
+      return;
+    }
+  }
   int cw=ccCardW(), ch=ccCardH();
   for(int i=0;i<CC_ITEMS;i++){
     int bx=ccCellX(i);        // CC_UX_V4: sama persis dgn posisi gambar (baris terakhir ditengahkan)

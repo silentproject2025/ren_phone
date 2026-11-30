@@ -8,6 +8,7 @@ NyxOS delivers a modern-phone experience on a small screen (320×240, or 480×32
 - [Charging animation](#charging-animation-ok)
 - [New system gestures](#new-system-gestures-ok)
 - [Notifications and App Switcher](#notifications-and-app-switcher-v133-ok)
+- [Status bar icons, Control Center music card and Battery saver](#status-bar-icons-control-center-music-card-and-battery-saver-sysui-beta)
 - [Ghost-touch protection](#ghost-touch-protection)
 - [Personalisation](#personalisation)
 - [Emoji](#emoji-ok)
@@ -17,13 +18,13 @@ NyxOS delivers a modern-phone experience on a small screen (320×240, or 480×32
 
 | Component | Function |
 |---|---|
-| **Lock Screen** | Clock, custom wallpaper, swipe to unlock. While unlocking, the lock screen **rises with your finger** as a card with rounded bottom corners and reveals Home underneath. |
+| **Lock Screen** | Clock, a one-line weather summary under the clock (`BETA`, see below), the latest notification cards, custom wallpaper, swipe to unlock. While unlocking, the lock screen **rises with your finger** as a card with rounded bottom corners and reveals Home underneath. |
 | **Home** | Icon grid with search, a weather widget (Open-Meteo, no API key) and notification badges on icons. The weather card shows the condition in bold, the max/min and rain chance, and (on the tall portrait card) the humidity; text is shortened to stay inside the card. |
-| **Control Center** | Buttons for WiFi, Airplane, DND, Theme, Orientation, Shake, Lock, Neopixel, Silent, Bluetooth and Screenshot, plus a brightness slider. **Long-press** a button to open that feature's settings (WiFi, Theme, Rotation, Neopixel, Bluetooth, Gallery); long-pressing the **Lock** button opens the Power menu. A thin bar fills at the bottom of a tile while you hold it, and every tap gives a soft vibration. |
+| **Control Center** | Buttons for WiFi, Airplane, DND, Theme, Orientation, Shake, Lock, Neopixel, Silent, Bluetooth, Screenshot and **Battery saver**, a small **music card** (title, play/pause, next) and a brightness slider. **Long-press** a button to open that feature's settings (WiFi, Theme, Rotation, Neopixel, Bluetooth, Gallery); long-pressing the **Lock** button opens the Power menu. A thin bar fills at the bottom of a tile while you hold it, and every tap gives a soft vibration. |
 | **Notification Shade** | Notification history grouped per app (a count chip on the right opens/closes a group). Swipe a row left/right to dismiss; **long-press** a row for quick actions (Open / Delete / Cancel). `OK` |
-| **Dynamic Island** | A pill-shaped element at the top of the screen that changes with events. |
+| **Dynamic Island** | A pill-shaped element at the top of the screen that changes with events. It also shows a short **music pill** (mini cover and title) when the song changes (`BETA`, see below). |
 | **App Switcher** | Switch between apps. Cards sit in a horizontal **carousel** with a large **preview** of the app's last screen (kept in PSRAM, not on the SD card): swipe left or right to move between cards (flick to glide, it snaps to a card), tap a card to open it, swipe a card up to close it; dots under the cards show the position, and a **Close all** chip sits at the top right. Closing the switcher takes about 0.1 s and ends without a lingering card (tune with `SW_CLOSE_MS` / `SW_CLOSE_END`). `OK` (the earlier list layout was tested; this carousel layout is `BETA` until tested on a device) |
-| **Always-On Display** | Low-power display after a few seconds idle (8 s on the lock screen, 15 s on Home). The screen fades to black while the backlight steps down, then shows a dim clock, date, notification count and Wi-Fi IP; touching it fades the screen back in. If PSRAM is low the switch is instant. |
+| **Always-On Display** | Low-power display after a few seconds idle (8 s on the lock screen, 15 s on Home; 4 s and 6 s while Battery saver is on). The screen fades to black while the backlight steps down, then shows a dim clock, date, notification count and Wi-Fi IP; touching it fades the screen back in. If PSRAM is low the switch is instant. |
 | **On-screen keyboard** | Available in every app. Shift once = one capital letter, shift twice quickly = caps lock (the keys `; , . ?` stay the same); in Notepad and Chat the first letter of a sentence is capitalised automatically and a double space types `. `; holding Backspace repeats. If your thumb consistently lands on the row above or below the key you aim at, use *Settings → Sensor & Screen → Tap offset* (`-` / `+`, up to 8 px, saved across restarts) to shift the keyboard's touch point; a positive value moves it down. |
 | **8 themes** | Aurora, Dark, AMOLED, Light, Pastel, iOS, Full Dark and **Nyx** (violet-tinted black with violet and teal accents; the default theme, changeable in Settings). |
 | **Power menu** | Shut down completely (deep sleep; wake with the BOOT or RST button) and Restart. Opened by long-pressing the Lock button, or via Settings → About → Power. |
@@ -86,6 +87,23 @@ When a charger is plugged in, the lock screen shows a small black hole with an a
 | **Closing the switcher** | The close animation ends as soon as the spring is nearly settled (`SW_CLOSE_END`, 0.06) and stops drawing cards that have faded below 25%, so no empty panel sinks slowly at the end. When it finishes, the next frame is pushed in full (`rpPushForceFull()`), so row-diff push cannot leave switcher rows on the panel. |
 
 Note: the Notification Shade panel now adapts its height when its content changes, and the scroll limit is computed from the real panel height. Previously, in landscape, the bottom two rows could not be reached. The notification age label ("N hours ago") was also fixed; the old format was invalid.
+
+## Status bar icons, Control Center music card and Battery saver (SYSUI) `BETA`
+
+Not yet compiled on the real build or tested on a device. Each change has its own marker in the code (`SYSUI_*_V1`).
+
+| Feature | Marker | How it works |
+|---|---|---|
+| **Locked-rotation icon** | `SYSUI_ROT_V1` | A small circular arrow with a padlock appears in the status bar while auto-rotate is off (same place and style as the silent-mode bell). |
+| **Music icon** | `SYSUI_MUS_V1` | A small note appears while a song is **playing** (not while paused), so you can tell music is running in any app. It refreshes when the screen redraws. |
+| **Recording dot** | `SYSUI_REC_V1` | A small red dot, drawn right after the battery percentage so it is never pushed out, while the microphone or camera is in use: AI Chat voice recording, Voice Memo, video recording in the Camera app, or the Camera app open (live preview). Phone calls are not included. |
+| **Narrow screens** | | In portrait (240 px) the icons share the row with the clock. The rotation and music icons have the lowest priority and are skipped when their space would touch the clock or the notification dot; the recording dot is never skipped. |
+| **Music card in Control Center** | `SYSUI_CC_MUSIC_V1` | A 28 px card under the tiles: mini cover (or a note when the cover is not available), the title cut with `..` to fit, a play/pause button and a next button. Tapping the title, or the card when nothing is loaded, opens the Music app. The card is always there so the panel height never jumps. The data comes from the existing `homeMus*` functions. In portrait 240x320 the tiles are now 38 px tall (47 px before) and the icon badge shrinks to fit above the label; landscape and the 480x320 variant keep their size. |
+| **Music pill in the Dynamic Island** | `SYSUI_DI_MUSIC_V1` | When the song changes (or a song starts), the island swells for about 2.6 s with the mini cover and the title; tap it to open Music. It is not written to the Notification Shade. It does not appear on the Music screen, while locked or in AOD, with the Control Center open, while another island event is showing, within 2.5 s of the previous music pill, or when silent mode holds back the island. |
+| **Weather on the Lock Screen** | `SYSUI_LOCK_WX_V1` | One line under the clock, for example `29 C  Berawan`, shortened to `29 C` if it does not fit. It is hidden when there is no weather data yet or no free room, and the notification cards move down by 12 px when it is shown. The notification cards themselves already existed (`NOTIF-LOCK`). |
+| **Battery saver** | `SYSUI_SAVER_V1` | The 12th Control Center tile (3x4 in portrait, 6x2 in landscape). When on: brightness is lowered to at most 70/255 (the old value is restored when you turn it off, unless you moved the slider above 70 meanwhile), the Home weather icon animation (`WX_ANIM_MS`) stops redrawing, and the AOD starts after 4 s on the lock screen and 6 s on Home. It is not saved: it is off again after a restart. No long-press action. |
+
+The App Switcher already shows how long ago each app was used under its name (for example `2 mnt lalu`), so nothing was added there.
 
 ## Ghost-touch protection
 

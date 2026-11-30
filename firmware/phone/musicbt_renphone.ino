@@ -1791,6 +1791,42 @@ void homeMusTitle(char* out, int cap) {
 }
 void homeMusToggle() { if (musStarted) musPost('u', 0, nullptr); }
 void homeMusNext()   { if (musStarted) musPost('n', 0, nullptr); }
+
+// SYSUI_DI_MUSIC_V1: pil Dynamic Island sebentar saat lagu GANTI (judul + cover mini). Dipanggil dari featuresLoopPoll()
+// (dibatasi tiap 300 ms). Tidak dicatat ke Notification Shade (lewat diShowNow, bukan diNotify). Ketuk pil = buka Musik.
+// Tidak muncul saat layar Musik terbuka, terkunci / AOD, Control Center terbuka, pil sedang dipakai event lain,
+// atau terkena jeda mode senyap (diSenyapAllow). Minimal 2,5 dtk antar pil.
+static uint32_t sysMusKey() {
+  if (musNetMode) {                                   // lagu online: identitas = hash judul
+    uint32_t h = 2166136261u;
+    for (const char* p = musNetTitle; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
+    return h ^ 0x5A5A0000u;
+  }
+  return (uint32_t)musCur + 1u;                       // lagu lokal: nomor di playlist
+}
+void sysMusDiPoll() {
+  static unsigned long lastPoll = 0, lastShow = 0;
+  static uint32_t lastKey = 0;
+  static bool lastLoaded = false;
+  unsigned long now = millis();
+  if (now - lastPoll < 300UL) return;
+  lastPoll = now;
+  if (!(musStarted && musLoaded)) { lastLoaded = false; return; }
+  uint32_t k = sysMusKey();
+  bool changed = !lastLoaded || k != lastKey;
+  lastLoaded = true; lastKey = k;
+  if (!changed) return;
+  if (lastShow && now - lastShow < 2500UL) return;
+  if (locked || aodActive || homeAodActive || controlCenterOpen) return;
+  if (curScreen() == SCR_MUSIC) return;
+  if (diTargetState != DI_IDLE) return;
+  if (!diSenyapAllow('m', false)) return;             // taruh paling akhir: efek samping = mencatat waktu pil terakhir
+  char t[48]; homeMusTitle(t, sizeof(t));
+  diShowNow('m', String(t), T().accent, 2600, false, "");
+  diMusCover = true;                                  // setelah diShowNow (yg mereset flag ini)
+  diLink(SCR_MUSIC);
+  lastShow = now;
+}
 void btCcToggle() {
   bool wasStarted = musStarted;
   btCcEnabled();                 // pastikan nilai tersimpan sudah ter-load

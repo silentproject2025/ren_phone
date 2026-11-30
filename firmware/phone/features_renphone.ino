@@ -1022,13 +1022,34 @@ void drawWeatherWidget(LGFX_Sprite& s, int x, int y, int w, int h) {
 // =====================================================================
 extern bool wasTouched;             // phone.ino: jari sedang menyentuh layar
 extern bool homeScrollSpringing;    // phone.ino: inersia/pegas scroll Home masih jalan
+extern bool batSaverOn;             // SYSUI_SAVER_V1 (phone.ino): mode hemat baterai
+extern volatile bool micRecording;  // SYSUI_REC_V1 (phone.ino): rekam suara AI Chat
+
+// SYSUI_REC_V1: true = mikrofon/kamera sedang dipakai -> titik merah di status bar.
+// Sumber: rekam suara AI Chat, Voice Memo, rekam video Kamera, dan layar Kamera terbuka (preview aktif).
+// Getter ini ada di sini karena memoRec / camRec bertipe static di file masing-masing.
+bool sysRecActive() {
+  return micRecording || memoRec || camRec || curScreen() == SCR_CAMERA;
+}
+
+// SYSUI_LOCK_WX_V1: teks cuaca singkat utk lock screen. level 0 = "29 C  Berawan", level 1 = "29 C".
+// false = belum ada data cuaca.
+bool lockWxText(char* out, int cap, int level) {
+  if (!wxValid) return false;
+  int t = (int)lroundf(wxTemp);
+  if (level == 0) snprintf(out, cap, "%d C  %s", t, wxDesc(wxCode));
+  else snprintf(out, cap, "%d C", t);
+  return true;
+}
+
 void featuresLoopPoll() {
 #if WX_ANIM_MS > 0
   { static unsigned long wxAnimMs = 0; unsigned long nA = millis();     // v130: home anim -- redraw terbatas utk ikon cuaca
-    if (wxValid && !locked && !aodActive && curScreen() == SCR_HOME && hwsModeGet() == 0 && !wasTouched && !homeScrollSpringing && (homeWMask & 0x08) && nA - wxAnimMs >= WX_ANIM_MS) {   /* WX_ANIM_HW_V1 */ wxAnimMs = nA; needRedraw = true; } }
+    if (wxValid && !batSaverOn && !locked && !aodActive && curScreen() == SCR_HOME && hwsModeGet() == 0 && !wasTouched && !homeScrollSpringing && (homeWMask & 0x08) && nA - wxAnimMs >= WX_ANIM_MS) {   /* WX_ANIM_HW_V1 */ wxAnimMs = nA; needRedraw = true; } }
 #endif
   swTick();
   screenshotPoll();
   memoPoll();
   weatherPoll();
+  sysMusDiPoll();   // SYSUI_DI_MUSIC_V1: pil Dynamic Island saat lagu ganti (musicbt_renphone.ino)
 }
