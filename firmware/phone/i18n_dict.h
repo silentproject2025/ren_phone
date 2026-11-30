@@ -997,5 +997,14 @@ static const I18nPair I18N_DICT[] = {
   { "Alamat I2C", "I2C address" },
   { "Berlaku langsung tanpa restart. Kalibrasi disimpan terpisah untuk tiap jenis sensor.", "Applies immediately, no restart. Calibration is stored separately for each sensor type." },
   { "Gagal menyimpan pilihan sensor", "Failed to save sensor choice" },
+  { "Terasa", "Feels like" },
+  { "Lembap", "Humidity" },
+  { "Angin", "Wind" },
+  { "Hujan", "Rain" },
+  { "Cari kota", "Search city" },
+  { "Ketik minimal 3 huruf", "Type at least 3 letters" },
+  { "Memori belum cukup", "Not enough memory" },
+  { "Gagal memuat cuaca", "Failed to load weather" },
+  { "Cuaca", "Weather" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

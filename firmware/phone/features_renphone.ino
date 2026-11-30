@@ -798,8 +798,8 @@ static void memoPoll() {
 // Lokasi tetap (koordinat yg diminta user). Refresh otomatis tiap 30 menit
 // HANYA selagi Home terbuka (biar TLS tidak rebutan RAM dgn app berat), gagal
 // -> coba lagi tiap 2 menit. Ketuk kartu = refresh sekarang.
-#define WX_LAT_STR "-0.2254951"
-#define WX_LON_STR "100.6161293"
+#define WX_LAT_DEF "-0.2254951"   // WEATHER_APP_V1: kota bawaan; kota pilihan dibaca dari NVS ("wx")
+#define WX_LON_DEF "100.6161293"
 #define WX_REFRESH_MS (30UL * 60UL * 1000UL)
 #define WX_RETRY_MS   (2UL * 60UL * 1000UL)
 
@@ -811,6 +811,29 @@ static volatile bool wxFetching = false, wxFailed = false, wxDirty = false;
 static TaskHandle_t wxTaskHandle = NULL;
 static StackType_t* wxTaskStack = nullptr;
 static StaticTask_t wxTaskTCB;
+// WEATHER_APP_V1: prakiraan 5 hari + kota pilihan
+static float wxDMax[5], wxDMin[5];
+static int   wxDCode[5], wxDRain[5];
+static bool  wxDValid = false;
+static char  wxLat[16] = WX_LAT_DEF, wxLon[16] = WX_LON_DEF, wxCity[32] = "";
+static bool  wxLocLoaded = false;
+static void wxLoadLoc() {
+  if (wxLocLoaded) return;
+  wxLocLoaded = true;
+  Preferences p;
+  if (!p.begin("wx", true)) return;
+  String la = p.getString("lat", ""), lo = p.getString("lon", ""), c = p.getString("city", "");
+  p.end();
+  if (la.length() > 0 && la.length() < 16 && lo.length() > 0 && lo.length() < 16) {
+    la.toCharArray(wxLat, sizeof(wxLat)); lo.toCharArray(wxLon, sizeof(wxLon)); c.toCharArray(wxCity, sizeof(wxCity));
+  }
+}
+static void wxSaveLoc() {
+  Preferences p;
+  if (!p.begin("wx", false)) return;
+  p.putString("city", wxCity); p.putString("lat", wxLat); p.putString("lon", wxLon);
+  p.end();
+}
 
 static bool wxNum(const String& js, int from, const char* key, bool arr, float* out) {
   String k = String("\"") + key + "\":";
@@ -823,6 +846,23 @@ static bool wxNum(const String& js, int from, const char* key, bool arr, float* 
   if (e <= p) return false;
   *out = js.substring(p, e).toFloat();
   return true;
+}
+
+static int wxArrN(const String& js, int from, const char* key, float* out, int n) {   // WEATHER_APP_V1
+  String k = String("\"") + key + "\":[";
+  int p = js.indexOf(k, from);
+  if (p < 0) return 0;
+  p += k.length();
+  int L = (int)js.length(), cnt = 0;
+  while (cnt < n && p < L) {
+    int e = p;
+    while (e < L) { char c = js.charAt(e); if (c == ',' || c == ']') break; e++; }
+    if (e <= p) break;
+    out[cnt++] = js.substring(p, e).toFloat();
+    if (e >= L || js.charAt(e) == ']') break;
+    p = e + 1;
+  }
+  return cnt;
 }
 
 static bool wxParse(const String& body) {
@@ -840,6 +880,15 @@ static bool wxParse(const String& body) {
   if (wxNum(body, day, "temperature_2m_max", true, &v)) wxMax = v;
   if (wxNum(body, day, "temperature_2m_min", true, &v)) wxMin = v;
   if (wxNum(body, day, "precipitation_probability_max", true, &v)) wxRain = (int)(v + 0.5f);
+  {   // WEATHER_APP_V1: prakiraan 5 hari
+    float mx[5], mn[5], cd[5], rn[5] = {0, 0, 0, 0, 0};
+    int a = wxArrN(body, day, "temperature_2m_max", mx, 5);
+    int b = wxArrN(body, day, "temperature_2m_min", mn, 5);
+    int c = wxArrN(body, day, "weather_code", cd, 5);
+    wxArrN(body, day, "precipitation_probability_max", rn, 5);
+    wxDValid = (a >= 5 && b >= 5 && c >= 5);
+    if (wxDValid) for (int i = 0; i < 5; i++) { wxDMax[i] = mx[i]; wxDMin[i] = mn[i]; wxDCode[i] = (int)(cd[i] + 0.5f); wxDRain[i] = (int)(rn[i] + 0.5f); }
+  }
   return true;
 }
 
@@ -849,10 +898,10 @@ static void wxTaskFunc(void* parameter) {
     nasaWaitForHeap();                                // kasih RAM internal waktu lega sebelum TLS
     WiFiClientSecure client; client.setInsecure(); client.setTimeout(12000);
     HTTPClient http; http.setTimeout(12000); http.setConnectTimeout(12000);
-    String url = String("https://api.open-meteo.com/v1/forecast?latitude=" WX_LAT_STR "&longitude=" WX_LON_STR
+    String url = String("https://api.open-meteo.com/v1/forecast?latitude=") + wxLat + "&longitude=" + wxLon +
                         "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m"
-                        "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-                        "&timezone=Asia%2FJakarta&forecast_days=1");
+                        "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code"
+                        "&timezone=auto&forecast_days=5";
     if (http.begin(client, url)) {
       int code = http.GET();
       if (code == HTTP_CODE_OK) {
@@ -871,6 +920,7 @@ static void wxTaskFunc(void* parameter) {
 }
 
 static void wxStartFetch() {
+  wxLoadLoc();   // WEATHER_APP_V1
   if (wxTaskHandle != NULL || wxFetching) return;
   if (!nasaHeapReadyForTask()) { wxLastTryMs = millis(); wxFailed = true; return; }
   wxLastTryMs = millis();

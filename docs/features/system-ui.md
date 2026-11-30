@@ -168,3 +168,9 @@ The logic is tested on a PC (`tests/dictionary/`) and the feature has been used 
 ## Factory reset `OK`
 
 *Settings > About > Factory reset* (tap twice within 4 seconds) erases all settings stored in NVS and the settings copies, API key, broker logins and AI memory on the SD card, then restarts. Your own files on the SD card (photos, music, books, memos) and the firmware stay. Afterwards the phone starts like a new one and asks for screen calibration.
+
+## Weather app and city (WEATHER_APP_V1) `BETA`
+
+Not yet compiled on the real build or tested on a device.
+
+The **Cuaca** app shows the current weather (temperature, condition, feels-like, humidity, wind, rain chance) and a 5-day forecast (Open-Meteo, no API key). Tap anywhere to refresh. **Ganti** opens a city search: type at least 3 letters, tap **Cari**, then tap a result. The city is saved in NVS (`wx`: `city`, `lat`, `lon`) and is also used by the Home weather card and the Lock Screen weather line. Without a saved city the old default coordinates are used. Names are shown in plain ASCII (accented letters are dropped).
