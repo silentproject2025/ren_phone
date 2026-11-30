@@ -79,12 +79,12 @@ static bool wxaNumRaw(const String& seg, const char* key, char* out, size_t cap)
 }
 
 static void wxaEnc(const char* in, char* out, size_t cap) {
-  static const char* HEX = "0123456789ABCDEF";
+  static const char* HEXD = "0123456789ABCDEF";
   size_t w = 0;
   for (; *in && w + 4 < cap; in++) {
     unsigned char c = (unsigned char)*in;
     if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_' || c == '.') out[w++] = (char)c;
-    else { out[w++] = '%'; out[w++] = HEX[c >> 4]; out[w++] = HEX[c & 15]; }
+    else { out[w++] = '%'; out[w++] = HEXD[c >> 4]; out[w++] = HEXD[c & 15]; }
   }
   out[w] = 0;
 }
