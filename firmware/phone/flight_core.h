@@ -87,6 +87,7 @@ static inline void fltRel(double clat, double clon, double lat, double lon, floa
 static inline int fltParse(const char* js, double clat, double clon, FltAc* out, int maxN) {
   if (!js || maxN <= 0) return -1;
   const char* acs = strstr(js, "\"ac\":[");
+  if (!acs) acs = strstr(js, "\"aircraft\":[");   // adsb.fi (readsb) memakai kunci "aircraft", bukan "ac"
   if (!acs) return -1;
   size_t jl = strlen(js);
   const char* end = js + jl;

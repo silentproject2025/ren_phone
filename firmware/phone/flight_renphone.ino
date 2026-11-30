@@ -229,6 +229,7 @@ static void fltDrawList(LGFX_Sprite& s) {
     if (!wifiConnected) m = RPTR("WiFi belum terhubung");
     else if (fltBusy || fltLastOk == 0) {
       if (fltErrCode == 0) m = RPTR("Memuat pesawat...");
+      else if (fltErrCode == 1) m = RPTR("WiFi belum terhubung");
       else if (fltErrCode == 3) m = RPTR("Data tidak dikenali");
       else if (fltErrCode == 4) m = RPTR("Gagal konek");
       else if (fltErrCode == 5) m = RPTR("Memori belum cukup");
@@ -236,7 +237,7 @@ static void fltDrawList(LGFX_Sprite& s) {
     } else m = RPTR("Tidak ada pesawat");
     if (!fltBusy && fltErrCode != 0 && fltErrCode != 1) col = T().danger;
     char hb[24];
-    if (!fltBusy && fltErrCode == 2) { snprintf(hb, sizeof(hb), "HTTP %d", (int)fltHttp); m = hb; }
+    if (fltErrCode == 2) { snprintf(hb, sizeof(hb), "HTTP %d", (int)fltHttp); m = hb; }   // tampilkan kode juga selagi mencoba cadangan
     s.setTextColor(col);
     s.setCursor(fltLx + (fltLw - (int)s.textWidth(m)) / 2, fltLy + fltLh / 2 - 4); s.print(m);
     return;
