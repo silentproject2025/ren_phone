@@ -20,8 +20,8 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 | | |
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
-| **Built-in apps** | 47 (50 when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`) |
-| **Code size** | ~77,000 lines of main firmware + ~1,600 lines of coprocessor firmware (third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h` and `i18n_dict.h`, excluded) |
+| **Built-in apps** | 48 entries in the app table (51 when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`). Four of them (Home Layout, Backup & Restore, Developer options, Wallpaper) are hidden from the Home grid and opened from Settings, so the default Home grid shows 44 icons |
+| **Code size** | ~78,500 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + ~1,640 lines of coprocessor firmware (counted with `wc -l`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h` and `i18n_dict.h`, excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
 | **Version** | 1.0.4 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
@@ -41,8 +41,10 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 >
 > - **Online music** (Jamendo search and streaming in the Music app, through the Bluetooth TWS earbuds or the optional speaker) is `OK` with *Output: BT* (the speaker path is still `BETA`, see above). It needs Wi-Fi and a Jamendo `client_id` in the build (`JAM_CLIENT_ID`, normally the GitHub Secret of the same name; forks without it get a placeholder and no results). The Audius source needs no key and is the default when the build has no Jamendo id.
 >
-> - **WiFi Sensing** (motion, presence and a rough breathing estimate from WiFi CSI) is `OK`: the signal processing is tested with synthetic signals on a PC (`tests/wifisense/`) and the app has been run on devices. It needs CSI in the custom core libraries (input `wifi_csi`, on by default). The labels on its screen are still Indonesian only.
+> - **WiFi CSI** (the *WiFi CSI* app: amplitude, heat map, phase, motion / presence / breathing detection and recording of raw CSI to the SD card) is `BETA`: its signal processing (`wificsi_core.h`) is tested with synthetic signals on a PC (`tests/wificsi/`), but the app is not yet compiled on the real build or tested on a device. It replaces the earlier *WiFi Sensing* app. It needs CSI in the custom core libraries (input `wifi_csi`, on by default). Some labels on its screen (for example *Orang* and *Fase*) are still Indonesian only.
 > - **Automatic broker login** (Chat and Chess fetch their MQTT host, username and password from Supabase, plus the **Refetch** button) is `OK`: tested on devices. The login is **not secret**; see the [security notice](#security-notice).
+>
+> - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is `EXP`: the build profile and its CI job exist, and the SPI link has a standalone test (`firmware/spi_link/`), but there is no file RPC yet, so the phone behaves like a v2 without an SD card. See [Hardware](./docs/hardware.md#accretion-v3-variant).
 >
 > - **Newest additions** (the Weather app with hourly forecast and city search, the Flights radar, the Satellites app, the Control Center music card and battery saver tile, the Dynamic Island music pill, the new status bar icons, the Lock Screen weather line and the liquid glass cover page in Music) are `BETA`: written and checked on a PC where possible, but not yet compiled on the real build or tested on a device. See the *Unreleased* section of the [changelog](./CHANGELOG.md).
 >
@@ -111,10 +113,10 @@ Status markers used throughout the documentation:
 | | [Nyx Apps](./docs/features/native-apps.md): native ELF apps loaded from the SD card, or from internal flash when no SD card is inserted. Example apps are compiled by CI and downloadable from the web flasher, or installable on the phone itself through the **Nyx Store**. The loader and the `hello` example are confirmed on a device; the Store and the rest are not | `PARTIAL` (Store `BETA`) |
 | | [Security hardening](./docs/security.md): Web File Manager login (salted PBKDF2 hash, escalating lockout, only active while File Explorer is open), encrypted Gemini/NASA API keys, random Remote Control WiFi password, optional signed OTA updates (ECDSA P-256) | `OK` |
 | | [SysMem](./docs/sysmem.md): per-feature memory accounting, budgets, reserve floor and one reclaim path for the main firmware | `OK` |
-| | [WiFi Sensing](./docs/features/system-tools.md#wifi-sensing-ok): detects motion and presence and estimates breathing from WiFi CSI (router as transmitter, no camera); multi-subcarrier mode, per-router calibration | `OK` |
+| | [WiFi CSI](./docs/features/system-ui.md#wifi-csi-app-wcsi_v1-beta): five tabs (**Amp**, **Heat**, **Fase**, **Orang**, **Info**) show the CSI amplitude of 52 subcarriers, a waterfall, the cleaned phase, and motion / presence / breathing detection (router as transmitter, no camera; 15 s calibration saved per router); **Rek** records raw I/Q to the SD card | `BETA` |
 | **Games** | [Inferno, NES, DOOM, Maze, classics, PPU demo](./docs/features/games.md) | `OK` |
 | **Experimental** | [SPI overclock (`HW`), NyxPPU pixel engine (`EXP`)](./docs/features/experimental.md) | — |
-| **Platform** | Custom core libraries (mbedTLS and WiFi/lwIP buffers in PSRAM, larger CPU cache, optional ELF loader, optional WiFi CSI for WiFi Sensing). Built **manually** once with *Build Arduino Libs*; every CI firmware build then installs them automatically when they exist — [details](#what-the-automatic-build-does-and-does-not-do) | `OK` |
+| **Platform** | Custom core libraries (mbedTLS and WiFi/lwIP buffers in PSRAM, larger CPU cache, optional ELF loader, optional WiFi CSI for the WiFi CSI app). Built **manually** once with *Build Arduino Libs*; every CI firmware build then installs them automatically when they exist — [details](#what-the-automatic-build-does-and-does-not-do) | `OK` |
 | | Web flasher on GitHub Pages: stable and test firmware, SHA-256 checksums, and a **Nyx Apps** tab with the example apps | `OK` (firmware) / `PARTIAL` (Nyx Apps tab) |
 
 ## Architecture at a glance
@@ -146,9 +148,9 @@ Key design consequences:
 | Part | Specification |
 |---|---|
 | Brain | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
-| Display | ILI9341 320×240 (SPI), the 3.5″ ST7796 480×320 variant with FT6236 capacitive touch, or the Aether Board (ST7796 480×320 with FT6336U touch) |
-| Touch | XPT2046 (ILI9341), FT6236 (ST7796) or FT6336U (Aether Board) |
-| Storage | microSD (SDIO 1-bit; on the Aether Board over SPI, sharing the display bus); internal FFat (about 9 MB) as fallback for wallpaper, DOOM WADs, crash log and Nyx Apps |
+| Display | ILI9341 320×240 (SPI), the 3.5″ ST7796 480×320 variant with FT6236 capacitive touch (also used by Accretion v3), or the Aether Board (ST7796 480×320 with FT6336U touch) |
+| Touch | XPT2046 (ILI9341), FT6236 (ST7796, Accretion v3) or FT6336U (Aether Board) |
+| Storage | microSD (SDIO 1-bit; on the Aether Board over SPI, sharing the display bus; on Accretion v3 the slot moves to the Luckfox and is not usable yet); internal FFat (about 9 MB) as fallback for wallpaper, DOOM WADs, crash log and Nyx Apps |
 | Sensors | Motion: MPU6050 (default) or LSM6DS3 (default on Aether Board), selectable in Developer options (tilt, shake, auto-rotation); INA219 (voltage, current, power) |
 | Microphone | INMP441 (I2S) |
 | Audio output | **Bluetooth (A2DP)** via the ESP32-CAM coprocessor (default). Optional: a MAX98357A I2S amplifier and speaker for Music, calls and the speaker test |
@@ -156,7 +158,7 @@ Key design consequences:
 | Extras | Vibration motor, Neopixel |
 | Partition scheme | `app3M_fat9M_16MB` |
 
-The ILI9341 build is named **Accretion v1** and the 3.5″ ST7796 build **Accretion v2**; *About Phone* shows the board it is running on. Pin maps, assembly notes and the ST7796 and Aether Board variants are in [docs/hardware.md](./docs/hardware.md).
+The ILI9341 build is named **Accretion v1** and the 3.5″ ST7796 build **Accretion v2**. **Accretion v3** is v2 plus a Luckfox Pico Mini B as a second coprocessor (SPI link, `-DRP_BOARD_ACCRETION_V3`); the Aether Board keeps its own name. *About Phone* shows the board it is running on. Pin maps, assembly notes and the ST7796 and Aether Board variants are in [docs/hardware.md](./docs/hardware.md).
 
 ## Quick start
 
@@ -171,7 +173,7 @@ Every push triggers the **Build Firmware Binaries** workflow, which publishes a 
 | `cam_merged.bin` | Complete ESP32-CAM image (from the **Build CAM BT Co-Processor** workflow). |
 | `<id>.zip`, `<id>.elf`, `<id>.manifest.txt`, `nyxapps.json` | Example Nyx Apps, in the rolling pre-release `nyxapps` (from the **Build Nyx Apps (ELF)** workflow, `main`/`master` only). Each zip holds `apps/<id>/{app.elf,manifest.txt}`; the raw `.elf`/`.manifest.txt` files and the `nyxapps.json` index (with SHA-256) are what the on-phone **Nyx Store** downloads. |
 
-The file names above are the ILI9341 build. The 3.5″ ST7796 build publishes `firmware-st7796.bin` and `ren_phone_s3_st7796_merged.bin` in `st7796-N` prereleases, and the Aether Board build publishes `firmware-aether.bin` and `ren_phone_s3_aether_merged.bin` in `aether-N` prereleases. Pick the one that matches your display: the phone refuses OTA firmware built for a different display (see [docs/hardware.md](./docs/hardware.md)).
+The file names above are the ILI9341 build. The 3.5″ ST7796 build publishes `firmware-st7796.bin` and `ren_phone_s3_st7796_merged.bin` in `st7796-N` prereleases, the Aether Board build publishes `firmware-aether.bin` and `ren_phone_s3_aether_merged.bin` in `aether-N` prereleases, and the Accretion v3 build publishes `firmware-accretion3.bin` and `ren_phone_s3_accretion3_merged.bin` in `accretion3-N` prereleases. Pick the one that matches your display: the phone refuses OTA firmware built for a different display (see [docs/hardware.md](./docs/hardware.md)).
 
 Prebuilt images already contain the custom core libraries **if** they existed when the build ran (see [the CI section](#what-the-automatic-build-does-and-does-not-do)). The build log of that run (steps *Pasang* and *Verifikasi*) tells you which case you have.
 
@@ -186,14 +188,14 @@ On first boot, follow the on-screen **touch calibration** (resistive ILI9341 bui
 ### Option B — build from source
 
 ```bash
-# Requirements: arduino-cli, esp32 board package 3.x (Espressif), and the libraries
-# LovyanGFX, JPEGDEC, PubSubClient, WebSockets
+# Requirements: arduino-cli, esp32 board package 3.x (Espressif; CI pins 3.3.6), and the libraries
+# LovyanGFX, JPEGDEC, PubSubClient, WebSockets, arduino-libhelix
 arduino-cli compile --fqbn esp32:esp32:esp32s3 \
   --board-options "FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB" \
   <assembled-sketch-dir>
 ```
 
-The 3.5″ ST7796 display and the Aether Board are selected with the `-DRP_DISPLAY_ST7796` and `-DRP_BOARD_AETHER` compiler flags (all settings live in `firmware/phone/display_conf.h`); CI builds each variant in its own job.
+The 3.5″ ST7796 display, the Aether Board and Accretion v3 are selected with the `-DRP_DISPLAY_ST7796`, `-DRP_BOARD_AETHER` and `-DRP_BOARD_ACCRETION_V3` compiler flags (all settings live in `firmware/phone/display_conf.h`); CI builds each variant in its own job.
 
 A local build uses the **stock** core libraries unless you install the custom package yourself (see [docs/building.md](./docs/building.md#custom-core-libraries-mbedtls-in-psram)); without it, HTTPS has less free internal RAM and Nyx Apps report that the loader is missing.
 
@@ -230,21 +232,21 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 
 ```text
 .
-├── .github/workflows/        CI: firmware, CAM, custom core libs, Nyx Apps (ELF), web flasher, PC tests
+├── .github/workflows/        CI: firmware, CAM, custom core libs, Nyx Apps (ELF), SPI link, web flasher, PC tests
 ├── docs/                     Documentation (architecture, hardware, features, ...)
 ├── examples/
-│   └── native/               Example Nyx Apps (hello, bounce, memhog, notes, leaky) and an ESP-IDF template
+│   └── native/               Example Nyx Apps (hello, bounce, memhog, notes, leaky, theme) and an ESP-IDF template
 ├── experimental/
 │   └── nyxvm/                Early design of a sandboxed app VM (not wired into the build)
 ├── firmware/
 │   ├── phone/                NyxOS sketch for the ESP32-S3 (phone.ino + one .ino per feature)
 │   │   └── extras/           Sources the CI copies into the sketch's src/ folder
 │   ├── cam_bt_coprocessor/   ESP32-CAM coprocessor sketch (Bluetooth audio + camera)
-│   ├── spi_link/             Standalone SPI link test: Luckfox Pico Mini B (master) <-> ESP32-S3 (slave); does not touch the phone firmware
+│   ├── spi_link/             Standalone SPI link test: Luckfox Pico Mini B (master) <-> ESP32-S3 (slave); uses the pins of the Accretion v3 profile but is not part of the phone firmware
 │   └── prebuilt/             Alternative prebuilt firmware (Bruce fork), separate from NyxOS
 ├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql) and the Chat/Chess broker login (broker_config.sql)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
-├── tests/                    Host-side (PC) tests: backup, camera, chess, devpins, dictionary, ebook, flight, gutenberg, nyxapp, sat, security, splink, sysmem, wallpaper
+├── tests/                    Host-side (PC) tests: backup, camera, chess, devpins, dictionary, ebook, flight, gutenberg, nyxapp, sat, security, splink, sysmem, wallpaper, wificsi
 ├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, Nyx App packaging)
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}
 │   ├── nyxapps_release.py    Zip built ELFs + build the nyxapps.json index for the web flasher
@@ -253,7 +255,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── patches/              Idempotent patch scripts for phone.ino; the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history
 │   ├── ci/                   Helper scripts used by the CI workflows
 │   └── legacy-patches/       Archived one-shot patch scripts, including elf_loader.patch (see its README)
-├── apply_*.py, *.patch       Recent idempotent patch scripts for the firmware (music glass, liquid glass, perf, switcher, weather); older ones are in tools/patches/
+├── apply_*.py, *.patch       Recent idempotent patch scripts for the firmware (music glass, liquid glass, sleeve and playlist, search UX, perf, App Switcher, weather, AI actions on FFat); older ones are in tools/patches/
 ├── CHANGELOG.md              Release notes; the matching section is shown on the phone during an OTA update
 ├── CONTRIBUTING.md
 ├── LICENSE                   AGPL-3.0
@@ -268,10 +270,11 @@ The folder name `firmware/phone/` matches `phone.ino` so the sketch can also be 
 
 | Workflow | What it does |
 |---|---|
-| **Build Firmware Binaries** (`build-firmware.yml`) | Every push: compiles the S3 firmware (ILI9341, ST7796 and Aether Board variants), publishes a Release and the OTA channel, then calls the web flasher. |
+| **Build Firmware Binaries** (`build-firmware.yml`) | Every push: compiles the S3 firmware (ILI9341, ST7796, Aether Board and Accretion v3 variants), publishes a Release and the OTA channel, then calls the web flasher. |
 | **Build CAM BT Co-Processor** (`build-cam-coprocessor.yml`) | Compiles the ESP32-CAM coprocessor firmware. |
 | **Build Arduino Libs** (`build-arduino-libs.yml`) | Manual: builds the custom core libraries (mbedTLS in PSRAM, cache sizes, WiFi/lwIP in PSRAM, optional `elf_loader` 2.0.0, optional WiFi CSI with the `wifi_csi` input). Re-run only when the core version or the options change. |
 | **Build Nyx Apps (ELF)** (`build-nyxapps.yml`) | Compiles each `examples/native/<id>/` with ESP-IDF to an ELF, checks it (magic, Xtensa, ≤ 1 MB), and on `main`/`master` publishes zips to the `nyxapps` pre-release and refreshes the web flasher. Pushes and pull requests only prove the apps still compile. |
+| **Build SPI Link** (`build-spi-link.yml`) | When `firmware/spi_link/**` or `tests/splink/**` changes: checks that both copies of `splink.h` are identical, runs the PC framing tests with ASan + UBSan, compiles the Luckfox master test and the ESP32-S3 slave sketch. |
 | **Web Flasher (GitHub Pages)** (`flasher-pages.yml`) | Builds the flasher page: stable vs. test firmware, `.bin` downloads, SHA-256, and the Nyx Apps tab. |
 | **nyxapp-tests**, **sysmem-tests**, **security-tests** | Run the PC test suites when the related files change. `security-tests` also checks the OTA signing flow (key generation, signing, device-style verification). |
 
@@ -322,9 +325,9 @@ A short list; the full list is in [docs/limitations.md](./docs/limitations.md).
 - Internal RAM is tight. `HTTP -1` errors usually indicate memory fragmentation rather than a network problem. Gemini, Trivia and the NASA apps now try even when the largest free block is below 12 KB and retry a failed connection up to 3 times, but they cannot work when almost no internal RAM is left.
 - Audio goes through Bluetooth by default. Without the ESP32-CAM and earbuds, sound needs the optional MAX98357A speaker (Music, online music and calls only, `BETA`); AVI video sound and everything else stay silent. Online music and AVI video share one PSRAM ring, so opening a video stops an online track. DOOM has no sound at all.
 - DOOM needs a contiguous block of about 6.25 MB of PSRAM for its full 6 MiB zone; with less it runs with a 5 or 4 MiB zone and big levels may fail. A WAD on FFat is streamed by a helper task and no longer has to fit in PSRAM (see [Games](./docs/features/games.md#doom-wad-files)).
-- Hardware scroll and row-diff push exist only on ST7796 and Aether builds. Vertical scrolling in landscape cannot use hardware scroll, because the panel can only scroll along its long (480-pixel) axis; landscape Home uses swipeable pages instead. Hardware scroll also steps aside while someone views Remote Control, in game mode, while an overlay is open and, on portrait Home, when a wallpaper is set (see [System UI](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796)).
+- Hardware scroll and row-diff push exist only on ST7796-based builds (Accretion v2 and v3, Aether Board). Vertical scrolling in landscape cannot use hardware scroll, because the panel can only scroll along its long (480-pixel) axis; landscape Home uses swipeable pages instead. Hardware scroll also steps aside while someone views Remote Control, in game mode, while an overlay is open and, on portrait Home, when a wallpaper is set (see [System UI](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796)).
 - Phone calls: partially tested; no ICE; TURN over UDP only; no PSTN numbers through free services.
-- WiFi Sensing reports only "motion" and "someone still is breathing" (no pose, no seeing through walls). Breathing needs the phone to be still, the person within about 1-3 m and a router that is not too far away.
+- WiFi CSI reports only "motion" and "someone still is breathing" (no pose, no seeing through walls). Breathing needs the phone to be still, the person within about 1-3 m and a router that is not too far away.
 - TLS certificates are not verified (see the security notice). The Web File Manager uses HTTP Basic authentication over plain HTTP, so use it only on networks you trust.
 - Nyx Apps need the ELF loader, which is only in custom core libraries built with `elf_loader` enabled. The loader and the `hello` example run on a device; the Nyx Store, the storage choice and the other examples are not yet confirmed. App files on internal flash share the roughly 9 MB FFat partition. See [Nyx Apps](./docs/features/native-apps.md).
 - There is no memory compaction: native apps use real pointers, so blocks are never moved. Fragmentation is limited (per-app arenas, block merging, the TLS gate), not removed.
