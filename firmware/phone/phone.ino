@@ -663,7 +663,9 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               // Pesawat: radar ADS-B di sekitar kota Cuaca -- lihat flight_renphone.ino + flight_core.h  // FLIGHT_APP_V1
               SCR_FLIGHT,
               // Satelit: TLE CelesTrak + SGP4 di perangkat -- lihat sat_renphone.ino + sat_core.h  // SAT_APP_V1
-              SCR_SAT };
+              SCR_SAT,
+              // WiFi CSI: amplitudo/fase/waterfall + gerak/kehadiran/napas -- lihat wificsi_renphone.ino + wificsi_core.h  // WCSI_V1
+              SCR_WCSI };
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -7666,6 +7668,12 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       nyxAaCircleRing(s, cx,cy+2,max(2,bh/5),ic);
       break;
     }
+    case 'u': { // WCSI_V1: WiFi CSI: tiga busur sinyal + titik
+      int rr=max(8,r-6); int by=cy+rr/2;
+      for(int k=1;k<=3;k++){ int ro=rr*k/3+1, ri=ro-max(2,rr/8); s.fillArc(cx,by,ri,ro,225.0f,315.0f,ic); }
+      nyxAaCircle(s, cx,by,max(2,rr/8),ic);
+      break;
+    }
     case 's': { // SAT_APP_V1: Satelit: badan + dua panel surya + antena
       int rr=max(8,r-6);
       nyxAaRR(s, cx-rr/4, cy-rr/4, rr/2, rr/2, rr/8+1, ic);
@@ -7962,6 +7970,7 @@ void thEnter(); void thExit(); void drawTheme(LGFX_Sprite&); void themeTouch(int
 void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,int,bool,bool);   // WEATHER_APP_V1
 void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,int,bool,bool); void fltPoll();   // FLIGHT_APP_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
+void wcsiEnter(); void wcsiExit(); void drawWcsi(LGFX_Sprite&); void wcsiTouch(int,int,bool,bool); void wcsiPoll();   // WCSI_V1
 // ---- backup_renphone.ino: Backup & Restore pengaturan ----
 void backupEnter(); void backupExit(); void drawBackup(LGFX_Sprite&); void backupTouch(int,int,bool,bool);
 void backupAutoBoot(); void backupAutoPoll();   // backup otomatis NVS -> SD (/backup/auto.nbk) + pulihkan otomatis saat NVS kosong
@@ -8054,8 +8063,10 @@ AppDef apps[] = {  // ukuran otomatis
   { "Pesawat", 'a', 0, fltEnter, fltExit, drawFlt, fltTouch, SCR_FLIGHT },
   // ---- Satelit: posisi + lintasan di atas kota (TLE CelesTrak, SGP4 di perangkat) ----  // SAT_APP_V1
   { "Satelit", 's', 0, satEnter, satExit, drawSat, satTouch, SCR_SAT },
+  // ---- WiFi CSI: amplitudo, fase, waterfall, deteksi gerak/napas, rekam ke SD ----  // WCSI_V1
+  { "WiFi CSI", 'u', 0, wcsiEnter, wcsiExit, drawWcsi, wcsiTouch, SCR_WCSI },
 };
-#define APP_COUNT (50 - RP_NASA_N)   // NO_NASAAPPS_V1
+#define APP_COUNT (51 - RP_NASA_N)   // NO_NASAAPPS_V1
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
 // =============================================
@@ -9005,7 +9016,7 @@ uint8_t homeCatOfScreen(Screen sc){
     case SCR_APOD: case SCR_NEOWS: case SCR_EPIC: case SCR_NASAIMG:
       return 4; // NASA
     case SCR_SETTINGS: case SCR_BATTERY: case SCR_UPDATE: case SCR_HWMON: case SCR_SENSOR:
-    case SCR_ABOUT: case SCR_OWNER: case SCR_HOMEEDIT: case SCR_REMOTE: case SCR_BACKUP: case SCR_DEVOPT:
+    case SCR_ABOUT: case SCR_OWNER: case SCR_HOMEEDIT: case SCR_REMOTE: case SCR_BACKUP: case SCR_DEVOPT: case SCR_WCSI:
       return 5; // Sistem
     default:
       return 3; // Alat (Jam, Kalkulator, Notepad, Canvas, AI Chat, Files, Neopixel, Pomodoro, Wake Word, Stopwatch, Chat, Telepon)
@@ -24483,7 +24494,7 @@ void loop(){
         if(newT) apps[idx].touch(tx,ty,false,true);
         else if(touched && held) apps[idx].touch(tx,ty,true,false);
         else if(!touched && wasTouched) apps[idx].touch(tx,ty,false,false);
-      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT){   // DEVOPT_REL_V1: Opsi Developer juga tap-saat-lepas (tab/Terapkan/Reset/Sembunyikan)  // MUS_UX_V1: Musik juga butuh event lepas   // UI-REVAMP: Profil juga tap-saat-lepas
+      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT || curScreen()==SCR_WCSI){   // DEVOPT_REL_V1: Opsi Developer juga tap-saat-lepas (tab/Terapkan/Reset/Sembunyikan)  // MUS_UX_V1: Musik juga butuh event lepas   // UI-REVAMP: Profil juga tap-saat-lepas
         // FIX Backup: ketukan baru dieksekusi saat JARI DILEPAS (supaya geser-scroll tdk memicu tombol),
         // jadi backupTouch() WAJIB dapat event lepas (held=false,isNew=false). Dispatch generik di bawah
         // tidak pernah mengirimnya -> sebelumnya tombol Backup tidak bereaksi sama sekali.

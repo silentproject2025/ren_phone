@@ -186,3 +186,21 @@ The **Pesawat** app draws the aircraft around the city chosen in the Weather app
 Not yet compiled on the real build or tested on a device.
 
 The **Satelit** app lists low-orbit satellites (pill: *Stasiun* = space stations incl. ISS, *Cuaca* = weather, *Sains* = science incl. Hubble) with their live elevation, compass direction and altitude as seen from the city chosen in the Weather app. Tap a satellite for details: the **Langit** view is a sky chart (centre = overhead, north up, east on the left) with the path of the next pass; **Peta** is a world map with the ground track (past 10 min grey, next 90 min coloured), the satellite's visibility footprint and your city. Below it: elevation, azimuth, range, altitude, speed, sub-satellite point and the next passes (start time, minutes, peak elevation `elNN`, direction of rising > setting; compass letters U/TL/T/TG/S/BD/B/BL). Needs WiFi once to download orbit data and the NTP clock; afterwards positions keep working offline until the data gets old (accuracy drops after a few days). **Muat** refreshes the orbit data but refuses if it is younger than 2 hours, as CelesTrak asks. Only low orbits are supported.
+
+## WiFi CSI app (WCSI_V1) `BETA`
+
+Not yet compiled on the real build or tested on a device. The signal processing is tested on a PC with synthetic signals (`tests/wificsi/run.sh`).
+
+The **WiFi CSI** app (System category) shows what the WiFi radio measures about the channel between your router and the phone. It needs WiFi in station mode and the custom core libraries built with `wifi_csi` on (see [Building](../building.md)). It starts by itself when you open it; **Mulai/Henti** starts and stops it. Tabs:
+
+| Tab | Shows |
+|---|---|
+| **Amp** | Amplitude of the 52 subcarriers (-26 ... +26). Bright line = now, dim lines = min/max of the last ~3 s. Tap the graph to pause / resume. |
+| **Heat** | Waterfall, newest row on top. **Delta** (default) colours each cell by its difference from that subcarrier's mean, so movement shows as colour changes; **Abs** uses absolute amplitude. |
+| **Fase** | Phase per subcarrier after unwrapping and removing the linear slope and offset (these come from timing and frequency offsets, not from the room). |
+| **Orang** | State (empty / motion / just moved / person still / analysing / waiting for packets), motion score as a multiple of the threshold, breathing rate, 30 s motion graph and the breathing spectrum. **Kalibrasi** needs about 15 s with the room empty and is remembered per router; **-** / **+** set the sensitivity 1-5. Breathing is only calculated after 20 s without motion. |
+| **Info** | SSID, BSSID, channel, width, PHY class, RSSI, noise, packet rate and counters (used / dropped by the filter / dropped by the queue). Tap **Ping** to change the gateway ping interval, **Sumber** to switch between router-only and all senders, **Filter CSI** to switch the hardware channel filter (restarts capture). |
+
+**Rek** records every accepted packet as one CSV row (`ms,rssi,noise,sig,cwb,ch,len`, then `re,im` for each of the 52 subcarriers, order -26 ... -1, +1 ... +26) to `/csi/csi_YYYYMMDD_HHMMSS.csv` on the SD card, so amplitude and phase can be computed offline. Recording stops when you leave the app. Expect roughly 15-20 KB/s at 50 packets per second.
+
+**Limits.** Only the legacy long training field (LLTF, 20 MHz) is used. Motion and presence need a calibration in your room and depend on the router distance; breathing needs the phone to stay still, one person within about 1-3 m who stays still for 30 s. It does not show pose or position and cannot see through walls. Recording and the pings add load; if internal RAM gets tight, turn the ping off in *Info*.
