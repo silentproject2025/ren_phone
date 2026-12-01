@@ -285,6 +285,19 @@ void nsRetarget(){
   nsAnimStartMs=millis(); nsAnimating=true;
   needRedraw=true;
 }
+// NYX_AI_ACT_V1: salin judul notifikasi terbaru (maks 5) ke teks datar utk STATUS HP milik AI Chat
+int nsCopyTitles(char* out, int cap){
+  int n = 0; out[0] = 0;
+  for(int i = 0; i < notifHistCount && i < 5; i++){
+    String t = emjToWire(notifHist[i].title);
+    if(notifHist[i].badge.length()){ t += " ("; t += emjToWire(notifHist[i].badge); t += ")"; }
+    int L = (int)t.length();
+    if(n + L + 3 >= cap) break;
+    if(n){ out[n++] = ';'; out[n++] = ' '; }
+    memcpy(out + n, t.c_str(), L); n += L; out[n] = 0;
+  }
+  return n;
+}
 void nsClearAll(){
   notifHistCount=0; nsScrollY=0; nsExpClear();
   nsSwipeRow=-1; nsSwipeH=false; nsSwipeDx=0; nsOutRow=-1; nsActRow=-1; nsPressedRow=-1;

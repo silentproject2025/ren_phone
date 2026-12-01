@@ -35,6 +35,10 @@ void factoryResetNow() {
     SD_MMC.remove("/chess.cfg");
     SD_MMC.remove("/ai_memory.txt");
   }
+  if (ffatReady) {   // AI_MEM_FFAT_V1
+    if (FFat.exists("/ai_memory.txt")) FFat.remove("/ai_memory.txt");
+    if (FFat.exists("/ai_memory.tmp")) FFat.remove("/ai_memory.tmp");
+  }
   nvs_flash_erase();
   Serial.println("[factory] NVS dihapus -> restart");
   delay(300);

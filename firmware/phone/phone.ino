@@ -3214,8 +3214,88 @@ const char* AI_MEMORY_INSTRUCTION =
   "pertanyaan baru itu seperti biasa. Jangan menyebutkan kata 'memory' atau 'riwayat' "
   "secara eksplisit di jawabanmu kecuali user memang bertanya soal itu.\n\n";
 
+// AI_MEM_FFAT_V1: SD tidak ada -> riwayat dijaga di RAM (aiMemRam) dan disalin ke flash internal (FFat).
+// ATURAN: task Gemini ber-stack PSRAM DILARANG menyentuh flash (assert cache). Task hanya membaca/menulis
+// String di RAM; baca FFat (aiMemFfLoadOnce) dan tulis FFat (aiMemFfPoll) HANYA dari loop utama.
+#define AI_MEMORY_FF_TMP  "/ai_memory.tmp"
+#define AI_MEMORY_RAM_CAP 6144   // batas total riwayat di RAM/FFat (byte)
+#define AI_MEMORY_ANS_CAP 1200   // satu jawaban disimpan maksimal segini (hemat flash & RAM)
+void nyxSnapRefresh();           // NYX_AI_ACT_V1 (nyxextras_renphone.ino)
+static String aiMemRam;
+static bool   aiMemFfLoaded = false;
+static volatile bool aiMemFfDirty = false;
+static unsigned long aiMemFfDirtyMs = 0;
+
+static void aiMemRamTrim(){
+  const String sep = "\n---\n";
+  for(;;){
+    int n = 0, idx = 0;
+    while((idx = aiMemRam.indexOf(sep, idx)) >= 0){ n++; idx += sep.length(); }
+    if(n <= AI_MEMORY_MAX_ENTRIES && (int)aiMemRam.length() <= AI_MEMORY_RAM_CAP) break;
+    int p = aiMemRam.indexOf(sep);
+    if(p < 0){ aiMemRam = ""; break; }
+    aiMemRam.remove(0, p + sep.length());
+  }
+}
+static String aiMemRamTail(){
+  String c = aiMemRam;
+  if((int)c.length() > AI_MEMORY_MAX_CHARS){
+    c = c.substring(c.length() - AI_MEMORY_MAX_CHARS);
+    int fb = c.indexOf("\n---\n");
+    if(fb >= 0) c = c.substring(fb + 5);
+  }
+  return c;
+}
+static void aiMemRamAppend(const String& q, const String& a){
+  String aa = a;
+  if((int)aa.length() > AI_MEMORY_ANS_CAP){
+    aa = aa.substring(0, AI_MEMORY_ANS_CAP);
+    int L = (int)aa.length();
+    while(L > 0 && (((uint8_t)aa[L-1]) & 0xC0) == 0x80) L--;   // buang byte lanjutan UTF-8 yang kepotong
+    if(L > 0 && (((uint8_t)aa[L-1]) & 0xC0) == 0xC0) L--;       // dan byte awalnya
+    aa.remove(L);
+    aa += "..";
+  }
+  aiMemRam += "User: " + q + "\n";
+  aiMemRam += "AI: " + aa + "\n---\n";
+  aiMemRamTrim();
+  aiMemFfDirty = true; aiMemFfDirtyMs = millis();
+}
+// loop utama saja (dipanggil triggerGeminiAI sebelum task dibuat)
+void aiMemFfLoadOnce(){
+  if(aiMemFfLoaded) return;
+  aiMemFfLoaded = true;
+  if(sdReady || !ffatReady) return;
+  const char* src = FFat.exists(AI_MEMORY_PATH) ? AI_MEMORY_PATH : (FFat.exists(AI_MEMORY_FF_TMP) ? AI_MEMORY_FF_TMP : nullptr);
+  if(!src) return;
+  File f = FFat.open(src, FILE_READ);
+  if(!f || f.isDirectory()){ if(f) f.close(); return; }
+  if(f.size() > 3 * AI_MEMORY_RAM_CAP){ f.close(); return; }   // berkas aneh -> abaikan
+  String c = f.readString(); f.close();
+  if(c.length() && !c.startsWith("User: ")) c = "";
+  aiMemRam = c; aiMemRamTrim();
+}
+// loop utama saja (dipanggil nyxExtrasLoopPoll): salin RAM -> FFat lewat berkas sementara + rename
+void aiMemFfPoll(){
+  if(!aiMemFfDirty || aiLoading) return;
+  if((long)(millis() - aiMemFfDirtyMs) < 800L) return;
+  aiMemFfDirty = false;
+  if(sdReady || !ffatReady) return;
+  File w = FFat.open(AI_MEMORY_FF_TMP, FILE_WRITE);
+  if(!w){ aiMemFfDirty = true; aiMemFfDirtyMs = millis() + 10000UL; return; }
+  size_t n = w.print(aiMemRam);
+  w.close();
+  if(n != (size_t)aiMemRam.length()){
+    FFat.remove(AI_MEMORY_FF_TMP);
+    aiMemFfDirty = true; aiMemFfDirtyMs = millis() + 10000UL;   // FFat penuh/gagal -> coba lagi 10 dtk kemudian
+    return;
+  }
+  if(FFat.exists(AI_MEMORY_PATH)) FFat.remove(AI_MEMORY_PATH);
+  FFat.rename(AI_MEMORY_FF_TMP, AI_MEMORY_PATH);
+}
+
 String loadAiMemory(){
-  if(!sdReady) return "";
+  if(!sdReady) return aiMemRamTail();   // AI_MEM_FFAT_V1
   File f = SD_MMC.open(AI_MEMORY_PATH, FILE_READ);
   if(!f || f.isDirectory()){ if(f) f.close(); return ""; }
   String content = f.readString();
@@ -3252,7 +3332,7 @@ void trimAiMemoryIfNeeded(){
 }
 
 void appendAiMemory(const String& q, const String& a){
-  if(!sdReady) return;
+  if(!sdReady){ aiMemRamAppend(q, a); return; }   // AI_MEM_FFAT_V1
   // Pakai pola baca-lalu-tulis-ulang (bukan FILE_APPEND) supaya konsisten
   // dgn cara file lain di project ini dibaca/ditulis (mis. Notepad) dan
   // gak bergantung pada mode file yg belum pernah dites di kode ini.
@@ -3266,9 +3346,13 @@ void appendAiMemory(const String& q, const String& a){
   trimAiMemoryIfNeeded();
 }
 
-void clearAiMemory(){
-  if(!sdReady) return;
-  SD_MMC.remove(AI_MEMORY_PATH);
+void clearAiMemory(){   // loop utama saja (tombol Baru)
+  aiMemRam = ""; aiMemFfDirty = false; aiMemFfLoaded = true;   // AI_MEM_FFAT_V1
+  if(ffatReady){
+    if(FFat.exists(AI_MEMORY_PATH))   FFat.remove(AI_MEMORY_PATH);
+    if(FFat.exists(AI_MEMORY_FF_TMP)) FFat.remove(AI_MEMORY_FF_TMP);
+  }
+  if(sdReady) SD_MMC.remove(AI_MEMORY_PATH);
 }
 
 TaskHandle_t geminiTaskHandle = NULL;
@@ -3667,6 +3751,8 @@ void triggerGeminiAI() {
   aiHistPushPrev();   // CHAT_UI_V2: giliran sebelumnya masuk riwayat tampilan
   aiLastPrompt = aiPrompt;
   aiPrompt = "";
+  aiMemFfLoadOnce();   // AI_MEM_FFAT_V1: baca riwayat dari FFat (sekali) di loop utama, bukan di task Gemini
+  nyxSnapRefresh();    // NYX_AI_ACT_V1: foto isi catatan/notifikasi/daftar lagu utk STATUS HP
 
   size_t freeInternal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   size_t largestBlock  = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);

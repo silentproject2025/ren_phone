@@ -328,9 +328,9 @@ void nyxAppEnergyTouch(int x, int y, int top, int bottom) {
 // =====================================================================
 //  3. PERINTAH SUARA (Gemini -> aksi di HP)
 // =====================================================================
-// NYX-CMD-V2
+// NYX-CMD-V2  (NYX_AI_ACT_V1: + note, pomodoro, notif, music name)
 #define NYX_CMD_Q   5
-#define NYX_CMD_LEN 120
+#define NYX_CMD_LEN 360   // NYX_AI_ACT_V1: cukup utk note text
 static char nyxCmdQ[NYX_CMD_Q][NYX_CMD_LEN] EXT_RAM_BSS_ATTR;
 static volatile uint8_t nyxCmdN = 0;
 static volatile bool    nyxCmdReady = false;
@@ -356,7 +356,7 @@ static void nyxSetBrightPct(long v) {
 String nyxVoiceInstruction() {
   static String cache;
   if (cache.length()) return cache;
-  cache.reserve(1700);
+  cache.reserve(2700);
   cache  = "ATURAN KONTROL HP: kamu terhubung langsung ke HP DIY ini dan boleh menjalankan aksi. ";
   cache += "Jika user MEMINTA AKSI di HP, jawab SATU kalimat pendek, lalu tulis baris perintah terpisah ";
   cache += "(satu per baris, maksimal 5) dengan format persis: @@CMD {\"a\":\"open\",\"app\":\"Musik\"}\n";
@@ -364,13 +364,16 @@ String nyxVoiceInstruction() {
   cache += "- open (app=nama app)\n";
   cache += "- timer (sec=detik 1-86400) atau {\"a\":\"timer\",\"op\":\"cancel\"}\n";
   cache += "- stopwatch (op=start|stop|reset)\n";
-  cache += "- music (op=play|pause|next|prev|shuffle)\n";
+  cache += "- music (op=play|pause|next|prev|shuffle; op=play + name=judul/bagian judul memutar lagu tertentu dari DAFTAR LAGU di STATUS)\n";
   cache += "- volume (val=0-100 untuk nilai pasti, ATAU delta=-100..100 untuk naik/turun relatif)\n";
   cache += "- brightness (val=10-100 ATAU delta=-90..90)\n";
   cache += "- wifi, bluetooth, airplane, dnd, silent (op=on|off; silent on = getar mati)\n";
   cache += "- theme (name=nama tema ATAU op=next)\n";
   cache += "- rotate (op=portrait|landscape)\n";
   cache += "- led (op=on|off|rainbow; color=merah|hijau|biru|kuning|ungu|putih|oranye|pink|cyan ATAU r,g,b 0-255; val=1-100 terang)\n";
+  cache += "- note (op=add|replace|clear|open; text=isi maksimal 250 huruf tanpa baris baru) menulis ke Notepad\n";
+  cache += "- pomodoro (op=start|pause|reset|skip; focus=15|25|45|50 menit)\n";
+  cache += "- notif (op=clear) hapus semua notifikasi\n";
   cache += "- screenshot, lock, home, back\n";
   cache += "Contoh: {\"a\":\"volume\",\"delta\":-20} {\"a\":\"led\",\"op\":\"on\",\"color\":\"biru\"} {\"a\":\"wifi\",\"op\":\"off\"}\n";
   cache += "Nama app yang ada: ";
@@ -381,6 +384,7 @@ String nyxVoiceInstruction() {
   }
   cache += "\nNama tema: ";
   for (int i = 0; i < THEME_COUNT; i++) { cache += themes[i].name; cache += ", "; }
+  cache += "\nIsi catatan, notifikasi terbaru, dan daftar lagu ada di STATUS HP: pakai itu untuk menjawab (\"apa isi catatanku\", \"ada notif apa\") atau memilih judul lagu persis, tanpa @@CMD. ";
   cache += "\nKalau user bertanya soal kondisi HP (baterai, jam, volume, dll), jawab dari STATUS HP di bawah tanpa @@CMD. ";
   cache += "Untuk permintaan relatif (\"agak\", \"sedikit\", \"naikin\") pakai delta dari nilai di STATUS. ";
   cache += "Jangan tulis @@CMD untuk pertanyaan biasa. Jangan pakai markdown atau code block pada baris @@CMD. ";
@@ -388,11 +392,35 @@ String nyxVoiceInstruction() {
   return cache;
 }
 
+// ---------- NYX_AI_ACT_V1: foto data HP utk STATUS (diisi di LOOP UTAMA, dibaca task Gemini; hanya char[]) ----------
+static char nyxSnapNote[180]  = "";
+static char nyxSnapNotif[260] = "";
+static char nyxSnapSongs[900] = "";
+int  nsCopyTitles(char* out, int cap);
+void nsClearAll();
+void nyxSnapRefresh() {
+  String t = emjToWire(noteText);
+  t.replace("\r", ""); t.replace("\n", " / ");
+  if (t.length() > 170) t = t.substring(0, 170);
+  strncpy(nyxSnapNote, t.c_str(), sizeof(nyxSnapNote) - 1); nyxSnapNote[sizeof(nyxSnapNote) - 1] = 0;
+  nsCopyTitles(nyxSnapNotif, sizeof(nyxSnapNotif));
+  int n = musListCount(), len = 0;
+  nyxSnapSongs[0] = 0;
+  for (int i = 0; i < n && i < 30; i++) {
+    char ti[40]; musGetTitle(ti, sizeof(ti), i);
+    int l = (int)strlen(ti);
+    if (!l || !strcmp(ti, "...")) continue;
+    if (len + l + 4 >= (int)sizeof(nyxSnapSongs)) break;
+    if (len) { memcpy(nyxSnapSongs + len, " | ", 3); len += 3; }
+    memcpy(nyxSnapSongs + len, ti, l); len += l; nyxSnapSongs[len] = 0;
+  }
+}
+
 // Kondisi HP saat ini (dibaca di task Gemini, hanya baca -- tidak mengubah apa pun).
 // Dikirim bersama prompt supaya Gemini bisa menjawab "baterai berapa?" dan menghitung nilai relatif.
 String nyxVoiceStatus() {
   String s;
-  s.reserve(340);
+  s.reserve(1500);
   s  = "STATUS HP SEKARANG: ";
   struct tm t;
   if (ntpSynced && getLocalTime(&t, 5)) {
@@ -414,7 +442,13 @@ String nyxVoiceStatus() {
   for (int i = 0; i < APP_COUNT; i++) {
     if (apps[i].screen == curScreen()) { scr = apps[i].name; break; }
   }
-  s += "layar sekarang: "; s += scr; s += ".\n\n";
+  s += "layar sekarang: "; s += scr; s += ".";
+  s += pomoRunning ? " Pomodoro jalan" : " Pomodoro berhenti";   // NYX_AI_ACT_V1
+  s += ", sisa "; s += String((unsigned long)(pomoRemainMs / 60000UL)); s += " mnt.\n";
+  if (nyxSnapNote[0])  { s += "ISI CATATAN: "; s += nyxSnapNote; s += "\n"; }
+  if (nyxSnapNotif[0]) { s += "NOTIFIKASI TERBARU: "; s += nyxSnapNotif; s += "\n"; }
+  if (nyxSnapSongs[0]) { s += "DAFTAR LAGU: "; s += nyxSnapSongs; s += "\n"; }
+  s += "\n";
   return s;
 }
 
@@ -613,6 +647,93 @@ static void nyxLedOp(const char* js) {
   else if (!hasOp && !setCol) showToast(RPTR("Perintah LED kurang jelas"), 1400);
 }
 
+// string JSON dgn escape (\" \\ \n \t \uXXXX) -- utk isi catatan
+static bool nyxJText(const char* js, const char* key, char* out, int cap) {
+  char pat[20]; snprintf(pat, sizeof(pat), "\"%s\"", key);
+  const char* p = strstr(js, pat);
+  if (!p) return false;
+  p += strlen(pat);
+  while (*p == ' ' || *p == ':') p++;
+  if (*p != '"') return false;
+  p++;
+  int n = 0;
+  while (*p && *p != '"' && n < cap - 1) {
+    if (*p == '\\' && p[1]) {
+      p++;
+      if (*p == 'n' || *p == 't') out[n++] = ' ';
+      else if (*p == 'u') { out[n++] = '?'; for (int k = 0; k < 4 && p[1]; k++) p++; }
+      else out[n++] = *p;
+      p++;
+    } else out[n++] = *p++;
+  }
+  out[n] = 0;
+  return n > 0;
+}
+
+static void nyxMusicPlayName(const char* want) {
+  musBegin();
+  int n = musListCount();
+  if (n == 0) { musPost('r', 0, nullptr); showToast(RPTR("Daftar lagu dimuat, coba lagi"), 1600); return; }
+  char w[40]; strncpy(w, want, sizeof(w) - 1); w[sizeof(w) - 1] = 0; nyxLower(w);
+  int best = -1;
+  for (int i = 0; i < n; i++) {
+    char t[64]; musGetTitle(t, sizeof(t), i); nyxLower(t);
+    if (strstr(t, w)) { best = i; break; }
+  }
+  if (best < 0) { showToast(RPTR("Lagu tidak ditemukan"), 1600); return; }
+  musPost('p', best, nullptr);
+  showToast(RPTR("Memutar lagu"), 1200);
+}
+
+static void nyxNoteOp(const char* js) {
+  char op[12];
+  if (!nyxJStr(js, "op", op, sizeof(op))) strcpy(op, "add");
+  nyxLower(op);
+  if (!strcmp(op, "open")) { navPush(SCR_NOTEPAD); return; }
+  if (curScreen() == SCR_NOTEPAD) { showToast(RPTR("Tutup Notepad dulu"), 1600); return; }   // jangan timpa ketikan user
+  char tb[260];
+  if (!strcmp(op, "clear")) {
+    noteText = "";
+  } else {
+    if (!nyxJText(js, "text", tb, sizeof(tb))) { showToast(RPTR("Isi catatan kosong"), 1400); return; }
+    String t = emjNormalize(String(tb));
+    if (!strcmp(op, "replace")) noteText = t;
+    else if (!strcmp(op, "add") || !strcmp(op, "append")) {
+      if ((int)(noteText.length() + t.length()) > 4000) { showToast(RPTR("Catatan penuh"), 1500); return; }
+      if (noteText.length() && !noteText.endsWith("\n")) noteText += "\n";
+      noteText += t;
+    } else { showToast(RPTR("Perintah catatan tak dikenal"), 1400); return; }
+  }
+  saveNote();
+  notepadSavedText = noteText;
+  showToast(sdReady ? RPTR("Catatan diperbarui") : RPTR("Catatan diubah (tanpa SD: hilang saat restart)"), 1800);
+}
+
+static void nyxPomoOp(const char* js) {
+  char op[12];
+  if (!nyxJStr(js, "op", op, sizeof(op))) { showToast(RPTR("Perintah Pomodoro kosong"), 1400); return; }
+  nyxLower(op);
+  long f = 0;
+  if (nyxJInt(js, "focus", f) && !pomoRunning) {
+    int best = 0;
+    for (int i = 1; i < 4; i++) if (labs(POMO_FOCUS_OPTS[i] - f) < labs(POMO_FOCUS_OPTS[best] - f)) best = i;
+    pomoFocusIdx = best;
+    if (pomoPhase == POMO_FOCUS) pomoResetPhase();
+  }
+  if (!strcmp(op, "start")) {
+    if (pomoRemainMs == 0) pomoResetPhase();
+    pomoRunning = true; pomoLastTickMs = millis();
+    showToast(RPTR("Mulai fokus!"), 1300);
+  } else if (!strcmp(op, "pause")) {
+    pomoRunning = false; showToast(RPTR("Dijeda"), 1200);
+  } else if (!strcmp(op, "reset")) {
+    pomoRunning = false; pomoPhase = POMO_FOCUS; pomoCyclesDone = 0; pomoResetPhase();
+    showToast(RPTR("Direset"), 1200);
+  } else if (!strcmp(op, "skip")) {
+    pomoAdvancePhase();
+  } else if (strcmp(op, "set")) { showToast(RPTR("Perintah Pomodoro tak dikenal"), 1400); return; }
+}
+
 static void nyxVoiceRun(const char* js) {
   char a[16];
   if (!nyxJStr(js, "a", a, sizeof(a))) { showToast(RPTR("Perintah AI tidak terbaca"), 1500); return; }
@@ -655,7 +776,9 @@ static void nyxVoiceRun(const char* js) {
     char op[12];
     if (!nyxJStr(js, "op", op, sizeof(op))) { showToast(RPTR("Perintah musik kosong"), 1400); return; }
     nyxLower(op);
-    nyxMusicOp(op);
+    char nm[40];
+    if (!strcmp(op, "play") && nyxJStr(js, "name", nm, sizeof(nm))) nyxMusicPlayName(nm);   // NYX_AI_ACT_V1
+    else nyxMusicOp(op);
   } else if (strcmp(a, "volume") == 0) {
     nyxVolumeOp(js);
   } else if (strcmp(a, "brightness") == 0) {
@@ -708,6 +831,14 @@ static void nyxVoiceRun(const char* js) {
     else if (!strcmp(op, "landscape")) applyOrientation(ORIENT_LANDSCAPE, true);
     else { showToast("Arah layar tak dikenal", 1400); return; }
     if (autoRotateEnabled) { autoRotateEnabled = false; saveAutoRotatePref(); }
+  } else if (strcmp(a, "note") == 0) {
+    nyxNoteOp(js);
+  } else if (strcmp(a, "pomodoro") == 0) {
+    nyxPomoOp(js);
+  } else if (strcmp(a, "notif") == 0) {
+    char op[12];
+    if (nyxJStr(js, "op", op, sizeof(op)) && !strcmp(op, "clear")) { nsClearAll(); showToast(RPTR("Notifikasi dihapus"), 1300); }
+    else { showToast(RPTR("Perintah notifikasi tak dikenal"), 1400); return; }
   } else if (strcmp(a, "led") == 0) {
     nyxLedOp(js);
   } else if (strcmp(a, "screenshot") == 0) {
@@ -1412,6 +1543,7 @@ void nyxExtrasLoopPoll() {
   nyxCrumbBeat();
   nyxCrashFlush();
   nyxVoiceTick();
+  aiMemFfPoll();   // AI_MEM_FFAT_V1
   nyxThumbTick();
 
   // energi per app: simpan berkala + reset otomatis saat baterai baru penuh
