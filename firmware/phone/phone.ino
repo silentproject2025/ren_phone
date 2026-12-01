@@ -3041,7 +3041,6 @@ bool wifiConnected=false, ntpSynced=false;
 // lewat wifiConnectStep() -- UI langsung responsif sejak frame pertama,
 // status WiFi & jam nyusul update sendiri di background begitu beres.
 bool wifiConnecting=false, ntpSyncing=false, wifiAnnounceResult=false;
-unsigned long ntpRetryMs=0; uint8_t ntpTries=0;   // NTP_RETRY_V1: coba ulang sinkron NTP bila gagal
 unsigned long wifiConnectStartMs=0, ntpSyncStartMs=0;
 bool airplaneMode=false;
 
@@ -3112,8 +3111,8 @@ void wifiConnectStep(){
     if(WiFi.status()==WL_CONNECTED){
       wifiConnecting=false;
       wifiConnected=true;
-      configTime(GMT_OFFSET,DST_OFFSET,NTP_SERVER,"time.google.com","time.cloudflare.com"); // async jg (cuma nyalain SNTP di background, gak nunggu)  // NTP_RETRY_V1: 3 server
-      ntpSyncing=true; ntpSyncStartMs=millis(); ntpTries=0;
+      configTime(GMT_OFFSET,DST_OFFSET,NTP_SERVER); // async jg (cuma nyalain SNTP di background, gak nunggu)
+      ntpSyncing=true; ntpSyncStartMs=millis();
       startWebServer();
       if(wifiAnnounceResult) showToast(RPTR("WiFi Terhubung!"));
       diNotify('I', RPTR("WiFi tersambung"), T().good, 1500, false); // v95: event DI baru -- status WiFi skrg selalu kelihatan di pil, bukan cuma toast pas manual
@@ -3130,24 +3129,9 @@ void wifiConnectStep(){
     // false hampir instan, DIULANG lagi loop berikutnya, bukan ditunggu
     // sekali lama di sini.
     if(getLocalTime(&tmChk,5)){
-      ntpSynced=true; ntpSyncing=false; ntpTries=0;
+      ntpSynced=true; ntpSyncing=false;
     } else if(millis()-ntpSyncStartMs>5000){ // budget sama kaya versi lama
-      ntpSyncing=false; // menyerah utk SEKARANG -- dicoba lagi di bawah (NTP_RETRY_V1), jam Home "--:--" sementara
-      ntpRetryMs=millis();
-    }
-  }
-  // NTP_RETRY_V1: WiFi tersambung tapi belum sinkron -> cek ulang (SNTP latar belakang mungkin sudah berhasil) lalu nyalakan ulang
-  if(wifiConnected && !ntpSynced && !ntpSyncing){
-    unsigned long gap = ntpTries<3 ? (10000UL<<ntpTries) : 60000UL;     // 10s, 20s, 40s, lalu tiap 60s
-    if(millis()-ntpRetryMs>gap){
-      struct tm tmRe;
-      if(getLocalTime(&tmRe,5)){ ntpSynced=true; ntpTries=0; }
-      else {
-        configTime(GMT_OFFSET,DST_OFFSET,NTP_SERVER,"time.google.com","time.cloudflare.com");
-        ntpSyncing=true; ntpSyncStartMs=millis();
-        if(ntpTries<250) ntpTries++;
-      }
-      ntpRetryMs=millis();
+      ntpSyncing=false; // nyerah -- ntpSynced tetap false, jam di Home cuma nampilin "--:--"
     }
   }
 }
