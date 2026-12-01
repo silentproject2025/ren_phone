@@ -20,8 +20,8 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 | | |
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
-| **Built-in apps** | 47 |
-| **Code size** | ~67,000 lines of main firmware + ~1,500 lines of coprocessor firmware (third-party code and generated data tables excluded) |
+| **Built-in apps** | 47 (50 when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`) |
+| **Code size** | ~77,000 lines of main firmware + ~1,600 lines of coprocessor firmware (third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h` and `i18n_dict.h`, excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
 | **Version** | 1.0.4 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
@@ -43,6 +43,8 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 >
 > - **WiFi Sensing** (motion, presence and a rough breathing estimate from WiFi CSI) is `OK`: the signal processing is tested with synthetic signals on a PC (`tests/wifisense/`) and the app has been run on devices. It needs CSI in the custom core libraries (input `wifi_csi`, on by default). The labels on its screen are still Indonesian only.
 > - **Automatic broker login** (Chat and Chess fetch their MQTT host, username and password from Supabase, plus the **Refetch** button) is `OK`: tested on devices. The login is **not secret**; see the [security notice](#security-notice).
+>
+> - **Newest additions** (the Weather app with hourly forecast and city search, the Flights radar, the Satellites app, the Control Center music card and battery saver tile, the Dynamic Island music pill, the new status bar icons, the Lock Screen weather line and the liquid glass cover page in Music) are `BETA`: written and checked on a PC where possible, but not yet compiled on the real build or tested on a device. See the *Unreleased* section of the [changelog](./CHANGELOG.md).
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
 
@@ -87,6 +89,7 @@ Status markers used throughout the documentation:
 | | Grouped notifications, swipe-to-dismiss, quick actions, App Switcher previews | `OK` (the new App Switcher carousel and Control Center layout are `BETA` until tested) |
 | | App Switcher closes faster without a lingering card; the portrait weather card shows the bold description and humidity inside its box — [details](./docs/features/system-ui.md) | `BETA` (not yet tested on a device) |
 | | [Developer options](./docs/features/system-tools.md#developer-options-ok): change pins without rebuilding (tried first, then confirmed), live ADC calculation or INA219 readings, found in *Settings > System*; unlock by tapping the *Firmware version* row in *About Phone* 7 times | `OK` |
+| | Control Center music card and Battery saver tile, music pill in the Dynamic Island, status bar icons (locked rotation, music, microphone/camera in use), weather line on the Lock Screen — [details](./docs/features/system-ui.md) | `BETA` |
 | | Color emoji (built-in set and full set from SD) | `OK` |
 | | Keyboard dictionary (word suggestions + autocorrect) | `OK` |
 | **Communication** | [Chat over an MQTT broker](./docs/features/chat.md) | `OK` |
@@ -97,8 +100,10 @@ Status markers used throughout the documentation:
 | **Media** | [Bluetooth music, AVI/MJPEG player, Gallery](./docs/features/media.md) | `OK` |
 | | [Camera (OV2640 on the ESP32-CAM)](./docs/features/camera.md) | `OK` |
 | | [Books (`.txt`, `.md`, `.epub`) and Project Gutenberg downloads](./docs/features/books.md) | `OK` |
+| | Music big cover page (tap the cover in the player) with **liquid glass**: blurred, saturated cover as background; clear glass cards and buttons with edge refraction and a two-sided specular rim; glossy play button. Rendered once into a cache, so no extra cost per frame — [details](./docs/features/media.md) | `BETA` |
 | | Optional speaker output (MAX98357A): Music *Output: SPK*, call audio without earbuds, MP3 from internal flash when there is no SD card — [details](./docs/features/media.md) | `BETA` |
 | | [Online music (Jamendo, Audius)](./docs/features/media.md#online-music-jamendo): search or browse by tag, then play through the TWS earbuds (*Output: BT*) or the speaker (*Output: SPK*) | `OK` (*Output: BT*) / `BETA` (*Output: SPK*) |
+| **Apps** | Weather (current, hourly strip, 5-day forecast, choose a city), Flights (aircraft radar around the weather city, airplanes.live), Satellites (low-orbit tracking, SGP4 computed on the device from CelesTrak TLEs) | `BETA` |
 | **Voice and AI** | [Wake word "Hei Nyx", Gemini AI Chat, voice memo](./docs/features/voice-and-ai.md) | `OK` (voice commands `BETA`) |
 | **System** | [Battery (INA219), per-channel OTA with release notes, HWmonitor, crash log](./docs/features/system-tools.md) | `OK` |
 | | [Settings Backup & Restore](./docs/features/system-tools.md#settings-backup-and-restore-ok) | `OK` (Cloud and SD Card) |
@@ -235,10 +240,11 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── phone/                NyxOS sketch for the ESP32-S3 (phone.ino + one .ino per feature)
 │   │   └── extras/           Sources the CI copies into the sketch's src/ folder
 │   ├── cam_bt_coprocessor/   ESP32-CAM coprocessor sketch (Bluetooth audio + camera)
+│   ├── spi_link/             Standalone SPI link test: Luckfox Pico Mini B (master) <-> ESP32-S3 (slave); does not touch the phone firmware
 │   └── prebuilt/             Alternative prebuilt firmware (Bruce fork), separate from NyxOS
 ├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql) and the Chat/Chess broker login (broker_config.sql)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
-├── tests/                    Host-side (PC) tests: backup, chess, ebook, gutenberg, camera, dictionary, nyxapp, sysmem, security, wifisense
+├── tests/                    Host-side (PC) tests: backup, camera, chess, devpins, dictionary, ebook, flight, gutenberg, nyxapp, sat, security, splink, sysmem, wallpaper
 ├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, Nyx App packaging)
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}
 │   ├── nyxapps_release.py    Zip built ELFs + build the nyxapps.json index for the web flasher
@@ -247,6 +253,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── patches/              Idempotent patch scripts for phone.ino; the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history
 │   ├── ci/                   Helper scripts used by the CI workflows
 │   └── legacy-patches/       Archived one-shot patch scripts, including elf_loader.patch (see its README)
+├── apply_*.py, *.patch       Recent idempotent patch scripts for the firmware (music glass, liquid glass, perf, switcher, weather); older ones are in tools/patches/
 ├── CHANGELOG.md              Release notes; the matching section is shown on the phone during an OTA update
 ├── CONTRIBUTING.md
 ├── LICENSE                   AGPL-3.0
