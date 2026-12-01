@@ -2380,9 +2380,9 @@ static void musBigLayout() {
   int W = SCR_W, H = SCR_H;
   int top = 30, bot = H - BACK_H - 4;
   if (W >= H) {                                      // landscape: cover di kiri, teks + kontrol di kanan
-    int bs = bot - top; if (bs > 150) bs = 150; if (bs > W / 2 - 14) bs = W / 2 - 14;
+    int bs = bot - top - 12; if (bs > 150) bs = 150; if (bs > W / 2 - 14) bs = W / 2 - 14;   // MUS_GLASS_V1: sisakan ruang utk kartu kaca
     mBgS = bs; mBgX = 12; mBgY = top + (bot - top - bs) / 2;
-    mBgTx = mBgX + bs + 16; mBgTw = W - 12 - mBgTx; mBgTy = mBgY + 14;
+    mBgTx = mBgX + bs + 24; mBgTw = W - 14 - mBgTx; mBgTy = mBgY + 14;   // MUS_GLASS_V1: padding dalam kartu
     mBgLines = (bs >= 140) ? 3 : 2;
     mBgBarX = mBgTx; mBgBarW = mBgTw; mBgBarY = mBgY + bs - 52;
     mBgCy = mBgY + bs - 18;
@@ -2428,6 +2428,32 @@ static int musWrapLines(LGFX_Sprite& s, const char* txt, int x, int y, int w, in
   }
   return drawn;
 }
+// MUS_GLASS_V1: latar gradasi + bola cahaya dari warna cover, dipotong di bawah status bar
+// MUS_GLASS_V1
+static void musGlassBg(LGFX_Sprite& s, uint16_t acc) {
+  int y0 = STATUS_H, y1 = SCR_H;
+  s.setClipRect(0, y0, SCR_W, y1 - y0);
+  for (int y = y0; y < y1; y += 4) {
+    uint8_t a = (uint8_t)(70 - (60 * (y - y0)) / (y1 - y0));          // atas lebih berwarna, bawah mendekati warna tema
+    s.fillRect(0, y, SCR_W, 4, blend565((uint16_t)T().bg, acc, a));
+  }
+  nyxAaCircle(s, SCR_W * 22 / 100, SCR_H * 30 / 100, SCR_H * 28 / 100, blend565((uint16_t)T().bg, acc, 60));
+  nyxAaCircle(s, SCR_W * 82 / 100, SCR_H * 78 / 100, SCR_H * 24 / 100, blend565((uint16_t)T().bg, acc, 48));
+  s.clearClipRect();
+}
+// kartu kaca: warna dasar disampel dari latar yang sudah digambar, ditimpa putih tipis + bingkai + pantulan atas
+static void musGlassCard(LGFX_Sprite& s, int x, int y, int w, int h, int r) {
+  uint16_t base = glassSampleAvg(s, x, y, w, h, 3);
+  uint16_t fill = blend565(base, 0xFFFF, 34);
+  nyxAaRR(s, x, y, w, h, r, blend565(base, 0xFFFF, 90));
+  nyxAaRR(s, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : r, fill);
+  s.drawFastHLine(x + r, y + 1, w - 2 * r, blend565(fill, 0xFFFF, 70));
+}
+static void musGlassDot(LGFX_Sprite& s, int cx, int cy, int r) {
+  uint16_t base = s.readPixel(cx, cy - r + 2);
+  nyxAaCircle(s, cx, cy, r, blend565(base, 0xFFFF, 90));
+  nyxAaCircle(s, cx, cy, r - 1, blend565(base, 0xFFFF, 34));
+}
 static void musDrawBig(LGFX_Sprite& s) {
   musBigLayout();
   bool playing = musLoaded && !musPaused;
@@ -2436,6 +2462,18 @@ static void musDrawBig(LGFX_Sprite& s) {
   if (musNetMode) { strncpy(title, musNetTitle, sizeof(title) - 1); title[sizeof(title) - 1] = 0; }
   uint16_t acc = musAcc();
   bool land = (SCR_W >= SCR_H);
+
+  musGlassBg(s, acc);                                // MUS_GLASS_V1
+  if (land) {
+    int ch = mBgS + 12, cy0 = mBgY - 6;
+    musGlassCard(s, 4, cy0, mBgS + 16, ch, 14);
+    int rx = mBgTx - 8;
+    musGlassCard(s, rx, cy0, SCR_W - 4 - rx, ch, 14);
+  } else {
+    musGlassCard(s, mBgX - 8, mBgY - 6, mBgS + 16, mBgS + 8, 16);
+    int ty0 = mBgTy - 8, bot = SCR_H - BACK_H;
+    musGlassCard(s, 6, ty0, SCR_W - 12, bot - ty0, 16);
+  }
 
   int sx = mCovX, sy = mCovY, ss = mCovS;            // pakai ulang musDrawCover (cover asli atau poster) dengan kotak besar
   mCovX = mBgX; mCovY = mBgY; mCovS = mBgS;
@@ -2477,10 +2515,12 @@ static void musDrawBig(LGFX_Sprite& s) {
   s.setTextColor(T().text); s.setCursor(mBgBarX, mBgBarY + 11); s.print(t1);
   s.setTextColor(T().subtext); s.setCursor(mBgBarX + mBgBarW - s.textWidth(t2), mBgBarY + 11); s.print(t2);
 
+  musGlassDot(s, mBgPrevX, mBgCy, 18);               // MUS_GLASS_V1
+  musGlassDot(s, mBgNextX, mBgCy, 18);
   musDrawIcon(s, 0, mBgPrevX, mBgCy, T().text);      // kontrol
   musDrawIcon(s, 1, mBgNextX, mBgCy, T().text);
   uint16_t pc = (musPressCtl == 1) ? blend565(acc, T().bg, 70) : acc;
-  nyxAaCircle(s, mBgPlayX, mBgCy, mPlayR + 6, blend565(T().bg, acc, 34));
+  nyxAaCircle(s, mBgPlayX, mBgCy, mPlayR + 6, blend565(s.readPixel(mBgPlayX, mBgCy - mPlayR - 8), acc, 70));   // MUS_GLASS_V1: halo ikut latar kaca
   nyxAaCircle(s, mBgPlayX, mBgCy, mPlayR + 2, pc);
   musDrawIcon(s, playing ? 3 : 2, mBgPlayX, mBgCy, T().bg);
 }
