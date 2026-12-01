@@ -661,7 +661,9 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               // Cuaca: prakiraan 5 hari + pilih kota -- lihat weather_renphone.ino  // WEATHER_APP_V1
               SCR_WEATHER,
               // Pesawat: radar ADS-B di sekitar kota Cuaca -- lihat flight_renphone.ino + flight_core.h  // FLIGHT_APP_V1
-              SCR_FLIGHT };
+              SCR_FLIGHT,
+              // Satelit: TLE CelesTrak + SGP4 di perangkat -- lihat sat_renphone.ino + sat_core.h  // SAT_APP_V1
+              SCR_SAT };
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -7578,6 +7580,15 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       nyxAaCircleRing(s, cx,cy+2,max(2,bh/5),ic);
       break;
     }
+    case 's': { // SAT_APP_V1: Satelit: badan + dua panel surya + antena
+      int rr=max(8,r-6);
+      nyxAaRR(s, cx-rr/4, cy-rr/4, rr/2, rr/2, rr/8+1, ic);
+      s.fillRect(cx-rr, cy-rr/5, rr*3/4, rr*2/5, ic);
+      s.fillRect(cx+rr/4, cy-rr/5, rr*3/4, rr*2/5, ic);
+      s.fillRect(cx-1, cy-rr*2/3, 2, rr*5/12, ic);
+      s.fillCircle(cx, cy-rr*2/3, max(2,rr/8), ic);
+      break;
+    }
     case 'a': { // FLIGHT_APP_V1: Pesawat: dilihat dari atas (badan + sayap + ekor)
       int rr=max(8,r-6);
       nyxAaRR(s, cx-rr/6, cy-rr, rr/3+1, rr*2, rr/6+1, ic);
@@ -7864,6 +7875,7 @@ bool devoptIsOn(); void devoptSetOn(bool);   // DEVOPT_IN_SETTINGS_V1
 void thEnter(); void thExit(); void drawTheme(LGFX_Sprite&); void themeTouch(int,int,bool,bool); void thLoopTick();
 void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,int,bool,bool);   // WEATHER_APP_V1
 void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,int,bool,bool); void fltPoll();   // FLIGHT_APP_V1
+void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
 // ---- backup_renphone.ino: Backup & Restore pengaturan ----
 void backupEnter(); void backupExit(); void drawBackup(LGFX_Sprite&); void backupTouch(int,int,bool,bool);
 void backupAutoBoot(); void backupAutoPoll();   // backup otomatis NVS -> SD (/backup/auto.nbk) + pulihkan otomatis saat NVS kosong
@@ -7954,8 +7966,10 @@ AppDef apps[] = {  // ukuran otomatis
   { "Cuaca", 'x', 0, wxaEnter, wxaExit, drawWxa, wxaTouch, SCR_WEATHER },
   // ---- Pesawat: radar ADS-B di sekitar kota Cuaca (airplanes.live) ----  // FLIGHT_APP_V1
   { "Pesawat", 'a', 0, fltEnter, fltExit, drawFlt, fltTouch, SCR_FLIGHT },
+  // ---- Satelit: posisi + lintasan di atas kota (TLE CelesTrak, SGP4 di perangkat) ----  // SAT_APP_V1
+  { "Satelit", 's', 0, satEnter, satExit, drawSat, satTouch, SCR_SAT },
 };
-#define APP_COUNT (49 - RP_NASA_N)   // NO_NASAAPPS_V1
+#define APP_COUNT (50 - RP_NASA_N)   // NO_NASAAPPS_V1
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
 // =============================================
@@ -24383,7 +24397,7 @@ void loop(){
         if(newT) apps[idx].touch(tx,ty,false,true);
         else if(touched && held) apps[idx].touch(tx,ty,true,false);
         else if(!touched && wasTouched) apps[idx].touch(tx,ty,false,false);
-      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT){   // DEVOPT_REL_V1: Opsi Developer juga tap-saat-lepas (tab/Terapkan/Reset/Sembunyikan)  // MUS_UX_V1: Musik juga butuh event lepas   // UI-REVAMP: Profil juga tap-saat-lepas
+      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT){   // DEVOPT_REL_V1: Opsi Developer juga tap-saat-lepas (tab/Terapkan/Reset/Sembunyikan)  // MUS_UX_V1: Musik juga butuh event lepas   // UI-REVAMP: Profil juga tap-saat-lepas
         // FIX Backup: ketukan baru dieksekusi saat JARI DILEPAS (supaya geser-scroll tdk memicu tombol),
         // jadi backupTouch() WAJIB dapat event lepas (held=false,isNew=false). Dispatch generik di bawah
         // tidak pernah mengirimnya -> sebelumnya tombol Backup tidak bereaksi sama sekali.

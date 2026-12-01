@@ -1066,3 +1066,20 @@ Ikut kota Cuaca ::: Follow Weather city
 Kota bawaan ::: Default city
 Coba radius lebih besar ::: Try a larger radius
 Gagal memperbarui ::: Update failed
+# --- Satelit (SAT_APP_V1) ---
+Satelit ::: Satellites
+Stasiun ::: Stations
+Sains ::: Science
+Langit ::: Sky
+Peta ::: Map
+Lintasan berikutnya ::: Next passes
+di bawah horizon ::: below horizon
+Menunggu jam (NTP) ::: Waiting for clock (NTP)
+Memuat satelit... ::: Loading satellites...
+Ketuk Muat untuk coba lagi ::: Tap Load to retry
+Data masih baru ::: Data is still fresh
+Tidak ada lintasan 24 jam ::: No passes in 24 h
+Menghitung... ::: Calculating...
+Jarak ::: Distance
+Tinggi ::: Altitude
+hari ::: days
