@@ -377,6 +377,7 @@ jobs:
           cp firmware/phone/sat_renphone.ino build_sketch/   # SAT_APP_V1: app Satelit
           cp firmware/phone/wificsi_core.h build_sketch/        # WCSI_V1: pemrosesan sinyal app WiFi CSI
           cp firmware/phone/wificsi_renphone.ino build_sketch/   # WCSI_V1: app WiFi CSI
+          cp firmware/phone/voiceai_renphone.ino build_sketch/   # VOICEAI_V1: app Suara AI (percakapan suara)
           cp firmware/phone/partitions.csv build_sketch/   # PART_3M5_V1
 
           mkdir -p build_sketch/src
