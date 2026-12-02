@@ -143,7 +143,7 @@ static int       ebkTurns = 0;
 // font Unicode (VLW dari SD, disimpan di PSRAM selama dipakai)
 static uint8_t*  ebkVlwBuf = nullptr; static int ebkVlwIdx = -1; static bool ebkUniActive = false;
 static uint8_t   ebkFontOk[EBK_NFONT];
-static LGFX_Sprite* ebkCpwSpr = nullptr; static uint32_t ebkCpwKey[256]; static int16_t ebkCpwVal[256];
+static LGFX_Sprite* ebkCpwSpr = nullptr; static uint32_t ebkCpwKey[256] EXT_RAM_BSS_ATTR; static int16_t ebkCpwVal[256] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 // animasi geser halaman
 static bool      ebkAnimPending = false, ebkAnimActive = false; static int ebkAnimDir = 1; static uint32_t ebkAnimFrom = 0; static unsigned long ebkAnimT0 = 0;
 static LGFX_Sprite* ebkAnimA = nullptr; static LGFX_Sprite* ebkAnimB = nullptr;

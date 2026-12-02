@@ -394,8 +394,8 @@ String nyxVoiceInstruction() {
 
 // ---------- NYX_AI_ACT_V1: foto data HP utk STATUS (diisi di LOOP UTAMA, dibaca task Gemini; hanya char[]) ----------
 static char nyxSnapNote[180]  = "";
-static char nyxSnapNotif[260] = "";
-static char nyxSnapSongs[900] = "";
+static char nyxSnapNotif[260] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
+static char nyxSnapSongs[900] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 int  nsCopyTitles(char* out, int cap);
 void nsClearAll();
 void nyxSnapRefresh() {

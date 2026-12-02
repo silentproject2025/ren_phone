@@ -93,7 +93,7 @@ static void camCfgSave() {
 
 // ---------------- keadaan ----------------
 static bool      camActive = false, camBuffersOk = false;
-static CamRx     camRx;
+static CamRx     camRx EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 static PsramJpeg camJpeg;
 static uint8_t*  camSlotBuf[CAMRX_SLOTS] = {nullptr, nullptr, nullptr};
 static uint8_t*  camStillBuf = nullptr;

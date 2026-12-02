@@ -31,8 +31,8 @@ static const char* const SAT_GRP_NAME[3] = { "Stasiun", "Cuaca", "Sains" };
 static SatTle satTle[SAT_MAX]       EXT_RAM_BSS_ATTR;      // daftar yang dipakai (hanya diubah di loop utama)
 static SatRec satRec[SAT_MAX]       EXT_RAM_BSS_ATTR;
 static SatTle satTmp[SAT_PARSE_MAX] EXT_RAM_BSS_ATTR;      // hasil unduhan (diisi task, disalin di satPoll)
-static SatNow satLive[SAT_MAX];
-static bool   satLiveOk[SAT_MAX];
+static SatNow satLive[SAT_MAX] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
+static bool   satLiveOk[SAT_MAX] EXT_RAM_BSS_ATTR;
 static int    satN = 0;
 static uint8_t satGrp = 0;
 static volatile int satTmpN = 0;

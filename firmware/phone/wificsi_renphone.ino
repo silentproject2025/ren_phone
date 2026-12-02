@@ -31,7 +31,7 @@
 #define WC_ORANGE    0xFD20
 #define WC_YELLOW    0xFFE0
 
-static WcsiEngine wcE;
+static WcsiEngine wcE EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 static float   wcRing[WCSI_BINS * WCSI_NSC] EXT_RAM_BSS_ATTR;
 static WcsiRaw wcQ[WC_QN]                  EXT_RAM_BSS_ATTR;
 static char    wcRecBuf[WC_REC_BUF]        EXT_RAM_BSS_ATTR;
