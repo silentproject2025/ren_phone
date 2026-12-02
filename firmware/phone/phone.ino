@@ -3446,11 +3446,15 @@ String aiModelSanitize(String v){
   }
   return o;
 }
+// AI_TTS_V1: ucapkan jawaban AI Chat. aiTtsAuto = otomatis tiap jawaban baru (tahan tombol speaker utk ganti).
+bool aiTtsAuto = false;
+void saveAiTts(){ Preferences p; p.begin(GEMINI_NVS_NS,false); p.putString("tts",aiTtsAuto?"1":"0"); p.end(); }
 void saveAiModel(){ Preferences p; p.begin(GEMINI_NVS_NS,false); p.putString("model",aiModelId); p.end(); }
 void loadAiModel(){
   Preferences p; p.begin(GEMINI_NVS_NS,true); String v=p.getString("model",""); p.end();
   v=aiModelSanitize(v);
   aiModelId = v.length() ? v : String(AI_MODELS[0].id);
+  { Preferences q; q.begin(GEMINI_NVS_NS,true); aiTtsAuto = (q.getString("tts","0")=="1"); q.end(); }   // AI_TTS_V1
 }
 int aiModelIndex(){ for(int i=0;i<AI_MODEL_N;i++) if(aiModelId==AI_MODELS[i].id) return i; return -1; }   // -1 = kustom
 const char* aiModelLabel(){ int i=aiModelIndex(); return i>=0 ? AI_MODELS[i].label : aiModelId.c_str(); }
@@ -3726,6 +3730,7 @@ void sendGeminiRequest(String promptText) {
   // badge di ikon Home -- Dynamic Island toh cuma tampil sebentar & bisa
   // kelewat kalau lg di app lain.
   if(ok && curScreen()!=SCR_AICHAT) notifAdd(SCR_AICHAT);
+  if(ok && aiTtsAuto && aiResponse.length() && !aiResponse.startsWith("Error:")) aiTtsSpeak(aiResponse.c_str());   // AI_TTS_V1
   needRedrawNow();
 }
 
@@ -7834,6 +7839,7 @@ void canvasEnter(); void canvasExit();
 void drawCanvasScreen(LGFX_Sprite&); void canvasTouch(int,int,bool,bool);
 void aiEnter(); void aiExit();
 void drawAiChat(LGFX_Sprite&); void aiTouch(int,int,bool,bool);
+int  aiTtsState(); bool aiTtsSpeak(const char*); void aiTtsStop();   // AI_TTS_V1 (voiceai_renphone.ino)
 void fileExpEnter(); void fileExpExit();
 void drawFileExplorer(LGFX_Sprite&); void fileExpTouch(int,int,bool,bool);
 // ---- MIC INMP441: forward declarations (BARU di v27) ----
@@ -12444,6 +12450,8 @@ void drawAiTypingDots(LGFX_Sprite& s, int x, int y, uint16_t color){
 // gambar & area sentuh nilainya beda2.
 #define AI_MIC_BTN_W 44
 int aiMicBtnX(){ return (SCR_W-118) - 6 - AI_MIC_BTN_W; }
+#define AI_TTS_BTN_W 22                                   // AI_TTS_V1: tombol speaker di kiri Mic
+int aiTtsBtnX(){ return aiMicBtnX() - 4 - AI_TTS_BTN_W; }
 
 // KB_FLOAT_V1: field yang memakai baris input mengambang (kotaknya tersembunyi selagi keyboard terbuka)
 int kbFloatKind(){
@@ -12575,7 +12583,7 @@ void drawAiChat(LGFX_Sprite& s){
     else if(!online){ dc = T().danger; st = RPTR("offline"); }
     else { dc = T().good; st = aiModelLabel(); }   // AI_MODEL_PICK_V1: nama model aktif
     nyxAaCircle(s,58,30,3,dc);
-    int room = (micBtnX-6-65)/6;
+    int room = (aiTtsBtnX()-6-65)/6;
     int chevX = 63;
     if(room >= (int)strlen(st)){ s.setTextColor(T().subtext); s.setCursor(65,26); s.print(st); chevX = 65+(int)strlen(st)*6+3; }
     s.fillTriangle(chevX,28,chevX+6,28,chevX+3,32,T().subtext);   // panah kecil: judul bisa diketuk
@@ -12584,6 +12592,17 @@ void drawAiChat(LGFX_Sprite& s){
   iosRR(s,micBtnX,24,micBtnW,18,9,micCol);
   const char* micTxt = micRecording ? "Stop" : (micTranscribing ? "..." : "Mic");
   s.setTextColor(0xFFFF); s.setCursor(micBtnX+(micBtnW-(int)strlen(micTxt)*6)/2,29); s.print(micTxt);
+  {   // AI_TTS_V1: tombol speaker. abu = mati, aksen = auto-bicara nyala, merah = sedang menyiapkan / bicara (ketuk = stop)
+    int tx = aiTtsBtnX(), tst = aiTtsState();
+    uint16_t tc = tst ? T().danger : (aiTtsAuto ? T().accent2 : T().surface2);
+    iosRR(s,tx,24,AI_TTS_BTN_W,18,9,tc);
+    uint16_t ic = (tst || aiTtsAuto) ? (uint16_t)0xFFFF : (uint16_t)T().text;
+    int cx = tx+6, cy = 33;
+    s.fillRect(cx,cy-2,3,5,ic); s.fillTriangle(cx+3,cy-2,cx+3,cy+2,cx+6,cy+4,ic); s.fillTriangle(cx+3,cy-2,cx+6,cy-4,cx+6,cy+4,ic);
+    if(tst==2){ s.drawFastVLine(cx+8,cy-2,5,ic); s.drawFastVLine(cx+10,cy-4,9,ic); }
+    else if(tst==1){ s.fillRect(cx+8,cy,2,2,ic); }
+    else if(!aiTtsAuto){ s.drawLine(cx-1,cy+5,cx+9,cy-5,ic); }   // coretan miring = auto mati
+  }
 
   iosRR(s,SCR_W-118,24,40,18,9,T().surface2);
   s.setTextColor(T().text); s.setCursor(SCR_W-118+(40-24)/2,29); s.print(RPTR("Baru"));
@@ -12769,7 +12788,7 @@ void aiTouch(int x,int y,bool held,bool isNew){
     dragging = false;
     if(isBack(x,y)){ navBack(); return; }
 
-    if(y>=20 && y<=43 && x<aiMicBtnX()-2){                    // judul / nama model: buka pemilih model
+    if(y>=20 && y<=43 && x<aiTtsBtnX()-2){                    // judul / nama model: buka pemilih model
       if(aiLoading){ showToast(RPTR("Tunggu jawaban selesai")); return; }
       aiModelMenu=true; vibTap(); needRedraw=true;
       return;
@@ -12792,6 +12811,17 @@ void aiTouch(int x,int y,bool held,bool isNew){
       aiFollow = 1; aiRespScrollY = 0;
       showToast(RPTR("Percakapan baru dimulai"));
       needRedraw = true;
+      return;
+    }
+
+    // AI_TTS_V1: tombol speaker. Sedang menyiapkan/bicara -> ketuk = berhenti.
+    // Diam -> ketuk = ganti Suara Otomatis; saat dinyalakan, jawaban terakhir langsung diucapkan.
+    if(x>=aiTtsBtnX()-2 && x<=aiTtsBtnX()+AI_TTS_BTN_W+2 && y>=22 && y<=44){
+      if(aiTtsState()){ aiTtsStop(); vibTap(); showToast(RPTR("Suara dihentikan")); needRedraw=true; return; }
+      aiTtsAuto = !aiTtsAuto; saveAiTts(); vibTap();
+      showToast(aiTtsAuto ? RPTR("Suara otomatis: nyala") : RPTR("Suara otomatis: mati"));
+      if(aiTtsAuto && !aiLoading && aiResponse.length() && !aiResponse.startsWith("Error:")) aiTtsSpeak(aiResponse.c_str());
+      needRedraw=true;
       return;
     }
 

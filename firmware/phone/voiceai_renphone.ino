@@ -585,3 +585,81 @@ void vaiExit() {
   vaStop = true; vaFinishRec = true;                    // task berhenti sendiri di titik cek berikutnya
   if (vaTimer) xTimerStop(vaTimer, 0);
 }
+
+// =====================================================================
+//  AI_TTS_V1 -- AI Chat bisa MENGUCAPKAN jawabannya (text to speech).
+//  Memakai ulang vaSpeak(): Gemini TTS -> PCM 24 kHz -> TWS (kalau Output = BT & TWS tersambung)
+//  atau speaker MAX98357A. Jalan di task sendiri; phone.ino memanggil lewat 4 fungsi non-static
+//  di bawah (tipe dasar saja, deklarasi maju ada di phone.ino dekat drawAiChat).
+//  Teks dipotong ~300 karakter (VA_TTS_CHARS) di akhir kalimat. BELUM DICOMPILE / DITES DI BOARD.
+// =====================================================================
+static TaskHandle_t  aiTtsH     = NULL;
+static StackType_t*  aiTtsStack = nullptr;
+static StaticTask_t  aiTtsTCB;
+static String        aiTtsText;
+static volatile bool aiTtsRun   = false;
+
+// buang markdown, emoji / kode privat emoji firmware, baris @@CMD, dan rapikan spasi supaya enak diucapkan
+static void aiTtsClean(const char* in, String& out) {
+  out = "";
+  out.reserve(strlen(in) + 4);
+  bool lastSp = true;
+  for (const unsigned char* p = (const unsigned char*)in; *p; ) {
+    unsigned char c = *p;
+    if (c == '@' && p[1] == '@') {                      // sisa "@@CMD {json}" sampai akhir baris
+      while (*p && *p != '\n') p++;
+      continue;
+    }
+    if (c >= 0xF0) { for (int i = 0; i < 4 && *p; i++) p++; continue; }       // emoji 4 byte
+    if (c == 0xEE || c == 0xEF) { for (int i = 0; i < 3 && *p; i++) p++; continue; }   // kode privat emoji / simbol lebar
+    if (c == '*' || c == '#' || c == '`' || c == '~' || c == '|') { p++; continue; }
+    if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+    if (c == ' ') { if (!lastSp) out += ' '; lastSp = true; p++; continue; }
+    out += (char)c; lastSp = false; p++;
+  }
+  out.trim();
+}
+
+static void aiTtsTaskFn(void*) {
+  vaErrBuf[0] = 0;
+  bool ok = vaSpeak(aiTtsText);
+  if (!ok && !vaStop && vaErrBuf[0]) showToast(vaErrBuf);
+  aiTtsText = "";
+  vaState = VA_IDLE; vaStop = false;
+  aiTtsRun = false; needRedraw = true;
+  aiTtsH = NULL;
+  vTaskDelete(NULL);
+}
+
+// 0 = diam, 1 = menyiapkan suara (minta Gemini TTS), 2 = sedang bicara
+int aiTtsState() {
+  if (!aiTtsRun) return 0;
+  return (vaState == VA_SPEAK) ? 2 : 1;
+}
+
+bool aiTtsSpeak(const char* text) {
+  if (!text || !text[0]) return false;
+  if (aiTtsRun || aiTtsH || vaTaskH || vaState != VA_IDLE) { showToast(RPTR("Suara sedang dipakai")); return false; }
+  geminiApiKey.trim();
+  if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") {
+    showToast(RPTR("Isi API Key Gemini dulu di Setting")); vibError(); return false;
+  }
+  if (WiFi.status() != WL_CONNECTED) { showToast(RPTR("WiFi belum terhubung")); vibWarn(); return false; }
+  String clean; aiTtsClean(text, clean);
+  if (clean.length() == 0) return false;
+  aiTtsText = clean;
+  vaStop = false; vaErrBuf[0] = 0;
+  vaState = VA_THINK;
+  aiTtsRun = true;
+  BaseType_t ok = createTaskPsramStackPrio(aiTtsTaskFn, "aiTts", 20480, NULL, &aiTtsStack, &aiTtsTCB, &aiTtsH, 1, 2);
+  if (ok != pdPASS) {
+    aiTtsRun = false; aiTtsH = NULL; vaState = VA_IDLE;
+    showToast(RPTR("Gagal memulai suara")); vibError(); return false;
+  }
+  needRedraw = true;
+  return true;
+}
+
+void aiTtsStop() {                                       // berhenti di titik cek berikutnya (loop putar / sebelum putar)
+  if (aiTtsRun) { vaStop = true; needRedraw = true; }
+}
