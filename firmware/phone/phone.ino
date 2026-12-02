@@ -12898,6 +12898,9 @@ static void expImgFree(){ expImg.deleteSprite(); expViewIsImg = false; }
 #define EXP_IMG_MAX_BYTES (4u*1024u*1024u)
 static int expImgBoxW(){ return SCR_W - 16; }
 static int expImgBoxH(){ return (backY() - 6 - 4 - 12) - (44 + 24); }   // di antara label "File:" dan caption
+// FIX_EXPVIEW_FWD: variabel scroll viewer didefinisikan di bawah; forward-declare agar expOpenImageFfat bisa memakainya
+extern float expViewScrollY;
+extern float expViewScrollVel;
 // Buka gambar dari FFat: baca ke PSRAM, decode ke sprite expImg (contain, di tengah, tidak diperbesar).
 static void expOpenImageFfat(const String& path){
   File f = expFs().open(path.c_str(), FILE_READ);
