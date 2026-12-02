@@ -1060,6 +1060,17 @@ static void musLyFetch() {
       len = musLyHttp(url, resp, LY_RESP_MAX, &code);
       if (code < 0) { res = -3; goto done; }
       if (code == 200 && len > 0) rl = lrcPickSearch(resp, (size_t)len, durSec, tol, raw, LRC_TEXT_MAX, &synced);
+      // LYRICS_FALLBACK_V1: hasil pencarian ada tapi durasinya beda sedikit (versi rilis lain) -> longgarkan toleransi
+      if (rl <= 0 && code == 200 && len > 0 && durSec > 0)
+        rl = lrcPickSearch(resp, (size_t)len, durSec, tol + 12, raw, LRC_TEXT_MAX, &synced);
+    }
+    if (rl <= 0 && lyNA[0]) {                             // LYRICS_FALLBACK_V1: 3) judul saja (nama artis di metadata sering beda / salah)
+      char eq2[200];
+      lrcUrlEnc(clean, eq2, sizeof(eq2));
+      snprintf(url, sizeof(url), "https://lrclib.net/api/search?q=%s", eq2);
+      len = musLyHttp(url, resp, LY_RESP_MAX, &code);
+      if (code < 0) { res = -3; goto done; }
+      if (code == 200 && len > 0) rl = lrcPickSearch(resp, (size_t)len, durSec, tol + 3, raw, LRC_TEXT_MAX, &synced);
     }
     if (rl > 0) {
       if (seq == lySeq && musLyParseBack(raw, (size_t)rl, lyND)) {
@@ -2214,7 +2225,7 @@ void musicLoopPoll() {
   uint32_t iv = 500;
   if (onScr) {
     if (musPage == 0)      iv = 100;
-    else if (musPage == 5) iv = (musLoaded && !musPaused) ? 100 : 500;   // MUS_COVER_V2 (piringan berputar)
+    else if (musPage == 5) iv = (musLoaded && !musPaused) ? 70 : 500;   // MUS_COVER_V2 (piringan berputar)
     else if (musPage == 6) iv = lyAnimating ? 40 : ((musLoaded && !musPaused) ? 100 : 400);   // LYRICS_V1: mulus saat bergulir, hemat saat diam
     else if (musPage == 1) iv = (musLoaded && !musPaused) ? 150 : 500;
     else if (musPage == 4) iv = (jamBusy() || (musLoaded && !musPaused) || (kbVisible && kbTarget == &musJamQuery)) ? 150 : 500;   // JAM_UI_V1
@@ -3034,6 +3045,18 @@ static void musDrawBig(LGFX_Sprite& s) {
   musTrunc(sub, mBgTw / 6);
   s.setTextColor(T().subtext);
   s.setCursor(mBgTx, ty + n * 18 + 4); s.print(sub);
+
+  {                                                  // MUS_COVER_EQ_V1: visualizer spektrum di antara judul dan bar progres
+    int eqBot = mBgBarY - 6;
+    int eh = eqBot - (ty + n * 18 + 16);
+    if (eh > 30) eh = 30;
+    if (eh >= 6) {
+      int sX = mEqX, sY = mEqY, sW = mEqW, sH = mEqH;
+      mEqX = mBgBarX; mEqW = mBgBarW; mEqH = eh; mEqY = eqBot - eh;
+      musDrawEq(s, playing);
+      mEqX = sX; mEqY = sY; mEqW = sW; mEqH = sH;
+    }
+  }
 
   char t1[12], t2[12];                               // progres + waktu
   musFmtTime(t1, musLoaded ? musPlayedMs : 0);
