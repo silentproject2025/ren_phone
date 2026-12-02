@@ -425,6 +425,12 @@ static bool vaSpeak(const String& full) {
 #define VA_WS_CHUNK       1600          // sampel per paket mic (100 ms @ 16 kHz)
 #define VA_WS_IDLE_MS     15000         // tidak ada suara sama sekali -> sesi ditutup
 #define VA_WS_REPLY_MS    25000
+#ifndef VA_BT_FIRST_MS
+#define VA_BT_FIRST_MS    700           // TWS: potongan PERTAMA dikirim setelah terkumpul segini (ms audio) -> suara cepat keluar
+#endif
+#ifndef VA_BT_CHUNK_MS
+#define VA_BT_CHUNK_MS    1000          // TWS: potongan berikutnya minimal segini (ms audio); sisa dikirim saat giliran selesai
+#endif
 #define VA_WS_WARM_MS     90000         // sambungan siaga (belum diketuk) ditutup diam-diam setelah ini         // sudah bicara tapi AI tidak menjawab -> menyerah
 #define VA_LIVE_PROMPT \
   "Kamu adalah asisten suara di HP kecil. Jawab dalam bahasa yang sama dengan pengguna, " \
@@ -439,6 +445,8 @@ static int16_t  vaAcc[VA_WS_CHUNK]; static int vaAccN = 0;
 static uint8_t* vaBtBuf = nullptr;  static size_t vaBtCap = 0, vaBtLen = 0;   // mode TWS: [44 hdr][PCM]
 static bool vaWsBt = false, vaSpkOpen = false, vaWsReady = false, vaWsMicOn = false;
 static bool vaWsSpoke = false, vaWsTurnDone = false, vaWsNewTurn = true, vaWsAny = false, vaWsHeard = false;
+static bool vaBtPlaying = false, vaBtStarted = false, vaBtFirst = true;   // potongan TWS yg sedang diputar modul musik
+static uint32_t vaBtT0 = 0, vaBtTotal = 0;
 static volatile bool vaGo = false;      // mik sudah diketuk (sesi boleh mulai merekam)
 static volatile bool vaWarm = false;    // sambungan siap & menunggu ketukan
 static uint32_t vaWsLastLoud = 0, vaWsListenT0 = 0, vaWsWaitT0 = 0;
@@ -633,12 +641,14 @@ static bool vaBtAlloc() {
   if (vaBtBuf) return true;
   size_t b = vaTtsBudget();
   if (b < (size_t)VA_TTS_RESP_MIN) { vaSetErr("PSRAM kurang utk suara"); return false; }
-  if (b > (size_t)(4 * 1024 * 1024)) b = 4 * 1024 * 1024;
+  if (b > (size_t)(2 * 1024 * 1024)) b = 2 * 1024 * 1024;
   vaBtBuf = (uint8_t*)heap_caps_malloc(b, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!vaBtBuf) { vaSetErr("RAM tidak cukup (suara)"); return false; }
   vaBtCap = b; vaBtLen = 0;
   return true;
 }
+
+static void vaBtPump(bool final);                       // didefinisikan di bawah (mode TWS)
 
 // potongan PCM 24 kHz dari AI: mode speaker = langsung diputar; mode TWS = dikumpulkan sampai giliran selesai
 static void vaWsPlay(const uint8_t* pcm, size_t bytes) {
@@ -655,6 +665,7 @@ static void vaWsPlay(const uint8_t* pcm, size_t bytes) {
     size_t n = bytes < room ? bytes : room;
     if (n < bytes) vaTtsCut = true;
     memcpy(vaBtBuf + 44 + vaBtLen, pcm, n); vaBtLen += n;
+    vaBtPump(false);
     return;
   }
   if (!vaSpkOpen) {
@@ -670,25 +681,46 @@ static void vaWsPlay(const uint8_t* pcm, size_t bytes) {
   }
 }
 
-// giliran AI selesai: tutup speaker, atau kirim seluruh WAV ke TWS lewat modul musik
-static void vaWsTurnEnd() {
-  if (vaSpkOpen) { spkLiveEnd(); vaSpkOpen = false; return; }
-  if (!vaWsBt || !vaBtBuf) return;
-  if (vaBtLen < 480) { vaBtLen = 0; return; }
+// ---- mode TWS: audio diputar per potongan (WAV kecil) lewat modul musik ----
+// true = modul musik masih memutar / akan memutar potongan sebelumnya
+static bool vaBtBusy() {
+  if (!vaBtPlaying) return false;
+  if (memoPlayActive()) { vaBtStarted = true; return true; }
+  if (!vaBtStarted && millis() - vaBtT0 < 4000) return true;     // beri waktu musTask memulai
+  vaBtPlaying = false; vaBtStarted = false;
+  return false;
+}
+
+// kirim potongan terkumpul ke TWS kalau potongan sebelumnya sudah selesai & cukup panjang
+static void vaBtPump(bool final) {
+  if (!vaWsBt || !vaBtBuf || vaBtBusy()) return;
+  size_t minB = final ? 480 : (size_t)(vaBtFirst ? VA_BT_FIRST_MS : VA_BT_CHUNK_MS) * 48;   // 24 kHz 16-bit = 48 byte/ms
+  if (vaBtLen < minB) return;
   micWriteWavHeader(vaBtBuf, (uint32_t)vaBtLen, VA_TTS_RATE);
   uint32_t total = (uint32_t)(44 + vaBtLen);
-  size_t pcmBytes = vaBtLen;
+  uint32_t pcm = (uint32_t)vaBtLen;
   if (aiBtSelected() && aiPlayRamWav(vaBtBuf, total)) {
-    vaBtBuf = nullptr; vaBtCap = 0; vaBtLen = 0;        // buffer sekarang milik modul musik
+    vaBtBuf = nullptr; vaBtCap = 0; vaBtLen = 0;        // buffer sekarang milik modul musik; potongan berikut dapat buffer baru
+    vaBtPlaying = true; vaBtStarted = false; vaBtT0 = millis(); vaBtFirst = false; vaBtTotal += pcm;
     vaViaBt = true; vaState = VA_SPEAK; needRedraw = true;
-    uint32_t t0 = millis();
-    uint32_t maxMs = (uint32_t)((uint64_t)pcmBytes / 2 * 1000ULL / VA_TTS_RATE) + 12000u;
-    while (!memoPlayActive() && !vaStop && millis() - t0 < 4000) vTaskDelay(pdMS_TO_TICKS(40));
-    while (memoPlayActive() && !vaStop && millis() - t0 < maxMs) vTaskDelay(pdMS_TO_TICKS(80));
-    if (vaStop || memoPlayActive()) memoStopPlay();
   } else {
-    vaBtLen = 0;                                        // gagal diputar: buffer tetap milik kita, dipakai ulang
+    vaBtLen = 0;                                        // gagal diputar: potongan dibuang, buffer dipakai ulang
   }
+}
+
+// giliran AI selesai: tutup speaker, atau habiskan potongan TWS yang tersisa
+static void vaWsTurnEnd() {
+  if (vaSpkOpen) { spkLiveEnd(); vaSpkOpen = false; return; }
+  if (!vaWsBt) return;
+  uint32_t t0 = millis();
+  uint32_t maxMs = (uint32_t)((uint64_t)vaBtTotal / 2 * 1000ULL / VA_TTS_RATE) + 20000u;
+  while (!vaStop && millis() - t0 < maxMs) {
+    vaBtPump(true);
+    if (!vaBtBusy() && vaBtLen < 480) break;            // semua sudah dikirim & selesai diputar
+    vTaskDelay(pdMS_TO_TICKS(40));
+  }
+  if (vaStop || vaBtBusy()) memoStopPlay();
+  vaBtPlaying = false; vaBtStarted = false; vaBtFirst = true; vaBtTotal = 0; vaBtLen = 0;
 }
 
 static void vaWsHandleMsg() {
@@ -791,6 +823,7 @@ static void vaWsClose() {
 // true = selesai normal & sambungan boleh dipertahankan (bukan Auto); false = sesi harus ditutup.
 static bool vaLiveTurns() {
   vaWsBt = aiBtSelected(); vaViaBt = vaWsBt; vaTtsCut = false;
+  vaBtPlaying = false; vaBtStarted = false; vaBtFirst = true; vaBtTotal = 0; vaBtLen = 0;
   vaWsSpoke = false; vaWsTurnDone = false; vaWsNewTurn = true; vaWsAny = false; vaWsMicOn = false;
   vaUserBuf[0] = 0; vaReplyBuf[0] = 0; vaFinishRec = false; vaErrBuf[0] = 0;
   wakeYieldMic(8000);
@@ -831,6 +864,7 @@ static bool vaLiveTurns() {
       if (!vaWsSpoke && now - vaWsWaitT0 > (uint32_t)VA_WS_REPLY_MS) { vaSetErr("AI tidak menjawab"); break; }
     }
 
+    if (vaWsBt && vaWsSpoke) vaBtPump(false);          // potongan TWS berikutnya begitu yang lama selesai
     int r;
     while ((r = vaWsPoll()) == 1) { vaWsHandleMsg(); if (vaStop) break; }
     if (r < 0) { if (!vaStop && !vaErrBuf[0]) vaSetErr("Koneksi terputus"); break; }
