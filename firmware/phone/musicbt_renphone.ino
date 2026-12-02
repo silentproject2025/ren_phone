@@ -135,6 +135,12 @@ static volatile int  musVol = 80;
 static volatile int  musRepeat = 0;          // 0 mati, 1 semua, 2 satu
 static volatile int  musShufMode = 0;       // 0 mati, 1 acak, 2 AI (RYNE v2)
 static volatile bool musOutSpk = false;     // true = output ke speaker MAX98357A (bukan Bluetooth/CAM); disimpan di NVS "spk"
+// MUS_SPECTRUM_V1: spektrum dari CAM (mode BT). Puncak sejak digambar terakhir, supaya transien 40 ms tidak terlewat.
+#define MUS_NB 32
+static volatile uint8_t  musBandPk[MUS_NB];
+static volatile uint32_t musBandAt = 0;                       // millis() status berspektrum terakhir (0 = CAM lama / belum ada)
+static volatile float    musLoudNow = 0.f, musBrightNow = 0.f; // cadangan utk CAM lama: energi & kecerahan 0..1
+static volatile uint32_t musLoudAt = 0;
 
 // ---- RYNE v2 (engine di ryne_engine.h) ----
 static RyneEngine*   ryne = nullptr;        // dialokasi di PSRAM, hanya disentuh task musik
@@ -1240,6 +1246,10 @@ static void musTask(void* arg) {
               musCamBlkKb  = P.payload[20];
             }
             if (P.len >= 23) { musCamRxErr = (uint32_t)P.payload[21] | ((uint32_t)P.payload[22] << 8); musCamRxErrOk = true; }   // status v4
+            if (P.len >= 23 + MUS_NB) {                // status v5 (MUS_SPECTRUM_V1): 32 pita spektrum
+              for (int i = 0; i < MUS_NB; i++) { uint8_t v = P.payload[23 + i]; if (v > musBandPk[i]) musBandPk[i] = v; }
+              musBandAt = millis() | 1u;
+            }
             {   // decoder CAM mati (alokasi Helix gagal) -> berhenti, jangan loncat2 lagu diam-diam
               bool de = (fl & 64) != 0;
               if (de && !musCamDecErr && musLoaded) {
@@ -1258,6 +1268,7 @@ static void musTask(void* arg) {
                 float loud = log10f(1.f + (float)en) / 4.0792f; if (loud > 1.f) loud = 1.f;
                 float br = (float)zc / 260.f; if (br > 1.f) br = 1.f;
                 bool pl = (fl & 2) != 0 && musLoaded && !musPaused;
+                musLoudNow = loud; musBrightNow = br; musLoudAt = millis() | 1u;   // MUS_SPECTRUM_V1 (cadangan CAM lama)
                 ryne->onAudio(loud, br, pl, millis());
               }
             }
@@ -1921,7 +1932,7 @@ static int   mBarX, mBarY, mBarW, mTimeY;
 static int   mCtlCY, mShufX, mPrevX, mPlayX, mNextX, mRepX;
 static int   mBotY, mBotH;
 static const int mPlayR = 20;
-static float    musEq[16];
+static float    musEq[MUS_NB];
 static float    musDiscAng = 0;
 static uint32_t musAnimMs = 0;
 static int      musMuteVol = 0;
@@ -2169,20 +2180,40 @@ static void musDrawCover(LGFX_Sprite& s, bool playing, const char* title) {   //
   musDrawSleeve(s, sx, sy, sl, MUS_CVPAL[hsh % 8]);
 }
 
-static void musDrawEq(LGFX_Sprite& s, bool playing) {   // MUS_FLAT_V1: batang kotak, satu warna
+static void musDrawEq(LGFX_Sprite& s, bool playing) {   // MUS_SPECTRUM_V1: batang tipis rata-bawah, tinggi = spektrum audio yg sedang diputar
   if (mEqH <= 0) return;
-  const int n = 16, gap = 3;
-  int bw = (mEqW - (n - 1) * gap) / n; if (bw < 2) bw = 2;
-  uint32_t t = millis();
-  uint16_t col = playing ? musAcc() : blend565(T().bg, T().text, 40);
+  const int n = MUS_NB;
+  int pitch = mEqW / n; if (pitch < 2) pitch = 2;
+  int gap = pitch / 2; if (gap < 1) gap = 1;
+  int bw = pitch - gap; if (bw < 1) bw = 1;
+  int x0 = mEqX + (mEqW - (n * pitch - gap)) / 2;
+  uint8_t raw[MUS_NB]; bool have = false;
+  uint32_t now = millis();
+  if (playing) {
+    if (musOutSpk) {                                                    // speaker: PCM Helix di S3
+      if (spkSpec.ready) { spkSpec.compute(raw); have = true; }
+    } else if (musBandAt && (uint32_t)(now - musBandAt) < 400) {        // BT: spektrum dari CAM (puncak sejak gambar terakhir)
+      for (int i = 0; i < n; i++) { raw[i] = musBandPk[i]; musBandPk[i] = 0; }
+      have = true;
+    } else if (musLoudAt && (uint32_t)(now - musLoudAt) < 600) {        // CAM lama: hanya energi + kecerahan -> bentuk miring sesuai lagu
+      float ld = musLoudNow, br = musBrightNow;
+      for (int i = 0; i < n; i++) {
+        float x = (float)i / (float)(n - 1);
+        float v = ld * 1.3f * ((1.f - x) * (1.f - br) + x * br * 1.4f + 0.15f);
+        raw[i] = (uint8_t)(v < 0.f ? 0 : v > 1.f ? 255 : v * 255.f);
+      }
+      have = true;
+    }
+  }
+  uint16_t col = musAcc();
+  uint16_t dim = blend565(T().bg, T().text, 40);
   for (int i = 0; i < n; i++) {
-    float tgt = playing ? (0.18f + 0.82f * fabsf(sinf(t * 0.0021f * (1.f + 0.23f * i) + i * 1.7f) *
-                                                 cosf(t * 0.0013f + i * 0.9f)))
-                        : 0.07f;
-    musEq[i] += (tgt - musEq[i]) * 0.45f;
-    int h = (int)(musEq[i] * mEqH); if (h < 3) h = 3;
-    int rr = bw / 2; if (rr > h / 2) rr = h / 2;
-    nyxAaRR(s, mEqX + i * (bw + gap), mEqY + mEqH - h, bw, h, rr, col);
+    float tgt = have ? (float)raw[i] * (1.f / 255.f) : 0.f;
+    musEq[i] += (tgt - musEq[i]) * (tgt > musEq[i] ? 0.8f : 0.35f);    // naik cepat, turun pelan
+    int h = (int)(musEq[i] * (float)mEqH + 0.5f);
+    int x = x0 + i * pitch;
+    s.fillRect(x, mEqY + mEqH - 1, bw, 1, dim);                         // garis titik di dasar
+    if (h > 1) s.fillRect(x, mEqY + mEqH - h, bw, h, col);
   }
 }
 

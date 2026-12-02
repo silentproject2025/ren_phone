@@ -49,6 +49,7 @@
 #include "esp_sleep.h"
 #include "rplink.h"
 #include "ring.h"
+#include "audiospec.h"   // MUS_SPECTRUM_V1
 #ifdef RP_BT_ONLY
   #include "cam_stub.h"     // WROOM/DevKit: tanpa kamera & tanpa PSRAM (stub kosong)
 #else
@@ -117,6 +118,7 @@ static volatile int      gainCur = 0, gainTarget = 256;  // 0..256, ramp per sam
 static volatile uint8_t  curSeq = 0;
 // fitur audio utk RYNE (S3): dihitung dari PCM SEBELUM gain/volume, jadi mencerminkan lagu, bukan volume pendengar
 static volatile uint32_t accSum = 0, accCnt = 0, accZc = 0;
+static AudioSpec aspec;   // MUS_SPECTRUM_V1: 32 pita spektrum dari PCM yg dikirim ke TWS
 static int16_t           accPrev = 0;
 static bool              endedSent = false;
 
@@ -220,6 +222,7 @@ int32_t IRAM_ATTR getSoundData(Frame* fb, int32_t frameCount) {
   if (tr < byteCount) memset((uint8_t*)fb + tr, 0, byteCount - tr);
   bytesPlayedTotal += (uint32_t)tr;
 
+  aspec.push((const int16_t*)fb, (int)frameCount, 2);   // MUS_SPECTRUM_V1 (sebelum gain, supaya tidak ikut ramp jeda/lanjut)
   // ramp gain per sample (jeda/lanjut tanpa "tek", ~6 ms) + akumulasi fitur audio
   int g = gainCur, gt = gainTarget;
   uint32_t aS = 0, aZ = 0; int16_t pv = accPrev;
@@ -672,10 +675,11 @@ static void linkRxTask(void* param) {
 //  [17..18] ukuran ring MP3 dalam KB (u16 LE) -> S3 menyesuaikan ambang kredit
 //  [19] heap bebas RAM internal (KB, maks 255)  [20] blok kontigu terbesar (KB, maks 255)
 //  [21..22] jumlah frame RX rusak di CAM (u16 LE, melingkar) -> S3 turunkan baud kalau link cepat tidak bersih
-//  (v1 S3 cukup baca 13 byte; v2 baca 17 byte utk RYNE; v3 baca 21 byte; v4 baca 23 byte)
+//  [23..54] 32 pita spektrum audio yg sedang diputar, 0..255, 70 Hz..12 kHz (audiospec.h)
+//  (v1 S3 cukup baca 13 byte; v2 baca 17 byte utk RYNE; v3 baca 21 byte; v4 baca 23 byte; v5 baca 55 byte)
 // ----------------------------------------------------------
 static void sendStatus() {
-  uint8_t b[23];
+  uint8_t b[55];   // MUS_SPECTRUM_V1: 23 + 32 byte spektrum
   uint8_t fl = 0;
   if (btConnected)               fl |= 1;
   if (haveTrack && !paused)      fl |= 2;
@@ -705,6 +709,8 @@ static void sendStatus() {
   uint32_t hk = hkC, mk = mkC;
   b[19] = hk > 255 ? 255 : (uint8_t)hk; b[20] = mk > 255 ? 255 : (uint8_t)mk;
   { uint32_t pe = parser.errors; b[21] = pe & 0xFF; b[22] = (pe >> 8) & 0xFF; }
+  if ((fl & 2) && !(fl & 8)) { aspec.setRate(44100); aspec.compute(b + 23); }   // [23..54] 32 pita spektrum 0..255 (v5)
+  else memset(b + 23, 0, SPEC_NB);
   rpSend(Serial2, RP_STATUS, b, sizeof(b));
 }
 
