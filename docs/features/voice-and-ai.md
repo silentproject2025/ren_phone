@@ -22,6 +22,12 @@ Question and answer with Gemini over HTTPS, with text input or voice dictation. 
 
 **Screen layout (CHAT_UI_V2).** AI Chat is shown as a conversation: your questions are bubbles on the right, Gemini's answers bubbles on the left. The last 6 exchanges stay on screen while the phone is on (they are kept in PSRAM and are not saved; the Gemini memory on the SD card works as before). While Gemini works, a bubble with bouncing dots shows. A new answer opens at its first line; a down-arrow button jumps to the newest message. On an empty chat three suggestions can be tapped to send at once. *New* (was *Mem*) clears the SD memory and the on-screen history; the *API Key* pill shows a green or red dot and opens the key editor.
 
+## Suara AI (Gemini Live, WebSocket) `BETA`
+
+The *Suara AI* app talks to Gemini over a single WebSocket (WSS) connection to the Live API instead of REST calls. The microphone is streamed in 100 ms packets (16 kHz PCM) and the answer comes back as 24 kHz PCM that plays while it arrives; the server detects the end of speech. The WebSocket client is built into the firmware (no extra library) and uses the mbedTLS-in-PSRAM libraries. Tap the mic while listening to finish speaking, tap while answering to stop. *Auto* keeps the session open for a continuous conversation. With Output = Bluetooth and a TWS connected, each answer is collected in PSRAM and played through the TWS when the turn ends.
+
+Build flags: `-DVA_USE_WS=0` goes back to the old REST flow; `-DVA_LIVE_MODEL=\"model-id\"` changes the Live model (default `gemini-3.1-flash-live-preview`).
+
 ## Voice Memo
 
 Records through the INMP441 microphone into a WAV file in `/memo`, which is then played through the Music BT path.

@@ -14,6 +14,9 @@
 //  Memakai ulang dari phone.ino: micEnsureI2S/micReleaseI2S, wakeYieldMic,
 //  nasaWaitForHeap, geminiApiKey, aiModelId.
 //
+//  VOICEAI_WS_V1: secara bawaan sekarang memakai WebSocket (Gemini Live), lihat blok VOICEAI_WS_V1 di bawah;
+//  alur REST di atas tetap ada (-DVA_USE_WS=0).
+//
 //  Aturan project: tipe buatan sendiri TIDAK dipakai di signature fungsi
 //  (prototipe otomatis arduino-cli) -- buffer body JSON lewat variabel global.
 //  BELUM DICOMPILE / DITES DI BOARD.
@@ -392,8 +395,476 @@ static bool vaSpeak(const String& full) {
   return true;
 }
 
-// ---- satu sesi percakapan (task) ----
-static void vaTaskFn(void*) {
+// =====================================================================
+//  VOICEAI_WS_V1 -- Suara AI lewat WebSocket (Gemini Live API)
+//
+//  Menggantikan alur REST (rekam -> generateContent -> TTS -> putar) dengan SATU koneksi
+//  WSS ke BidiGenerateContent: mic 16 kHz di-stream per 100 ms, jawaban datang sebagai
+//  PCM 24 kHz dan langsung diputar. Deteksi akhir bicara dilakukan server (VAD).
+//
+//  Client WebSocket (RFC 6455) ditulis sendiri di atas WiFiClientSecure, tanpa library
+//  tambahan: tidak ada batas WEBSOCKETS_MAX_DATA_SIZE, tidak ada masalah prototipe
+//  WStype_t, dan buffer besar (pesan, PCM) ada di PSRAM. TLS memakai mbedTLS PSRAM
+//  dari library core kustom seperti biasa.
+//
+//  Matikan dengan -DVA_USE_WS=0 (kembali ke alur REST lama, kode lamanya tetap ada).
+//  Ganti model dengan -DVA_LIVE_MODEL=\"...\". BELUM DICOMPILE / DITES DI BOARD.
+// =====================================================================
+#ifndef VA_USE_WS
+#define VA_USE_WS 1
+#endif
+#ifndef VA_LIVE_MODEL
+#define VA_LIVE_MODEL     "gemini-3.1-flash-live-preview"
+#endif
+#define VA_LIVE_VOICE     "Kore"
+#define VA_WS_HOST        "generativelanguage.googleapis.com"
+#define VA_WS_PATH        "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+#define VA_WS_RX_MAX      (96 * 1024)   // pesan server terbesar yg ditampung (lebih besar = dibuang)
+#define VA_WS_JS_MAX      6000          // buffer JSON kirim
+#define VA_WS_TX_MAX      6016          // frame kirim (header + payload bertopeng)
+#define VA_WS_CHUNK       1600          // sampel per paket mic (100 ms @ 16 kHz)
+#define VA_WS_IDLE_MS     15000         // tidak ada suara sama sekali -> sesi ditutup
+#define VA_WS_REPLY_MS    25000         // sudah bicara tapi AI tidak menjawab -> menyerah
+#define VA_LIVE_PROMPT \
+  "Kamu adalah asisten suara di HP kecil. Jawab dalam bahasa yang sama dengan pengguna, " \
+  "santai, MAKSIMAL 2 kalimat pendek. Tanpa markdown, tanpa emoji, tanpa daftar."
+
+static WiFiClientSecure* vaWc = nullptr;
+static char*    vaWsRx  = nullptr;  static size_t vaWsRxLen = 0;  static bool vaWsOver = false;
+static uint8_t* vaWsTx  = nullptr;
+static char*    vaWsJs  = nullptr;
+static uint8_t* vaPcm   = nullptr;  static size_t vaPcmCap = 0;
+static int16_t  vaAcc[VA_WS_CHUNK]; static int vaAccN = 0;
+static uint8_t* vaBtBuf = nullptr;  static size_t vaBtCap = 0, vaBtLen = 0;   // mode TWS: [44 hdr][PCM]
+static bool vaWsBt = false, vaSpkOpen = false, vaWsReady = false, vaWsMicOn = false;
+static bool vaWsSpoke = false, vaWsTurnDone = false, vaWsNewTurn = true, vaWsAny = false, vaWsHeard = false;
+static uint32_t vaWsLastLoud = 0, vaWsListenT0 = 0, vaWsWaitT0 = 0;
+
+static void vaWsFreeAll() {
+  if (vaWsRx)  heap_caps_free(vaWsRx);
+  if (vaWsTx)  heap_caps_free(vaWsTx);
+  if (vaWsJs)  heap_caps_free(vaWsJs);
+  if (vaPcm)   heap_caps_free(vaPcm);
+  if (vaBtBuf) heap_caps_free(vaBtBuf);
+  vaWsRx = nullptr; vaWsTx = nullptr; vaWsJs = nullptr; vaPcm = nullptr; vaBtBuf = nullptr;
+  vaWsRxLen = 0; vaPcmCap = 0; vaBtCap = 0; vaBtLen = 0;
+}
+
+static bool vaWsAlloc() {
+  const uint32_t caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+  vaPcmCap = (size_t)VA_WS_RX_MAX / 4 * 3 + 16;
+  vaWsRx = (char*)heap_caps_malloc(VA_WS_RX_MAX + 1, caps);
+  vaWsTx = (uint8_t*)heap_caps_malloc(VA_WS_TX_MAX, caps);
+  vaWsJs = (char*)heap_caps_malloc(VA_WS_JS_MAX, caps);
+  vaPcm  = (uint8_t*)heap_caps_malloc(vaPcmCap, caps);
+  if (!vaWsRx || !vaWsTx || !vaWsJs || !vaPcm) { vaWsFreeAll(); return false; }
+  return true;
+}
+
+// ---- I/O mentah ----
+static bool vaWsReadN(uint8_t* d, size_t n, uint32_t toMs) {
+  uint32_t t0 = millis();
+  while (n) {
+    if (vaStop) return false;
+    int a = vaWc->available();
+    if (a <= 0) {
+      if (!vaWc->connected()) return false;
+      if (millis() - t0 > toMs) return false;
+      vTaskDelay(pdMS_TO_TICKS(2));
+      continue;
+    }
+    int r = vaWc->read(d, n > (size_t)a ? (size_t)a : n);
+    if (r <= 0) continue;
+    d += r; n -= (size_t)r; t0 = millis();
+  }
+  return true;
+}
+
+// kirim satu frame (FIN=1) dari klien: wajib bertopeng (masking) menurut RFC 6455
+static bool vaWsSend(uint8_t opcode, const uint8_t* p, size_t n) {
+  if (!vaWc || n + 8 > (size_t)VA_WS_TX_MAX) return false;
+  size_t hl = 0;
+  vaWsTx[hl++] = 0x80 | (opcode & 0x0F);
+  if (n < 126) vaWsTx[hl++] = (uint8_t)(0x80 | n);
+  else { vaWsTx[hl++] = 0x80 | 126; vaWsTx[hl++] = (uint8_t)(n >> 8); vaWsTx[hl++] = (uint8_t)n; }
+  uint32_t r = esp_random();
+  uint8_t mk[4]; memcpy(mk, &r, 4);
+  memcpy(vaWsTx + hl, mk, 4); hl += 4;
+  for (size_t i = 0; i < n; i++) vaWsTx[hl + i] = p[i] ^ mk[i & 3];
+  size_t tot = hl + n;
+  return vaWc->write(vaWsTx, tot) == tot;
+}
+
+// 0 = belum ada pesan | 1 = pesan lengkap di vaWsRx (NUL-terminated) | -1 = putus / ditutup
+static int vaWsPoll() {
+  for (;;) {
+    if (vaWc->available() < 2) return (vaWc->connected() || vaWc->available() > 0) ? 0 : -1;
+    uint8_t h[2];
+    if (!vaWsReadN(h, 2, 3000)) return -1;
+    uint8_t op = h[0] & 0x0F;
+    bool fin = (h[0] & 0x80) != 0;
+    uint64_t len = h[1] & 0x7F;
+    if (len == 126) { uint8_t e[2]; if (!vaWsReadN(e, 2, 3000)) return -1; len = ((uint32_t)e[0] << 8) | e[1]; }
+    else if (len == 127) { uint8_t e[8]; if (!vaWsReadN(e, 8, 3000)) return -1; len = 0; for (int i = 0; i < 8; i++) len = (len << 8) | e[i]; }
+    if (h[1] & 0x80) { uint8_t mk[4]; if (!vaWsReadN(mk, 4, 3000)) return -1; }   // server tidak seharusnya bertopeng
+    if (op >= 8) {                                                   // frame kontrol (maks 125 byte)
+      uint8_t cb[126]; size_t n = len > 125 ? 125 : (size_t)len;
+      if (!vaWsReadN(cb, n, 3000)) return -1;
+      if (op == 8) {                                                 // close: simpan alasan buat debug
+        if (!vaStop && !vaErrBuf[0]) {
+          int code = n >= 2 ? ((cb[0] << 8) | cb[1]) : 0;
+          char rs[40]; size_t rn = n > 2 ? n - 2 : 0; if (rn > sizeof(rs) - 1) rn = sizeof(rs) - 1;
+          memcpy(rs, cb + 2, rn); rs[rn] = 0;
+          char m[64]; snprintf(m, sizeof(m), "Ditutup server (%d) %s", code, rs);
+          vaSetErr(m);
+        }
+        return -1;
+      }
+      if (op == 9) vaWsSend(0x0A, cb, n);                            // ping -> pong
+      continue;
+    }
+    if (op != 0) { vaWsRxLen = 0; vaWsOver = false; }                // 1/2 = pesan baru, 0 = lanjutan
+    size_t remain = (size_t)len;
+    while (remain) {
+      size_t n = remain > 4096 ? 4096 : remain;
+      if (!vaWsOver && vaWsRxLen + n <= (size_t)VA_WS_RX_MAX) {
+        if (!vaWsReadN((uint8_t*)vaWsRx + vaWsRxLen, n, 5000)) return -1;
+        vaWsRxLen += n;
+      } else {                                                       // terlalu besar: buang
+        vaWsOver = true;
+        uint8_t tmp[256]; size_t left = n;
+        while (left) { size_t c = left > sizeof(tmp) ? sizeof(tmp) : left; if (!vaWsReadN(tmp, c, 5000)) return -1; left -= c; }
+      }
+      remain -= n;
+    }
+    if (fin) {
+      if (vaWsOver) { vaWsOver = false; vaWsRxLen = 0; continue; }
+      vaWsRx[vaWsRxLen] = 0;
+      return 1;
+    }
+  }
+}
+
+// ---- kirim audio mic ----
+static void vaWsSendAudio(const int16_t* pcm, size_t samples) {
+  int n = snprintf(vaWsJs, VA_WS_JS_MAX, "{\"realtimeInput\":{\"audio\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\"");
+  size_t olen = 0;
+  if (mbedtls_base64_encode((unsigned char*)vaWsJs + n, (size_t)(VA_WS_JS_MAX - n - 8), &olen,
+                            (const unsigned char*)pcm, samples * 2) != 0) return;
+  n += (int)olen;
+  memcpy(vaWsJs + n, "\"}}}", 4); n += 4;
+  vaWsSend(1, (const uint8_t*)vaWsJs, (size_t)n);
+}
+
+static void vaWsMicStart() {
+  wakeYieldMic(8000);                                   // wake word melepas micI2S
+  micRecording = true;
+  micEnsureI2S();
+  vaAccN = 0; vaWsMicOn = true; vaWsHeard = false;
+  vaWsLastLoud = vaWsListenT0 = millis();
+}
+static void vaWsMicStop() {
+  vaWsMicOn = false; vaAccN = 0; vaLevel = 0.f;
+  micReleaseI2S(); micRecording = false;
+}
+
+// baca satu blok mic, kirim tiap VA_WS_CHUNK sampel. Mengembalikan puncak amplitudo blok ini.
+static int vaWsMicStep() {
+  int32_t raw[512];
+  size_t got = micI2S.readBytes((char*)raw, sizeof(raw));
+  int frames = (int)(got / (2 * sizeof(int32_t)));
+  int peak = 0;
+  for (int i = 0; i < frames; i++) {
+    int16_t s16 = (int16_t)(raw[i * 2] >> MIC_SAMPLE_SHIFT);
+    int a = s16 < 0 ? -(int)s16 : (int)s16;
+    if (a > peak) peak = a;
+    vaAcc[vaAccN++] = s16;
+    if (vaAccN >= VA_WS_CHUNK) { vaWsSendAudio(vaAcc, VA_WS_CHUNK); vaAccN = 0; }
+  }
+  float lv = (float)peak / 9000.f; if (lv > 1.f) lv = 1.f;
+  vaLevel = lv;
+  return peak;
+}
+
+// ---- parser pesan server ----
+static bool vaJBool(const char* m, const char* key) {
+  char pat[40]; snprintf(pat, sizeof(pat), "\"%s\"", key);
+  const char* p = strstr(m, pat);
+  if (!p) return false;
+  p += strlen(pat);
+  while (*p == ' ' || *p == ':' || *p == '\n' || *p == '\r' || *p == '\t') p++;
+  return strncmp(p, "true", 4) == 0;
+}
+
+static void vaAppendUtf8(char* dst, size_t cap, const String& s) {
+  size_t l = strlen(dst);
+  if (l + 1 >= cap) return;
+  size_t n = s.length();
+  if (n > cap - 1 - l) {
+    n = cap - 1 - l;
+    while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;   // jangan potong di tengah huruf
+  }
+  memcpy(dst + l, s.c_str(), n); dst[l + n] = 0;
+}
+
+static void vaWsNewTurnClear() {
+  if (!vaWsNewTurn) return;
+  vaWsNewTurn = false; vaUserBuf[0] = 0; vaReplyBuf[0] = 0;
+}
+
+// tambah transkrip dari objek bernama `key` (inputTranscription / outputTranscription)
+static void vaWsTranscript(const char* key, char* dst, size_t cap) {
+  char pat[40]; snprintf(pat, sizeof(pat), "\"%s\"", key);
+  const char* p = strstr(vaWsRx, pat);
+  if (!p) return;
+  const char* t = strstr(p, "\"text\"");
+  if (!t || t - p > 40) return;                         // objek kosong: jangan ambil "text" milik bagian lain
+  String s;
+  if (!vaJsonText(t, (size_t)(vaWsRx + vaWsRxLen - t), s)) return;
+  vaWsNewTurnClear();
+  vaAppendUtf8(dst, cap, s);
+  needRedraw = true;
+}
+
+static bool vaBtAlloc() {
+  if (vaBtBuf) return true;
+  size_t b = vaTtsBudget();
+  if (b < (size_t)VA_TTS_RESP_MIN) { vaSetErr("PSRAM kurang utk suara"); return false; }
+  if (b > (size_t)(4 * 1024 * 1024)) b = 4 * 1024 * 1024;
+  vaBtBuf = (uint8_t*)heap_caps_malloc(b, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!vaBtBuf) { vaSetErr("RAM tidak cukup (suara)"); return false; }
+  vaBtCap = b; vaBtLen = 0;
+  return true;
+}
+
+// potongan PCM 24 kHz dari AI: mode speaker = langsung diputar; mode TWS = dikumpulkan sampai giliran selesai
+static void vaWsPlay(const uint8_t* pcm, size_t bytes) {
+  bytes &= ~(size_t)1;
+  if (bytes < 2) return;
+  if (!vaWsSpoke) {                                     // AI mulai bicara: mic dimatikan (setengah dupleks, cegah gema)
+    vaWsSpoke = true;
+    vaWsMicStop();
+    vaState = VA_SPEAK; needRedraw = true;
+  }
+  if (vaWsBt) {
+    if (!vaBtAlloc()) { vaStop = true; return; }
+    size_t room = vaBtCap - 44 - vaBtLen;
+    size_t n = bytes < room ? bytes : room;
+    if (n < bytes) vaTtsCut = true;
+    memcpy(vaBtBuf + 44 + vaBtLen, pcm, n); vaBtLen += n;
+    return;
+  }
+  if (!vaSpkOpen) {
+    if (!spkLiveBegin(VA_TTS_RATE)) { vaSetErr("Speaker sedang dipakai / tidak ada"); vaStop = true; return; }
+    spkI2S.setTimeout(1000);                            // tunggu DMA (jadi pengatur tempo), jangan buang sampel
+    vaSpkOpen = true;
+  }
+  const int16_t* s = (const int16_t*)pcm;               // vaPcm dari heap_caps_malloc: rata 4 byte
+  size_t frames = bytes / 2;
+  for (size_t off = 0; off < frames && !vaStop; off += 2400) {
+    size_t n = frames - off; if (n > 2400) n = 2400;
+    spkWritePcm(s + off, n, 1, VA_TTS_RATE);
+  }
+}
+
+// giliran AI selesai: tutup speaker, atau kirim seluruh WAV ke TWS lewat modul musik
+static void vaWsTurnEnd() {
+  if (vaSpkOpen) { spkLiveEnd(); vaSpkOpen = false; return; }
+  if (!vaWsBt || !vaBtBuf) return;
+  if (vaBtLen < 480) { vaBtLen = 0; return; }
+  micWriteWavHeader(vaBtBuf, (uint32_t)vaBtLen, VA_TTS_RATE);
+  uint32_t total = (uint32_t)(44 + vaBtLen);
+  size_t pcmBytes = vaBtLen;
+  if (aiBtSelected() && aiPlayRamWav(vaBtBuf, total)) {
+    vaBtBuf = nullptr; vaBtCap = 0; vaBtLen = 0;        // buffer sekarang milik modul musik
+    vaViaBt = true; vaState = VA_SPEAK; needRedraw = true;
+    uint32_t t0 = millis();
+    uint32_t maxMs = (uint32_t)((uint64_t)pcmBytes / 2 * 1000ULL / VA_TTS_RATE) + 12000u;
+    while (!memoPlayActive() && !vaStop && millis() - t0 < 4000) vTaskDelay(pdMS_TO_TICKS(40));
+    while (memoPlayActive() && !vaStop && millis() - t0 < maxMs) vTaskDelay(pdMS_TO_TICKS(80));
+    if (vaStop || memoPlayActive()) memoStopPlay();
+  } else {
+    vaBtLen = 0;                                        // gagal diputar: buffer tetap milik kita, dipakai ulang
+  }
+}
+
+static void vaWsHandleMsg() {
+  const char* m = vaWsRx;
+  if (strstr(m, "\"setupComplete\"")) vaWsReady = true;
+  if (strstr(m, "\"goAway\"")) vaSetErr("Sesi hampir habis, mulai lagi");
+  vaWsTranscript("inputTranscription",  vaUserBuf,  sizeof(vaUserBuf));
+  vaWsTranscript("outputTranscription", vaReplyBuf, sizeof(vaReplyBuf));
+  const char* k = m;
+  while ((k = strstr(k, "\"inlineData\"")) != nullptr) {          // bisa lebih dari satu part per pesan
+    k += 12;
+    const char* d = strstr(k, "\"data\"");
+    if (!d) break;
+    d += 6;
+    const char* b = strchr(d, '"');
+    if (!b) break;
+    b++;
+    const char* e = strchr(b, '"');
+    size_t n = e ? (size_t)(e - b) : strlen(b);
+    n &= ~(size_t)3;
+    size_t olen = 0;
+    if (n >= 4 && n / 4 * 3 <= vaPcmCap &&
+        mbedtls_base64_decode(vaPcm, vaPcmCap, &olen, (const unsigned char*)b, n) == 0 && olen > 0) {
+      vaWsPlay(vaPcm, olen);
+    }
+    if (vaStop) return;
+    k = e ? e : b + n;
+  }
+  if (vaJBool(m, "turnComplete")) vaWsTurnDone = true;
+}
+
+// ---- koneksi: TLS + handshake HTTP Upgrade + pesan setup ----
+static bool vaWsConnect() {
+  nasaWaitForHeap();                                    // guard RAM internal sebelum TLS
+  vaWc = new WiFiClientSecure();
+  if (!vaWc) { vaSetErr("RAM tidak cukup (TLS)"); return false; }
+  vaWc->setInsecure();
+  vaWc->setTimeout(25000);
+  if (!vaWc->connect(VA_WS_HOST, 443)) { vaSetErr("Gagal terhubung ke Gemini"); return false; }
+  if (vaStop) return false;
+
+  uint8_t kr[16]; for (int i = 0; i < 16; i++) kr[i] = (uint8_t)esp_random();
+  char key[32]; size_t kl = 0;
+  mbedtls_base64_encode((unsigned char*)key, sizeof(key) - 1, &kl, kr, 16); key[kl] = 0;
+  int n = snprintf(vaWsJs, VA_WS_JS_MAX,
+    "GET " VA_WS_PATH "?key=%s HTTP/1.1\r\nHost: " VA_WS_HOST "\r\nUpgrade: websocket\r\n"
+    "Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n",
+    geminiApiKey.c_str(), key);
+  if (vaWc->write((const uint8_t*)vaWsJs, (size_t)n) != (size_t)n) { vaSetErr("Gagal kirim handshake"); return false; }
+
+  char hb[600]; int hl = 0; hb[0] = 0;
+  uint32_t t0 = millis();
+  while (millis() - t0 < 10000 && !vaStop) {            // baca byte per byte: jangan sampai menelan frame pertama
+    if (vaWc->available() > 0) {
+      int c = vaWc->read();
+      if (c < 0) continue;
+      if (hl < (int)sizeof(hb) - 1) { hb[hl++] = (char)c; hb[hl] = 0; }
+      if (hl >= 4 && memcmp(hb + hl - 4, "\r\n\r\n", 4) == 0) break;
+    } else if (!vaWc->connected()) break;
+    else vTaskDelay(pdMS_TO_TICKS(5));
+  }
+  if (vaStop) return false;
+  if (strncmp(hb, "HTTP/1.1 101", 12) != 0) {
+    char m[40]; int code = hl > 12 ? atoi(hb + 9) : -1;
+    snprintf(m, sizeof(m), "Live gagal (HTTP %d)", code);
+    vaSetErr(m); return false;
+  }
+
+  n = snprintf(vaWsJs, VA_WS_JS_MAX,
+    "{\"setup\":{\"model\":\"models/" VA_LIVE_MODEL "\","
+    "\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":"
+    "{\"prebuiltVoiceConfig\":{\"voiceName\":\"" VA_LIVE_VOICE "\"}}}},"
+    "\"systemInstruction\":{\"parts\":[{\"text\":\"" VA_LIVE_PROMPT "\"}]},"
+    "\"inputAudioTranscription\":{},\"outputAudioTranscription\":{}}}");
+  if (!vaWsSend(1, (const uint8_t*)vaWsJs, (size_t)n)) { vaSetErr("Gagal kirim setup"); return false; }
+
+  vaWsReady = false;
+  t0 = millis();
+  while (!vaWsReady && !vaStop && millis() - t0 < 10000) {
+    int r = vaWsPoll();
+    if (r < 0) { if (!vaErrBuf[0]) vaSetErr("Koneksi putus saat setup"); return false; }
+    if (r == 1) vaWsHandleMsg(); else vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  if (!vaWsReady) { if (!vaStop && !vaErrBuf[0]) vaSetErr("Setup Live tidak dijawab"); return false; }
+  return true;
+}
+
+static void vaWsClose() {
+  if (vaWc) {
+    if (vaWsTx && vaWc->connected()) { uint8_t cc[2] = { 0x03, 0xE8 }; vaWsSend(8, cc, 2); }
+    vaWc->stop();
+    delete vaWc; vaWc = nullptr;
+  }
+  if (vaSpkOpen) { spkLiveEnd(); vaSpkOpen = false; }
+  vaWsMicStop();
+  vaWsFreeAll();
+}
+
+// satu sesi Live (dipanggil dari vaTaskFn)
+static void vaLiveSession() {
+  vaWsBt = aiBtSelected(); vaViaBt = vaWsBt; vaTtsCut = false;
+  vaWsSpoke = false; vaWsTurnDone = false; vaWsNewTurn = true; vaWsAny = false; vaWsMicOn = false;
+  vaUserBuf[0] = 0; vaReplyBuf[0] = 0;
+  vaState = VA_THINK; needRedraw = true;                // "Memikirkan..." selama menyambung
+  if (!vaWsAlloc()) { vaSetErr("RAM tidak cukup (sesi)"); return; }
+  if (!vaWsConnect()) { vaWsClose(); return; }
+  vaWsMicStart();
+  vaState = VA_LISTEN; needRedraw = true;
+  uint32_t lastYield = millis();
+
+  while (!vaStop) {
+    uint32_t now = millis();
+    if (vaWsMicOn) {
+      if (vaFinishRec) {                                // ketuk = selesai bicara: beri hening + tutup aliran audio
+        vaFinishRec = false;
+        memset(vaAcc, 0, sizeof(vaAcc));
+        for (int i = 0; i < 8; i++) vaWsSendAudio(vaAcc, VA_WS_CHUNK);
+        static const char kEnd[] = "{\"realtimeInput\":{\"audioStreamEnd\":true}}";
+        vaWsSend(1, (const uint8_t*)kEnd, sizeof(kEnd) - 1);
+        vaWsMicStop();
+        vaWsWaitT0 = now; vaState = VA_THINK; needRedraw = true;
+      } else {
+        int peak = vaWsMicStep();
+        now = millis();
+        if (peak >= MIC_SILENCE_THRESHOLD) {
+          vaWsHeard = true; vaWsLastLoud = now;
+          if (vaState != VA_LISTEN) { vaState = VA_LISTEN; needRedraw = true; }
+        } else if (vaWsHeard && vaState == VA_LISTEN && now - vaWsLastLoud > 700) {
+          vaState = VA_THINK; needRedraw = true;        // hening cukup lama: tampilkan "memikirkan"
+        }
+        if (now - lastYield > 3000) { wakeYieldMic(8000); lastYield = now; }
+        if (!vaWsHeard && now - vaWsListenT0 > (uint32_t)VA_WS_IDLE_MS) {
+          if (!vaWsAny) vaSetErr("Tidak ada suara terdengar");
+          break;
+        }
+        if (vaWsHeard && !vaWsSpoke && now - vaWsLastLoud > (uint32_t)VA_WS_REPLY_MS) { vaSetErr("AI tidak menjawab"); break; }
+      }
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(8));
+      if (!vaWsSpoke && now - vaWsWaitT0 > (uint32_t)VA_WS_REPLY_MS) { vaSetErr("AI tidak menjawab"); break; }
+    }
+
+    int r;
+    while ((r = vaWsPoll()) == 1) { vaWsHandleMsg(); if (vaStop) break; }
+    if (r < 0) { if (!vaStop && !vaErrBuf[0]) vaSetErr("Koneksi terputus"); break; }
+    if (vaStop) break;
+
+    if (vaWsTurnDone) {
+      vaWsTurnDone = false;
+      if (vaWsSpoke) {
+        vaWsTurnEnd(); vaWsSpoke = false; vaWsAny = true; vaWsNewTurn = true;
+        if (vaStop || !vaAuto) break;                   // bukan Auto: satu tanya-jawab lalu selesai
+        vTaskDelay(pdMS_TO_TICKS(300));                 // jeda: jangan merekam gema speaker
+        vaWsMicStart(); vaState = VA_LISTEN; needRedraw = true;
+      } else if (!vaWsMicOn) {                          // giliran selesai tanpa suara: dengarkan lagi
+        vaWsMicStart(); vaState = VA_LISTEN; needRedraw = true;
+      }
+    }
+  }
+  vaWsClose();
+}
+
+static void vaTaskFnRest(void*);                        // alur REST lama (dipakai kalau -DVA_USE_WS=0)
+
+static void vaTaskFn(void* p) {
+#if VA_USE_WS
+  (void)p;
+  vaFinishRec = false; vaErrBuf[0] = 0;
+  vaLiveSession();
+  vaState = VA_IDLE; vaLevel = 0.f; needRedraw = true;
+  vaTaskH = NULL;
+  vTaskDelete(NULL);
+#else
+  vaTaskFnRest(p);
+#endif
+}
+
+// ---- satu sesi percakapan (task), alur REST lama ----
+static void vaTaskFnRest(void*) {
   int empty = 0;
   for (;;) {
     if (vaStop) break;
