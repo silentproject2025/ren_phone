@@ -65,6 +65,8 @@
 #define CB_QUOTE_H  20                // tinggi kotak kutipan balasan di dalam bubble
 #define CB_TYPE_H   26                // tinggi slot indikator mengetik (bubble 20 + celah)
 #define CB_DATE_H   16                // CHAT_UI_V2: tinggi chip tanggal ("Hari ini") saat hari berganti
+#define CB_AV_COL   22                // AVATAR_NET_V1: kolom foto pengirim di kiri bubble orang lain
+#define CB_AV_R     9                 // jari-jari foto pengirim
 
 struct ChatMsg { uint32_t seq; uint32_t ts; char user[CHAT_USER_LEN]; char text[CHAT_TEXT_LEN]; uint32_t born; };   // born = millis() saat pesan LIVE masuk (0 = riwayat, tanpa animasi)
 
@@ -125,6 +127,7 @@ static void chatCfgLoad() {
     chatName = p.getString("name", "");
     p.end();
   }
+  if (!chatName.length()) { chatName = devRegName(); chatName.trim(); }       // AVATAR_NET_V1: username = foto tampil di Chat orang lain
   if (!chatName.length()) { chatName = ownerName(); chatName.trim(); }
   if (!chatName.length()) chatName = "HP";
   chatCfgLoaded = true;
@@ -577,6 +580,17 @@ static uint16_t chatNameColor(const char* nm) {
   }
 }
 
+// AVATAR_NET_V1: foto pengirim (dari database) atau lingkaran berinisial bila belum ada / tak terdaftar.
+static void chatSenderAv(LGFX_Sprite& s, const char* nm, int cx, int cy, int r) {
+  if (avatarPeerDraw(s, nm, cx, cy, r)) return;
+  uint16_t col = chatNameColor(nm);
+  nyxAaCircle(s, cx, cy, r, blend565(T().bg, col, 150));
+  char ini[2] = { '?', 0 };
+  for (const char* c = nm; *c; c++) if (isalnum((unsigned char)*c)) { ini[0] = (char)toupper((unsigned char)*c); break; }
+  s.setTextColor(T().text);
+  s.setCursor(cx - 2, cy - 3); s.print(ini);
+}
+
 // Tata letak satu pesan sbg bubble. Mengembalikan tinggi slot (chip tanggal + celah + nama + bubble).
 // Out: jumlah baris, panjang baris terpanjang (karakter), celah di atas, tampilkan nama?
 static int chatMsgLayout(int idx, int maxCh, int* nLines, int* maxLen, int* gap, bool* showName) {
@@ -737,7 +751,7 @@ void drawChat(LGFX_Sprite& s) {
 
     // indikator "sedang mengetik": bubble kecil dgn 3 titik memantul, meluncur naik dari bawah
     if (typeSlot > 4) {
-      int bx = 6, by = y - CB_TYPE_H + 3 + (CB_TYPE_H - typeSlot);
+      int bx = 6 + CB_AV_COL, by = y - CB_TYPE_H + 3 + (CB_TYPE_H - typeSlot);
       nyxAaRR(s, bx, by, 46, 20, 9, T().surface2);
       s.fillRect(bx, by + 11, 9, 9, T().surface2);
       float ph = (float)millis() / 170.0f;
@@ -797,7 +811,7 @@ void drawChat(LGFX_Sprite& s) {
       bool hq = chatParseReply(chatMsgs[i].text, qn, sizeof(qn), qt, sizeof(qt), &body);
       int qo = hq ? CB_QUOTE_H : 0;
       int bh = qo + CB_PADT + n * CB_LINE + CB_TIMEH + CB_PADB;
-      int bx = mine ? (SCR_W - 6 - bw) : 6;
+      int bx = mine ? (SCR_W - 6 - bw) : (6 + CB_AV_COL);
       if (i == chatCount - 1) bx += mine ? newX : -newX;
       int by = y + dh + gap + (showName ? CB_NAMEH : 0);
       uint16_t bc = mine ? (uint16_t)T().accent : (uint16_t)T().surface2;
@@ -816,6 +830,7 @@ void drawChat(LGFX_Sprite& s) {
         s.setCursor(bx + 4, y + dh + gap); s.print(chatMsgs[i].user);
       }
       cuBubble(s, bx, by, bw, bh, bc, mine, lastInGroup);
+      if (!mine && lastInGroup) chatSenderAv(s, chatMsgs[i].user, 6 + CB_AV_R, by + bh - CB_AV_R, CB_AV_R);   // AVATAR_NET_V1: foto di pesan terakhir kelompok
       if (hq) {                                          // kotak kutipan balasan
         uint16_t qbg = mine ? blend565(T().accent, T().bg, 70) : blend565(T().surface2, T().bg, 70);
         nyxAaRR(s, bx + 5, by + 4, bw - 10, CB_QUOTE_H - 3, 4, qbg);

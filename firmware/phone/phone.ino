@@ -1770,7 +1770,7 @@ void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
-void devRegTick(); const char* devRegId();   // DEVREG_V1 (devreg_renphone.ino)
+void devRegTick(); const char* devRegId(); const char* devRegName(); bool devRegNameSynced();   // DEVREG_V1 (devreg_renphone.ino)
 void hpTouchHeld(bool,int,int); void hpRelease(); void hpStep(float); void hpDrawDots(LGFX_Sprite&); void hpHomeCover(LGFX_Sprite&); void hpLoopGuard(); void briLoad(); void briTick();   // BRI_NVS_V1
 void hpLeaveHook(const char*,int); int hpModeGet(); bool hpModeSet(int);
 void drawShotThumb(LGFX_Sprite&); bool nyxShotThumbTouch(bool,bool,int,int);
@@ -7953,6 +7953,12 @@ uint32_t aviResumeFor(const String& filename, uint32_t size);                   
 void ownerEnter(); void ownerExit(); void drawOwner(LGFX_Sprite&); void ownerTouch(int,int,bool,bool);
 void ownerLoopPoll(); bool ownerHasAvatar(); const char* ownerName();
 void ownerDrawAvatar(LGFX_Sprite&,int,int,int);
+void ownerDrawAvatarPx(LGFX_Sprite&,const uint16_t*,int,int,int);   // AVATAR_NET_V1: lingkaran foto dari buffer mana pun
+bool ownerAvatarCopy(uint8_t*); bool ownerAvatarSetRaw(const uint8_t*);
+// ---- avatar_renphone.ino (AVATAR_NET_V1): foto profil di database + foto orang lain di Chat / Telepon ----
+void avatarTick(); void avatarOwnerChanged(bool);
+bool avatarPeerDraw(LGFX_Sprite&,const char*,int,int,int);
+bool callKeyActive();
 bool ownerPickActive(); void ownerPickReset(); void ownerPickChosen(const char*);
 void ownerSetAvatarUi(const char*);
 
@@ -23882,6 +23888,7 @@ void loop(){
   briTick();        // BRI_NVS_V1
   hpLoopGuard();    // HOME_PAGER_V1
   devRegTick();     // DEVREG_V1: daftar perangkat anonim sekali (no-op kalau sudah / tak dikonfigurasi)
+  avatarTick();     // AVATAR_NET_V1: sinkron foto profil ke database + foto orang lain (no-op kalau tak dikonfigurasi)
   if(curScreen()!=SCR_HOME || locked){ if(homeCache.getBuffer()) homeCacheFree(); }   // HOME_CACHE_V1: PSRAM kembali utk app lain (Doom/NES)
   if(!controlCenterOpen && !panelPullActive){   // CC_CACHE_V1: sesi selesai -> cache/snapshot basi; PSRAM dibebaskan kalau bukan di Home
     ccCacheValid=false; ccBgValid=false;

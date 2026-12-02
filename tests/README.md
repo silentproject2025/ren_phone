@@ -5,6 +5,7 @@ These tests run on a PC (or in Termux) with `g++` and Python 3; no ESP32 is need
 | Suite | Folder | What it checks |
 |---|---|---|
 | Backup | `tests/backup/` | The `.nbk` format, CRC32, SHA-256, PBKDF2, AES-256-CTR (compared with Python `hashlib`/`cryptography`), cloud backup key derivation, base64 and JSON, and the backup screen against mocks |
+| Avatar | `tests/avatar/` | `avatar_core.h`: CRC32, base64 size and header, JSON requests, reply parser (with fuzzing), username validation, LRU photo cache index, fetch queue |
 | Camera | `tests/camera/` | RPLink camera protocol, header dedup, flow control, AVI writer |
 | Chess | `tests/chess/` | Rules and *perft*, AI levels, style-model serialisation, Gemini match logic, second core |
 | Dictionary | `tests/dictionary/` | Keyboard suggestions and autocorrect |
@@ -21,6 +22,9 @@ The tests include the real firmware sources from `firmware/phone/` (and `firmwar
 ## Commands
 
 ```bash
+# Avatar
+g++ -std=c++11 -O1 -Ifirmware/phone -o /tmp/test_avatar tests/avatar/test_avatar.cpp && /tmp/test_avatar
+
 # Backup
 g++ -std=c++11 -O1 -Ifirmware/phone -o /tmp/test_backup tests/backup/test_backup.cpp && /tmp/test_backup
 python3 tests/backup/crypto_check.py

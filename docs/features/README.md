@@ -7,6 +7,7 @@ Status markers: `OK` tested on a device, `PARTIAL` partly tested, `BETA` not yet
 | [System UI](./system-ui.md) | Lock Screen, Home (landscape pages, ST7796 hardware scroll), Control Center, notifications, gestures, themes, emoji, keyboard dictionary |
 | [Chat](./chat.md) | MQTT chat, broker setup and the automatic broker login |
 | [Phone calls](./phone-calls.md) | SIP and LAN calling, TURN |
+| [Profile photo](./profile-photo.md) | Photo stored in the database, restore after erase, photos in Chat and calls |
 | [Chess](./chess.md) | Online chess, AI levels, Nyx, NYX-MAX, second core |
 | [Remote Control](./remote-control.md) | Browser remote control and the web gamepad |
 | [Media](./media.md) | Bluetooth music, AVI/MJPEG player, Gallery |

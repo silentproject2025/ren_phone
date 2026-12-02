@@ -230,6 +230,7 @@ static void ownerSaveAvatar() {
 
 static void ownerClearAvatar() {
   ownerHasAv = false;
+  avatarOwnerChanged(false);                               // AVATAR-NET: hapus juga di database (dan jangan dipulihkan lagi)
   if (ffatReady && FFat.exists(OWNER_FF_FILE)) FFat.remove(OWNER_FF_FILE);
   if (sdReady && SD_MMC.exists(OWNER_SD_FILE)) SD_MMC.remove(OWNER_SD_FILE);
 }
@@ -240,6 +241,22 @@ static void ownerClearAvatar() {
 bool ownerHasAvatar() { ownerEnsureLoaded(); return ownerHasAv; }
 
 const char* ownerName() { ownerEnsureLoaded(); return ownerNameBuf; }
+
+// AVATAR-NET (avatar_renphone.ino): salin / pasang piksel mentah (72x72 RGB565 = OWNER_AV_BYTES). Pasang TIDAK memicu unggah ulang.
+bool ownerAvatarCopy(uint8_t* out) {
+  ownerEnsureLoaded();
+  if (!ownerHasAv || !ownerAv || !out) return false;
+  memcpy(out, ownerAv, OWNER_AV_BYTES);
+  return true;
+}
+bool ownerAvatarSetRaw(const uint8_t* px) {
+  ownerEnsureLoaded();
+  if (!px || !ownerAv) return false;
+  memcpy(ownerAv, px, OWNER_AV_BYTES);
+  ownerHasAv = true;
+  ownerSaveAvatar();
+  return true;
+}
 
 // Buat foto profil dari file gambar di SD. true = berhasil.
 bool ownerSetAvatarFromFile(const char* path) {
@@ -254,6 +271,7 @@ bool ownerSetAvatarFromFile(const char* path) {
     memcpy(ownerAv, tmp, OWNER_AV_BYTES);
     ownerHasAv = true;
     ownerSaveAvatar();
+    avatarOwnerChanged(true);                              // AVATAR-NET: antre unggah ke database
   }
   heap_caps_free(tmp);
   return ok;
@@ -269,7 +287,7 @@ void ownerSetAvatarUi(const char* path) {
 // AVATAR-SMOOTH: sampling halus (data foto = RGB565 big-endian).
 static inline uint16_t ownerSwp(uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); }
 
-static uint16_t ownerSample(int D, int dx, int dy) {
+static uint16_t ownerSample(const uint16_t* ownerAv, int D, int dx, int dy) {   // AVATAR-NET: buffer bisa foto orang lain
   uint32_t r, g, b;
   if (D >= OWNER_AV) {
     int fx = ((2 * dx + 1) * OWNER_AV * 128) / D - 128; if (fx < 0) fx = 0;
@@ -303,26 +321,34 @@ static uint16_t ownerSample(int D, int dx, int dy) {
   return ownerSwp((uint16_t)((r << 11) | (g << 5) | b));
 }
 
+// AVATAR-NET: lingkaran foto dari buffer 72x72 RGB565 mana pun (foto orang lain di Chat / Telepon). Tanpa bingkai.
+void ownerDrawAvatarPx(LGFX_Sprite& s, const uint16_t* px, int cx, int cy, int r) {
+  if (!px) return;
+  if (r > OWNER_MAX_R) r = OWNER_MAX_R;
+  if (r < 6) r = 6;
+  uint16_t line[OWNER_MAX_R * 2 + 2];
+  int D = r * 2;
+  for (int dy = 0; dy < D; dy++) {
+    float fy = (float)dy + 0.5f - (float)r;
+    float hw2 = (float)r * (float)r - fy * fy;
+    if (hw2 <= 0) continue;
+    int hw = (int)(sqrtf(hw2) + 0.5f);
+    int x0 = r - hw, x1 = r + hw;
+    if (x1 > D) x1 = D;
+    int w = x1 - x0;
+    if (w <= 0) continue;
+    for (int i = 0; i < w; i++) line[i] = ownerSample(px, D, x0 + i, dy);
+    s.pushImage(cx - r + x0, cy - r + dy, w, 1, (lgfx::swap565_t*)line);
+  }
+}
+
 // Lingkaran foto (atau inisial kalau belum ada foto) berpusat di (cx,cy), jari-jari r.
 void ownerDrawAvatar(LGFX_Sprite& s, int cx, int cy, int r) {
   ownerEnsureLoaded();
   if (r > OWNER_MAX_R) r = OWNER_MAX_R;
   if (r < 6) r = 6;
   if (ownerHasAv && ownerAv) {
-    uint16_t line[OWNER_MAX_R * 2 + 2];
-    int D = r * 2;
-    for (int dy = 0; dy < D; dy++) {
-      float fy = (float)dy + 0.5f - (float)r;
-      float hw2 = (float)r * (float)r - fy * fy;
-      if (hw2 <= 0) continue;
-      int hw = (int)(sqrtf(hw2) + 0.5f);
-      int x0 = r - hw, x1 = r + hw;
-      if (x1 > D) x1 = D;
-      int w = x1 - x0;
-      if (w <= 0) continue;
-      for (int i = 0; i < w; i++) line[i] = ownerSample(D, x0 + i, dy);
-      s.pushImage(cx - r + x0, cy - r + dy, w, 1, (lgfx::swap565_t*)line);
-    }
+    ownerDrawAvatarPx(s, ownerAv, cx, cy, r);
     ownerDrawFrame(s, cx, cy, r);                                 // bingkai pilihan (gaya Tipis = cincin tipis lama)
   } else {
     nyxAaCircle(s, cx, cy, r, blend565(T().bg, T().accent, 150));

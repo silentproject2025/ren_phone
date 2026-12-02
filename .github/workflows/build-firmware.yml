@@ -356,6 +356,8 @@ jobs:
           cp firmware/phone/ota_pubkey.h build_sketch/      # OTA_SIG_V1: kunci publik tanda tangan OTA (kosong = mati)
           cp firmware/phone/backup_cloud.h build_sketch/
           cp firmware/phone/backup_sync_renphone.ino build_sketch/
+          cp firmware/phone/avatar_core.h build_sketch/              # AVATAR_NET_V1: logika foto profil (di-include avatar_renphone.ino)
+          cp firmware/phone/avatar_renphone.ino build_sketch/        # AVATAR_NET_V1: foto profil di database + foto orang lain di Chat/Telepon
           cp firmware/phone/gutendex_core.h build_sketch/
           cp firmware/phone/gutdl_core.h build_sketch/
           cp firmware/phone/heaplog_renphone.ino build_sketch/

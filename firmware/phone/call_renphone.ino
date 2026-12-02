@@ -113,6 +113,7 @@ static volatile uint8_t  callReq = CRQ_NONE;
 static char              callReqArg[72] = "";
 static char              callRegMsg[40] = "";
 static char              callPeer[44] = "";
+static char              callPeerUser[17] = "";   // AVATAR_NET_V1: username lawan (header SIP X-Ren-User) -> foto dari database ("" = tak ada / bukan NyxOS)
 static char              callStatus[44] = "";
 static volatile uint8_t  callMicLvl = 0;            // 0..100 utk meter kecil di layar
 static volatile uint8_t  callRxLvl  = 0;            // CALL_RXLEVEL_V1: 0..100 level suara lawan bicara
@@ -238,6 +239,17 @@ static void callSetStatus(const char* s) {
 static void callSetPeer(const char* s) {
   callLock(); callCopy(callPeer, sizeof(callPeer), s); callUnlock();
   callDirty = true;
+}
+static void callSetPeerUser(const char* u) {
+  callLock(); callCopy(callPeerUser, sizeof(callPeerUser), u); callUnlock();
+  callDirty = true;
+}
+// Header yg kita kirim di INVITE / 180 / 200: "X-Ren-User: <username>\r\n" bila username sudah diterima server, kalau tidak kosong.
+// Perangkat lain (non-NyxOS) mengabaikan header asing, jadi aman utk SIP biasa.
+static void callXUserHdr(char* out, int cap) {
+  out[0] = 0;
+  const char* u = devRegName();
+  if (u && u[0] && devRegNameSynced() && avNameOk(u)) snprintf(out, cap, "X-Ren-User: %s\r\n", u);
 }
 static void callSetRegMsg(const char* s) {
   callLock(); callCopy(callRegMsg, sizeof(callRegMsg), s); callUnlock();
@@ -1660,6 +1672,7 @@ static int sipBuildReply(int which, int code, const char* reason, const char* ex
                    code, reason, h.via, h.from, h.to, hasTag ? "" : ";tag=", hasTag ? "" : tag, h.callId, h.cseq);
   if (which && h.rr[0] && n < cap) n += snprintf(out + n, cap - n, "Record-Route: %s\r\n", h.rr);
   if (n < cap) n += snprintf(out + n, cap - n, "User-Agent: " CALL_UA "\r\n");
+  if (which && code < 300 && n < cap) { char xu[40]; callXUserHdr(xu, sizeof(xu)); n += snprintf(out + n, cap - n, "%s", xu); }   // AVATAR_NET_V1
   if (extra && extra[0] && n < cap) n += snprintf(out + n, cap - n, "%s", extra);
   if (body && body[0]) {
     if (n < cap) n += snprintf(out + n, cap - n, "Content-Type: application/sdp\r\nContent-Length: %d\r\n\r\n%s", (int)strlen(body), body);
@@ -1679,10 +1692,17 @@ static bool callDialogDest(char* ip, int* port) {
   return true;
 }
 
+// Ambil username lawan dari header X-Ren-User (hanya bila ada & formatnya valid; yg tak valid diabaikan).
+static void callPeerUserFromMsg(const char* msg) {
+  char xu[24];
+  if (sipHdr(msg, "X-Ren-User", "", 0, xu, sizeof(xu)) && avNameOk(xu)) callSetPeerUser(xu);
+}
+
 static void callSendInvite(const char* authLine) {
   char sdp[640]; callBuildSdp(sdp, sizeof(sdp), false);
   char cont[40]; callContactStr(cont, sizeof(cont), dlg.lan);
   char fu[40]; callFromUser(fu, sizeof(fu));
+  char xuh[40]; callXUserHdr(xuh, sizeof(xuh));                // AVATAR_NET_V1
   callNewBranch(dlg.branch, sizeof(dlg.branch));
   int n = snprintf(sipTx, SIP_BUF,
     "INVITE %s SIP/2.0\r\n"
@@ -1696,10 +1716,11 @@ static void callSendInvite(const char* authLine) {
     "Allow: INVITE, ACK, CANCEL, BYE, OPTIONS\r\n"
     "User-Agent: " CALL_UA "\r\n"
     "%s"
+    "%s"
     "Content-Type: application/sdp\r\n"
     "Content-Length: %d\r\n\r\n%s",
     dlg.reqUri, lip, CALL_SIP_PORT, dlg.branch, dlg.localHdr, dlg.remoteHdr, dlg.callId,
-    (unsigned long)dlg.inviteCseq, fu, cont, authLine ? authLine : "", (int)strlen(sdp), sdp);
+    (unsigned long)dlg.inviteCseq, fu, cont, xuh, authLine ? authLine : "", (int)strlen(sdp), sdp);
   sipSendKeep(dlg.destIp, dlg.destPort, n);
   { char dg[40]; snprintf(dg, sizeof(dg), "tx INVITE %dB %s%s", n, sipRtxTcp ? "TCP" : "UDP", (authLine && authLine[0]) ? " auth" : ""); callDbgPush(dg); }
   dlg.retxAt = millis() + 500UL; dlg.retxN = 0; dlg.gotProv = false;
@@ -1847,6 +1868,7 @@ static void callBeginDial(const char* targetIn) {
   dlg.cseq = 1; dlg.inviteCseq = 1; dlg.t0 = millis();
 
   callSetPeer(tp);
+  callSetPeerUser("");                                     // AVATAR_NET_V1: diisi saat 180/200 datang dgn X-Ren-User
   callIsLan = dlg.lan;
   callPhase = CPH_DIAL; toneMode = 0;
   callSetStatus("Memanggil...");
@@ -1918,6 +1940,8 @@ static void callOnInvite(const char* msg, const char* srcIp, int srcPort) {
 
   char nm[44]; sipDisplay(rq.from, nm, sizeof(nm));
   callSetPeer(nm[0] ? nm : srcIp);
+  callSetPeerUser("");
+  callPeerUserFromMsg(msg);                                // AVATAR_NET_V1
   callIsLan = dlg.lan;
 
   callMarkT(71);
@@ -1981,6 +2005,7 @@ static void callOnInviteResp(const char* msg, int code) {
   }                                    // 200 utk CANCEL: abaikan, tunggu 487
   if (callPhase == CPH_ACTIVE && code == 200) { callSendAck2xx(); return; }   // 200 diulang
   if (callPhase != CPH_DIAL && callPhase != CPH_RINGBACK && callPhase != CPH_ENDING) return;
+  if (code == 180 || code == 183 || code == 200) callPeerUserFromMsg(msg);      // AVATAR_NET_V1
 
   if (code < 200) {
     dlg.gotProv = true;
@@ -2760,6 +2785,13 @@ static void callAvatar(LGFX_Sprite& s, int cx, int cy, int r, const char* nm) {
   s.setTextSize(1);
 }
 
+// AVATAR_NET_V1: foto lawan bicara (database) bila dia NyxOS ber-username dan fotonya ada; kalau tidak avatar huruf.
+static void callAvatarP(LGFX_Sprite& s, int cx, int cy, int r, const char* nm) {
+  char u[17]; callLock(); callCopy(u, sizeof(u), callPeerUser); callUnlock();
+  if (u[0] && avatarPeerDraw(s, u, cx, cy, r)) { if (r >= 14) nyxAaCircleRing(s, cx, cy, r, blend565(T().bg, T().text, 60)); return; }
+  callAvatar(s, cx, cy, r, nm);
+}
+
 // gagang telepon: busur tebal + dua bantalan. bulgeDeg = arah tonjolan (-90 = ke atas = "tutup", 135 = "angkat")
 static void callHandset(LGFX_Sprite& s, int cx, int cy, int sz, int bulgeDeg, uint16_t col) {
   float b = bulgeDeg * 0.0174533f, R = sz * 0.85f, half = 62.0f * 0.0174533f;
@@ -2879,7 +2911,7 @@ void drawCallBanner(LGFX_Sprite& s) {
   nyxAaRR(s, x, y, w, h, 18, T().surface2);
   nyxAaRRRing(s, x, y, w, h, 18, blend565(T().surface2, T().text, 46));      // garis tipis
   int ax = x + 8 + 16, ay = y + h / 2;
-  callAvatar(s, ax, ay, 16, pe);
+  callAvatarP(s, ax, ay, 16, pe);
   int decCx, accCx, cyb, rb; callBannerBtns(decCx, accCx, cyb, rb);
   int tx = ax + 16 + 8, maxW = decCx - rb - 6 - tx;
   String lb; callFit(s, callIsLan ? RPTR("Panggilan LAN") : RPTR("Panggilan masuk"), maxW, 1, lb);
@@ -3095,7 +3127,7 @@ static void callDrawInCall(LGFX_Sprite& s) {
     uint16_t rc = callMuted ? (uint16_t)T().danger : (uint16_t)T().good;
     nyxAaCircleRing(s, hcx, cyA, rA + 3, rc); nyxAaCircleRing(s, hcx, cyA, rA + 4, rc);
   }
-  callAvatar(s, hcx, cyA, rA, pe);
+  callAvatarP(s, hcx, cyA, rA, pe);
   y = cyA + rA + 8;
   String nm; int sz = callFit(s, pe, hw - 16, 2, nm);
   s.setTextColor(T().text); s.setCursor(hcx - s.textWidth(nm.c_str()) / 2, y + (sz == 2 ? 0 : 4)); s.print(nm.c_str());
