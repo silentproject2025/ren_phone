@@ -30,6 +30,7 @@
 #include <math.h>
 #include "musspk.h"   // pemutar lokal: SD -> Helix -> I2S -> MAX98357A (output "SPK")
 #include "musjam.h"   // JAM_UI_V1: lagu online Jamendo (cari + stream lewat spkPlayUrl)
+#include "lrc_core.h" // LYRICS_V1: parser LRC + klien LRCLIB (lirik tersinkron)
 
 #define MUS_UART_RX     rpPinV[DP_UART_RX]   // DEVPINS_V1: bawaan 42 / 41 (devpins.h)
 #define MUS_UART_TX     rpPinV[DP_UART_TX]
@@ -860,6 +861,317 @@ bool homeMusCoverDraw(LGFX_Sprite& s, int x, int y, int size) {
 }
 
 // =====================================================================
+//  LYRICS_V1: lirik lagu (tersinkron). Sumber, berurutan:
+//    1) file .lrc di samping lagu (lagu lokal)   2) cache /lrc/<hash>.lrc (SD, atau flash FFat)
+//    3) LRCLIB https://lrclib.net -- gratis, tanpa API key (lagu lokal & online)
+//  Semua akses SD/FFat dilakukan di musTask (sama seperti cover); jaringan di task terpisah.
+//  UI (halaman musPage == 6) ada di blok "LYRICS_V1 UI" dekat drawMusic().
+// =====================================================================
+struct LyDoc { char* text; LrcLine* ln; int n; bool synced; bool instr; };
+static LyDoc lyDocA = {nullptr, nullptr, 0, false, false}, lyDocB = {nullptr, nullptr, 0, false, false};
+static LyDoc* lyCur  = &lyDocA;     // dibaca UI
+static LyDoc* lyBack = &lyDocB;     // diisi task (musTask / lyWorker), ditukar oleh UI
+enum { LY_NONE = 0, LY_FS, LY_WAIT, LY_NET, LY_OK, LY_MISS, LY_ERR, LY_INSTR };
+static volatile int      lyState = LY_NONE;
+static volatile uint32_t lySeq = 0;                       // naik tiap ganti lagu; hasil task dengan nomor lama dibuang
+static uint32_t          lyKey = 0;
+static char              lyTitle[64] = "", lyArtist[40] = "", lyPath[96] = "";
+static bool              lyLocal = false;
+static uint32_t          lyDurMs = 0;
+static int               lyErr = 0;                       // 1 tanpa WiFi, 2 RAM sempit, 3 gagal jaringan
+static volatile bool     lyFsWant = false;
+static volatile uint32_t lyFsDoneSeq = 0;
+static volatile int      lyFsRes = 0;
+static volatile bool     lyNetBusy = false;
+static volatile uint32_t lyNetSeq = 0, lyNetDoneSeq = 0;
+static volatile int      lyNetRes = 0;                    // 1 ketemu, 2 instrumental, 0 tidak ada, -1 WiFi, -2 RAM, -3 jaringan
+static char              lyNT[64], lyNA[40];              // salinan utk worker
+static uint32_t          lyND = 0;
+static uint8_t*          lyCacheBuf = nullptr;            // hasil unduhan yg menunggu ditulis ke cache oleh musTask
+static volatile uint32_t lyCacheLen = 0, lyCacheKey = 0;
+static volatile bool     lyCacheWant = false;
+static bool               lyAnimating = false;             // diset UI: sedang animasi -> redraw lebih rapat
+static uint32_t          lyDocVer = 0;                    // naik tiap dokumen lirik baru dipasang (UI menghitung ulang tata letak)
+static TaskHandle_t      lyTaskH = nullptr;
+static StackType_t*      lyStack = nullptr;
+static StaticTask_t      lyTCB;
+#define LY_RESP_MAX (128 * 1024)
+
+static bool musLyAlloc() {
+  if (lyDocA.text && lyDocB.text) return true;
+  LyDoc* d[2] = { &lyDocA, &lyDocB };
+  for (int i = 0; i < 2; i++) {
+    if (!d[i]->text) d[i]->text = (char*)heap_caps_malloc(LRC_TEXT_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!d[i]->ln)   d[i]->ln   = (LrcLine*)heap_caps_malloc(sizeof(LrcLine) * LRC_MAX_LINES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!d[i]->text || !d[i]->ln) return false;
+  }
+  return true;
+}
+// parse teks mentah ke lyBack. true = ada baris.
+static bool musLyParseBack(const char* raw, size_t n, uint32_t durMs) {
+  if (!musLyAlloc()) return false;
+  lyBack->instr = false;
+  lyBack->n = lrcParse(raw, n, durMs, lyBack->text, LRC_TEXT_MAX, lyBack->ln, LRC_MAX_LINES, &lyBack->synced);
+  return lyBack->n > 0;
+}
+
+// ---- berkas: SD dulu, lalu FFat (lewat worker mffRun) ----
+static uint8_t* musLyReadAny(const char* path, uint32_t* outLen) {
+  *outLen = 0;
+  if (sdReady) {
+    File f = SD_MMC.open(path, FILE_READ);
+    if (f) { uint8_t* r = musReadBlobFile(f, outLen); f.close(); if (r) return r; }
+  }
+  if (ffatReady) {
+    MusFfBlob o; o.path = path; o.img = nullptr; o.len = 0;
+    if (mffRun(musFfBlobFn, &o) && o.img) { *outLen = o.len; return o.img; }
+  }
+  return nullptr;
+}
+struct MusLyWr { const char* path; const uint8_t* buf; uint32_t len; bool ok; };
+static void musLyWrFfFn(void* p) {                       // jalan di worker mffio: data lewat buffer pantul internal
+  MusLyWr* o = (MusLyWr*)p; o->ok = false;
+  if (!mffBuf) return;
+  FFat.mkdir("/lrc");
+  File f = FFat.open(o->path, FILE_WRITE);
+  if (!f) return;
+  uint32_t off = 0; bool ok = true;
+  while (off < o->len) {
+    uint32_t w = o->len - off; if (w > MFF_BUF) w = MFF_BUF;
+    memcpy(mffBuf, o->buf + off, w);
+    if (f.write(mffBuf, w) != w) { ok = false; break; }
+    off += w;
+  }
+  f.close();
+  o->ok = ok;
+  if (!ok) FFat.remove(o->path);
+}
+static void musLyWriteAny(const char* path, const uint8_t* buf, uint32_t len) {
+  if (sdReady) {
+    SD_MMC.mkdir("/lrc");
+    File f = SD_MMC.open(path, FILE_WRITE);
+    if (f) {
+      uint8_t tmp[512]; uint32_t off = 0; bool ok = true;
+      while (off < len) {
+        uint32_t w = len - off; if (w > sizeof(tmp)) w = sizeof(tmp);
+        memcpy(tmp, buf + off, w);
+        if (f.write(tmp, w) != w) { ok = false; break; }
+        off += w;
+      }
+      f.close();
+      if (ok) return;
+      SD_MMC.remove(path);
+    }
+  }
+  if (ffatReady) { MusLyWr o; o.path = path; o.buf = buf; o.len = len; o.ok = false; mffRun(musLyWrFfFn, &o); }
+}
+static void musLyCachePath(char* out, int cap, uint32_t key) { snprintf(out, cap, "/lrc/%08x.lrc", (unsigned)key); }
+
+// dipanggil dari musTask tiap putaran (murah bila tidak ada kerja)
+static void musLyFsTick() {
+  if (lyFsWant && !lyNetBusy) {
+    lyFsWant = false;
+    uint32_t seq = lySeq;
+    char path[96], t[64], a[40]; bool loc = lyLocal; uint32_t dms = lyDurMs;
+    strncpy(path, lyPath, sizeof(path) - 1); path[sizeof(path) - 1] = 0;
+    strncpy(t, lyTitle, sizeof(t) - 1);      t[sizeof(t) - 1] = 0;
+    strncpy(a, lyArtist, sizeof(a) - 1);     a[sizeof(a) - 1] = 0;
+    if (seq != lySeq) { lyFsWant = true; return; }        // ganti lagu saat menyalin -> ulangi
+    bool found = false;
+    uint8_t* raw = nullptr; uint32_t rl = 0;
+    if (loc && path[0]) {
+      char p[110]; strncpy(p, path, sizeof(p) - 5); p[sizeof(p) - 5] = 0;
+      char* dot = strrchr(p, '.'); char* sl = strrchr(p, '/');
+      if (dot && (!sl || dot > sl)) *dot = 0;
+      strcat(p, ".lrc");
+      raw = musReadBlobPath(p, &rl);                      // 1) file .lrc di samping lagu
+    }
+    if (!raw) {
+      char cp[32]; musLyCachePath(cp, sizeof(cp), lrcKey(a, t));
+      raw = musLyReadAny(cp, &rl);                        // 2) cache hasil unduhan sebelumnya
+    }
+    if (raw) {
+      found = musLyParseBack((const char*)raw, rl, dms ? dms : musDurMs);
+      free(raw);
+    }
+    lyFsRes = found ? 1 : 0;
+    __sync_synchronize();
+    lyFsDoneSeq = seq;
+  }
+  if (lyCacheWant) {
+    lyCacheWant = false;
+    uint8_t* b = lyCacheBuf; lyCacheBuf = nullptr;
+    if (b) {
+      char cp[32]; musLyCachePath(cp, sizeof(cp), lyCacheKey);
+      musLyWriteAny(cp, b, lyCacheLen);
+      heap_caps_free(b);
+    }
+  }
+}
+
+// ---- jaringan: LRCLIB (task terpisah, stack TLS di PSRAM) ----
+static int musLyHttp(const char* url, char* buf, size_t cap, int* code) {
+  WiFiClientSecure net; net.setInsecure();                // sama seperti klien Jamendo: tanpa verifikasi sertifikat
+  HTTPClient http; http.setTimeout(12000); http.setConnectTimeout(8000);
+  http.setUserAgent("RenPhone/1.0 (ESP32-S3 lyrics; https://github.com/)");
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  *code = -1;
+  if (!http.begin(net, url)) return 0;
+  int c = http.GET(); *code = c;
+  int len = 0;
+  if (c == 200) { JamSink sink(buf, cap); http.writeToStream(&sink); len = (int)sink.len; }
+  http.end();
+  return len;
+}
+static void musLyFetch() {
+  uint32_t seq = lyNetSeq;
+  int res = 0;
+  char* resp = nullptr; char* raw = nullptr;
+  if (WiFi.status() != WL_CONNECTED) { res = -1; goto done; }
+  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 24 * 1024) { res = -2; goto done; }
+  resp = (char*)heap_caps_malloc(LY_RESP_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  raw  = (char*)heap_caps_malloc(LRC_TEXT_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!resp || !raw) { res = -2; goto done; }
+  {
+    char et[200], ea[120], clean[64], url[420];
+    lrcCleanTitle(lyNT, clean, sizeof(clean));
+    if (!clean[0]) { strncpy(clean, lyNT, sizeof(clean) - 1); clean[sizeof(clean) - 1] = 0; }
+    lrcUrlEnc(clean, et, sizeof(et));
+    lrcUrlEnc(lyNA, ea, sizeof(ea));
+    int durSec = (int)((lyND + 500) / 1000);
+    int tol = lyLocal ? 15 : 5;                           // durasi lagu lokal hanya perkiraan
+    int rl = -1; bool synced = false; int code = 0, len = 0;
+    if (lyNA[0]) {                                        // 1) cocok persis (artis + judul + durasi)
+      int n = snprintf(url, sizeof(url), "https://lrclib.net/api/get?track_name=%s&artist_name=%s", et, ea);
+      if (durSec > 0 && n > 0 && n < (int)sizeof(url) - 16) snprintf(url + n, sizeof(url) - n, "&duration=%d", durSec);
+      len = musLyHttp(url, resp, LY_RESP_MAX, &code);
+      if (code < 0) { res = -3; goto done; }
+      if (code == 200 && len > 0) {
+        rl = lrcJsonStr(resp, (size_t)len, "syncedLyrics", raw, LRC_TEXT_MAX);
+        if (rl > 0) synced = true; else rl = lrcJsonStr(resp, (size_t)len, "plainLyrics", raw, LRC_TEXT_MAX);
+        if (rl <= 0 && lrcJsonTrue(resp, (size_t)len, "instrumental")) { res = 2; goto done; }
+      }
+    }
+    if (rl <= 0) {                                        // 2) pencarian (artis + judul), hasil dicek lewat durasi
+      char q[220], eq[300];
+      if (lyNA[0]) snprintf(q, sizeof(q), "%s %s", lyNA, clean); else snprintf(q, sizeof(q), "%s", clean);
+      lrcUrlEnc(q, eq, sizeof(eq));
+      snprintf(url, sizeof(url), "https://lrclib.net/api/search?q=%s", eq);
+      len = musLyHttp(url, resp, LY_RESP_MAX, &code);
+      if (code < 0) { res = -3; goto done; }
+      if (code == 200 && len > 0) rl = lrcPickSearch(resp, (size_t)len, durSec, tol, raw, LRC_TEXT_MAX, &synced);
+    }
+    if (rl > 0) {
+      if (seq == lySeq && musLyParseBack(raw, (size_t)rl, lyND)) {
+        res = 1;
+        if (lyCacheBuf == nullptr && !lyCacheWant && rl < 24 * 1024) {   // simpan utk offline / hemat data
+          uint8_t* cb = (uint8_t*)heap_caps_malloc((size_t)rl, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+          if (cb) { memcpy(cb, raw, (size_t)rl); lyCacheBuf = cb; lyCacheLen = (uint32_t)rl; lyCacheKey = lrcKey(lyNA, lyNT); __sync_synchronize(); lyCacheWant = true; }
+        }
+      } else res = 0;
+    } else res = 0;
+  }
+done:
+  if (resp) heap_caps_free(resp);
+  if (raw)  heap_caps_free(raw);
+  lyNetRes = res;
+  __sync_synchronize();
+  lyNetDoneSeq = seq;
+  lyNetBusy = false;
+}
+static void musLyWorker(void*) {
+  for (;;) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); musLyFetch(); }
+}
+static bool musLyEnsureWorker() {
+  if (lyTaskH) return true;
+  const uint32_t stackBytes = 16384;                      // handshake TLS
+  lyStack = (StackType_t*)heap_caps_aligned_alloc(16, stackBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!lyStack) return false;
+  lyTaskH = xTaskCreateStaticPinnedToCore(musLyWorker, "lyTask", stackBytes, NULL, 3, lyStack, &lyTCB, 0);
+  if (!lyTaskH) { heap_caps_free(lyStack); lyStack = nullptr; return false; }
+  return true;
+}
+
+// ---- sisi UI: identitas lagu, ganti lagu, mulai unduh ----
+static bool musLyIdentity(char* t, int tc, char* a, int ac, char* p, int pc, bool* local) {
+  t[0] = a[0] = p[0] = 0; *local = false;
+  if (!musStarted || !musLoaded || musWavMode) return false;
+  if (musNetMode) {
+    strncpy(t, musNetTitle, tc - 1);  t[tc - 1] = 0;
+    strncpy(a, musNetArtist, ac - 1); a[ac - 1] = 0;
+    return t[0] != 0;
+  }
+  char nm[64]; musGetTitle(nm, sizeof(nm), musCur);
+  if (musMtx && xSemaphoreTake(musMtx, pdMS_TO_TICKS(15)) == pdTRUE) {
+    if (musCur >= 0 && musCur < (int)musList.size()) { strncpy(p, musList[musCur].c_str(), pc - 1); p[pc - 1] = 0; }
+    xSemaphoreGive(musMtx);
+  }
+  *local = true;
+  char clean[64];
+  lrcCleanTitle(nm, clean, sizeof(clean));
+  if (!lrcSplitArtistTitle(clean, a, ac, t, tc)) { strncpy(t, clean, tc - 1); t[tc - 1] = 0; a[0] = 0; }
+  return t[0] != 0;
+}
+static void musLyBegin(bool have, const char* t, const char* a, const char* p, bool loc) {
+  lySeq++;
+  lyErr = 0;
+  if (lyCur) lyCur->n = 0;
+  if (!have) { lyState = LY_NONE; return; }
+  if (!musLyAlloc()) { lyErr = 2; lyState = LY_ERR; return; }
+  strncpy(lyTitle, t, sizeof(lyTitle) - 1);   lyTitle[sizeof(lyTitle) - 1] = 0;
+  strncpy(lyArtist, a, sizeof(lyArtist) - 1); lyArtist[sizeof(lyArtist) - 1] = 0;
+  strncpy(lyPath, p, sizeof(lyPath) - 1);     lyPath[sizeof(lyPath) - 1] = 0;
+  lyLocal = loc;
+  lyDurMs = musNetMode ? (uint32_t)musNetDurSec * 1000u : musDurMs;
+  lyState = LY_FS;
+  lyFsWant = true;
+}
+static void musLyKickNet() {
+  if (lyNetBusy) return;
+  if (WiFi.status() != WL_CONNECTED) { lyErr = 1; lyState = LY_ERR; return; }
+  if (!musLyEnsureWorker()) { lyErr = 2; lyState = LY_ERR; return; }
+  strncpy(lyNT, lyTitle, sizeof(lyNT) - 1);   lyNT[sizeof(lyNT) - 1] = 0;
+  strncpy(lyNA, lyArtist, sizeof(lyNA) - 1);  lyNA[sizeof(lyNA) - 1] = 0;
+  lyND = musNetMode ? (uint32_t)musNetDurSec * 1000u : (musDurMs ? musDurMs : lyDurMs);
+  lyNetSeq = lySeq;
+  lyNetBusy = true;
+  lyState = LY_NET;
+  xTaskNotifyGive(lyTaskH);
+}
+static void musLySwapIn(bool instr) {
+  if (instr) { lyBack->n = 0; lyBack->instr = true; }
+  LyDoc* t = lyCur; lyCur = lyBack; lyBack = t;
+  lyDocVer++;
+  lyState = instr ? LY_INSTR : LY_OK;
+}
+static void musLyRetry() { if (lyState == LY_MISS || lyState == LY_ERR) { lyErr = 0; lyState = LY_WAIT; needRedraw = true; } }
+// dipanggil dari musicLoopPoll() selama layar Musik terbuka
+static void musLyPoll(uint32_t now) {
+  static uint32_t lastChk = 0;
+  if (now - lastChk >= 250) {
+    lastChk = now;
+    char t[64], a[40], p[96]; bool loc = false;
+    bool have = musLyIdentity(t, sizeof(t), a, sizeof(a), p, sizeof(p), &loc);
+    uint32_t k = have ? (lrcKey(a, t) ^ (loc ? lrcKey(p, "#") : 0u) ^ 0x9E3779B9u) : 0u;
+    if (k != lyKey) { lyKey = k; musLyBegin(have, t, a, p, loc); needRedraw = true; }
+  }
+  int st = lyState;
+  if (st == LY_FS && lyFsDoneSeq == lySeq) {
+    if (lyFsRes) musLySwapIn(false); else lyState = LY_WAIT;
+    needRedraw = true;
+  } else if (st == LY_WAIT && musPage == 6) {
+    musLyKickNet(); needRedraw = true;
+  } else if (st == LY_NET && lyNetDoneSeq == lySeq) {
+    int r = lyNetRes;
+    if (r == 1) musLySwapIn(false);
+    else if (r == 2) musLySwapIn(true);
+    else if (r == 0) lyState = LY_MISS;
+    else { lyErr = (r == -1) ? 1 : (r == -2 ? 2 : 3); lyState = LY_ERR; }
+    needRedraw = true;
+  }
+}
+
+// =====================================================================
 //  KONTROL LAGU (task)
 // =====================================================================
 static bool musStartTrack(int idx, int prevHow) {
@@ -1395,6 +1707,8 @@ static void musTask(void* arg) {
       }
     }
 
+    musLyFsTick();   // LYRICS_V1: baca .lrc / cache, tulis cache
+
     // ---- 5c. cover art: dimuat SETELAH audio mulai mengalir (buffer CAM ~3 dtk PCM menutup jeda decode) ----
     if (musCoverWant && millis() - musCoverReqMs > 600) {
       musCoverWant = false;
@@ -1863,6 +2177,7 @@ void musicLoopPoll() {
   }
 
   if (onScr) musLsGlideTick(now);                // MUS_UX_V1: daftar meluncur setelah jari diangkat
+  if (onScr) musLyPoll(now);                     // LYRICS_V1
   if (jamTakeDone()) {                           // JAM_UI_V1: pencarian online selesai
     int jr = jamLastResult();
     if (onScr && jr < 0) {                       // AUDIUS_V1: nama sumber ikut pesan
@@ -1900,6 +2215,7 @@ void musicLoopPoll() {
   if (onScr) {
     if (musPage == 0)      iv = 100;
     else if (musPage == 5) iv = (musLoaded && !musPaused) ? 100 : 500;   // MUS_COVER_V2 (piringan berputar)
+    else if (musPage == 6) iv = lyAnimating ? 40 : ((musLoaded && !musPaused) ? 100 : 400);   // LYRICS_V1: mulus saat bergulir, hemat saat diam
     else if (musPage == 1) iv = (musLoaded && !musPaused) ? 150 : 500;
     else if (musPage == 4) iv = (jamBusy() || (musLoaded && !musPaused) || (kbVisible && kbTarget == &musJamQuery)) ? 150 : 500;   // JAM_UI_V1
     else                   iv = (musScanning || musConnecting) ? 100 : 500;
@@ -2408,6 +2724,9 @@ static void musDrawPlayer(LGFX_Sprite& s) {
 //  MUS_COVER_V2: halaman "Cover besar" (musPage == 5). Dibuka dengan mengetuk cover di pemutar.
 // =====================================================================
 static int mBgX, mBgY, mBgS, mBgTx, mBgTy, mBgTw, mBgLines, mBgBarX, mBgBarY, mBgBarW, mBgCy, mBgPrevX, mBgPlayX, mBgNextX;
+static void musLyPillRect(int* x, int* y, int* w, int* h);        // LYRICS_V1 (definisi di blok UI Lirik)
+static void musLyDrawPill(LGFX_Sprite& s, uint16_t acc);
+static void musLyOpen(int from);
 static void musBigLayout() {
   int W = SCR_W, H = SCR_H;
   int top = 30, bot = H - BACK_H - 4;
@@ -2750,6 +3069,7 @@ static void musDrawBig(LGFX_Sprite& s) {
     nyxAaRRRing(s, mBgPlayX - R, mBgCy - R, R * 2, R * 2, R, blend565(pc, 0xFFFF, 90));
   }
   musDrawIcon(s, playing ? 3 : 2, mBgPlayX, mBgCy, T().bg);
+  musLyDrawPill(s, acc);                             // LYRICS_V1: tombol Lirik
 }
 
 static void musMiniEq(LGFX_Sprite& s, int x, int yBase, bool playing, uint16_t col) {
@@ -4336,6 +4656,245 @@ static void musWaDrawM(LGFX_Sprite& s) {
 }
 
 
+// =====================================================================
+//  LYRICS_V1 UI: halaman Lirik (musPage == 6). Dibuka dari tombol "LIRIK" di halaman Cover besar.
+//  Mulus: baris aktif ditentukan waktu lagu (diinterpolasi antar-update), gulir mengejar target dengan easing
+//  (bebas frame-rate), sorot & pudar ditentukan jarak baris ke tengah layar (tanpa lompatan), masuk dengan fade.
+//  Geser jari = gulir manual; 2,5 dtk setelah dilepas gulir kembali mengikuti lagu.
+// =====================================================================
+#define LY_LH   20          // tinggi satu baris teks (ukuran 2)
+#define LY_CW   12          // lebar satu huruf (ukuran 2, font monospace)
+#define LY_GAP  14          // jarak antar-lirik
+#define LY_SUB  3           // maks sub-baris per lirik (sisanya dipotong)
+static int   lyHdrY, lyVTop, lyVBot, lyBarY, lyCyC, lyPlayX, lyPrevX, lyNextX;
+static float lyScroll = 0.f;
+static bool  lyScrollInit = false, lyDrag = false, lyMoved = false, lyUser = false;
+static int   lyDragY0 = 0, lyDragLastY = 0, lyFrom = 0;
+static uint32_t lyAnimT = 0, lyOpenMs = 0, lyDocFadeMs = 0, lyUserT = 0, lySeenVer = 0xFFFFFFFFu, lyLayVer = 0xFFFFFFFFu;
+static uint32_t lyPrevPlayed = 0, lyPrevAt = 0;
+static int   lyLayCpl = -1, lyTotalH = 0;
+static int32_t lyYTop[LRC_MAX_LINES] EXT_RAM_BSS_ATTR;
+static int32_t lyHgt[LRC_MAX_LINES]  EXT_RAM_BSS_ATTR;
+
+static void musLyGeom() {
+  int W = SCR_W, H = SCR_H;
+  int top = 30, bot = H - BACK_H - 4;
+  lyHdrY = top + 4; lyVTop = top + 22;
+  lyCyC = bot - 22; lyBarY = lyCyC - 34; lyVBot = lyBarY - 8;
+  int sp = (W >= H) ? 74 : 62;
+  lyPlayX = W / 2; lyPrevX = W / 2 - sp; lyNextX = W / 2 + sp;
+}
+static void musLyOpen(int from) {
+  musPage = 6; lyFrom = from;
+  lyOpenMs = millis(); lyAnimT = 0; lyUser = false; lyDrag = false;
+  lyScrollInit = false;
+  needRedraw = true;
+}
+// waktu lagu (ms) yang mulus: musPlayedMs hanya diperbarui berkala, di antaranya diinterpolasi
+static uint32_t musLyNow(uint32_t now) {
+  uint32_t pm = musPlayedMs;
+  if (pm != lyPrevPlayed) { lyPrevPlayed = pm; lyPrevAt = now; }
+  uint32_t t = pm;
+  if (musLoaded && !musPaused && pm > 0) { uint32_t d = now - lyPrevAt; if (d > 350) d = 350; t += d; }
+  return t;
+}
+static void musLyLayout() {
+  int cpl = (SCR_W - 32) / LY_CW;
+  if (cpl == lyLayCpl && lyLayVer == lyDocVer) return;
+  lyLayCpl = cpl; lyLayVer = lyDocVer;
+  const LyDoc* d = lyCur;
+  int y = 0, st[4], ln[4];
+  for (int i = 0; i < d->n; i++) {
+    int sub = lrcWrap(d->text + d->ln[i].off, cpl, LY_SUB, st, ln);
+    lyYTop[i] = y; lyHgt[i] = sub * LY_LH;
+    y += sub * LY_LH + LY_GAP;
+  }
+  lyTotalH = y > LY_GAP ? y - LY_GAP : 0;
+}
+static float lyEase(float f) { if (f < 0.f) f = 0.f; if (f > 1.f) f = 1.f; return f * f * (3.f - 2.f * f); }
+static uint8_t lyA(float f) { if (f < 0.f) f = 0.f; if (f > 1.f) f = 1.f; return (uint8_t)(f * 255.f); }
+static void musLyCenterMsg(LGFX_Sprite& s, const char* m, int dy, uint16_t col, int sz) {
+  s.setTextSize(sz);
+  int cpl = (SCR_W - 24) / (6 * sz), st[4], ln[4];
+  int n = lrcWrap(m, cpl, 3, st, ln);
+  int lh = 8 * sz + 4, y = (lyVTop + lyVBot) / 2 - (n * lh) / 2 + dy;
+  s.setTextColor(col);
+  for (int i = 0; i < n; i++) {
+    char tmp[64]; int L = ln[i]; if (L > 62) L = 62;
+    memcpy(tmp, m + st[i], L); tmp[L] = 0;
+    s.setCursor((SCR_W - L * 6 * sz) / 2, y + i * lh); s.print(tmp);
+  }
+}
+// tombol kecil "LIRIK" di halaman Cover besar (digambar & dites sentuh dengan kotak yang sama)
+static void musLyPillRect(int* x, int* y, int* w, int* h) {
+  *w = 52; *h = 20; *x = SCR_W - 14 - *w;
+  *y = (SCR_W >= SCR_H) ? (mBgY - 2) : 32;
+}
+static void musLyDrawPill(LGFX_Sprite& s, uint16_t acc) {
+  int x, y, w, h; musLyPillRect(&x, &y, &w, &h);
+  musOutline(s, x, y, w, h, h / 2, (lyState == LY_OK) ? acc : blend565(T().bg, T().text, 90));
+  s.setTextSize(1);
+  s.setTextColor((lyState == LY_OK) ? acc : (uint16_t)T().subtext);
+  s.setCursor(x + (w - 5 * 6) / 2, y + (h - 8) / 2); s.print("LIRIK");
+}
+
+static void musLyDraw(LGFX_Sprite& s) {
+  musLyGeom();
+  uint32_t now = millis();
+  float dt = lyAnimT ? (float)(now - lyAnimT) : 16.f; lyAnimT = now;
+  if (dt > 100.f) dt = 100.f; if (dt < 1.f) dt = 1.f;
+  uint16_t acc = musAcc(), bg = T().bg, tx = T().text;
+  bool playing = musLoaded && !musPaused;
+  int W = SCR_W, vh = lyVBot - lyVTop, cyv = lyVTop + vh / 2;
+  if (lySeenVer != lyDocVer) { lySeenVer = lyDocVer; lyDocFadeMs = now; lyScrollInit = false; }
+  float fade = lyEase(fminf((float)(now - lyOpenMs) / 320.f, (float)(now - lyDocFadeMs) / 380.f));
+  bool animating = fade < 1.f;
+  const LyDoc* d = lyCur;
+  int st = lyState;
+
+  // ---- header: judul - artis (kiri), penanda jenis (kanan) ----
+  {
+    char h[112];
+    if (lyArtist[0]) snprintf(h, sizeof(h), "%s - %s", lyTitle, lyArtist); else snprintf(h, sizeof(h), "%s", lyTitle);
+    musTrunc(h, (W - 28 - 46) / 6);
+    s.setTextSize(1); s.setTextColor(blend565(bg, tx, lyA(0.9f * fade + 0.1f)));
+    s.setCursor(14, lyHdrY + 2); s.print(h);
+    const char* tag = (st == LY_OK && d->synced) ? "LRC" : ((st == LY_OK) ? "TXT" : "");
+    if (tag[0]) { s.setTextColor(acc); s.setCursor(W - 14 - 18, lyHdrY + 2); s.print(tag); }
+  }
+
+  // ---- isi ----
+  if (st == LY_OK && d->n > 0) {
+    musLyLayout();
+    uint32_t t = musLyNow(now);
+    float target; int cur = -1;
+    if (d->synced) {
+      cur = lrcFindLine(d->ln, d->n, t);
+      int ci = cur < 0 ? 0 : cur;
+      target = (float)lyYTop[ci] + (float)lyHgt[ci] * 0.5f;
+    } else {                                              // teks biasa: gulir sebanding dengan progres lagu
+      float f = (musDurMs > 0) ? (float)t / (float)musDurMs : 0.f;
+      if (f < 0.f) f = 0.f; if (f > 1.f) f = 1.f;
+      float a = (float)lyHgt[0] * 0.5f, b = (float)lyYTop[d->n - 1] + (float)lyHgt[d->n - 1] * 0.5f;
+      target = a + (b - a) * f;
+    }
+    if (!lyScrollInit) { lyScroll = target; lyScrollInit = true; }
+    if (lyUser && !lyDrag && now - lyUserT > 2500) lyUser = false;
+    if (lyDrag) animating = true;
+    else if (lyUser) { if (now - lyUserT < 2600) animating = false; }
+    else {
+      float k = 1.f - expf(-dt / 120.f);
+      lyScroll += (target - lyScroll) * k;
+      if (fabsf(target - lyScroll) < 0.4f) lyScroll = target; else animating = true;
+    }
+    uint16_t cIn = blend565(bg, tx, 96), cAct = blend565(acc, tx, 70);
+    s.setClipRect(0, lyVTop, W, vh);
+    s.setTextSize(2); s.setTextWrap(false, false);
+    int cpl = lyLayCpl;
+    for (int i = 0; i < d->n; i++) {
+      float yc = (float)cyv + ((float)lyYTop[i] + (float)lyHgt[i] * 0.5f - lyScroll);
+      float top = yc - (float)lyHgt[i] * 0.5f;
+      if (top > (float)lyVBot) break;
+      if (top + (float)lyHgt[i] < (float)lyVTop) continue;
+      float dc = fabsf(yc - (float)cyv);
+      float w = lyEase(1.f - dc / ((float)LY_LH * 1.6f));                      // 1 di tengah -> 0 dua baris jauhnya
+      float fe = lyEase(((float)vh * 0.5f - dc) / ((float)vh * 0.32f));        // pudar di tepi atas/bawah
+      uint16_t col = blend565(cIn, cAct, lyA(w));
+      col = blend565(bg, col, lyA(fe * fade));
+      const char* tx0 = d->text + d->ln[i].off;
+      int sb[4], ln[4];
+      int sub = lrcWrap(tx0, cpl, LY_SUB, sb, ln);
+      s.setTextColor(col);
+      if (!tx0[0]) {                                                           // jeda instrumental
+        s.setCursor((W - 3 * LY_CW) / 2, (int)(top + 2)); s.print("...");
+      } else for (int k2 = 0; k2 < sub; k2++) {
+        char tmp[64]; int L = ln[k2]; if (L > 62) L = 62;
+        memcpy(tmp, tx0 + sb[k2], L); tmp[L] = 0;
+        if (k2 == LY_SUB - 1 && sb[k2] + ln[k2] < (int)strlen(tx0) && L > 2) { tmp[L - 1] = '.'; tmp[L - 2] = '.'; }   // dipotong
+        s.setCursor((W - L * LY_CW) / 2, (int)(top + (float)(k2 * LY_LH) + 2.f)); s.print(tmp);
+      }
+      if (d->synced && i == cur && fe > 0.2f) nyxAaCircle(s, 7, (int)yc, 3, blend565(bg, acc, lyA(fe * fade)));   // penanda lagu sedang di sini
+    }
+    s.clearClipRect();
+  } else {
+    uint16_t sub = blend565(bg, (uint16_t)T().subtext, lyA(fade));
+    char m[64];
+    if (st == LY_FS || st == LY_WAIT || st == LY_NET) {
+      int dots = (int)((now / 350) % 4);
+      snprintf(m, sizeof(m), "Mencari lirik%.*s", dots, "...");
+      musLyCenterMsg(s, m, 0, blend565(bg, tx, lyA(0.8f * fade)), 2);
+      animating = true;
+    } else if (st == LY_MISS) {
+      musLyCenterMsg(s, "Lirik tidak ditemukan", -14, blend565(bg, tx, lyA(0.85f * fade)), 2);
+      musLyCenterMsg(s, lyLocal ? "Ketuk untuk coba lagi, atau taruh file .lrc bernama sama di samping lagu" : "Ketuk untuk coba lagi", 30, sub, 1);
+    } else if (st == LY_ERR) {
+      musLyCenterMsg(s, lyErr == 1 ? "WiFi belum terhubung" : (lyErr == 2 ? "RAM tidak cukup" : "Gagal mengambil lirik"), -14, blend565(bg, tx, lyA(0.85f * fade)), 2);
+      musLyCenterMsg(s, "Ketuk untuk coba lagi", 30, sub, 1);
+    } else if (st == LY_INSTR) {
+      musLyCenterMsg(s, "Instrumental", 0, blend565(bg, tx, lyA(0.85f * fade)), 2);
+    } else {
+      musLyCenterMsg(s, "Belum ada lagu diputar", 0, sub, 2);
+    }
+  }
+
+  // ---- progres + kontrol (gaya sama dengan Cover besar) ----
+  {
+    int bx = 14, bw = W - 28;
+    float pr = (musDurMs > 0) ? (float)musPlayedMs / (float)musDurMs : 0.f;
+    if (pr > 1.f) pr = 1.f;
+    int fw = musLoaded ? (int)(pr * bw) : 0;
+    nyxAaRR(s, bx, lyBarY + 1, bw, 4, 2, blend565(bg, tx, 40));
+    if (fw > 3) nyxAaRR(s, bx, lyBarY + 1, fw, 4, 2, acc);
+    char t1[12], t2[12];
+    musFmtTime(t1, musLoaded ? musPlayedMs : 0);
+    if (musLoaded && musDurMs > 0) musFmtTime(t2, musDurMs); else strcpy(t2, "--:--");
+    s.setTextSize(1);
+    s.setTextColor(tx);                s.setCursor(bx, lyBarY + 11); s.print(t1);
+    s.setTextColor(T().subtext);       s.setCursor(bx + bw - s.textWidth(t2), lyBarY + 11); s.print(t2);
+    musDrawIcon(s, 0, lyPrevX, lyCyC, tx);
+    musDrawIcon(s, 1, lyNextX, lyCyC, tx);
+    uint16_t pc = (musPressCtl == 1) ? blend565(acc, bg, 70) : acc;
+    nyxAaCircle(s, lyPlayX, lyCyC, mPlayR + 2, pc);
+    musDrawIcon(s, playing ? 3 : 2, lyPlayX, lyCyC, bg);
+  }
+  lyAnimating = animating;
+}
+
+static void musLyTouch(int x, int y, bool held, bool isNew) {
+  musLyGeom();
+  if (!isNew && !held) {                                   // jari diangkat
+    if (lyDrag) {
+      lyDrag = false;
+      if (lyMoved) lyUserT = millis();
+      else if (lyState == LY_MISS || lyState == LY_ERR) { musLyRetry(); vibTap(); }
+      needRedraw = true;
+    }
+    musPressCtl = 0;
+    return;
+  }
+  if (isNew) {
+    if (isBack(x, y)) { musPage = lyFrom; lyDrag = false; needRedraw = true; return; }
+    if (musHitC(x, y, lyPlayX, lyCyC, mPlayR + 8)) { musPost('u', 0, nullptr); musPressCtl = 1; vibTap(); needRedraw = true; return; }
+    if (musHitC(x, y, lyPrevX, lyCyC, 22)) { musPost('b', 0, nullptr); vibTap(); needRedraw = true; return; }
+    if (musHitC(x, y, lyNextX, lyCyC, 22)) { musPost('n', 0, nullptr); vibTap(); needRedraw = true; return; }
+    if (y >= lyVTop && y <= lyVBot) { lyDrag = true; lyMoved = false; lyDragY0 = y; lyDragLastY = y; return; }
+    if (y < lyVTop) { musPage = lyFrom; needRedraw = true; }     // ketuk header = kembali
+    return;
+  }
+  if (held && lyDrag) {
+    if (abs(y - lyDragY0) > 6) lyMoved = true;
+    if (lyMoved && lyState == LY_OK && lyCur->n > 0) {
+      lyScroll -= (float)(y - lyDragLastY);
+      float lo = (float)lyHgt[0] * 0.5f - 24.f;
+      float hi = (float)lyYTop[lyCur->n - 1] + (float)lyHgt[lyCur->n - 1] * 0.5f + 24.f;
+      if (lyScroll < lo) lyScroll = lo; if (lyScroll > hi) lyScroll = hi;
+      lyUser = true; lyUserT = millis();
+      needRedraw = true;
+    }
+    lyDragLastY = y;
+  }
+}
+
 void drawMusic(LGFX_Sprite& s) {
   musCalcLayout();
   if (musPage != 5) musGlassFree();   // MUS_GLASS_V2: cache kaca hanya hidup selama halaman cover besar terbuka
@@ -4345,6 +4904,7 @@ void drawMusic(LGFX_Sprite& s) {
   else if (musPage == 3) ryvDraw(s);
   else if (musPage == 4) musDrawJam(s);          // JAM_UI_V1
   else if (musPage == 5) musDrawBig(s);          // MUS_COVER_V2
+  else if (musPage == 6) musLyDraw(s);           // LYRICS_V1
   else if (musSkin == 1) musWaDraw(s);           // WINAMP_SKIN_V1
   else if (musSkin == 2) musWaDrawM(s);          // WINAMP_MODERN_V1
   else                   musDrawPlayer(s);
@@ -4355,6 +4915,7 @@ void drawMusic(LGFX_Sprite& s) {
 void musicTouch(int x, int y, bool held, bool isNew) {
   musCalcLayout();
   if (isNew) musUiTouch++;                          // sinyal 'interaksi' utk RYNE
+  if (musPage == 6) { musLyTouch(x, y, held, isNew); return; }   // LYRICS_V1: halaman lirik menangani semua sentuhan (termasuk jari diangkat)
   if (!isNew && !held) { musPtrUp(); return; }      // MUS_UX_V1: jari diangkat
 
   if (musPage == 0 && (musSkin == 1 || musSkin == 2)) { musWaTouch(x, y, held, isNew); return; }   // WINAMP_MODERN_V1   // WINAMP_SKIN_V1: skin Amp menangani semua sentuhan halaman pemutar
@@ -4376,6 +4937,7 @@ void musicTouch(int x, int y, bool held, bool isNew) {
 
   if (musPage == 5) {                               // MUS_COVER_V2: cover besar -- kontrol; ketuk di tempat lain = kembali
     musBigLayout();
+    { int px, py, pw, ph; musLyPillRect(&px, &py, &pw, &ph); if (musHit(x, y, px - 8, py - 8, pw + 16, ph + 16)) { musLyOpen(5); vibTap(); return; } }   // LYRICS_V1
     if (musHitC(x, y, mBgPlayX, mBgCy, mPlayR + 8)) { musPost('u', 0, nullptr); musPressCtl = 1; vibTap(); needRedraw = true; return; }
     if (musHitC(x, y, mBgPrevX, mBgCy, 22)) { musPost('b', 0, nullptr); vibTap(); needRedraw = true; return; }
     if (musHitC(x, y, mBgNextX, mBgCy, 22)) { musPost('n', 0, nullptr); vibTap(); needRedraw = true; return; }
