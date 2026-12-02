@@ -665,7 +665,9 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               // Satelit: TLE CelesTrak + SGP4 di perangkat -- lihat sat_renphone.ino + sat_core.h  // SAT_APP_V1
               SCR_SAT,
               // WiFi CSI: amplitudo/fase/waterfall + gerak/kehadiran/napas -- lihat wificsi_renphone.ino + wificsi_core.h  // WCSI_V1
-              SCR_WCSI };
+              SCR_WCSI,
+              // Suara AI: percakapan suara (mic -> Gemini -> TTS -> speaker) -- lihat voiceai_renphone.ino  // VOICEAI_V1
+              SCR_VOICEAI };
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -7668,6 +7670,14 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       nyxAaCircleRing(s, cx,cy+2,max(2,bh/5),ic);
       break;
     }
+    case 'h': { // VOICEAI_V1: Suara AI: mikrofon + dudukan
+      int rr=max(8,r-6);
+      int w=rr/2+2, y0=cy-rr/2-3, ro=w/2+4;
+      nyxAaRR(s, cx-w/2, y0, w, rr, w/2, ic);
+      s.fillArc(cx, y0+rr/2, ro-2, ro, 0.0f, 180.0f, ic);
+      s.fillRect(cx-1, y0+rr/2+ro, 3, max(2,rr/4), ic);
+      break;
+    }
     case 'u': { // WCSI_V1: WiFi CSI: tiga busur sinyal + titik
       int rr=max(8,r-6); int by=cy+rr/2;
       for(int k=1;k<=3;k++){ int ro=rr*k/3+1, ri=ro-max(2,rr/8); s.fillArc(cx,by,ri,ro,225.0f,315.0f,ic); }
@@ -7979,6 +7989,7 @@ void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,i
 void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,int,bool,bool); void fltPoll();   // FLIGHT_APP_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
 void wcsiEnter(); void wcsiExit(); void drawWcsi(LGFX_Sprite&); void wcsiTouch(int,int,bool,bool); void wcsiPoll();   // WCSI_V1
+void vaiEnter(); void vaiExit(); void drawVoiceAi(LGFX_Sprite&); void vaiTouch(int,int,bool,bool);   // VOICEAI_V1
 // ---- backup_renphone.ino: Backup & Restore pengaturan ----
 void backupEnter(); void backupExit(); void drawBackup(LGFX_Sprite&); void backupTouch(int,int,bool,bool);
 void backupAutoBoot(); void backupAutoPoll();   // backup otomatis NVS -> SD (/backup/auto.nbk) + pulihkan otomatis saat NVS kosong
@@ -8073,8 +8084,10 @@ AppDef apps[] = {  // ukuran otomatis
   { "Satelit", 's', 0, satEnter, satExit, drawSat, satTouch, SCR_SAT },
   // ---- WiFi CSI: amplitudo, fase, waterfall, deteksi gerak/napas, rekam ke SD ----  // WCSI_V1
   { "WiFi CSI", 'u', 0, wcsiEnter, wcsiExit, drawWcsi, wcsiTouch, SCR_WCSI },
+  // ---- Suara AI: ngobrol dengan AI lewat suara (Gemini + TTS) ----  // VOICEAI_V1
+  { "Suara AI", 'h', 0, vaiEnter, vaiExit, drawVoiceAi, vaiTouch, SCR_VOICEAI },
 };
-#define APP_COUNT (51 - RP_NASA_N)   // NO_NASAAPPS_V1
+#define APP_COUNT (52 - RP_NASA_N)   // NO_NASAAPPS_V1
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
 // =============================================
