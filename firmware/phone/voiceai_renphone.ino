@@ -426,7 +426,7 @@ static bool vaSpeak(const String& full) {
 #define VA_WS_IDLE_MS     15000         // tidak ada suara sama sekali -> sesi ditutup
 #define VA_WS_REPLY_MS    25000
 #ifndef VA_BT_FIRST_MS
-#define VA_BT_FIRST_MS    700           // TWS: potongan PERTAMA dikirim setelah terkumpul segini (ms audio) -> suara cepat keluar
+#define VA_BT_FIRST_MS    2000          // TWS: potongan PERTAMA dikirim setelah terkumpul segini (ms audio); lebih besar = jeda sambungan lebih jarang tapi suara mulai lebih lambat
 #endif
 #ifndef VA_BT_CHUNK_MS
 #define VA_BT_CHUNK_MS    1000          // TWS: potongan berikutnya minimal segini (ms audio); sisa dikirim saat giliran selesai
@@ -893,8 +893,16 @@ static void vaLiveSession() {
   vaWsBt = aiBtSelected(); vaViaBt = vaWsBt;
   vaWsSpoke = false; vaWsTurnDone = false; vaWsMicOn = false;
   vaState = vaGo ? VA_THINK : VA_IDLE; needRedraw = true;   // sudah diketuk = "memikirkan" selama menyambung
+  if (!vaGo) {                                          // sambung-duluan: jangan rebutan CPU dengan animasi buka app
+    vTaskPrioritySet(NULL, 1);
+    vTaskDelay(pdMS_TO_TICKS(800));
+    if (vaStop) return;
+  }
   if (!vaWsAlloc()) { vaSetErr("RAM tidak cukup (sesi)"); return; }
-  if (!vaWsConnect()) { vaWsClose(); return; }
+  vTaskPrioritySet(NULL, 1);                            // handshake TLS makan CPU lama: jangan menyalip UI
+  bool conOk = vaWsConnect();
+  vTaskPrioritySet(NULL, 2);
+  if (!conOk) { vaWsClose(); return; }
   for (;;) {
     vaWarm = true;
     uint32_t t0 = millis();
