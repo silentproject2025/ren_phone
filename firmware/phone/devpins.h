@@ -13,9 +13,9 @@
 //     TIDAK dikonfirmasi lalu boot lagi (mati-nyalakan / crash / bootloop) -> "new" dibuang, kembali ke "cur".
 //   Jadi selama layar bermasalah cukup cabut daya sekali, konfigurasi lama kembali sendiri.
 //
-// File ini hanya berisi logika murni (bisa dites di PC: tests/devpins) + glue NVS di bawah #ifdef ARDUINO.
-// NVS dipakai LANGSUNG (bukan Preferences) karena di phone.ino "Preferences" diganti SdPrefs (simpan di SD),
-// sedangkan pin SD sendiri harus sudah diketahui sebelum SD bisa dibaca.
+// File ini hanya berisi logika murni (bisa dites di PC: tests/devpins) + glue penyimpanan di bawah #ifdef ARDUINO.
+// DEVPINS_FFAT_V1: disimpan di FFat (/devpins.kv, flash internal), bukan NVS & bukan SD (pin SD sendiri harus sudah
+// diketahui sebelum SD bisa dibaca, dan HP tanpa SD tetap jalan).
 // =====================================================================
 #include <stdint.h>
 #include <stddef.h>
@@ -266,72 +266,157 @@ static inline DpBootPlan dpBootPlan(bool hasCur, bool hasNew, uint8_t tries) {
 // glue NVS (hanya di firmware)
 // ---------------------------------------------------------------------
 #if defined(ARDUINO)
-#include "nvs.h"
-static bool dpNvsGetBlob(nvs_handle_t h, const char* key, DpBlob& b) {
+#include <FFat.h>
+// ---------------------------------------------------------------------
+// DEVPINS_FFAT_V1: penyimpanan di FFat (/devpins.kv), BUKAN NVS. API-nya sama bentuknya dgn nvs_* (prefix dpkv_)
+// supaya logika di bawah tidak berubah. Seluruh isi (<=8 kunci) dimuat ke RAM saat dpkv_open(), ditulis ulang
+// ke berkas saat dpkv_commit() (tulis ke .tmp lalu rename = tahan mati listrik). Berkas rusak/crc salah = dianggap kosong
+// (pin kembali ke bawaan, tidak brick). FFat.begin(true) aman dipanggil dua kali (kalau sudah ter-mount cuma balikin true).
+// ---------------------------------------------------------------------
+#define DPKV_FILE "/devpins.kv"
+#define DPKV_TMP  "/devpins.tmp"
+#define DPKV_MAX  8
+#define DPKV_VMAX 64
+#define DPKV_MAGIC 0x564B4431u   // "1DKV"
+#define DPKV_OK 0
+#define DPKV_NOT_FOUND 0x1102
+#define DPKV_FAIL 0x1
+#define DPKV_READWRITE 1
+typedef int dpkv_handle_t;
+struct DpKvEnt { char k[8]; uint8_t used; uint8_t len; uint8_t v[DPKV_VMAX]; };
+struct DpKvFile { uint32_t magic; DpKvEnt e[DPKV_MAX]; uint32_t crc; };
+static_assert(sizeof(DpBlob) <= DPKV_VMAX, "DpBlob terlalu besar untuk DPKV_VMAX");
+static DpKvFile g_dpkv;
+static bool g_dpkvMounted = false;
+
+static uint32_t dpkvCrc(const DpKvFile& f) {
+  const uint8_t* p = (const uint8_t*)&f; uint32_t h = 2166136261u;
+  for (size_t i = 0; i < offsetof(DpKvFile, crc); i++) { h ^= p[i]; h *= 16777619u; }
+  return h;
+}
+static int dpkvFind(const char* k) {
+  for (int i = 0; i < DPKV_MAX; i++) if (g_dpkv.e[i].used && strncmp(g_dpkv.e[i].k, k, sizeof(g_dpkv.e[i].k)) == 0) return i;
+  return -1;
+}
+static DpKvEnt* dpkvSlot(const char* k) {
+  int i = dpkvFind(k);
+  if (i < 0) { for (int j = 0; j < DPKV_MAX; j++) if (!g_dpkv.e[j].used) { i = j; break; } }
+  if (i < 0) return nullptr;
+  DpKvEnt* e = &g_dpkv.e[i];
+  if (!e->used) { memset(e, 0, sizeof(*e)); strncpy(e->k, k, sizeof(e->k) - 1); e->used = 1; }
+  return e;
+}
+static int dpkv_open(const char*, int, dpkv_handle_t* h) {
+  *h = 1;
+  memset(&g_dpkv, 0, sizeof(g_dpkv));
+  if (!g_dpkvMounted) g_dpkvMounted = FFat.begin(true);
+  if (!g_dpkvMounted) return DPKV_FAIL;
+  File f = FFat.open(DPKV_FILE, FILE_READ);
+  if (f) {
+    DpKvFile tmp; memset(&tmp, 0, sizeof(tmp));
+    bool ok = (f.size() == (int)sizeof(tmp)) && (f.read((uint8_t*)&tmp, sizeof(tmp)) == (int)sizeof(tmp))
+              && tmp.magic == DPKV_MAGIC && tmp.crc == dpkvCrc(tmp);
+    f.close();
+    if (ok) g_dpkv = tmp;
+  }
+  return DPKV_OK;
+}
+static void dpkv_close(dpkv_handle_t) {}
+static int dpkv_commit(dpkv_handle_t) {
+  if (!g_dpkvMounted) return DPKV_FAIL;
+  g_dpkv.magic = DPKV_MAGIC; g_dpkv.crc = dpkvCrc(g_dpkv);
+  File w = FFat.open(DPKV_TMP, FILE_WRITE);
+  if (!w) return DPKV_FAIL;
+  size_t n = w.write((const uint8_t*)&g_dpkv, sizeof(g_dpkv));
+  w.close();
+  if (n != sizeof(g_dpkv)) { FFat.remove(DPKV_TMP); return DPKV_FAIL; }
+  FFat.remove(DPKV_FILE);
+  return FFat.rename(DPKV_TMP, DPKV_FILE) ? DPKV_OK : DPKV_FAIL;
+}
+static int dpkv_set_blob(dpkv_handle_t, const char* k, const void* v, size_t n) {
+  if (n > DPKV_VMAX) return DPKV_FAIL;
+  DpKvEnt* e = dpkvSlot(k); if (!e) return DPKV_FAIL;
+  e->len = (uint8_t)n; memcpy(e->v, v, n); return DPKV_OK;
+}
+static int dpkv_get_blob(dpkv_handle_t, const char* k, void* v, size_t* n) {
+  int i = dpkvFind(k); if (i < 0) return DPKV_NOT_FOUND;
+  const DpKvEnt& e = g_dpkv.e[i];
+  if (v) memcpy(v, e.v, e.len < *n ? e.len : *n);
+  *n = e.len; return DPKV_OK;
+}
+static int dpkv_set_u8(dpkv_handle_t h, const char* k, uint8_t v) { return dpkv_set_blob(h, k, &v, 1); }
+static int dpkv_get_u8(dpkv_handle_t h, const char* k, uint8_t* v) { size_t n = 1; return dpkv_get_blob(h, k, v, &n); }
+static int dpkv_set_u32(dpkv_handle_t h, const char* k, uint32_t v) { return dpkv_set_blob(h, k, &v, 4); }
+static int dpkv_get_u32(dpkv_handle_t h, const char* k, uint32_t* v) { size_t n = 4; return dpkv_get_blob(h, k, v, &n); }
+static int dpkv_erase_key(dpkv_handle_t, const char* k) {
+  int i = dpkvFind(k); if (i < 0) return DPKV_NOT_FOUND;
+  memset(&g_dpkv.e[i], 0, sizeof(g_dpkv.e[i])); return DPKV_OK;
+}
+static bool dpNvsGetBlob(dpkv_handle_t h, const char* key, DpBlob& b) {
   size_t len = sizeof(DpBlob);
-  if (nvs_get_blob(h, key, &b, &len) != ESP_OK || len != sizeof(DpBlob)) return false;
+  if (dpkv_get_blob(h, key, &b, &len) != DPKV_OK || len != sizeof(DpBlob)) return false;
   int8_t tmp[DP_COUNT];
   return dpDecode(b, tmp);                                   // sekaligus cek magic/crc
 }
-static void dpNvsPutF(nvs_handle_t h, const char* key, float f) { uint32_t u; memcpy(&u, &f, 4); nvs_set_u32(h, key, u); }
-static bool dpNvsGetF(nvs_handle_t h, const char* key, float& f) { uint32_t u; if (nvs_get_u32(h, key, &u) != ESP_OK) return false; memcpy(&f, &u, 4); return true; }
+static void dpNvsPutF(dpkv_handle_t h, const char* key, float f) { uint32_t u; memcpy(&u, &f, 4); dpkv_set_u32(h, key, u); }
+static bool dpNvsGetF(dpkv_handle_t h, const char* key, float& f) { uint32_t u; if (dpkv_get_u32(h, key, &u) != DPKV_OK) return false; memcpy(&f, &u, 4); return true; }
 
 // Dipanggil PALING AWAL di setup() (sebelum SdPrefs / display.init / initSD).
 static void devpinsBoot() {
-  nvs_handle_t h;
-  if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return;
+  dpkv_handle_t h;
+  if (dpkv_open("devpins", DPKV_READWRITE, &h) != DPKV_OK) return;
   DpBlob cur, nw; uint8_t tries = 0;
   bool hasCur = dpNvsGetBlob(h, "cur", cur), hasNew = dpNvsGetBlob(h, "new", nw);
-  nvs_get_u8(h, "try", &tries);
+  dpkv_get_u8(h, "try", &tries);
   DpBootPlan pl = dpBootPlan(hasCur, hasNew, tries);
-  if (pl.discardNew) { nvs_erase_key(h, "new"); nvs_set_u8(h, "try", 0); nvs_commit(h); rpPinBootState = 2; }
-  if (pl.useNew)     { nvs_set_u8(h, "try", 1); nvs_commit(h); }   // tulis DULU sebelum dipakai: kalau crash, boot berikut membatalkan
+  if (pl.discardNew) { dpkv_erase_key(h, "new"); dpkv_set_u8(h, "try", 0); dpkv_commit(h); rpPinBootState = 2; }
+  if (pl.useNew)     { dpkv_set_u8(h, "try", 1); dpkv_commit(h); }   // tulis DULU sebelum dipakai: kalau crash, boot berikut membatalkan
   if (pl.useNew)      { if (dpDecode(nw, rpPinV))  rpPinBootState = 1; }
   else if (pl.useCur) { dpDecode(cur, rpPinV); }
   float f;
   if (dpNvsGetF(h, "div", f) && f > 0.1f && f < 20.0f)  devBattDiv = f;
   if (dpNvsGetF(h, "cal", f) && f > -2.0f && f < 2.0f)  devBattCal = f;
   uint8_t imu = 0xFF;
-  if (nvs_get_u8(h, "imu", &imu) == ESP_OK && dpImuValid(imu)) devImuType = imu;   // IMU_SEL_V1
-  nvs_close(h);
+  if (dpkv_get_u8(h, "imu", &imu) == DPKV_OK && dpImuValid(imu)) devImuType = imu;   // IMU_SEL_V1
+  dpkv_close(h);
 }
 // simpan konfigurasi BARU sebagai percobaan (belum permanen). Setelah ini HP harus restart.
 static bool devpinsSaveTrial(const int8_t* eff) {
-  nvs_handle_t h; if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return false;
+  dpkv_handle_t h; if (dpkv_open("devpins", DPKV_READWRITE, &h) != DPKV_OK) return false;
   DpBlob b; dpEncode(eff, b);
-  bool ok = nvs_set_blob(h, "new", &b, sizeof(b)) == ESP_OK && nvs_set_u8(h, "try", 0) == ESP_OK && nvs_commit(h) == ESP_OK;
-  nvs_close(h); return ok;
+  bool ok = dpkv_set_blob(h, "new", &b, sizeof(b)) == DPKV_OK && dpkv_set_u8(h, "try", 0) == DPKV_OK && dpkv_commit(h) == DPKV_OK;
+  dpkv_close(h); return ok;
 }
 // konfirmasi: nilai aktif (yang sedang dicoba) jadi permanen
 static bool devpinsCommit() {
-  nvs_handle_t h; if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return false;
+  dpkv_handle_t h; if (dpkv_open("devpins", DPKV_READWRITE, &h) != DPKV_OK) return false;
   DpBlob b; dpEncode(rpPinV, b);
-  bool ok = nvs_set_blob(h, "cur", &b, sizeof(b)) == ESP_OK;
-  nvs_erase_key(h, "new"); nvs_set_u8(h, "try", 0);
-  ok = ok && nvs_commit(h) == ESP_OK;
-  nvs_close(h); if (ok) rpPinBootState = 0; return ok;
+  bool ok = dpkv_set_blob(h, "cur", &b, sizeof(b)) == DPKV_OK;
+  dpkv_erase_key(h, "new"); dpkv_set_u8(h, "try", 0);
+  ok = ok && dpkv_commit(h) == DPKV_OK;
+  dpkv_close(h); if (ok) rpPinBootState = 0; return ok;
 }
 // batalkan percobaan (dipakai tombol "Batalkan & restart")
 static void devpinsDiscardTrial() {
-  nvs_handle_t h; if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return;
-  nvs_erase_key(h, "new"); nvs_set_u8(h, "try", 0); nvs_commit(h); nvs_close(h);
+  dpkv_handle_t h; if (dpkv_open("devpins", DPKV_READWRITE, &h) != DPKV_OK) return;
+  dpkv_erase_key(h, "new"); dpkv_set_u8(h, "try", 0); dpkv_commit(h); dpkv_close(h);
 }
 // kembali ke bawaan papan (hapus semua override pin + kalibrasi ADC)
 static void devpinsEraseAll() {
-  nvs_handle_t h; if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return;
-  nvs_erase_key(h, "cur"); nvs_erase_key(h, "new"); nvs_erase_key(h, "div"); nvs_erase_key(h, "cal"); nvs_erase_key(h, "imu");
-  nvs_set_u8(h, "try", 0); nvs_commit(h); nvs_close(h);
+  dpkv_handle_t h; if (dpkv_open("devpins", DPKV_READWRITE, &h) != DPKV_OK) return;
+  dpkv_erase_key(h, "cur"); dpkv_erase_key(h, "new"); dpkv_erase_key(h, "div"); dpkv_erase_key(h, "cal"); dpkv_erase_key(h, "imu");
+  dpkv_set_u8(h, "try", 0); dpkv_commit(h); dpkv_close(h);
 }
 // IMU_SEL_V1: simpan jenis sensor gerak. Sama dengan bawaan board -> kunci dihapus (ikut bawaan build berikutnya).
 static bool devpinsSaveImu() {
-  nvs_handle_t h; if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return false;
-  esp_err_t e = (devImuType == (uint8_t)RP_IMU_DEFAULT) ? nvs_erase_key(h, "imu") : nvs_set_u8(h, "imu", devImuType);
-  if (e == ESP_ERR_NVS_NOT_FOUND) e = ESP_OK;
-  bool ok = (e == ESP_OK) && nvs_commit(h) == ESP_OK;
-  nvs_close(h); return ok;
+  dpkv_handle_t h; if (dpkv_open("devpins", DPKV_READWRITE, &h) != DPKV_OK) return false;
+  int e = (devImuType == (uint8_t)RP_IMU_DEFAULT) ? dpkv_erase_key(h, "imu") : dpkv_set_u8(h, "imu", devImuType);
+  if (e == DPKV_NOT_FOUND) e = DPKV_OK;
+  bool ok = (e == DPKV_OK) && dpkv_commit(h) == DPKV_OK;
+  dpkv_close(h); return ok;
 }
 static void devpinsSaveBattCal() {
-  nvs_handle_t h; if (nvs_open("devpins", NVS_READWRITE, &h) != ESP_OK) return;
-  dpNvsPutF(h, "div", devBattDiv); dpNvsPutF(h, "cal", devBattCal); nvs_commit(h); nvs_close(h);
+  dpkv_handle_t h; if (dpkv_open("devpins", DPKV_READWRITE, &h) != DPKV_OK) return;
+  dpNvsPutF(h, "div", devBattDiv); dpNvsPutF(h, "cal", devBattCal); dpkv_commit(h); dpkv_close(h);
 }
 #endif
