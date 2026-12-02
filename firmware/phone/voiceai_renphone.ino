@@ -26,8 +26,26 @@
 #define VA_SILENCE_MS     1400          // diam sepanjang ini setelah bicara -> rekaman selesai
 #define VA_HIST_MAX       6             // 3 giliran (user+model) dikirim ulang sebagai konteks
 #define VA_CHAT_RESP_MAX  (64 * 1024)
-#define VA_TTS_RESP_MAX   (1400 * 1024) // balasan TTS (base64 PCM) di PSRAM
-#define VA_TTS_CHARS      300           // maks panjang teks yang diucapkan
+// VA_TTS_DYN_V1: panjang suara menyesuaikan sisa PSRAM (bukan angka tetap).
+//   buffer balasan = (PSRAM kosong - VA_TTS_PSRAM_KEEP), dibatasi VA_TTS_RESP_CAP;
+//   teks yg boleh diucapkan = buffer / VA_TTS_B64_PER_CHAR (24 kHz 16-bit = 64 KB/s base64, ~13 huruf/detik).
+#define VA_TTS_PSRAM_KEEP (1536 * 1024) // PSRAM yang SELALU disisakan utk UI / SD / app lain (jaga-jaga crash)
+#define VA_TTS_RESP_MIN   (192 * 1024)  // buffer lebih kecil dari ini = menyerah ("PSRAM kurang")
+#define VA_TTS_RESP_CAP   (6 * 1024 * 1024)   // batas atas buffer (~90 detik suara)
+#define VA_TTS_B64_PER_CHAR 4800        // byte balasan base64 per huruf yg diucapkan (konservatif)
+#define VA_TTS_CHARS_MAX  1500          // batas atas teks apa pun kondisi PSRAM-nya
+#define VA_TTS_MIN_CHARS  60
+static volatile bool vaTtsCut = false;  // teks terakhir dipotong krn PSRAM / batas panjang
+
+// anggaran buffer balasan TTS (byte) dari PSRAM yang tersisa; 0 = tidak cukup
+static size_t vaTtsBudget() {
+  size_t big  = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  size_t tot  = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  size_t have = big < tot ? big : tot;
+  if (have <= (size_t)VA_TTS_PSRAM_KEEP + VA_TTS_RESP_MIN) return 0;
+  size_t b = have - VA_TTS_PSRAM_KEEP;
+  return b > (size_t)VA_TTS_RESP_CAP ? (size_t)VA_TTS_RESP_CAP : b;
+}
 #define VA_TTS_MODEL      "gemini-3.1-flash-tts-preview"
 #define VA_TTS_VOICE      "Kore"
 #define VA_TTS_RATE       24000
@@ -278,8 +296,20 @@ static bool vaAsk(String& transcript, String& reply) {
 // ---- Gemini TTS + putar ke speaker ----
 static bool vaSpeak(const String& full) {
   String t = full;
-  if ((int)t.length() > VA_TTS_CHARS) {
-    t = t.substring(0, VA_TTS_CHARS);
+  vaTtsCut = false;
+  size_t respMax = vaTtsBudget();
+  size_t maxChars = respMax / VA_TTS_B64_PER_CHAR;
+  if (respMax == 0 || maxChars < VA_TTS_MIN_CHARS) { vaSetErr("PSRAM kurang utk suara"); return false; }
+  if (maxChars > VA_TTS_CHARS_MAX) maxChars = VA_TTS_CHARS_MAX;
+  {   // ambil secukupnya saja: teks pendek = buffer kecil (hemat PSRAM), tidak pernah melebihi anggaran
+    size_t useChars = (size_t)full.length() < maxChars ? (size_t)full.length() : maxChars;
+    size_t need = useChars * VA_TTS_B64_PER_CHAR + 64 * 1024;
+    if (need < (size_t)VA_TTS_RESP_MIN) need = VA_TTS_RESP_MIN;
+    if (need < respMax) respMax = need;
+  }
+  if ((int)t.length() > (int)maxChars) {
+    vaTtsCut = true;
+    t = t.substring(0, maxChars);
     int cut = t.lastIndexOf('.');
     int c2 = t.lastIndexOf('!'); if (c2 > cut) cut = c2;
     c2 = t.lastIndexOf('?');     if (c2 > cut) cut = c2;
@@ -293,20 +323,20 @@ static bool vaSpeak(const String& full) {
   vaBStr("\"}]}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"" VA_TTS_VOICE "\"}}}}}");
   if (!vaBok) { vaBFree(); vaSetErr("Gagal menyusun payload TTS"); return false; }
 
-  char* resp = (char*)heap_caps_malloc(VA_TTS_RESP_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  char* resp = (char*)heap_caps_malloc(respMax, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!resp) { vaBFree(); vaSetErr("RAM tidak cukup (suara)"); return false; }
   nasaWaitForHeap();
   int code = -1, rl = 0;
   {
-    WiFiClientSecure client; client.setInsecure(); client.setTimeout(30000);
-    HTTPClient http; http.setTimeout(30000); http.setConnectTimeout(15000);
+    WiFiClientSecure client; client.setInsecure(); client.setTimeout(75000);   // VA_TTS_DYN_V1: teks panjang = generate lebih lama
+    HTTPClient http; http.setTimeout(75000); http.setConnectTimeout(15000);
     String url = String("https://generativelanguage.googleapis.com/v1beta/models/") + VA_TTS_MODEL +
                  ":generateContent?key=" + geminiApiKey;
     if (http.begin(client, url)) {
       http.addHeader("Content-Type", "application/json");
       code = http.POST((uint8_t*)vaBp, vaBlen);
       if (code == HTTP_CODE_OK) {
-        JamSink sink(resp, VA_TTS_RESP_MAX);
+        JamSink sink(resp, respMax);
         http.writeToStream(&sink);
         rl = (int)sink.len; resp[rl] = 0;
       }
@@ -591,7 +621,7 @@ void vaiExit() {
 //  Memakai ulang vaSpeak(): Gemini TTS -> PCM 24 kHz -> TWS (kalau Output = BT & TWS tersambung)
 //  atau speaker MAX98357A. Jalan di task sendiri; phone.ino memanggil lewat 4 fungsi non-static
 //  di bawah (tipe dasar saja, deklarasi maju ada di phone.ino dekat drawAiChat).
-//  Teks dipotong ~300 karakter (VA_TTS_CHARS) di akhir kalimat. BELUM DICOMPILE / DITES DI BOARD.
+//  Panjang teks menyesuaikan sisa PSRAM (lihat VA_TTS_DYN_V1), selalu menyisakan VA_TTS_PSRAM_KEEP. BELUM DICOMPILE / DITES DI BOARD.
 // =====================================================================
 static TaskHandle_t  aiTtsH     = NULL;
 static StackType_t*  aiTtsStack = nullptr;
@@ -624,6 +654,7 @@ static void aiTtsTaskFn(void*) {
   vaErrBuf[0] = 0;
   bool ok = vaSpeak(aiTtsText);
   if (!ok && !vaStop && vaErrBuf[0]) showToast(vaErrBuf);
+  else if (ok && vaTtsCut) showToast(RPTR("Jawaban dipotong (batas PSRAM)"));
   aiTtsText = "";
   vaState = VA_IDLE; vaStop = false;
   aiTtsRun = false; needRedraw = true;
