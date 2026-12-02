@@ -140,8 +140,18 @@ Key design consequences:
 
 - **Audio goes to Bluetooth earbuds.** Music, video, calls and voice memos go through the ESP32-CAM. An optional MAX98357A speaker module adds a second path: the HWmonitor "Test Speaker" tone, the Music app (*Output: SPK*) and phone calls when no earbuds are connected. Online music (Jamendo) follows the same output switch: with *Output: BT* a download task fills a PSRAM ring that the music task sends to the CAM, with *Output: SPK* the S3 decodes the stream itself. AVI video sound still needs Bluetooth, and the speaker path is `BETA` (see [Hardware](./docs/hardware.md)).
 - **The two firmwares must stay consistent.** `rplink.h` must be **identical** in `firmware/phone/` and `firmware/cam_bt_coprocessor/`.
-- **Memory is the scarcest resource.** Only ~162 KB of internal RAM is available; see [Architecture](./docs/architecture.md).
+- **Memory is the scarcest resource.** HWmonitor reports 223 KB of internal RAM, of which 118-126 KB is already in use about 30 seconds after boot, and the largest contiguous free block is only about 30 KB (measurements below); see [Architecture](./docs/architecture.md).
 - **Fragmentation is handled by design, not by compaction.** Memory is judged by the *largest contiguous block*, not by total free bytes. Each Nyx App gets one PSRAM arena (allocated once, freed once, so apps cannot fragment system PSRAM); inside it a best-fit allocator merges neighbouring free blocks on `free()`. Before an HTTPS handshake a **TLS gate** waits for, and reclaims memory until, a contiguous internal-RAM block is available. Blocks are never moved (native apps use real pointers), so a long-running app can still fragment its own arena. See [SysMem](./docs/sysmem.md) and [Nyx Apps](./docs/features/native-apps.md).
+
+**Measured memory use.** Read from the HWmonitor app about 30 seconds after boot, on one Accretion v2 (ST7796) unit, with WiFi off and with WiFi connected:
+
+| | WiFi off | WiFi connected |
+|---|---|---|
+| Internal RAM in use | 118 of 223 KB (53%) | 126 of 223 KB (56%) |
+| Largest contiguous free block | 30 KB (+ 32 KB reserve) | 30 KB (+ 32 KB reserve) |
+| PSRAM in use | 1,867 of 8,017 KB (24%) | 1,933 of 8,017 KB (25%) |
+
+Connecting to WiFi costs about 8 KB of internal RAM and 66 KB of PSRAM. HWmonitor does not count the 32 KB **reserve** (SysMem) as used: it is held back for HTTPS and released automatically when needed, so roughly 65-73 KB of internal RAM is free in addition to it. The figure that decides whether an HTTPS call works is the largest contiguous block, because one TLS handshake needs about 20-30 KB in one piece. Numbers differ between boards, builds and apps that are open, so treat them as a reference point, not a guarantee.
 
 ## Hardware
 
