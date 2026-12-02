@@ -426,10 +426,10 @@ static bool vaSpeak(const String& full) {
 #define VA_WS_IDLE_MS     15000         // tidak ada suara sama sekali -> sesi ditutup
 #define VA_WS_REPLY_MS    25000
 #ifndef VA_BT_FIRST_MS
-#define VA_BT_FIRST_MS    2000          // TWS: potongan PERTAMA dikirim setelah terkumpul segini (ms audio); lebih besar = jeda sambungan lebih jarang tapi suara mulai lebih lambat
+#define VA_BT_FIRST_MS    700           // TWS: sesi putar dibuka setelah terkumpul segini (ms audio) sbg penyangga jitter WiFi; sesudahnya audio mengalir TANPA jeda (AI_STREAM_V1). Lebih besar = mulai lebih lambat tapi lebih tahan WiFi putus-putus
 #endif
 #ifndef VA_BT_CHUNK_MS
-#define VA_BT_CHUNK_MS    1000          // TWS: potongan berikutnya minimal segini (ms audio); sisa dikirim saat giliran selesai
+#define VA_BT_CHUNK_MS    1000          // (tidak dipakai lagi sejak AI_STREAM_V1; dibiarkan agar flag build lama tidak error)
 #endif
 #define VA_WS_WARM_MS     90000         // sambungan siaga (belum diketuk) ditutup diam-diam setelah ini         // sudah bicara tapi AI tidak menjawab -> menyerah
 #define VA_LIVE_PROMPT \
@@ -445,7 +445,8 @@ static int16_t  vaAcc[VA_WS_CHUNK]; static int vaAccN = 0;
 static uint8_t* vaBtBuf = nullptr;  static size_t vaBtCap = 0, vaBtLen = 0;   // mode TWS: [44 hdr][PCM]
 static bool vaWsBt = false, vaSpkOpen = false, vaWsReady = false, vaWsMicOn = false;
 static bool vaWsSpoke = false, vaWsTurnDone = false, vaWsNewTurn = true, vaWsAny = false, vaWsHeard = false;
-static bool vaBtPlaying = false, vaBtStarted = false, vaBtFirst = true;   // potongan TWS yg sedang diputar modul musik
+static bool vaBtPlaying = false, vaBtStarted = false, vaBtFirst = true;   // sesi TWS yg sedang diputar modul musik
+static bool vaBtStream = false;                                            // AI_STREAM_V1: sesi putar TERBUKA sudah dimulai (buffer milik modul musik; isi lewat aiStreamAppend)
 static uint32_t vaBtT0 = 0, vaBtTotal = 0;
 static volatile bool vaGo = false;      // mik sudah diketuk (sesi boleh mulai merekam)
 static volatile bool vaWarm = false;    // sambungan siap & menunggu ketukan
@@ -458,7 +459,7 @@ static void vaWsFreeAll() {
   if (vaPcm)   heap_caps_free(vaPcm);
   if (vaBtBuf) heap_caps_free(vaBtBuf);
   vaWsRx = nullptr; vaWsTx = nullptr; vaWsJs = nullptr; vaPcm = nullptr; vaBtBuf = nullptr;
-  vaWsRxLen = 0; vaPcmCap = 0; vaBtCap = 0; vaBtLen = 0;
+  vaWsRxLen = 0; vaPcmCap = 0; vaBtCap = 0; vaBtLen = 0; vaBtStream = false;
 }
 
 static bool vaWsAlloc() {
@@ -660,6 +661,12 @@ static void vaWsPlay(const uint8_t* pcm, size_t bytes) {
     vaState = VA_SPEAK; needRedraw = true;
   }
   if (vaWsBt) {
+    if (vaBtStream) {                                   // sesi sudah jalan: tambahkan langsung, CAM memutar terus tanpa jeda
+      uint32_t put = aiStreamAppend(pcm, (uint32_t)bytes);
+      vaBtTotal += put;
+      if (put < bytes) vaTtsCut = true;
+      return;
+    }
     if (!vaBtAlloc()) { vaStop = true; return; }
     size_t room = vaBtCap - 44 - vaBtLen;
     size_t n = bytes < room ? bytes : room;
@@ -691,20 +698,20 @@ static bool vaBtBusy() {
   return false;
 }
 
-// kirim potongan terkumpul ke TWS kalau potongan sebelumnya sudah selesai & cukup panjang
+// AI_STREAM_V1: buka SATU sesi putar begitu penyangga awal terisi (atau saat giliran selesai kalau jawabannya pendek).
+// Sebelumnya tiap ~1 dtk audio dikirim sebagai sesi terpisah dan harus menunggu yg lama habis -> ada jeda di tiap sambungan.
 static void vaBtPump(bool final) {
-  if (!vaWsBt || !vaBtBuf || vaBtBusy()) return;
-  size_t minB = final ? 480 : (size_t)(vaBtFirst ? VA_BT_FIRST_MS : VA_BT_CHUNK_MS) * 48;   // 24 kHz 16-bit = 48 byte/ms
+  if (!vaWsBt || !vaBtBuf || vaBtStream) return;
+  size_t minB = final ? 480 : (size_t)VA_BT_FIRST_MS * 48;   // 24 kHz 16-bit = 48 byte/ms
   if (vaBtLen < minB) return;
   micWriteWavHeader(vaBtBuf, (uint32_t)vaBtLen, VA_TTS_RATE);
-  uint32_t total = (uint32_t)(44 + vaBtLen);
   uint32_t pcm = (uint32_t)vaBtLen;
-  if (aiBtSelected() && aiPlayRamWav(vaBtBuf, total)) {
-    vaBtBuf = nullptr; vaBtCap = 0; vaBtLen = 0;        // buffer sekarang milik modul musik; potongan berikut dapat buffer baru
-    vaBtPlaying = true; vaBtStarted = false; vaBtT0 = millis(); vaBtFirst = false; vaBtTotal += pcm;
+  if (aiBtSelected() && aiPlayRamWavOpen(vaBtBuf, (uint32_t)vaBtCap, (uint32_t)(44 + pcm))) {
+    vaBtBuf = nullptr; vaBtCap = 0; vaBtLen = 0;        // buffer sekarang milik modul musik
+    vaBtStream = true; vaBtPlaying = true; vaBtStarted = false; vaBtT0 = millis(); vaBtFirst = false; vaBtTotal += pcm;
     vaViaBt = true; vaState = VA_SPEAK; needRedraw = true;
   } else {
-    vaBtLen = 0;                                        // gagal diputar: potongan dibuang, buffer dipakai ulang
+    vaBtLen = 0;                                        // gagal dibuka: penyangga dibuang, buffer dipakai ulang
   }
 }
 
@@ -713,14 +720,15 @@ static void vaWsTurnEnd() {
   if (vaSpkOpen) { spkLiveEnd(); vaSpkOpen = false; return; }
   if (!vaWsBt) return;
   uint32_t t0 = millis();
+  if (!vaBtStream) vaBtPump(true);                      // jawaban pendek (di bawah penyangga awal): buka sesi sekarang
+  if (vaBtStream) aiStreamEnd();                        // tidak ada data lagi -> musTask kirim RP_FINISH setelah sisa terkirim
   uint32_t maxMs = (uint32_t)((uint64_t)vaBtTotal / 2 * 1000ULL / VA_TTS_RATE) + 20000u;
-  while (!vaStop && millis() - t0 < maxMs) {
-    vaBtPump(true);
-    if (!vaBtBusy() && vaBtLen < 480) break;            // semua sudah dikirim & selesai diputar
+  while (vaBtStream && !vaStop && millis() - t0 < maxMs) {
+    if (!vaBtBusy()) break;                             // CAM selesai memutar semuanya
     vTaskDelay(pdMS_TO_TICKS(40));
   }
   if (vaStop || vaBtBusy()) memoStopPlay();
-  vaBtPlaying = false; vaBtStarted = false; vaBtFirst = true; vaBtTotal = 0; vaBtLen = 0;
+  vaBtStream = false; vaBtPlaying = false; vaBtStarted = false; vaBtFirst = true; vaBtTotal = 0; vaBtLen = 0;
 }
 
 static void vaWsHandleMsg() {
@@ -815,6 +823,7 @@ static void vaWsClose() {
     delete vaWc; vaWc = nullptr;
   }
   if (vaSpkOpen) { spkLiveEnd(); vaSpkOpen = false; }
+  if (vaBtStream) { aiStreamEnd(); memoStopPlay(); vaBtStream = false; }   // AI_STREAM_V1: sesi putus di tengah jawaban -> jangan biarkan CAM menunggu data
   vaWsMicStop();
   vaWsFreeAll();
 }
@@ -823,7 +832,7 @@ static void vaWsClose() {
 // true = selesai normal & sambungan boleh dipertahankan (bukan Auto); false = sesi harus ditutup.
 static bool vaLiveTurns() {
   vaWsBt = aiBtSelected(); vaViaBt = vaWsBt; vaTtsCut = false;
-  vaBtPlaying = false; vaBtStarted = false; vaBtFirst = true; vaBtTotal = 0; vaBtLen = 0;
+  vaBtStream = false; vaBtPlaying = false; vaBtStarted = false; vaBtFirst = true; vaBtTotal = 0; vaBtLen = 0;
   vaWsSpoke = false; vaWsTurnDone = false; vaWsNewTurn = true; vaWsAny = false; vaWsMicOn = false;
   vaUserBuf[0] = 0; vaReplyBuf[0] = 0; vaFinishRec = false; vaErrBuf[0] = 0;
   wakeYieldMic(8000);

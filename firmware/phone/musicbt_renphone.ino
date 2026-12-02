@@ -163,8 +163,13 @@ static uint8_t       musSeq = 0;
 static volatile bool musWavMode = false;     // true = yg sedang diputar adalah memo WAV (bukan playlist)
 // VOICEAI_V1: WAV di RAM (suara AI) -> CAM -> TWS, lewat jalur streaming yg sama dgn memo WAV.
 // Pend = titipan dari task lain (diambil musTask); Buf = yg sedang dikirim. Dibebaskan di musCloseFile().
-static uint8_t*  musRamBuf  = nullptr;  static uint32_t musRamLen = 0, musRamPos = 0;
+static uint8_t*  musRamBuf  = nullptr;  static volatile uint32_t musRamLen = 0; static uint32_t musRamPos = 0;
 static uint8_t*  musRamPend = nullptr;  static uint32_t musRamPendLen = 0;
+// AI_STREAM_V1: buffer RAM yang MASIH DIISI pemanggil selama diputar (satu sesi CAM utk seluruh jawaban AI, tanpa jeda antar potongan).
+// musRamOpen = true -> masih ada data datang; habis baca sementara = menunggu, BUKAN selesai.
+static volatile bool musRamOpen = false;  static uint32_t musRamCap = 0;
+static bool      musRamPendOpen = false;  static uint32_t musRamPendCap = 0;
+static SemaphoreHandle_t musRamMtx = nullptr;   // melindungi musRamBuf antara task pengisi (suara AI) dan musTask (yang membebaskan)
 // ---- JAM_UI_V1: lagu online (Jamendo) ----
 static volatile bool musNetMode = false;     // true = yg diputar berasal dari daftar Jamendo (jamTracks), bukan playlist SD
 static volatile int  musNetCur  = -1;        // indeks di daftar Jamendo
@@ -489,7 +494,10 @@ static void musBtFfClose() {
 }
 // tutup file lagu aktif, dari SD maupun FFat (BT)
 static void musCloseFile() {
-  if (musRamBuf) { heap_caps_free(musRamBuf); musRamBuf = nullptr; musRamLen = 0; musRamPos = 0; }   // VOICEAI_V1
+  if (musRamMtx) xSemaphoreTake(musRamMtx, portMAX_DELAY);                  // AI_STREAM_V1: pengisi tidak boleh menulis saat dibebaskan
+  musRamOpen = false;
+  if (musRamBuf) { heap_caps_free(musRamBuf); musRamBuf = nullptr; musRamLen = 0; musRamPos = 0; musRamCap = 0; }   // VOICEAI_V1
+  if (musRamMtx) xSemaphoreGive(musRamMtx);
   if (musFile) musFile.close();
   musBtFfClose();
   musNetBtHalt(false);                          // BT_NET_V1: hentikan download lagu online (no-op kalau tidak ada)
@@ -498,7 +506,7 @@ static void musCloseFile() {
 static int musBtReadBlk() {
   if (musRamBuf) {                                   // VOICEAI_V1: sumber dari RAM
     uint32_t left = musRamLen - musRamPos;
-    if (left == 0) return 0;
+    if (left == 0) return musRamOpen ? -4 : 0;         // AI_STREAM_V1: -4 = belum ada data baru (jangan akhiri sesi)
     uint32_t n = left > 4096 ? 4096 : left;
     memcpy(musBlk, musRamBuf + musRamPos, n);
     musRamPos += n;
@@ -1393,12 +1401,15 @@ static void musPlayWav(const char* path) {
 
 // VOICEAI_V1: putar WAV (mono 16-bit) dari RAM ke TWS. Buffer titipan musRamPend (heap_caps_malloc) -- diambil alih di sini.
 static void musPlayRam() {
-  uint8_t* b = musRamPend; uint32_t len = musRamPendLen;
-  musRamPend = nullptr; musRamPendLen = 0;
-  if (!b || len <= 44) { if (b) heap_caps_free(b); return; }
-  if (!musCamAlive || !musBtConn) { heap_caps_free(b); musToast("TWS belum terhubung"); return; }
+  uint8_t* b = musRamPend; uint32_t len = musRamPendLen;   // musRamPend baru dikosongkan SETELAH musRamBuf terisi (lihat aiStreamAppend)
+  if (!b || len <= 44) { if (b) heap_caps_free(b); musRamPend = nullptr; musRamPendLen = 0; musRamPendCap = 0; musRamPendOpen = false; return; }
+  if (!musCamAlive || !musBtConn) { heap_caps_free(b); musRamPend = nullptr; musRamPendLen = 0; musRamPendCap = 0; musRamPendOpen = false; musToast("TWS belum terhubung"); return; }
   musCloseFile();                                // lepas sumber sebelumnya
+  if (musRamMtx) xSemaphoreTake(musRamMtx, portMAX_DELAY);
   musRamBuf = b; musRamLen = len; musRamPos = 0;
+  musRamCap = musRamPendCap ? musRamPendCap : len; musRamOpen = musRamPendOpen;   // AI_STREAM_V1
+  musRamPend = nullptr; musRamPendLen = 0; musRamPendCap = 0; musRamPendOpen = false;
+  if (musRamMtx) xSemaphoreGive(musRamMtx);
   uint32_t rate = (uint32_t)b[24] | ((uint32_t)b[25] << 8) | ((uint32_t)b[26] << 16) | ((uint32_t)b[27] << 24);
   if (rate < 4000 || rate > 48000) rate = 16000;
   musEndCurrent(3);
@@ -1409,7 +1420,7 @@ static void musPlayRam() {
   rpSend(Serial1, RP_BEGIN, &sq, 1);
   musLoaded = true; musPaused = false; musEnded = false;
   musPlayedMs = 0; musStreaming = true; musFileDone = false;
-  musDurMs = (uint32_t)(((uint64_t)(len - 44) * 1000ULL) / ((uint64_t)rate * 2ULL));
+  musDurMs = musRamOpen ? 0 : (uint32_t)(((uint64_t)(musRamCap - 44) * 1000ULL) / ((uint64_t)rate * 2ULL));   // sesi terbuka: durasi belum diketahui
   musKbps = 256; musSr = rate;
   musCoverReady = false; musCoverWant = false; musCoverNetWant = false; musCoverNetSeq++;
 }
@@ -1834,6 +1845,7 @@ static void musTask(void* arg) {
           if (++musBtFfFail < 3) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
           n = 0;
         } else musBtFfFail = 0;
+        if (n == -4) { vTaskDelay(pdMS_TO_TICKS(8)); continue; }   // AI_STREAM_V1: menunggu potongan suara berikutnya dari AI
         if (n <= 0) {
           rpSend(Serial1, RP_FINISH, nullptr, 0);
           musFileDone = true; musStreaming = false;
@@ -5113,6 +5125,42 @@ bool aiPlayRamWav(uint8_t* wav, uint32_t len) {
   musPost('R', 0, nullptr);
   return true;
 }
+
+// AI_STREAM_V1: mulai sesi putar TERBUKA. wav = [44 byte header][PCM], kapasitas cap byte (heap_caps_malloc PSRAM), terisi len byte.
+// Buffer diambil alih modul musik; isi sisanya lewat aiStreamAppend(), tutup dgn aiStreamEnd(). CAM mengabaikan panjang data di header.
+bool aiPlayRamWavOpen(uint8_t* wav, uint32_t cap, uint32_t len) {
+  if (!wav || len <= 44 || cap < len || !aiBtSelected()) return false;
+  musBegin();
+  if (!musQ || musRamPend) return false;
+  if (!musRamMtx) musRamMtx = xSemaphoreCreateMutex();
+  musRamPendCap = cap; musRamPendOpen = true;
+  musRamPend = wav; musRamPendLen = len;
+  musPost('R', 0, nullptr);
+  return true;
+}
+// tambah PCM ke sesi terbuka. Return byte yang masuk (0 = sesi sudah berhenti / belum dimulai / buffer penuh).
+uint32_t aiStreamAppend(const uint8_t* pcm, uint32_t n) {
+  if (!pcm || !n || !musRamMtx) return 0;
+  for (int tries = 0; tries < 200; tries++) {          // sesi baru diminta tapi musTask belum mengambil buffer (maks ~1 dtk)
+    uint32_t put = 0; bool pending = false;
+    xSemaphoreTake(musRamMtx, portMAX_DELAY);
+    if (musRamBuf) {
+      if (musRamOpen && musRamLen < musRamCap) {
+        uint32_t room = musRamCap - musRamLen;
+        put = n < room ? n : room;
+        memcpy(musRamBuf + musRamLen, pcm, put);
+        __sync_synchronize();
+        musRamLen += put;                              // dipublikasikan SETELAH data tertulis
+      }
+    } else if (musRamPend) pending = true;
+    xSemaphoreGive(musRamMtx);
+    if (!pending) return put;
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+  return 0;
+}
+// tidak ada data lagi: setelah sisa terkirim, musTask mengirim RP_FINISH; memoPlayActive() jadi false saat CAM selesai memutar.
+void aiStreamEnd() { musRamOpen = false; }
 
 // ---- jembatan ke call_renphone.ino (telepon lewat speaker; deklarasi maju ada di file itu) ----
 // SPK_FFAT_V1: telepon memakai speaker kalau Output=SPK ATAU TWS tidak tersambung (tidak lagi bergantung pada TWS).
