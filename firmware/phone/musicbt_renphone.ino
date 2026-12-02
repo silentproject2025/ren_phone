@@ -885,6 +885,7 @@ static volatile int      lyFsRes = 0;
 static volatile bool     lyNetBusy = false;
 static volatile uint32_t lyNetSeq = 0, lyNetDoneSeq = 0;
 static volatile int      lyNetRes = 0;                    // 1 ketemu, 2 instrumental, 0 tidak ada, -1 WiFi, -2 RAM, -3 jaringan
+static char              lyNU[JAM_URL_LEN];               // JAMENDO_LYRICS_V1: URL audio lagu online (untuk ambil trackid)
 static char              lyNT[64], lyNA[40];              // salinan utk worker
 static uint32_t          lyND = 0;
 static uint8_t*          lyCacheBuf = nullptr;            // hasil unduhan yg menunggu ditulis ke cache oleh musTask
@@ -1072,6 +1073,22 @@ static void musLyFetch() {
       if (code < 0) { res = -3; goto done; }
       if (code == 200 && len > 0) rl = lrcPickSearch(resp, (size_t)len, durSec, tol + 3, raw, LRC_TEXT_MAX, &synced);
     }
+    if (rl <= 0 && lyNU[0] && strstr(lyNU, "jamendo") && strcmp(JAM_CLIENT_ID, "ISI_CLIENT_ID_KAMU") != 0) {
+      // JAMENDO_LYRICS_V1: 4) lirik yang diisi artis di Jamendo (teks biasa, tanpa waktu) -- cadangan terakhir
+      const char* ti = strstr(lyNU, "trackid=");
+      char tid[16]; int tn = 0;
+      if (ti) { ti += 8; while (*ti >= '0' && *ti <= '9' && tn < 15) tid[tn++] = *ti++; }
+      tid[tn] = 0;
+      if (tn > 0) {
+        snprintf(url, sizeof(url), "https://api.jamendo.com/v3.0/tracks/?client_id=%s&format=json&id=%s&include=lyrics", JAM_CLIENT_ID, tid);
+        len = musLyHttp(url, resp, LY_RESP_MAX, &code);
+        if (code < 0) { res = -3; goto done; }
+        if (code == 200 && len > 0) {
+          rl = lrcJsonStr(resp, (size_t)len, "lyrics", raw, LRC_TEXT_MAX);
+          if (rl > 0) synced = false;
+        }
+      }
+    }
     if (rl > 0) {
       if (seq == lySeq && musLyParseBack(raw, (size_t)rl, lyND)) {
         res = 1;
@@ -1143,6 +1160,7 @@ static void musLyKickNet() {
   if (!musLyEnsureWorker()) { lyErr = 2; lyState = LY_ERR; return; }
   strncpy(lyNT, lyTitle, sizeof(lyNT) - 1);   lyNT[sizeof(lyNT) - 1] = 0;
   strncpy(lyNA, lyArtist, sizeof(lyNA) - 1);  lyNA[sizeof(lyNA) - 1] = 0;
+  if (musNetMode) { strncpy(lyNU, musNetUrl, sizeof(lyNU) - 1); lyNU[sizeof(lyNU) - 1] = 0; } else lyNU[0] = 0;   // JAMENDO_LYRICS_V1
   lyND = musNetMode ? (uint32_t)musNetDurSec * 1000u : (musDurMs ? musDurMs : lyDurMs);
   lyNetSeq = lySeq;
   lyNetBusy = true;
