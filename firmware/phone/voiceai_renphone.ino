@@ -424,7 +424,8 @@ static bool vaSpeak(const String& full) {
 #define VA_WS_TX_MAX      6016          // frame kirim (header + payload bertopeng)
 #define VA_WS_CHUNK       1600          // sampel per paket mic (100 ms @ 16 kHz)
 #define VA_WS_IDLE_MS     15000         // tidak ada suara sama sekali -> sesi ditutup
-#define VA_WS_REPLY_MS    25000         // sudah bicara tapi AI tidak menjawab -> menyerah
+#define VA_WS_REPLY_MS    25000
+#define VA_WS_WARM_MS     90000         // sambungan siaga (belum diketuk) ditutup diam-diam setelah ini         // sudah bicara tapi AI tidak menjawab -> menyerah
 #define VA_LIVE_PROMPT \
   "Kamu adalah asisten suara di HP kecil. Jawab dalam bahasa yang sama dengan pengguna, " \
   "santai, MAKSIMAL 2 kalimat pendek. Tanpa markdown, tanpa emoji, tanpa daftar."
@@ -438,6 +439,8 @@ static int16_t  vaAcc[VA_WS_CHUNK]; static int vaAccN = 0;
 static uint8_t* vaBtBuf = nullptr;  static size_t vaBtCap = 0, vaBtLen = 0;   // mode TWS: [44 hdr][PCM]
 static bool vaWsBt = false, vaSpkOpen = false, vaWsReady = false, vaWsMicOn = false;
 static bool vaWsSpoke = false, vaWsTurnDone = false, vaWsNewTurn = true, vaWsAny = false, vaWsHeard = false;
+static volatile bool vaGo = false;      // mik sudah diketuk (sesi boleh mulai merekam)
+static volatile bool vaWarm = false;    // sambungan siap & menunggu ketukan
 static uint32_t vaWsLastLoud = 0, vaWsListenT0 = 0, vaWsWaitT0 = 0;
 
 static void vaWsFreeAll() {
@@ -784,17 +787,17 @@ static void vaWsClose() {
   vaWsFreeAll();
 }
 
-// satu sesi Live (dipanggil dari vaTaskFn)
-static void vaLiveSession() {
+// satu putaran tanya-jawab di sambungan yang sudah siap.
+// true = selesai normal & sambungan boleh dipertahankan (bukan Auto); false = sesi harus ditutup.
+static bool vaLiveTurns() {
   vaWsBt = aiBtSelected(); vaViaBt = vaWsBt; vaTtsCut = false;
   vaWsSpoke = false; vaWsTurnDone = false; vaWsNewTurn = true; vaWsAny = false; vaWsMicOn = false;
-  vaUserBuf[0] = 0; vaReplyBuf[0] = 0;
-  vaState = VA_THINK; needRedraw = true;                // "Memikirkan..." selama menyambung
-  if (!vaWsAlloc()) { vaSetErr("RAM tidak cukup (sesi)"); return; }
-  if (!vaWsConnect()) { vaWsClose(); return; }
+  vaUserBuf[0] = 0; vaReplyBuf[0] = 0; vaFinishRec = false; vaErrBuf[0] = 0;
+  wakeYieldMic(8000);
   vaWsMicStart();
   vaState = VA_LISTEN; needRedraw = true;
   uint32_t lastYield = millis();
+  bool keep = false;
 
   while (!vaStop) {
     uint32_t now = millis();
@@ -837,13 +840,48 @@ static void vaLiveSession() {
       vaWsTurnDone = false;
       if (vaWsSpoke) {
         vaWsTurnEnd(); vaWsSpoke = false; vaWsAny = true; vaWsNewTurn = true;
-        if (vaStop || !vaAuto) break;                   // bukan Auto: satu tanya-jawab lalu selesai
+        if (vaStop) break;
+        if (!vaAuto) { keep = true; break; }            // bukan Auto: satu tanya-jawab, sambungan tetap siaga
         vTaskDelay(pdMS_TO_TICKS(300));                 // jeda: jangan merekam gema speaker
         vaWsMicStart(); vaState = VA_LISTEN; needRedraw = true;
       } else if (!vaWsMicOn) {                          // giliran selesai tanpa suara: dengarkan lagi
         vaWsMicStart(); vaState = VA_LISTEN; needRedraw = true;
       }
     }
+  }
+  vaWsMicStop();
+  return keep;
+}
+
+// sesi Live: sambung dulu (saat app dibuka), siaga menunggu ketukan mik, lalu tanya-jawab.
+// Sambungan dipertahankan antar tanya-jawab (konteks percakapan ikut terjaga).
+static void vaLiveSession() {
+  vaWsBt = aiBtSelected(); vaViaBt = vaWsBt;
+  vaWsSpoke = false; vaWsTurnDone = false; vaWsMicOn = false;
+  vaState = vaGo ? VA_THINK : VA_IDLE; needRedraw = true;   // sudah diketuk = "memikirkan" selama menyambung
+  if (!vaWsAlloc()) { vaSetErr("RAM tidak cukup (sesi)"); return; }
+  if (!vaWsConnect()) { vaWsClose(); return; }
+  for (;;) {
+    vaWarm = true;
+    uint32_t t0 = millis();
+    bool lost = false;
+    while (!vaGo && !vaStop) {                          // siaga: layani ping server, tunggu ketukan
+      int r = vaWsPoll();
+      if (r < 0) { lost = true; break; }
+      if (r == 1 && strstr(vaWsRx, "\"goAway\"")) { lost = true; break; }
+      if (millis() - t0 > (uint32_t)VA_WS_WARM_MS) { lost = true; break; }
+      vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    vaWarm = false;
+    if (vaStop) break;
+    if (lost) {
+      if (vaGo) vaSetErr("Koneksi terputus, ketuk lagi");
+      else vaErrBuf[0] = 0;                             // putus saat siaga: diam-diam, ketukan berikut menyambung ulang
+      break;
+    }
+    vaGo = false;
+    if (!vaLiveTurns()) break;
+    vaState = VA_IDLE; needRedraw = true;
   }
   vaWsClose();
 }
@@ -853,14 +891,25 @@ static void vaTaskFnRest(void*);                        // alur REST lama (dipak
 static void vaTaskFn(void* p) {
 #if VA_USE_WS
   (void)p;
-  vaFinishRec = false; vaErrBuf[0] = 0;
   vaLiveSession();
+  vaWarm = false; vaGo = false;
   vaState = VA_IDLE; vaLevel = 0.f; needRedraw = true;
   vaTaskH = NULL;
   vTaskDelete(NULL);
 #else
   vaTaskFnRest(p);
 #endif
+}
+
+// mulai task sesi. go=true: pengguna sudah mengetuk mik; go=false: sambung dulu & siaga (saat app dibuka)
+static bool vaStartTask(bool go) {
+  vaStop = false; vaFinishRec = false; vaErrBuf[0] = 0;
+  vaGo = go; vaWarm = false;
+  vaState = go ? VA_THINK : VA_IDLE;
+  BaseType_t ok = createTaskPsramStackPrio(vaTaskFn, "vaTask", 20480, NULL, &vaStack, &vaTCB, &vaTaskH, 1, 2);
+  if (ok != pdPASS) { vaState = VA_IDLE; vaTaskH = NULL; vaGo = false; return false; }
+  needRedraw = true;
+  return true;
 }
 
 // ---- satu sesi percakapan (task), alur REST lama ----
@@ -1037,16 +1086,19 @@ static void vaMicTap() {
     vaStop = true; vaState = VA_IDLE; vaLevel = 0.f; needRedraw = true; vibTap();
     return;
   }
+#if VA_USE_WS
+  if (vaTaskH && !vaStop) {                                                 // sambungan sudah / sedang disiapkan: pakai itu
+    vaGo = true; vaState = vaWarm ? VA_LISTEN : VA_THINK; vibTap(); needRedraw = true;
+    return;
+  }
+#endif
   if (vaTaskH) { showToast(RPTR("Tunggu sebentar...")); return; }           // sesi sebelumnya masih menutup
   geminiApiKey.trim();
   if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") {
     showToast(RPTR("Isi API Key Gemini dulu di Setting")); vibError(); return;
   }
   if (WiFi.status() != WL_CONNECTED) { showToast(RPTR("WiFi belum terhubung")); vibWarn(); return; }
-  vaStop = false; vaFinishRec = false; vaErrBuf[0] = 0;
-  vaState = VA_LISTEN;
-  BaseType_t ok = createTaskPsramStackPrio(vaTaskFn, "vaTask", 20480, NULL, &vaStack, &vaTCB, &vaTaskH, 1, 2);
-  if (ok != pdPASS) { vaState = VA_IDLE; vaTaskH = NULL; showToast(RPTR("Gagal memulai")); vibError(); return; }
+  if (!vaStartTask(true)) { showToast(RPTR("Gagal memulai")); vibError(); return; }
   vibTap();
   needRedraw = true;
 }
@@ -1066,7 +1118,8 @@ void vaiTouch(int x, int y, bool held, bool isNew) {
   }
   vaClearRect(&bx, &by, &bw, &bh);
   if (x >= bx && x < bx + bw && y >= by - 4 && y < by + bh + 4) {
-    if (vaState != VA_IDLE || vaTaskH) { showToast(RPTR("Tunggu sampai selesai")); return; }
+    if (vaState != VA_IDLE) { showToast(RPTR("Tunggu sampai selesai")); return; }
+    if (vaTaskH) vaStop = true;                            // tutup sambungan Live: konteks percakapan ikut hilang
     vaHistN = 0; for (int i = 0; i < VA_HIST_MAX; i++) vaHist[i] = "";
     vaUserBuf[0] = vaReplyBuf[0] = vaErrBuf[0] = 0;
     showToast(RPTR("Percakapan dihapus")); vibTap();
@@ -1079,6 +1132,12 @@ void vaiEnter() {
   vaErrBuf[0] = 0;
   if (!vaTimer) vaTimer = xTimerCreate("vaTmr", pdMS_TO_TICKS(110), pdTRUE, NULL, vaTimerCb);
   if (vaTimer) xTimerStart(vaTimer, 0);
+#if VA_USE_WS
+  if (!vaTaskH) {                                       // sambung ke Gemini Live sekarang, jadi ketukan mik tidak menunggu
+    geminiApiKey.trim();
+    if (geminiApiKey.length() > 0 && geminiApiKey != "YOUR_GEMINI_API_KEY_HERE" && WiFi.status() == WL_CONNECTED) vaStartTask(false);
+  }
+#endif
   needRedraw = true;
 }
 
