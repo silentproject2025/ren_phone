@@ -7,7 +7,8 @@
 //      -> Gemini TTS -> PCM 24 kHz -> speaker MAX98357A
 //  Mode "Auto": selesai bicara langsung mendengarkan lagi (ngobrol terus).
 //
-//  Butuh: WiFi, API key Gemini (Setting), speaker MAX98357A (pin Opsi Developer).
+//  Butuh: WiFi, API key Gemini (Setting), speaker MAX98357A (pin Opsi Developer) ATAU TWS
+//  (Musik > Output: BT + TWS tersambung -> suara AI lewat ESP32-CAM ke TWS, seperti memo suara).
 //  File ini digabung SESUDAH musicbt_renphone.ino (urutan abjad), jadi fungsi
 //  static di musspk.h (spkLiveBegin, spkWritePcm, ...) terlihat di sini.
 //  Memakai ulang dari phone.ino: micEnsureI2S/micReleaseI2S, wakeYieldMic,
@@ -45,6 +46,7 @@ static volatile bool    vaStop      = false;   // batalkan seluruh giliran
 static volatile bool    vaFinishRec = false;   // ketuk saat mendengarkan = selesai bicara
 static bool             vaAuto      = false;   // ngobrol terus
 static volatile float   vaLevel     = 0.f;     // 0..1 level mic (animasi)
+static volatile bool    vaViaBt     = false;   // giliran terakhir diputar lewat TWS (label UI)
 
 static TaskHandle_t     vaTaskH     = NULL;
 static StackType_t*     vaStack     = nullptr;
@@ -331,9 +333,22 @@ static bool vaSpeak(const String& full) {
   if (b64n < 8 || mbedtls_base64_decode((unsigned char*)b64, b64n, &olen, (const unsigned char*)b64, b64n) != 0 || olen < 480) {
     heap_caps_free(resp); vaSetErr("Audio TTS rusak"); return false;
   }
-  memmove(resp, b64, olen);
-  const int16_t* pcm = (const int16_t*)resp;
+  memmove(resp + 44, b64, olen);                        // sisakan 44 byte di depan untuk header WAV (alamat PCM tetap rata)
+  micWriteWavHeader((uint8_t*)resp, (uint32_t)olen, VA_TTS_RATE);
+  const int16_t* pcm = (const int16_t*)(resp + 44);
   size_t frames = olen / 2;
+
+  // Output Bluetooth + TWS tersambung -> kirim WAV ke CAM -> TWS (CAM me-resample ke 44,1 kHz)
+  if (aiBtSelected() && aiPlayRamWav((uint8_t*)resp, (uint32_t)(44 + olen))) {
+    vaState = VA_SPEAK; vaViaBt = true; needRedraw = true;
+    uint32_t t0 = millis();
+    uint32_t maxMs = (uint32_t)(olen / 2 * 1000ULL / VA_TTS_RATE) + 12000u;
+    while (!memoPlayActive() && !vaStop && millis() - t0 < 4000) vTaskDelay(pdMS_TO_TICKS(40));   // tunggu musTask memulai
+    while (memoPlayActive() && !vaStop && millis() - t0 < maxMs) vTaskDelay(pdMS_TO_TICKS(80));
+    if (vaStop || memoPlayActive()) memoStopPlay();
+    return true;                                        // buffer sudah dimiliki modul musik
+  }
+  vaViaBt = false;
 
   if (!spkLiveBegin(VA_TTS_RATE)) { heap_caps_free(resp); vaSetErr("Speaker sedang dipakai / tidak ada"); return false; }
   spkI2S.setTimeout(1000);                              // spkLiveBegin memakai timeout 10 ms (membuang sampel); di sini harus menunggu DMA
@@ -440,6 +455,11 @@ void drawVoiceAi(LGFX_Sprite& s) {
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   s.setTextWrap(false, false);
   iosTitle(s, 8, 26, RPTR("Suara AI"));
+  {                                                      // label output: TWS atau speaker
+    const char* ot = aiBtSelected() ? "TWS" : "SPK";
+    s.setTextColor(aiBtSelected() ? (uint16_t)T().good : (uint16_t)T().subtext);
+    s.setCursor(SCR_W - 8 - s.textWidth(ot), 30); s.print(ot);
+  }
 
   uint8_t st = vaState;
   int cx = vaMicCx(), cy = vaMicCy(), r = vaMicR();

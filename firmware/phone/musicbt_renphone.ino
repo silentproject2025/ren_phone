@@ -161,6 +161,10 @@ static volatile bool musStreaming = false, musFileDone = false;
 static volatile bool musResumeOnBt = false;
 static uint8_t       musSeq = 0;
 static volatile bool musWavMode = false;     // true = yg sedang diputar adalah memo WAV (bukan playlist)
+// VOICEAI_V1: WAV di RAM (suara AI) -> CAM -> TWS, lewat jalur streaming yg sama dgn memo WAV.
+// Pend = titipan dari task lain (diambil musTask); Buf = yg sedang dikirim. Dibebaskan di musCloseFile().
+static uint8_t*  musRamBuf  = nullptr;  static uint32_t musRamLen = 0, musRamPos = 0;
+static uint8_t*  musRamPend = nullptr;  static uint32_t musRamPendLen = 0;
 // ---- JAM_UI_V1: lagu online (Jamendo) ----
 static volatile bool musNetMode = false;     // true = yg diputar berasal dari daftar Jamendo (jamTracks), bukan playlist SD
 static volatile int  musNetCur  = -1;        // indeks di daftar Jamendo
@@ -485,12 +489,21 @@ static void musBtFfClose() {
 }
 // tutup file lagu aktif, dari SD maupun FFat (BT)
 static void musCloseFile() {
+  if (musRamBuf) { heap_caps_free(musRamBuf); musRamBuf = nullptr; musRamLen = 0; musRamPos = 0; }   // VOICEAI_V1
   if (musFile) musFile.close();
   musBtFfClose();
   musNetBtHalt(false);                          // BT_NET_V1: hentikan download lagu online (no-op kalau tidak ada)
 }
 // baca satu blok 4 KB utk dikirim ke CAM. >0 byte, 0/-1 = habis, -2 = worker FFat sedang tidak merespons (coba lagi)
 static int musBtReadBlk() {
+  if (musRamBuf) {                                   // VOICEAI_V1: sumber dari RAM
+    uint32_t left = musRamLen - musRamPos;
+    if (left == 0) return 0;
+    uint32_t n = left > 4096 ? 4096 : left;
+    memcpy(musBlk, musRamBuf + musRamPos, n);
+    musRamPos += n;
+    return (int)n;
+  }
   if (!musUseFfat) return musFile.read(musBlk, 4096);
   if (!musBtFfOpen) return -1;
   MusBtFfOp o; o.path = nullptr; o.off = 0; o.dst = musBlk; o.n = 4096; o.ret = -2;
@@ -1378,6 +1391,29 @@ static void musPlayWav(const char* path) {
   musCoverReady = false; musCoverWant = false; musCoverNetWant = false; musCoverNetSeq++;
 }
 
+// VOICEAI_V1: putar WAV (mono 16-bit) dari RAM ke TWS. Buffer titipan musRamPend (heap_caps_malloc) -- diambil alih di sini.
+static void musPlayRam() {
+  uint8_t* b = musRamPend; uint32_t len = musRamPendLen;
+  musRamPend = nullptr; musRamPendLen = 0;
+  if (!b || len <= 44) { if (b) heap_caps_free(b); return; }
+  if (!musCamAlive || !musBtConn) { heap_caps_free(b); musToast("TWS belum terhubung"); return; }
+  musCloseFile();                                // lepas sumber sebelumnya
+  musRamBuf = b; musRamLen = len; musRamPos = 0;
+  uint32_t rate = (uint32_t)b[24] | ((uint32_t)b[25] << 8) | ((uint32_t)b[26] << 16) | ((uint32_t)b[27] << 24);
+  if (rate < 4000 || rate > 48000) rate = 16000;
+  musEndCurrent(3);
+  musWavMode = true; musNetMode = false;
+  musSeq++;
+  uint8_t sq = musSeq;
+  musCredit = 0; musSentSince = 0;
+  rpSend(Serial1, RP_BEGIN, &sq, 1);
+  musLoaded = true; musPaused = false; musEnded = false;
+  musPlayedMs = 0; musStreaming = true; musFileDone = false;
+  musDurMs = (uint32_t)(((uint64_t)(len - 44) * 1000ULL) / ((uint64_t)rate * 2ULL));
+  musKbps = 256; musSr = rate;
+  musCoverReady = false; musCoverWant = false; musCoverNetWant = false; musCoverNetSeq++;
+}
+
 static void musHandleReq(uint8_t t, int32_t a, const char* s) {
   switch (t) {
     case 'p': musStartTrack((int)a, 2); break;
@@ -1407,6 +1443,7 @@ static void musHandleReq(uint8_t t, int32_t a, const char* s) {
       break;
     }
     case 'w': musPlayWav(s); break;
+    case 'R': musPlayRam(); break;               // VOICEAI_V1
     case 'J': musStartNet((int)a, 2); break;      // JAM_UI_V1: putar lagu online ke-a
     case 's':
       musWavMode = false;
@@ -5065,6 +5102,17 @@ void memoStopPlay() { if (musWavMode && musQ) musPost('s', 0, nullptr); }
 bool memoPlayActive() { return musWavMode && musLoaded; }
 uint32_t memoPlayPosMs() { return musPlayedMs; }
 bool memoBtReady() { return musOutSpk || (musCamAlive && musBtConn); }
+// VOICEAI_V1 (dipakai voiceai_renphone.ino): suara AI lewat TWS bila Output=Bluetooth DAN TWS tersambung; selain itu speaker.
+bool aiBtSelected() { return !musOutSpk && musCamAlive && musBtConn; }
+// true = buffer WAV diambil alih musik (jangan di-free pemanggil); false = pemanggil tetap pemilik buffer.
+bool aiPlayRamWav(uint8_t* wav, uint32_t len) {
+  if (!wav || len <= 44 || !aiBtSelected()) return false;
+  musBegin();
+  if (!musQ || musRamPend) return false;
+  musRamPend = wav; musRamPendLen = len;
+  musPost('R', 0, nullptr);
+  return true;
+}
 
 // ---- jembatan ke call_renphone.ino (telepon lewat speaker; deklarasi maju ada di file itu) ----
 // SPK_FFAT_V1: telepon memakai speaker kalau Output=SPK ATAU TWS tidak tersambung (tidak lagi bergantung pada TWS).
