@@ -277,6 +277,53 @@ bool ownerSetAvatarFromFile(const char* path) {
   return ok;
 }
 
+// AVATAR_FFAT_V1: foto profil dari gambar di flash internal (FFat) -- dipakai saat SD Card tidak ada.
+#define OWNER_FF_IMG_MAX (4u * 1024u * 1024u)
+bool ownerSetAvatarFromFfat(const char* path) {
+  ownerEnsureLoaded();
+  if (!ffatReady || !ownerAv || !path || path[0] != '/') return false;
+  File f = FFat.open(path, FILE_READ);
+  if (!f) return false;
+  size_t sz = (size_t)f.size();
+  if (sz < 16 || sz > OWNER_FF_IMG_MAX) { f.close(); return false; }
+  uint8_t* b = (uint8_t*)heap_caps_malloc(sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!b) { f.close(); return false; }
+  size_t got = 0;
+  while (got < sz) {
+    size_t want = sz - got; if (want > 16384) want = 16384;
+    int n = f.read(b + got, want);
+    if (n <= 0) break;
+    got += (size_t)n;
+  }
+  f.close();
+  bool ok = false;
+  uint16_t* tmp = (uint16_t*)heap_caps_malloc(OWNER_AV_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (tmp && got == sz) ok = galGenFromBuf(b, sz, tmp);
+  heap_caps_free(b);
+  if (ok) {
+    memcpy(ownerAv, tmp, OWNER_AV_BYTES);
+    ownerHasAv = true;
+    ownerSaveAvatar();
+    avatarOwnerChanged(true);
+  }
+  if (tmp) heap_caps_free(tmp);
+  return ok;
+}
+
+// mode pilih dari File Explorer (FFat): ketuk gambar = jadikan foto profil
+static bool ownerPickFfat = false;
+bool ownerPickFfatActive() { return ownerPickFfat; }
+void ownerPickFfatReset()  { ownerPickFfat = false; }
+bool ownerPickFfatChosen(const char* path) {
+  if (ownerSetAvatarFromFfat(path)) {
+    showToast(RPTR("Foto profil diperbarui")); vibSuccess();
+    ownerPickFfat = false; needRedraw = true;
+    return true;
+  }
+  showToast(RPTR("Gagal memakai gambar ini")); vibWarn(); needRedraw = true;
+  return false;
+}
+
 // Versi dengan umpan balik (toast + getar) -- dipanggil dari tombol "Profil" di viewer Galeri.
 void ownerSetAvatarUi(const char* path) {
   if (ownerSetAvatarFromFile(path)) { showToast(RPTR("Foto profil diperbarui")); vibSuccess(); }
@@ -866,7 +913,13 @@ bool ownerSubBack() {
 // aksi (nomor lama): 0 pilih foto | 1 ubah nama | 2 bingkai | 3 statistik | 4 username | 5 hapus foto
 static void ownerDoAction(int idx) {
   if (idx == 0) {                                // Pilih foto dari SD (via Galeri mode pilih)
-    if (!sdReady) { showToast(RPTR("SD Card tidak terdeteksi")); needRedraw = true; return; }
+    if (!sdReady && ffatReady) {                 // AVATAR_FFAT_V1: tanpa SD -> pilih gambar dari FFat lewat File Explorer
+      ownerPickFfat = true; expUseFfat = true;
+      navPush(SCR_FILEEXPLORER);
+      showToast(RPTR("Ketuk gambar di FFat untuk profil"));
+      return;
+    }
+    if (!sdReady) { showToast(RPTR("SD Card & FFat tidak tersedia")); needRedraw = true; return; }
     ownerPickMode = true;
     navPush(SCR_GALLERY);
     showToast(RPTR("Pilih satu foto untuk profil"));

@@ -7960,6 +7960,8 @@ void avatarTick(); void avatarOwnerChanged(bool);
 bool avatarPeerDraw(LGFX_Sprite&,const char*,int,int,int);
 bool callKeyActive();
 bool ownerPickActive(); void ownerPickReset(); void ownerPickChosen(const char*);
+bool ownerPickFfatActive(); void ownerPickFfatReset(); bool ownerPickFfatChosen(const char*);   // AVATAR_FFAT_V1
+extern bool expUseFfat;
 void ownerSetAvatarUi(const char*);
 
 void rpHL(const char*); void rpHLFlush(); void rpHLLoopPoll();
@@ -13145,6 +13147,12 @@ void expOpenEntry(int ei){
   String path = expJoin(expCwd, expEntries[ei].name);
   String low = String(expEntries[ei].name); low.toLowerCase();
 
+  if(expUseFfat && ownerPickFfatActive()){   // AVATAR_FFAT_V1: mode pilih foto profil
+    if(low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".bmp")){
+      if(ownerPickFfatChosen(path.c_str())) navBack();
+    } else { showToast(RPTR("Pilih file gambar (JPG/PNG/BMP)")); vibWarn(); }
+    return;
+  }
   if(expUseFfat){   // FM_FFAT_V1
     if(low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".bmp")){ expOpenImageFfat(path); return; }
     if(low.endsWith(".mjpeg") || low.endsWith(".avi")){ showToast(RPTR("Video hanya bisa dari SD Card")); vibWarn(); return; }
@@ -13303,7 +13311,7 @@ void fileExpEnter(){
   scanSdFiles();
   expClampScroll();
 }
-void fileExpExit(){ expImgFree(); /*FM_FFAT_V1*/ webFmArm(); /*WEBFM_IDLE_V1*/ webPwRevealUntil = 0; if(webPwEditing) webPwClose(); }   // WEBPW_EDIT_V1
+void fileExpExit(){ ownerPickFfatReset(); /*AVATAR_FFAT_V1*/ expImgFree(); /*FM_FFAT_V1*/ webFmArm(); /*WEBFM_IDLE_V1*/ webPwRevealUntil = 0; if(webPwEditing) webPwClose(); }   // WEBPW_EDIT_V1
 
 // FILEEXP_UI_V2: warna ubin menurut ekstensi
 static bool fxExtIn(const char* e, const char* csv) {   // csv "jpg,png,bmp"

@@ -483,6 +483,64 @@ static bool galGenerate(const char* path, uint8_t kind, uint16_t* out) {
   return galGenJpeg(path, out);
 }
 
+// AVATAR_FFAT_V1: sama dgn galGenerate(), tapi sumbernya buffer RAM (file FFat yang sudah dibaca utuh ke PSRAM).
+// Potong tengah + perkecil ke GAL_THUMB x GAL_THUMB, RGB565 byte-tertukar. b tidak di-free di sini.
+static bool galGenFromBuf(const uint8_t* b, size_t len, uint16_t* out) {
+  memset(out, 0, GAL_THUMB_BYTES);
+  if (!b || len < 16) return false;
+  const int TS = GAL_THUMB;
+  if (b[0] == 0xFF && b[1] == 0xD8) {                                   // JPEG
+    if (!galJpeg->openRAM((uint8_t*)b, (int)len, galJpgThumbCb)) return false;
+    int iw = galJpeg->getWidth(), ih = galJpeg->getHeight();
+    if (iw <= 0 || ih <= 0) { galJpeg->close(); return false; }
+    int mn = (iw < ih) ? iw : ih, scale = 0, sh = 0;
+    if (mn >= TS * 8)      { scale = JPEG_SCALE_EIGHTH;  sh = 3; }
+    else if (mn >= TS * 4) { scale = JPEG_SCALE_QUARTER; sh = 2; }
+    else if (mn >= TS * 2) { scale = JPEG_SCALE_HALF;    sh = 1; }
+    int dw = iw >> sh, dh = ih >> sh;
+    int cs = (dw < dh) ? dw : dh;
+    if (cs < 1) { galJpeg->close(); return false; }
+    galGenCs = cs; galGenOx = (dw - cs) / 2; galGenOy = (dh - cs) / 2;
+    galGenBuf = out;
+    galJpeg->setPixelType(RGB565_BIG_ENDIAN);
+    int ok = galJpeg->decode(0, 0, scale);
+    galJpeg->close();
+    galGenBuf = nullptr;
+    return ok != 0;
+  }
+  int iw = 0, ih = 0;
+  bool png = (b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G');
+  if (png) {
+    if (!rpPngDims(b, len, &iw, &ih) || (long)iw * (long)ih > RP_PNG_MAX_PIXELS) return false;
+  } else if (len > 54 && b[0] == 'B' && b[1] == 'M') {                  // BMP
+    iw = (int)(int32_t)galRd32(b + 18); ih = (int)(int32_t)galRd32(b + 22);
+    if (ih < 0) ih = -ih;
+    if (iw < 1 || ih < 1 || (long)iw * (long)ih > 8000000L) return false;
+  } else return false;
+  int mn = (iw < ih) ? iw : ih;
+  float sc = (float)TS / (float)mn;
+  int sw = (int)((float)iw * sc + 0.5f), sh = (int)((float)ih * sc + 0.5f);
+  if (sw < TS) sw = TS;
+  if (sh < TS) sh = TS;
+  if ((long)sw * (long)sh * 2L > 2L * 1024L * 1024L) return false;
+  LGFX_Sprite t(&display);
+  t.setPsram(true);
+  if (!t.createSprite(sw, sh)) return false;
+  t.fillSprite(0x0000);
+  bool ok = png ? t.drawPng(b, (uint32_t)len, 0, 0, 0, 0, 0, 0, sc, sc)
+                : t.drawBmp(b, (uint32_t)len, 0, 0, 0, 0, 0, 0, sc, sc);
+  if (ok) {
+    const uint16_t* src = (const uint16_t*)t.getBuffer();
+    if (!src) ok = false;
+    else {
+      int ox = (sw - TS) / 2, oy = (sh - TS) / 2;
+      for (int y = 0; y < TS; y++) memcpy(out + y * TS, src + (size_t)(oy + y) * (size_t)sw + ox, TS * 2);
+    }
+  }
+  t.deleteSprite();
+  return ok;
+}
+
 // Dipanggil saat menggambar: cari slot RAM thumbnail; kalau belum ada, masukkan
 // ke antrean pemuat. Return indeks slot (state 1 = siap, 2 = gagal) atau -1.
 static int galThumbSlotFor(const char* path, uint32_t size, uint32_t mtime, uint8_t kind) {
