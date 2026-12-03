@@ -6812,68 +6812,119 @@ void ccSliderSet(int x){
 // (mirip drawAppIcon di Home) + label singkat kecil di bawahnya, dan
 // kartunya dikasih ruang lebih lega (lihat ccGap/ccCardH di atas).
 void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uint16_t ic, uint16_t fillCol){
-  // v108: ic = warna ikon & fillCol = warna latar tombol SAAT INI (di-lerp
-  // oleh pemanggil), spy ikon & "potongan" bulan DND ikut halus saat transisi ON/OFF.
+  // CC_ICON_V2: SEMUA ikon digambar dlm satuan relatif thd r (U(10) = r = setengah lebar ikon), jadi bentuknya sama
+  // di portrait (r ~ 8) maupun landscape (r ~ 12). Dulu banyak ikon pakai r-6 / offset piksel tetap -> di portrait
+  // bulan DND & palet Tema mengecil jadi titik, ring Rotasi lebih kecil dari siluet HP, pesawat mirip anak panah,
+  // lonceng Senyap cuma segitiga, titik RGB LED menumpuk di bohlam.
+  // ic = warna ikon & fillCol = warna latar tombol SAAT INI (di-lerp oleh pemanggil), supaya "potongan" bulan DND
+  // dan coretan lonceng ikut halus saat transisi ON/OFF.
+  if(r<6) r=6;
+  auto U=[&](float n)->int{ return (int)lroundf(n*(float)r/10.0f); };
+  const int th = (r+3)/5 < 1 ? 1 : (r+3)/5;                 // tebal garis/lengkung
+  auto TL=[&](int x0,int y0,int x1,int y1,uint16_t c){        // garis tebal (2 px kalau ikon cukup besar)
+    s.drawLine(x0,y0,x1,y1,c);
+    if(r>=8){ if(abs(x1-x0)>=abs(y1-y0)) s.drawLine(x0,y0+1,x1,y1+1,c); else s.drawLine(x0+1,y0,x1+1,y1,c); }
+  };
+  auto ARC=[&](int ax,int ay,int R,int a0,int a1,uint16_t c){ s.drawArc(ax,ay,R,(R-th)>0?(R-th):0,a0,a1,c); };
   switch(idx){
-    case 0: { // WiFi: titik + 2 lengkung sinyal, dicoret kalau OFF
-      nyxAaCircle(s, cx,cy+r-8,2,ic);
-      s.drawArc(cx,cy+r-8,7,6,210,330,ic);
-      s.drawArc(cx,cy+r-8,12,11,210,330,ic);
+    case 0: { // WiFi: titik + 3 lengkung sinyal (dicoret kalau OFF)
+      const int oy=cy+U(6);
+      nyxAaCircle(s, cx,oy,(U(1.6f)<2?2:U(1.6f)),ic);
+      ARC(cx,oy,U(5.5f),225,315,ic);
+      ARC(cx,oy,U(9.5f),225,315,ic);
+      ARC(cx,oy,U(13.5f),225,315,ic);
       if(!wifiConnected){
-        s.drawLine(cx-r+4,cy-r+4,cx+r-4,cy+r-4,ic);
+        TL(cx-U(8),cy-U(8),cx+U(8),cy+U(8),fillCol);   // celah di sekitar coretan
+        s.drawLine(cx-U(8)+1,cy-U(8),cx+U(8)+1,cy+U(8),fillCol);
+        TL(cx-U(8),cy-U(8)+1,cx+U(8),cy+U(8)+1,ic);
       }
       break;
     }
-    case 1: { // Airplane: pesawat kertas sederhana
-      s.fillTriangle(cx,cy-r+6, cx-4,cy+7, cx+4,cy+7, ic);
-      s.fillTriangle(cx-r+4,cy+9, cx+r-4,cy+9, cx,cy-2, ic);
+    case 1: { // Pesawat: badan + sayap menyapu + ekor (siluet dari atas, menghadap ke atas)
+      nyxAaRR(s, cx-U(1.5f),cy-U(10),(U(3)<2?2:U(3)),U(20),1,ic);
+      s.fillTriangle(cx,cy-U(10), cx-U(1.5f),cy-U(6), cx+U(1.5f),cy-U(6), ic);               // hidung
+      s.fillTriangle(cx-U(1),cy-U(3), cx-U(10),cy+U(4), cx-U(10),cy+U(6.5f), ic);           // sayap kiri
+      s.fillTriangle(cx-U(1),cy-U(3), cx-U(10),cy+U(6.5f), cx-U(1),cy+U(3), ic);
+      s.fillTriangle(cx+U(1),cy-U(3), cx+U(10),cy+U(4), cx+U(10),cy+U(6.5f), ic);           // sayap kanan
+      s.fillTriangle(cx+U(1),cy-U(3), cx+U(10),cy+U(6.5f), cx+U(1),cy+U(3), ic);
+      s.fillTriangle(cx-U(1),cy+U(7), cx-U(5),cy+U(10), cx-U(5),cy+U(8.5f), ic);            // ekor
+      s.fillTriangle(cx+U(1),cy+U(7), cx+U(5),cy+U(10), cx+U(5),cy+U(8.5f), ic);
       break;
     }
-    case 2: { // DND: bulan sabit
-      nyxAaCircle(s, cx,cy,r-6,ic);
-      nyxAaCircle(s, cx+5,cy-3,r-7, fillCol);
+    case 2: { // DND: bulan sabit (lingkaran besar dipotong lingkaran warna latar)
+      nyxAaCircle(s, cx-U(1),cy+U(1),U(8),ic);
+      nyxAaCircle(s, cx+U(4),cy-U(2),U(7),fillCol);
       break;
     }
-    case 3: { // Tema: palet warna (lingkaran + titik2 warna)
-      nyxAaCircleRing(s, cx,cy,r-6,ic);
-      nyxAaCircle(s, cx-5,cy-3,2, active?T().bg:T().accent);
-      nyxAaCircle(s, cx+4,cy-5,2, active?T().bg:T().good);
-      nyxAaCircle(s, cx+6,cy+4,2, active?T().bg:T().danger);
-      nyxAaCircle(s, cx-3,cy+6,2, active?T().bg:T().accent2);
+    case 3: { // Tema: palet = ring + 4 titik warna
+      nyxAaCircleRing(s, cx,cy,U(9),ic);
+      if(r>=8) nyxAaCircleRing(s, cx,cy,U(9)-1,ic);
+      const int dr = U(1.8f)<2 ? 2 : U(1.8f);
+      nyxAaCircle(s, cx-U(4),cy-U(2.5f),dr, active?T().bg:T().accent);
+      nyxAaCircle(s, cx+U(1),cy-U(5),dr,    active?T().bg:T().good);
+      nyxAaCircle(s, cx+U(5),cy+U(1),dr,    active?T().bg:T().danger);
+      nyxAaCircle(s, cx-U(1),cy+U(5),dr,    active?T().bg:T().accent2);
       break;
     }
-    case 4: { // Orientasi: siluet HP (ikut orientasi skrg) + panah rotasi
-      if(currentOrient==ORIENT_LANDSCAPE){
-        nyxAaRRRing(s, cx-10,cy-6,20,12,2,ic);
-      } else {
-        nyxAaRRRing(s, cx-6,cy-10,12,20,2,ic);
+    case 4: { // Rotasi: siluet HP (ikut orientasi skrg) di dalam panah melingkar
+      const bool land=(currentOrient==ORIENT_LANDSCAPE);
+      const int pw = land ? U(11) : U(7), ph = land ? U(7) : U(11);
+      nyxAaRRRing(s, cx-pw/2,cy-ph/2,pw,ph,2,ic);
+      const int R=U(10);
+      ARC(cx,cy,R,20,300,ic);
+      {   // kepala panah di ujung busur (300 deg, arah searah jarum jam)
+        const float ang=300.0f*PI/180.0f;
+        const float px=cx+cosf(ang)*(float)R, py=cy+sinf(ang)*(float)R;
+        const float dx=-sinf(ang), dy=cosf(ang);          // arah singgung
+        const float nx=-dy, ny=dx;                        // tegak lurus
+        const float hl=(float)U(3.5f), hw=(float)U(3);
+        s.fillTriangle((int)lroundf(px+dx*hl),(int)lroundf(py+dy*hl),
+                       (int)lroundf(px+nx*hw),(int)lroundf(py+ny*hw),
+                       (int)lroundf(px-nx*hw),(int)lroundf(py-ny*hw), ic);
       }
-      s.drawArc(cx,cy,r-1,r-2,20,300,ic);
-      s.fillTriangle(cx+r-6,cy-r+4, cx+r-1,cy-r+7, cx+r-8,cy-r+9, ic);
       break;
     }
-    case 5: { // Shake: garis zig-zag (getaran)
-      s.drawLine(cx-9,cy+2,cx-4,cy-6,ic);
-      s.drawLine(cx-4,cy-6,cx+1,cy+4,ic);
-      s.drawLine(cx+1,cy+4,cx+6,cy-6,ic);
-      s.drawLine(cx+6,cy-6,cx+10,cy,ic);
+    case 5: { // Goyang: HP di tengah + tanda getar di kiri/kanan
+      nyxAaRRRing(s, cx-U(3.5f),cy-U(6.5f),U(7),U(13),2,ic);
+      TL(cx-U(6.5f),cy-U(3),cx-U(6.5f),cy+U(3),ic);
+      TL(cx+U(6.5f),cy-U(3),cx+U(6.5f),cy+U(3),ic);
+      s.drawFastVLine(cx-U(9),cy-U(1.5f),U(3)<2?2:U(3),ic);
+      s.drawFastVLine(cx+U(9),cy-U(1.5f),U(3)<2?2:U(3),ic);
       break;
     }
-    case 6: { // Kunci layar: gembok
-      nyxAaRRRing(s, cx-7,cy-1,14,11,2,ic);
-      s.drawArc(cx,cy-3,6,5,180,360,ic);
+    case 6: { // Kunci layar: gembok (badan padat + gagang + lubang kunci)
+      const int bw=U(14), bh=U(10), bx=cx-bw/2, by=cy-U(1);
+      nyxAaRR(s, bx,by,bw,bh,2,ic);
+      ARC(cx,by,U(4.5f),180,360,ic);
+      s.drawFastVLine(cx-U(4.5f)+ (th>1?0:0),by-U(0.5f),U(1.5f),ic);
+      s.drawFastVLine(cx+U(4.5f)-1,by-U(0.5f),U(1.5f),ic);
+      nyxAaCircle(s, cx,by+bh/2,(U(1.3f)<1?1:U(1.3f)),fillCol);
       break;
     }
-    case 7: { // Neopixel: bohlam + 3 titik RGB kecil di sekelilingnya
-      nyxAaCircle(s, cx,cy-2,r-9,ic);
-      s.fillRect(cx-3,cy+r-11,6,5,ic);
-      nyxAaCircle(s, cx-r+4,cy-3,2, active?T().bg:(uint16_t)0xF800);
-      nyxAaCircle(s, cx+r-4,cy-3,2, active?T().bg:(uint16_t)0x07E0);
-      nyxAaCircle(s, cx,cy-r+4,2, active?T().bg:(uint16_t)0x001F);
+    case 7: { // LED: bohlam (kaca + leher + dasar) + 3 titik RGB di sekelilingnya
+      nyxAaCircle(s, cx,cy-U(2),U(5.5f),ic);
+      s.fillRect(cx-U(2.5f),cy+U(3),U(5),U(2.5f),ic);
+      s.fillRect(cx-U(1.8f),cy+U(6),U(3.6f),U(2)<2?2:U(2),ic);
+      const int dr = U(1.5f)<2 ? 2 : U(1.5f);
+      nyxAaCircle(s, cx-U(8.5f),cy-U(1),dr, active?T().bg:(uint16_t)0xF800);
+      nyxAaCircle(s, cx+U(8.5f),cy-U(1),dr, active?T().bg:(uint16_t)0x07E0);
+      nyxAaCircle(s, cx,cy-U(9.5f),dr,      active?T().bg:(uint16_t)0x001F);
+      break;
+    }
+    case 8: { // Senyap: lonceng (kubah + badan + bibir + lidah), dicoret kalau getar dimatikan (active)
+      nyxAaCircle(s, cx,cy-U(2),U(5.5f),ic);
+      s.fillRect(cx-U(5.5f),cy-U(2),U(11),U(6),ic);
+      nyxAaRR(s, cx-U(8),cy+U(4),U(16),(U(2)<2?2:U(2)),1,ic);
+      nyxAaCircle(s, cx,cy+U(8),(U(1.5f)<2?2:U(1.5f)),ic);
+      if(active){
+        TL(cx-U(8),cy+U(8),cx+U(8),cy-U(8),fillCol);   // celah di sekitar coretan
+        s.drawLine(cx-U(8),cy+U(8)-1,cx+U(8),cy-U(8)-1,fillCol);
+        TL(cx-U(8),cy+U(8)+1,cx+U(8),cy-U(8)+1,ic);
+      }
       break;
     }
     case 9: { // Bluetooth: rune "B" (+ titik hijau kalau TWS terhubung)
-      int h=r-3; if(h<6) h=6;
+      int h=r-1; if(h<6) h=6;
       int w=(h*55)/100; if(w<3) w=3;
       int q=h/2;
       for(int dx=0;dx<2;dx++){ // 2 garis berdampingan -> rune lebih tebal & jelas
@@ -6890,26 +6941,22 @@ void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uin
       break;
     }
     case 10: { // Tangkap layar: 4 sudut bingkai (viewfinder) + titik tengah
-      int a=9, b=5;
+      const int a=U(9), b=U(5);
       for(int t=0;t<2;t++){
         s.drawFastHLine(cx-a,cy-a+t,b,ic);       s.drawFastVLine(cx-a+t,cy-a,b,ic);
         s.drawFastHLine(cx+a-b+1,cy-a+t,b,ic);   s.drawFastVLine(cx+a-t,cy-a,b,ic);
         s.drawFastHLine(cx-a,cy+a-t,b,ic);       s.drawFastVLine(cx-a+t,cy+a-b+1,b,ic);
         s.drawFastHLine(cx+a-b+1,cy+a-t,b,ic);   s.drawFastVLine(cx+a-t,cy+a-b+1,b,ic);
       }
-      nyxAaCircle(s, cx,cy,3,ic);
+      nyxAaCircle(s, cx,cy,(U(2.6f)<2?2:U(2.6f)),ic);
       break;
     }
-    case 11: { // SYSUI_SAVER_V1 Hemat baterai: baterai kecil + tanda plus
-      nyxAaRRRing(s, cx-9,cy-5,16,11,2,ic);
-      s.fillRect(cx+7,cy-2,2,5,ic);
-      s.drawFastHLine(cx-4,cy,6,ic); s.drawFastVLine(cx-2,cy-3,7,ic);
-      break;
-    }
-    case 8: { // Mode Senyap: lonceng, dicoret kalau getar lg dimatikan (active=true -> getar OFF)
-      s.fillTriangle(cx,cy-8,cx-7,cy+3,cx+7,cy+3,ic);
-      nyxAaRR(s, cx-3,cy+4,6,3,1,ic);
-      if(active) s.drawLine(cx-9,cy+9,cx+9,cy-9,ic);
+    case 11: { // Hemat baterai: baterai + tanda plus
+      const int bw=U(17), bh=U(11);
+      nyxAaRRRing(s, cx-bw/2-U(0.5f),cy-bh/2,bw,bh,2,ic);
+      s.fillRect(cx+bw/2-U(0.5f)+1,cy-U(2),(U(1.5f)<2?2:U(1.5f)),U(4),ic);
+      TL(cx-U(4),cy,cx+U(2),cy,ic);
+      TL(cx-U(1),cy-U(3),cx-U(1),cy+U(3),ic);
       break;
     }
   }
@@ -7087,7 +7134,7 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
     if(li>=0.85f){ // ikon + label baru muncul setelah lingkaran hampir penuh
       static const char* ccLbl[CC_ITEMS]={"Wi-Fi","Pesawat","DND","Tema","Rotasi","Goyang","Kunci","LED","Senyap","BT","Tangkap","Hemat"};
       uint16_t icC = lerpColor565(T().text, T().bg, a);
-      int ir=rr-5; if(ir>14) ir=14; if(ir<5) ir=5;
+      int ir=rr-4; if(ir>15) ir=15; if(ir<6) ir=6;   // CC_ICON_V2: ir = setengah lebar ikon (semua ikon relatif thd ir)
       drawCCIcon(s, i, ccx, ccy, ir, a>0.5f, icC, fillC);
       s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
       // CC_UX_V3: label = status (nama Wi-Fi, nama tema, status BT), dipotong ".." supaya tetap di dalam kolom
