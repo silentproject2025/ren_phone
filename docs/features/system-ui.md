@@ -204,3 +204,9 @@ The **WiFi CSI** app (System category) shows what the WiFi radio measures about 
 **Rek** records every accepted packet as one CSV row (`ms,rssi,noise,sig,cwb,ch,len`, then `re,im` for each of the 52 subcarriers, order -26 ... -1, +1 ... +26) to `/csi/csi_YYYYMMDD_HHMMSS.csv` on the SD card, so amplitude and phase can be computed offline. Recording stops when you leave the app. Expect roughly 15-20 KB/s at 50 packets per second.
 
 **Limits.** Only the legacy long training field (LLTF, 20 MHz) is used. Motion and presence need a calibration in your room and depend on the router distance; breathing needs the phone to stay still, one person within about 1-3 m who stays still for 30 s. It does not show pose or position and cannot see through walls. Recording and the pings add load; if internal RAM gets tight, turn the ping off in *Info*.
+
+## Earthquake app (GEMPA_APP_V1) `BETA`
+
+Not yet compiled on the real build or tested on a device.
+
+The **Gempa** app lists earthquakes published by BMKG (Indonesian meteorology and geophysics agency). The tab button cycles **Terbaru** (latest event), **M5+** (last 15 events of magnitude 5.0 or more) and **Dirasakan** (last 15 felt events); **Muat** refreshes now, and the app refreshes by itself every 60 s while open. Magnitude colour: green < 4, white 4-4.9, accent 5-5.9, red 6 or more or any event with tsunami potential. Tap a row for the full region, tsunami potential, where it was felt, time, coordinates and the distance to the city chosen in the Weather app; tap again to close, drag to scroll. Needs WiFi. Data: BMKG open data, please credit BMKG.

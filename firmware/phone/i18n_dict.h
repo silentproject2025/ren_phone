@@ -1077,5 +1077,11 @@ static const I18nPair I18N_DICT[] = {
   { "WiFi terputus", "WiFi disconnected" },
   { "CSI belum aktif di build ini", "CSI is not enabled in this build" },
   { "Ping gateway gagal", "Gateway ping failed" },
+  { "Gempa", "Earthquakes" },
+  { "Terbaru", "Latest" },
+  { "Dirasakan", "Felt" },
+  { "Memuat gempa...", "Loading earthquakes..." },
+  { "Tidak ada data gempa", "No earthquake data" },
+  { "gempa", "quakes" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

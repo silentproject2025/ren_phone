@@ -1126,3 +1126,10 @@ Kalibrasi tersimpan ::: Calibration saved
 WiFi terputus ::: WiFi disconnected
 CSI belum aktif di build ini ::: CSI is not enabled in this build
 Ping gateway gagal ::: Gateway ping failed
+# --- Gempa (GEMPA_APP_V1) ---
+Gempa ::: Earthquakes
+Terbaru ::: Latest
+Dirasakan ::: Felt
+Memuat gempa... ::: Loading earthquakes...
+Tidak ada data gempa ::: No earthquake data
+gempa ::: quakes
