@@ -57,7 +57,7 @@ static size_t vaTtsBudget() {
 // =====================================================================
 //  VA_VOICE_PICK_V1 -- pilih SUARA dan MODEL Gemini dari layar Suara AI (chip nama suara di kanan atas judul).
 //  Satu pilihan suara (30 suara bawaan Gemini) dipakai Live (WebSocket) DAN TTS (REST, AI Chat).
-//  Disimpan di NVS ns "voiceai" (voice / lmodel / tmodel). NVS hanya disentuh dari loop utama
+//  Disimpan di FFat /voiceai.cfg (VA_FFAT_V1; voice / lmodel / tmodel). FFat hanya disentuh dari loop utama
 //  (vaPrefsBoot() dari setup(), vaiEnter() dari UI) -- JANGAN dari task ber-stack PSRAM (aiTtsSpeak dipanggil dari task Gemini).
 //  Nilai dari NVS hanya diterima kalau PERSIS ada di tabel di bawah, jadi aman dimasukkan ke URL / JSON.
 //  BELUM DICOMPILE / DITES DI BOARD.
@@ -100,26 +100,60 @@ static int vaTableFind(const char* const* tab, int n, const char* v) {
   return -1;
 }
 
+// VA_FFAT_V1: pilihan suara/model disimpan di FFat (/voiceai.cfg, 3 baris "kunci=nilai"), bukan NVS:
+// satu tulis kecil, dan hanya bila isinya berubah. NVS "voiceai" lama dibaca sekali bila berkas belum ada.
+#define VA_CFG_FILE "/voiceai.cfg"
+#define VA_CFG_TMP  "/voiceai.tmp"
+extern bool ffatReady;
+static String vaCfgLast;                                // isi terakhir yang sama dengan berkas
+
 static void vaPrefsSave() {
-  Preferences p;
-  if (!p.begin("voiceai", false)) return;
-  p.putString("voice", vaVoiceName);
-  p.putString("lmodel", vaLiveModelId);
-  p.putString("tmodel", vaTtsModelId);
-  p.end();
+  if (!ffatReady) return;
+  String cur = String("voice=") + vaVoiceName + "\nlmodel=" + vaLiveModelId + "\ntmodel=" + vaTtsModelId + "\n";
+  if (cur == vaCfgLast) return;
+  File f = FFat.open(VA_CFG_TMP, FILE_WRITE);
+  if (!f) return;
+  size_t n = cur.length(), w = f.write((const uint8_t*)cur.c_str(), n);
+  f.close();
+  if (w != n) { FFat.remove(VA_CFG_TMP); return; }
+  FFat.remove(VA_CFG_FILE);
+  if (FFat.rename(VA_CFG_TMP, VA_CFG_FILE)) vaCfgLast = cur;
+}
+
+static String vaCfgGet(const String& txt, const char* key) {
+  String k = String(key) + "=";
+  int p = 0, L = (int)txt.length();
+  while (p < L) {
+    int e = txt.indexOf('\n', p); if (e < 0) e = L;
+    if (txt.startsWith(k, p)) return txt.substring(p + (int)k.length(), e);
+    p = e + 1;
+  }
+  return "";
 }
 
 static void vaPrefsLoad() {
   if (vaPrefsLoaded) return;
   vaPrefsLoaded = true;
-  Preferences p;
-  if (!p.begin("voiceai", true)) return;               // belum pernah disimpan: pakai bawaan
-  String v = p.getString("voice", ""), lm = p.getString("lmodel", ""), tm = p.getString("tmodel", "");
-  p.end();
+  String v, lm, tm;
+  bool fromFile = false;
+  if (ffatReady && FFat.exists(VA_CFG_FILE)) {
+    File f = FFat.open(VA_CFG_FILE, FILE_READ);
+    if (f) {
+      if (f.size() > 0 && f.size() < 512) { String t = f.readString(); v = vaCfgGet(t, "voice"); lm = vaCfgGet(t, "lmodel"); tm = vaCfgGet(t, "tmodel"); fromFile = true; vaCfgLast = t; }
+      f.close();
+    }
+  }
+  if (!fromFile) {                                       // migrasi dari NVS lama (pilihan lama tidak hilang)
+    Preferences p;
+    if (!p.begin("voiceai", true)) return;               // belum pernah disimpan: pakai bawaan
+    v = p.getString("voice", ""); lm = p.getString("lmodel", ""); tm = p.getString("tmodel", "");
+    p.end();
+  }
   int i;
   if ((i = vaTableFind(VA_VOICES, VA_VOICE_N, v.c_str())) >= 0) strcpy(vaVoiceName, VA_VOICES[i]);
   if ((i = vaTableFind(VA_LM_ID, VA_LM_N, lm.c_str())) >= 0) strcpy(vaLiveModelId, VA_LM_ID[i]);
   if ((i = vaTableFind(VA_TM_ID, VA_TM_N, tm.c_str())) >= 0) strcpy(vaTtsModelId, VA_TM_ID[i]);
+  if (!fromFile) vaPrefsSave();                          // pindahkan ke FFat (vaPrefsBoot dari setup = loop utama)
 }
 
 void vaPrefsBoot() { vaPrefsLoad(); }                  // dipanggil setup() di phone.ino

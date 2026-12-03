@@ -67,47 +67,121 @@ static bool  wcDown = false, wcMoved = false;
 static int   wcPx = 0, wcPy = 0;
 
 // ---------------------------------------------------------------------
-// Penyimpanan (NVS "wcsi"): pengaturan umum + kalibrasi/sensitivitas per router (BSSID)
+// Penyimpanan WCSI_FFAT_V1: semua pengaturan + kalibrasi/sensitivitas per router (BSSID) di FFat (/wcsi.cfg,
+// teks "kunci=nilai"). Isi dijaga di RAM; mengetuk tab/tombol HANYA mengubah RAM. Berkas ditulis ke flash
+// sekali, ~1,5 dtk setelah perubahan terakhir (wcsiPoll, loop utama) atau saat keluar app -> tab tidak tersendat.
+// NVS "wcsi" lama dibaca sekali untuk migrasi bila berkas belum ada.
 // ---------------------------------------------------------------------
+#define WC_CFG_FILE "/wcsi.cfg"
+#define WC_CFG_TMP  "/wcsi.tmp"
+#define WC_CFG_CAP  2048
+extern bool ffatReady;
+static String        wcCfg;
+static bool          wcCfgLoaded = false, wcCfgDirty = false;
+static unsigned long wcCfgDirtyMs = 0;
+
+static void wcCfgLoad() {
+  if (wcCfgLoaded) return;
+  wcCfgLoaded = true;
+  if (!ffatReady || !FFat.exists(WC_CFG_FILE)) return;
+  File f = FFat.open(WC_CFG_FILE, FILE_READ);
+  if (!f) return;
+  if (f.size() > 0 && f.size() <= WC_CFG_CAP * 2) wcCfg = f.readString();
+  f.close();
+}
+
+static int wcCfgFind(const char* k, int* vs, int* ve) {      // posisi baris "k=..."; -1 bila tidak ada
+  String key = String(k) + "=";
+  int p = 0, L = (int)wcCfg.length();
+  while (p < L) {
+    int e = wcCfg.indexOf('\n', p); if (e < 0) e = L;
+    if (wcCfg.startsWith(key, p)) { *vs = p + (int)key.length(); *ve = e; return p; }
+    p = e + 1;
+  }
+  return -1;
+}
+
+static bool wcCfgHas(const char* k) { int a, b; return wcCfgFind(k, &a, &b) >= 0; }
+
+static float wcCfgGetF(const char* k, float def) {
+  int a, b; if (wcCfgFind(k, &a, &b) < 0) return def;
+  return (float)atof(wcCfg.substring(a, b).c_str());
+}
+
+static void wcCfgSet(const char* k, const char* v) {
+  int a, b;
+  if (wcCfgFind(k, &a, &b) >= 0) {
+    if (wcCfg.substring(a, b) == v) return;                  // tidak berubah: tidak perlu menulis
+    wcCfg = wcCfg.substring(0, a) + v + wcCfg.substring(b);
+  } else wcCfg += String(k) + "=" + v + "\n";
+  while ((int)wcCfg.length() > WC_CFG_CAP) { int e = wcCfg.indexOf('\n'); if (e < 0) { wcCfg = ""; break; } wcCfg.remove(0, e + 1); }   // buang entri router tertua
+  wcCfgDirty = true; wcCfgDirtyMs = millis();
+}
+static void wcCfgSetI(const char* k, int v) { char b[16]; snprintf(b, sizeof(b), "%d", v); wcCfgSet(k, b); }
+static void wcCfgSetFl(const char* k, float v) { char b[24]; snprintf(b, sizeof(b), "%.6g", (double)v); wcCfgSet(k, b); }
+
+static void wcCfgFlush() {                                   // loop utama saja
+  if (!wcCfgDirty) return;
+  wcCfgDirty = false;
+  if (!ffatReady) return;
+  File f = FFat.open(WC_CFG_TMP, FILE_WRITE);
+  if (!f) return;
+  size_t n = wcCfg.length(), w = f.write((const uint8_t*)wcCfg.c_str(), n);
+  f.close();
+  if (w != n) { FFat.remove(WC_CFG_TMP); return; }
+  FFat.remove(WC_CFG_FILE);
+  FFat.rename(WC_CFG_TMP, WC_CFG_FILE);
+}
+
 static void wcKey(char* o, char pfx) { snprintf(o, 12, "%c%02x%02x%02x%02x", pfx, wcBssid[2], wcBssid[3], wcBssid[4], wcBssid[5]); }
 
 static void wcLoadPrefs() {
-  Preferences p;
-  if (!p.begin("wcsi", true)) return;
-  wcPingIdx = p.getUChar("pi", 2); if (wcPingIdx > 4) wcPingIdx = 2;
-  wcOnlyRouter = p.getBool("or", true);
-  wcChanFilter = p.getBool("cf", false);
-  wcHeatDelta = p.getBool("hd", true);
-  wcTab = p.getUChar("tb", 3); if (wcTab > 4) wcTab = 3;
-  p.end();
+  wcCfgLoad();
+  if (wcCfg.length() == 0) {                                 // migrasi sekali dari NVS lama
+    Preferences p;
+    if (p.begin("wcsi", true)) {
+      wcCfgSetI("pi", p.getUChar("pi", 2)); wcCfgSetI("or", p.getBool("or", true) ? 1 : 0);
+      wcCfgSetI("cf", p.getBool("cf", false) ? 1 : 0); wcCfgSetI("hd", p.getBool("hd", true) ? 1 : 0);
+      wcCfgSetI("tb", p.getUChar("tb", 3));
+      p.end();
+    }
+  }
+  wcPingIdx = (uint8_t)wcCfgGetF("pi", 2); if (wcPingIdx > 4) wcPingIdx = 2;
+  wcOnlyRouter = wcCfgGetF("or", 1) != 0;
+  wcChanFilter = wcCfgGetF("cf", 0) != 0;
+  wcHeatDelta = wcCfgGetF("hd", 1) != 0;
+  wcTab = (uint8_t)wcCfgGetF("tb", 3); if (wcTab > 4) wcTab = 3;
 }
 
-static void wcSavePrefs() {
-  Preferences p;
-  if (!p.begin("wcsi", false)) return;
-  p.putUChar("pi", wcPingIdx); p.putBool("or", wcOnlyRouter); p.putBool("cf", wcChanFilter);
-  p.putBool("hd", wcHeatDelta); p.putUChar("tb", wcTab);
-  p.end();
+static void wcSavePrefs() {                                  // hanya RAM; flash ditulis tertunda di wcsiPoll
+  wcCfgLoad();
+  wcCfgSetI("pi", wcPingIdx); wcCfgSetI("or", wcOnlyRouter ? 1 : 0); wcCfgSetI("cf", wcChanFilter ? 1 : 0);
+  wcCfgSetI("hd", wcHeatDelta ? 1 : 0); wcCfgSetI("tb", wcTab);
 }
 
 static void wcLoadRouter() {                // sensitivitas + kalibrasi router yang sedang terhubung
-  Preferences p; char k[12];
-  float cal = 0; int sens = 3;
-  if (p.begin("wcsi", true)) {
-    wcKey(k, 'c'); cal = p.getFloat(k, 0);
-    wcKey(k, 's'); sens = p.getUChar(k, 3);
-    p.end();
+  wcCfgLoad();
+  char kc[12], ks[12];
+  wcKey(kc, 'c'); wcKey(ks, 's');
+  if (!wcCfgHas(kc) && !wcCfgHas(ks)) {                      // migrasi dari NVS lama
+    Preferences p;
+    if (p.begin("wcsi", true)) {
+      float c0 = p.getFloat(kc, 0); int s0 = p.getUChar(ks, 3);
+      p.end();
+      if (c0 > 0) wcCfgSetFl(kc, c0);
+      if (s0 >= 1 && s0 <= 5 && c0 > 0) wcCfgSetI(ks, s0);
+    }
   }
+  float cal = wcCfgGetF(kc, 0); int sens = (int)wcCfgGetF(ks, 3);
   wcE.sens = sens < 1 || sens > 5 ? 3 : sens;
   wcE.setCalBase(cal > 0 ? cal : 0);
 }
 
 static void wcSaveRouter() {
-  Preferences p; char k[12];
-  if (!p.begin("wcsi", false)) return;
-  wcKey(k, 'c'); p.putFloat(k, wcE.calBase);
-  wcKey(k, 's'); p.putUChar(k, (uint8_t)wcE.sens);
-  p.end();
+  wcCfgLoad();
+  char k[12];
+  wcKey(k, 'c'); wcCfgSetFl(k, wcE.calBase);
+  wcKey(k, 's'); wcCfgSetI(k, wcE.sens);
 }
 
 // ---------------------------------------------------------------------
@@ -280,6 +354,7 @@ static void wcErrText(char* o, size_t cap) {
 // Poll (dipanggil tiap putaran loop dari featuresLoopPoll)
 // ---------------------------------------------------------------------
 void wcsiPoll() {
+  if (wcCfgDirty && !wcDown && millis() - wcCfgDirtyMs >= 1500) wcCfgFlush();   // WCSI_FFAT_V1: tulis tertunda, jari tidak sedang menyentuh
   if (!wcRun) return;
   if (WiFi.status() != WL_CONNECTED) { wcsiStop(); wcErr = 4; needRedraw = true; return; }
   unsigned long now = millis();
@@ -315,6 +390,13 @@ void wcsiPoll() {
 // ---------------------------------------------------------------------
 // Tampilan: bagian umum
 // ---------------------------------------------------------------------
+// WCSI_FLAT_V1: panel datar polos (satu warna tema + garis tepi), tanpa sampling wallpaper / gradasi / bayangan -> paling ringan.
+// Wallpaper di latar layar tetap digambar penuh oleh drawWcsi().
+static void wcPanel(LGFX_Sprite& s, int x, int y, int w, int h, int r, uint16_t tint, uint8_t a) {
+  if (w <= 2 || h <= 2) return;
+  nyxAaRR(s, x, y, w, h, r, T().divider);
+  nyxAaRR(s, x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : r, blend565(T().bg, tint, a));
+}
 static int wcPillX2() { return SCR_W - 10 - 38; }                    // Rek
 static int wcPillX1() { return wcPillX2() - 6 - 52; }                // Mulai / Henti
 static int wcTabY()   { return 60; }
@@ -332,7 +414,7 @@ static void wcTextC(LGFX_Sprite& s, int cx, int y, const char* t, uint16_t col) 
 static void wcTextR(LGFX_Sprite& s, int rx, int y, const char* t, uint16_t col) { s.setTextColor(col); s.setCursor(rx - (int)s.textWidth(t), y); s.print(t); }
 
 static void wcDrawHeader(LGFX_Sprite& s) {
-  drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
+  wcPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   char tb[24]; strlcpy(tb, "WiFi CSI", sizeof(tb));
   ccFitLabel(s, tb, sizeof(tb), wcPillX1() - 14 - 10);
@@ -367,7 +449,7 @@ static void wcDrawFooter(LGFX_Sprite& s) {
 }
 
 static void wcMsgPanel(LGFX_Sprite& s, int x, int y, int w, int h, const char* l1, const char* l2, uint16_t c1) {
-  drawGlassPanel(s, x, y, w, h, 12, T().surface, 190);
+  wcPanel(s, x, y, w, h, 12, T().surface, 190);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   int my = y + h / 2 - (l2 ? 10 : 4);
   wcTextC(s, x + w / 2, my, l1, c1);
@@ -396,7 +478,7 @@ static void wcPauseBadge(LGFX_Sprite& s, int x, int y) {
 // Tab Amp
 // ---------------------------------------------------------------------
 static void wcDrawAmp(LGFX_Sprite& s, int x, int y, int w, int h) {
-  drawGlassPanel(s, x, y, w, h, 12, T().surface, 190);
+  wcPanel(s, x, y, w, h, 12, T().surface, 190);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   if (wcE.nAccepted == 0) { wcTextC(s, x + w / 2, y + h / 2 - 4, wcRun ? RPTR("Menunggu paket CSI...") : RPTR("Ketuk Mulai"), T().subtext); return; }
   int ix = x + 28, iy = y + 8, iw = w - 36, ih = h - 24;
@@ -423,7 +505,7 @@ static void wcDrawAmp(LGFX_Sprite& s, int x, int y, int w, int h) {
 // Tab Heat (waterfall)
 // ---------------------------------------------------------------------
 static void wcDrawHeat(LGFX_Sprite& s, int x, int y, int w, int h) {
-  drawGlassPanel(s, x, y, w, h, 12, T().surface, 190);
+  wcPanel(s, x, y, w, h, 12, T().surface, 190);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   if (wcE.count < 5) { wcTextC(s, x + w / 2, y + h / 2 - 4, wcRun ? RPTR("Menunggu paket CSI...") : RPTR("Ketuk Mulai"), T().subtext); return; }
   int ix = x + 6, iy = y + 6, iw = w - 12, ih = h - 22;
@@ -459,7 +541,7 @@ static void wcDrawHeat(LGFX_Sprite& s, int x, int y, int w, int h) {
 // Tab Fase
 // ---------------------------------------------------------------------
 static void wcDrawPhase(LGFX_Sprite& s, int x, int y, int w, int h) {
-  drawGlassPanel(s, x, y, w, h, 12, T().surface, 190);
+  wcPanel(s, x, y, w, h, 12, T().surface, 190);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   if (wcE.nAccepted == 0) { wcTextC(s, x + w / 2, y + h / 2 - 4, wcRun ? RPTR("Menunggu paket CSI...") : RPTR("Ketuk Mulai"), T().subtext); return; }
   int ix = x + 28, iy = y + 8, iw = w - 36, ih = h - 24;
@@ -522,7 +604,7 @@ static void wcDrawGraphs(LGFX_Sprite& s, int gx, int gy, int gw, int gh) {
   bool both = gh >= 80;
   int h1 = both ? gh * 58 / 100 : gh, h2 = gh - h1 - 4;
   // --- riwayat gerak 30 s ---
-  drawGlassPanel(s, gx, gy, gw, h1, 10, T().surface, 190);
+  wcPanel(s, gx, gy, gw, h1, 10, T().surface, 190);
   int ix = gx + 6, iy = gy + 14, iw = gw - 12, ih = h1 - 20;
   wcText(s, gx + 8, gy + 3, RPTR("Gerak 30 dtk"), T().subtext);
   if (iw > 10 && ih > 6) {
@@ -541,7 +623,7 @@ static void wcDrawGraphs(LGFX_Sprite& s, int gx, int gy, int gw, int gh) {
   // --- spektrum napas ---
   if (both && h2 > 24) {
     int y2 = gy + h1 + 4;
-    drawGlassPanel(s, gx, y2, gw, h2, 10, T().surface, 190);
+    wcPanel(s, gx, y2, gw, h2, 10, T().surface, 190);
     wcText(s, gx + 8, y2 + 3, RPTR("Spektrum napas"), T().subtext);
     int jx = gx + 6, jy = y2 + 14, jw = gw - 12, jh = h2 - 28;
     if (jh > 4) {
@@ -570,7 +652,7 @@ static void wcDrawPerson(LGFX_Sprite& s) {
     return;
   }
   // --- kartu status ---
-  drawGlassPanel(s, L[0], L[1], L[2], L[3], 10, T().surface, 190);
+  wcPanel(s, L[0], L[1], L[2], L[3], 10, T().surface, 190);
   uint16_t sc = wcStateColor(st);
   s.fillCircle(L[0] + 14, L[1] + L[3] / 2, 5, sc);
   const char* stx = wcStateText(st);
@@ -581,7 +663,7 @@ static void wcDrawPerson(LGFX_Sprite& s) {
   wcText(s, L[0] + 26, L[1] + (L[3] - th) / 2, stx, T().text);
   s.setTextSize(1);
   // --- bar gerak ---
-  drawGlassPanel(s, L[0], L[4], L[2], L[5], 8, T().surface, 190);
+  wcPanel(s, L[0], L[4], L[2], L[5], 8, T().surface, 190);
   wcText(s, L[0] + 8, L[4] + 7, RPTR("Gerak"), T().subtext);
   int bx0 = L[0] + 8 + (int)s.textWidth(RPTR("Gerak")) + 8, bx1 = L[0] + L[2] - 50, by0 = L[4] + 7, bhh = 8;
   s.drawRect(bx0, by0, bx1 - bx0, bhh, T().subtext);
@@ -593,7 +675,7 @@ static void wcDrawPerson(LGFX_Sprite& s) {
   char ln[32]; snprintf(ln, sizeof(ln), "x%.1f", wcE.thr > 0 ? wcE.score / wcE.thr : 0.0f);
   wcTextR(s, L[0] + L[2] - 8, L[4] + 7, ln, T().text);
   // --- napas ---
-  drawGlassPanel(s, L[0], L[6], L[2], L[7], 8, T().surface, 190);
+  wcPanel(s, L[0], L[6], L[2], L[7], 8, T().surface, 190);
   wcText(s, L[0] + 8, L[6] + 7, RPTR("Napas"), T().subtext);
   if (wcE.breathValid) snprintf(ln, sizeof(ln), "%.1f /mnt", wcE.breathBpm);
   else if (wcE.stillBins < WCSI_STILL_NEED && wcE.state != WCSI_ST_NODATA) snprintf(ln, sizeof(ln), "%s %ds", RPTR("diam"), (int)((WCSI_STILL_NEED - wcE.stillBins) / 10));
@@ -625,7 +707,7 @@ static void wcDrawPerson(LGFX_Sprite& s) {
 static int wcInfoRowH(int h) { int rh = (h - 12) / WC_INFO_ROWS; return rh > 13 ? 13 : (rh < 10 ? 10 : rh); }
 
 static void wcDrawInfo(LGFX_Sprite& s, int x, int y, int w, int h) {
-  drawGlassPanel(s, x, y, w, h, 12, T().surface, 190);
+  wcPanel(s, x, y, w, h, 12, T().surface, 190);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   char k[WC_INFO_ROWS][16], v[WC_INFO_ROWS][44];
   const char* phy = wcSig == 0 ? "11b/g" : (wcSig == 1 ? "11n (HT)" : "11ac (VHT)");
@@ -669,6 +751,7 @@ void wcsiExit() {
   wcDown = false;
   wcsiStop();
   wcSavePrefs();
+  wcCfgFlush();                                                      // WCSI_FFAT_V1
 }
 
 void drawWcsi(LGFX_Sprite& s) {
