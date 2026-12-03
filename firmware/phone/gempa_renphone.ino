@@ -70,7 +70,7 @@ static const char* gmpTabName(int t) {
   return RPTR("Dirasakan");
 }
 
-static void gmpKeyOf(const GmpQuake& q, char* out, size_t cap) { snprintf(out, cap, "%s %s", q.tgl, q.jam); }
+static void gmpKeyOf(int i, char* out, size_t cap) { snprintf(out, cap, "%s %s", gmpQ[i].tgl, gmpQ[i].jam); }   // indeks, bukan GmpQuake& (aturan prototype arduino-cli)
 
 // ---------------------------------------------------------------------
 // Jaringan (task terpisah, pola sama dengan app Pesawat / Cuaca)
@@ -117,13 +117,13 @@ static void gmpReselect() {
   gmpSel = -1;
   if (gmpSelKey[0]) {
     for (int i = 0; i < gmpN; i++) {
-      char k[32]; gmpKeyOf(gmpQ[i], k, sizeof(k));
+      char k[32]; gmpKeyOf(i, k, sizeof(k));
       if (strcmp(k, gmpSelKey) == 0) { gmpSel = i; break; }
     }
     if (gmpSel < 0) gmpSelKey[0] = 0;
   }
   if (gmpSel < 0 && gmpTab == 0 && gmpN == 1) {          // tab Terbaru: satu data -> langsung terbuka
-    gmpSel = 0; gmpKeyOf(gmpQ[0], gmpSelKey, sizeof(gmpSelKey));
+    gmpSel = 0; gmpKeyOf(0, gmpSelKey, sizeof(gmpSelKey));
   }
 }
 
@@ -165,13 +165,14 @@ static void gmpClampScroll() {
 static void gmpSelect(int i) {
   if (i < 0 || i >= gmpN || i == gmpSel) { gmpSel = -1; gmpSelKey[0] = 0; return; }   // ketuk lagi = tutup
   gmpSel = i;
-  gmpKeyOf(gmpQ[i], gmpSelKey, sizeof(gmpSelKey));
+  gmpKeyOf(i, gmpSelKey, sizeof(gmpSelKey));
 }
 
 // ---------------------------------------------------------------------
 // Gambar
 // ---------------------------------------------------------------------
-static uint16_t gmpColor(const GmpQuake& q) {
+static uint16_t gmpColor(int i) {
+  const GmpQuake& q = gmpQ[i];
   if (gmpTsunami(q)) return T().danger;
   switch (gmpMagClass(q.magf)) {
     case 3:  return T().danger;
@@ -196,7 +197,8 @@ static int gmpPrintWrap(LGFX_Sprite& s, const char* txt, int x, int y, int cols,
   return k;
 }
 
-static void gmpDrawDetail(LGFX_Sprite& s, const GmpQuake& q, int x, int y, int cols) {
+static void gmpDrawDetail(LGFX_Sprite& s, int i, int x, int y, int cols) {
+  const GmpQuake& q = gmpQ[i];
   int k = gmpPrintWrap(s, q.wil, x, y, cols, 2, T().text); y += k * 10;
   if (q.pot[0]) { k = gmpPrintWrap(s, q.pot, x, y, cols, 1, gmpTsunami(q) ? T().danger : T().good); y += k * 10; }
   if (q.fel[0]) {
@@ -248,7 +250,7 @@ static void gmpDrawList(LGFX_Sprite& s) {
     if (sel) nyxAaRR(s, gmpLx + 5, top, gmpLw - 10, h - 2, 8, blend565(T().surface, T().accent, 70));
     const GmpQuake& q = gmpQ[i];
     // magnitudo besar di kiri
-    s.setTextSize(2); s.setTextColor(gmpColor(q));
+    s.setTextSize(2); s.setTextColor(gmpColor(i));
     s.setCursor(gmpLx + 12, top + 6); s.print(q.mag);
     s.setTextSize(1);
     // baris 1: tanggal + jam (HH:MM) kiri, kedalaman kanan
@@ -263,7 +265,7 @@ static void gmpDrawList(LGFX_Sprite& s) {
     if (wl > cap && cap > 3) { memcpy(wb, w, (size_t)(cap - 2)); wb[cap - 2] = '.'; wb[cap - 1] = '.'; wb[cap] = 0; }
     else { int c2 = wl < 62 ? wl : 62; memcpy(wb, w, (size_t)c2); wb[c2] = 0; }
     s.setTextColor(sel ? T().text : T().subtext); s.setCursor(gmpLx + 52, top + 15); s.print(wb);
-    if (sel) gmpDrawDetail(s, q, gmpLx + 12, top + GMP_ROW_H + 2, cols);
+    if (sel) gmpDrawDetail(s, i, gmpLx + 12, top + GMP_ROW_H + 2, cols);
   }
   s.clearClipRect();
   float mx = gmpMaxScroll();
