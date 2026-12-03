@@ -54,6 +54,76 @@ static size_t vaTtsBudget() {
 #define VA_TTS_VOICE      "Kore"
 #define VA_TTS_RATE       24000
 
+// =====================================================================
+//  VA_VOICE_PICK_V1 -- pilih SUARA dan MODEL Gemini dari layar Suara AI (chip nama suara di kanan atas judul).
+//  Satu pilihan suara (30 suara bawaan Gemini) dipakai Live (WebSocket) DAN TTS (REST, AI Chat).
+//  Disimpan di NVS ns "voiceai" (voice / lmodel / tmodel). NVS hanya disentuh dari loop utama
+//  (vaPrefsBoot() dari setup(), vaiEnter() dari UI) -- JANGAN dari task ber-stack PSRAM (aiTtsSpeak dipanggil dari task Gemini).
+//  Nilai dari NVS hanya diterima kalau PERSIS ada di tabel di bawah, jadi aman dimasukkan ke URL / JSON.
+//  BELUM DICOMPILE / DITES DI BOARD.
+// =====================================================================
+#ifndef VA_LIVE_MODEL
+#define VA_LIVE_MODEL     "gemini-3.1-flash-live-preview"
+#endif
+#ifndef VA_LIVE_VOICE
+#define VA_LIVE_VOICE     "Kore"
+#endif
+#define VA_VOICE_N   30
+#define VA_VOICE_NF  14          // 14 suara wanita dulu (indeks 0..13), lalu 16 suara pria (14..29)
+static const char* const VA_VOICES[VA_VOICE_N] = {
+  "Kore", "Zephyr", "Aoede", "Leda", "Autonoe", "Callirrhoe", "Despina", "Erinome", "Laomedeia",
+  "Achernar", "Gacrux", "Pulcherrima", "Sulafat", "Vindemiatrix",
+  "Puck", "Charon", "Fenrir", "Orus", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Algenib",
+  "Rasalgethi", "Alnilam", "Schedar", "Achird", "Zubenelgenubi", "Sadachbia", "Sadaltager"
+};
+#define VA_LM_N 4                // model Live (percakapan Suara AI)
+static const char* const VA_LM_ID[VA_LM_N] = {
+  "gemini-3.8-live", "gemini-3.8-live-extended-thinking", "gemini-3.1-flash-live-preview",
+  "gemini-2.5-flash-native-audio-preview-12-2025"
+};
+static const char* const VA_LM_LABEL[VA_LM_N] = { "3.8 Live", "3.8 Live Pikir", "3.1 Flash Live", "2.5 Native Audio" };
+#define VA_TM_N 3                // model TTS (jawaban AI Chat)
+static const char* const VA_TM_ID[VA_TM_N] = { "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview" };
+static const char* const VA_TM_LABEL[VA_TM_N] = { "3.8 Flash", "3.8 Lite", "3.1 Preview" };
+
+static char vaVoiceName[20]   = VA_LIVE_VOICE;
+static char vaLiveModelId[56] = VA_LIVE_MODEL;
+static char vaTtsModelId[40]  = VA_TTS_MODEL;
+static bool    vaPrefsLoaded = false;
+static bool    vaPick = false;                         // layar pilih suara terbuka
+static uint8_t vaPickTab = 0, vaPickPage = 0;          // tab 0 Wanita, 1 Pria, 2 Model
+
+static bool vaTtsIs38() { return strncmp(vaTtsModelId, "gemini-3.8", 10) == 0; }
+
+static int vaTableFind(const char* const* tab, int n, const char* v) {
+  for (int i = 0; i < n; i++) if (strcmp(tab[i], v) == 0) return i;
+  return -1;
+}
+
+static void vaPrefsSave() {
+  Preferences p;
+  if (!p.begin("voiceai", false)) return;
+  p.putString("voice", vaVoiceName);
+  p.putString("lmodel", vaLiveModelId);
+  p.putString("tmodel", vaTtsModelId);
+  p.end();
+}
+
+static void vaPrefsLoad() {
+  if (vaPrefsLoaded) return;
+  vaPrefsLoaded = true;
+  Preferences p;
+  if (!p.begin("voiceai", true)) return;               // belum pernah disimpan: pakai bawaan
+  String v = p.getString("voice", ""), lm = p.getString("lmodel", ""), tm = p.getString("tmodel", "");
+  p.end();
+  int i;
+  if ((i = vaTableFind(VA_VOICES, VA_VOICE_N, v.c_str())) >= 0) strcpy(vaVoiceName, VA_VOICES[i]);
+  if ((i = vaTableFind(VA_LM_ID, VA_LM_N, lm.c_str())) >= 0) strcpy(vaLiveModelId, VA_LM_ID[i]);
+  if ((i = vaTableFind(VA_TM_ID, VA_TM_N, tm.c_str())) >= 0) strcpy(vaTtsModelId, VA_TM_ID[i]);
+}
+
+void vaPrefsBoot() { vaPrefsLoad(); }                  // dipanggil setup() di phone.ino
+
 #define VA_SYS_PROMPT \
   "Kamu adalah asisten suara di HP kecil. Dengarkan audio pengguna lalu balas. " \
   "Format jawabanmu WAJIB tepat dua baris:\\nTRANSKRIP: <apa yang pengguna ucapkan, apa adanya>\\n" \
@@ -322,9 +392,11 @@ static bool vaSpeak(const String& full) {
   }
   vaBInit((size_t)t.length() * 2 + 800);
   if (!vaBok) { vaBFree(); vaSetErr("RAM tidak cukup (TTS)"); return false; }
-  vaBStr("{\"contents\":[{\"parts\":[{\"text\":\"Say naturally and warmly: ");
+  vaBStr(vaTtsIs38() ? "{\"contents\":[{\"parts\":[{\"text\":\"" : "{\"contents\":[{\"parts\":[{\"text\":\"Say naturally and warmly: ");   // VA_VOICE_PICK_V1: 3.8 = teks dibacakan apa adanya
   vaBEsc(t.c_str());
-  vaBStr("\"}]}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"" VA_TTS_VOICE "\"}}}}}");
+  vaBStr("\"}]}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"");
+  vaBStr(vaVoiceName);
+  vaBStr("\"}}}}}");
   if (!vaBok) { vaBFree(); vaSetErr("Gagal menyusun payload TTS"); return false; }
 
   char* resp = (char*)heap_caps_malloc(respMax, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -334,7 +406,7 @@ static bool vaSpeak(const String& full) {
   {
     WiFiClientSecure client; client.setInsecure(); client.setTimeout(75000);   // VA_TTS_DYN_V1: teks panjang = generate lebih lama
     HTTPClient http; http.setTimeout(75000); http.setConnectTimeout(15000);
-    String url = String("https://generativelanguage.googleapis.com/v1beta/models/") + VA_TTS_MODEL +
+    String url = String("https://generativelanguage.googleapis.com/v1beta/models/") + vaTtsModelId +
                  ":generateContent?key=" + geminiApiKey;
     if (http.begin(client, url)) {
       http.addHeader("Content-Type", "application/json");
@@ -367,8 +439,29 @@ static bool vaSpeak(const String& full) {
   if (b64n < 8 || mbedtls_base64_decode((unsigned char*)b64, b64n, &olen, (const unsigned char*)b64, b64n) != 0 || olen < 480) {
     heap_caps_free(resp); vaSetErr("Audio TTS rusak"); return false;
   }
+  uint32_t rate = VA_TTS_RATE;                          // VA_VOICE_PICK_V1: model 3.8 membalas WAV (header RIFF); model lama PCM mentah
+  if (olen >= 44 && memcmp(b64, "RIFF", 4) == 0 && memcmp(b64 + 8, "WAVE", 4) == 0) {
+    const unsigned char* w = (const unsigned char*)b64;
+    size_t p = 12, dOff = 0, dLen = 0;
+    while (p + 8 <= olen) {
+      uint32_t csz = (uint32_t)w[p + 4] | ((uint32_t)w[p + 5] << 8) | ((uint32_t)w[p + 6] << 16) | ((uint32_t)w[p + 7] << 24);
+      if (memcmp(w + p, "fmt ", 4) == 0 && csz >= 16 && p + 24 <= olen) {
+        uint32_t r = (uint32_t)w[p + 12] | ((uint32_t)w[p + 13] << 8) | ((uint32_t)w[p + 14] << 16) | ((uint32_t)w[p + 15] << 24);
+        if (r >= 8000 && r <= 48000) rate = r;
+      }
+      if (memcmp(w + p, "data", 4) == 0) {
+        dOff = p + 8; dLen = olen - dOff;
+        if (csz > 0 && csz < dLen) dLen = csz;           // 0 / 0xFFFFFFFF = ukuran tidak diketahui: pakai sisa balasan
+        break;
+      }
+      if (csz > olen - p - 8) break;                     // ukuran chunk tidak masuk akal
+      p += 8 + (size_t)csz + (csz & 1u);
+    }
+    if (dOff == 0 || dLen < 480) { heap_caps_free(resp); vaSetErr("Audio TTS rusak"); return false; }
+    b64 += dOff; olen = dLen & ~(size_t)1;
+  }
   memmove(resp + 44, b64, olen);                        // sisakan 44 byte di depan untuk header WAV (alamat PCM tetap rata)
-  micWriteWavHeader((uint8_t*)resp, (uint32_t)olen, VA_TTS_RATE);
+  micWriteWavHeader((uint8_t*)resp, (uint32_t)olen, rate);
   const int16_t* pcm = (const int16_t*)(resp + 44);
   size_t frames = olen / 2;
 
@@ -376,7 +469,7 @@ static bool vaSpeak(const String& full) {
   if (aiBtSelected() && aiPlayRamWav((uint8_t*)resp, (uint32_t)(44 + olen))) {
     vaState = VA_SPEAK; vaViaBt = true; needRedraw = true;
     uint32_t t0 = millis();
-    uint32_t maxMs = (uint32_t)(olen / 2 * 1000ULL / VA_TTS_RATE) + 12000u;
+    uint32_t maxMs = (uint32_t)(olen / 2 * 1000ULL / rate) + 12000u;
     while (!memoPlayActive() && !vaStop && millis() - t0 < 4000) vTaskDelay(pdMS_TO_TICKS(40));   // tunggu musTask memulai
     while (memoPlayActive() && !vaStop && millis() - t0 < maxMs) vTaskDelay(pdMS_TO_TICKS(80));
     if (vaStop || memoPlayActive()) memoStopPlay();
@@ -384,12 +477,12 @@ static bool vaSpeak(const String& full) {
   }
   vaViaBt = false;
 
-  if (!spkLiveBegin(VA_TTS_RATE)) { heap_caps_free(resp); vaSetErr("Speaker sedang dipakai / tidak ada"); return false; }
+  if (!spkLiveBegin(rate)) { heap_caps_free(resp); vaSetErr("Speaker sedang dipakai / tidak ada"); return false; }
   spkI2S.setTimeout(1000);                              // spkLiveBegin memakai timeout 10 ms (membuang sampel); di sini harus menunggu DMA
   vaState = VA_SPEAK; needRedraw = true;
   for (size_t off = 0; off < frames && !vaStop; off += 2400) {
     size_t n = frames - off; if (n > 2400) n = 2400;
-    spkWritePcm(pcm + off, n, 1, VA_TTS_RATE);
+    spkWritePcm(pcm + off, n, 1, rate);
   }
   spkLiveEnd();
   heap_caps_free(resp);
@@ -414,10 +507,7 @@ static bool vaSpeak(const String& full) {
 #ifndef VA_USE_WS
 #define VA_USE_WS 1
 #endif
-#ifndef VA_LIVE_MODEL
-#define VA_LIVE_MODEL     "gemini-3.1-flash-live-preview"
-#endif
-#define VA_LIVE_VOICE     "Kore"
+// VA_VOICE_PICK_V1: VA_LIVE_MODEL / VA_LIVE_VOICE sekarang didefinisikan di dekat VA_TTS_RATE (nilai awal pilihan, bisa diganti lewat UI)
 #define VA_WS_HOST        "generativelanguage.googleapis.com"
 #define VA_WS_PATH        "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 #define VA_WS_RX_MAX      (96 * 1024)   // pesan server terbesar yg ditampung (lebih besar = dibuang)
@@ -759,7 +849,14 @@ static void vaWsHandleMsg() {
     if (vaStop) return;
     k = e ? e : b + n;
   }
-  if (vaJBool(m, "turnComplete")) vaWsTurnDone = true;
+  if (vaJBool(m, "turnComplete") && !strstr(m, "\"IN_PROGRESS\"")) vaWsTurnDone = true;   // VA_VOICE_PICK_V1: model Pikir bisa mengirim turnComplete saat masih berpikir
+}
+
+// VA_VOICE_PICK_V1: model 3.8 memakai endpoint v1alpha (sesuai dokumentasi Google); model lain tetap v1beta seperti sebelumnya.
+static const char* vaWsPath() {
+  if (strncmp(vaLiveModelId, "gemini-3.8", 10) == 0)
+    return "/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent";
+  return VA_WS_PATH;
 }
 
 // ---- koneksi: TLS + handshake HTTP Upgrade + pesan setup ----
@@ -776,9 +873,9 @@ static bool vaWsConnect() {
   char key[32]; size_t kl = 0;
   mbedtls_base64_encode((unsigned char*)key, sizeof(key) - 1, &kl, kr, 16); key[kl] = 0;
   int n = snprintf(vaWsJs, VA_WS_JS_MAX,
-    "GET " VA_WS_PATH "?key=%s HTTP/1.1\r\nHost: " VA_WS_HOST "\r\nUpgrade: websocket\r\n"
+    "GET %s?key=%s HTTP/1.1\r\nHost: " VA_WS_HOST "\r\nUpgrade: websocket\r\n"
     "Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n",
-    geminiApiKey.c_str(), key);
+    vaWsPath(), geminiApiKey.c_str(), key);
   if (vaWc->write((const uint8_t*)vaWsJs, (size_t)n) != (size_t)n) { vaSetErr("Gagal kirim handshake"); return false; }
 
   char hb[600]; int hl = 0; hb[0] = 0;
@@ -800,11 +897,11 @@ static bool vaWsConnect() {
   }
 
   n = snprintf(vaWsJs, VA_WS_JS_MAX,
-    "{\"setup\":{\"model\":\"models/" VA_LIVE_MODEL "\","
+    "{\"setup\":{\"model\":\"models/%s\","
     "\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":"
-    "{\"prebuiltVoiceConfig\":{\"voiceName\":\"" VA_LIVE_VOICE "\"}}}},"
+    "{\"prebuiltVoiceConfig\":{\"voiceName\":\"%s\"}}}},"
     "\"systemInstruction\":{\"parts\":[{\"text\":\"" VA_LIVE_PROMPT "\"}]},"
-    "\"inputAudioTranscription\":{},\"outputAudioTranscription\":{}}}");
+    "\"inputAudioTranscription\":{},\"outputAudioTranscription\":{}}}", vaLiveModelId, vaVoiceName);
   if (!vaWsSend(1, (const uint8_t*)vaWsJs, (size_t)n)) { vaSetErr("Gagal kirim setup"); return false; }
 
   vaWsReady = false;
@@ -1052,16 +1149,177 @@ static void vaDrawMicIcon(LGFX_Sprite& s, int cx, int cy, uint16_t ic) {
   s.fillRect(cx - 6, cy + 13, 13, 2, ic);
 }
 
+// =====================================================================
+//  VA_VOICE_PICK_V1 -- layar "Pilih suara": tab Wanita | Pria | Model. Ukuran & posisi dihitung dari SCR_W / SCR_H
+//  (portrait & landscape), fungsi rect yang sama dipakai menggambar dan menyentuh supaya tidak bergeser.
+// =====================================================================
+static int  vaPkCols()   { int c = (SCR_W - 16 + 6) / 86; return c < 2 ? 2 : c; }
+static int  vaPkChipW(int cols) { return (SCR_W - 16 - (cols - 1) * 6) / cols; }
+static int  vaPkTop()    { return 76; }
+static int  vaPkBottom() { return SCR_H - 32; }        // sisakan strip home bar di dasar layar
+static int  vaPkRows()   { int r = (vaPkBottom() - 26 - vaPkTop() + 5) / 27; return r < 1 ? 1 : r; }
+static int  vaPkPer()    { return vaPkCols() * vaPkRows(); }
+static int  vaPkCnt(int tab)   { return tab == 0 ? VA_VOICE_NF : VA_VOICE_N - VA_VOICE_NF; }
+static int  vaPkPages(int tab) { int per = vaPkPer(); return (vaPkCnt(tab) + per - 1) / per; }
+static int  vaPkPageNow() { int p = vaPkPages(vaPickTab); if (p < 1) p = 1; return vaPickPage >= p ? p - 1 : (int)vaPickPage; }
+
+static void vaPkOpenRect(int* x, int* y, int* w, int* h) { *w = 90; *h = 20; *x = SCR_W - 8 - 90; *y = 24; }   // chip nama suara / "Selesai"
+static void vaPkTabRect(int i, int* x, int* y, int* w, int* h) { int tw = (SCR_W - 16 - 12) / 3; *w = tw; *h = 20; *x = 8 + i * (tw + 6); *y = 48; }
+static void vaPkVoiceRect(int i, int* x, int* y, int* w, int* h) {
+  int cols = vaPkCols(); *w = vaPkChipW(cols); *h = 22;
+  *x = 8 + (i % cols) * (*w + 6); *y = vaPkTop() + (i / cols) * 27;
+}
+static void vaPkPrevRect(int* x, int* y, int* w, int* h) { *w = 44; *h = 20; *x = 8; *y = vaPkBottom() - 22; }
+static void vaPkNextRect(int* x, int* y, int* w, int* h) { *w = 44; *h = 20; *x = SCR_W - 8 - 44; *y = vaPkBottom() - 22; }
+static void vaPkLmRect(int i, int* x, int* y, int* w, int* h) {
+  int cw = (SCR_W - 16 - 6) / 2; *w = cw; *h = 22; *x = 8 + (i % 2) * (cw + 6); *y = vaPkTop() + 12 + (i / 2) * 27;
+}
+static void vaPkTmRect(int i, int* x, int* y, int* w, int* h) {
+  int cw = (SCR_W - 16 - 12) / 3; *w = cw; *h = 22; *x = 8 + i * (cw + 6); *y = vaPkTop() + 12 + 54 + 18;
+}
+static bool vaPkHit(int x, int y, int rx, int ry, int rw, int rh) { return x >= rx && x < rx + rw && y >= ry - 2 && y < ry + rh + 2; }
+
+static void vaPkOpen() {
+  vaPick = true; vaPickPage = 0;
+  int vi = vaTableFind(VA_VOICES, VA_VOICE_N, vaVoiceName);
+  vaPickTab = (vi >= VA_VOICE_NF) ? 1 : 0;
+  if (vi >= 0) vaPickPage = (uint8_t)((vi >= VA_VOICE_NF ? vi - VA_VOICE_NF : vi) / vaPkPer());   // buka di halaman suara yang dipakai
+  vibTap(); needRedraw = true;
+}
+
+static void vaPkClose() {
+  vaPick = false;
+#if VA_USE_WS
+  if (!vaTaskH) {                                        // sambungan Live yang tadi ditutup dibuka lagi dengan pilihan baru
+    geminiApiKey.trim();
+    if (geminiApiKey.length() > 0 && geminiApiKey != "YOUR_GEMINI_API_KEY_HERE" && WiFi.status() == WL_CONNECTED) vaStartTask(false);
+  }
+#endif
+  vibTap(); needRedraw = true;
+}
+
+static void vaPkChanged() {
+  vaPrefsSave();                                         // dipanggil dari loop utama (UI), bukan dari task
+  if (vaTaskH && vaWarm && vaState == VA_IDLE) vaStop = true;   // sambungan siaga memakai pilihan lama: tutup, dibuka ulang saat layar ditutup
+  showToast(RPTR("Tersimpan")); vibTap(); needRedraw = true;
+}
+
+static void vaPkNote(LGFX_Sprite& s, int y, const char* t) {   // satu baris teks kecil, dipotong dengan ".."
+  char b[64]; int maxc = (SCR_W - 16) / 6; if (maxc > 60) maxc = 60;
+  int n = (int)strlen(t);
+  if (n > maxc) { n = maxc - 2; memcpy(b, t, (size_t)n); b[n++] = '.'; b[n++] = '.'; } else memcpy(b, t, (size_t)n);
+  b[n] = 0;
+  s.setCursor(8, y); s.print(b);
+}
+
+static void vaPkDraw(LGFX_Sprite& s) {
+  iosTitle(s, 8, 26, RPTR("Pilih suara"));
+  int x, y, w, h;
+  vaPkOpenRect(&x, &y, &w, &h); vaChip(s, x, y, w, h, RPTR("Selesai"), true);
+  for (int i = 0; i < 3; i++) {
+    vaPkTabRect(i, &x, &y, &w, &h);
+    vaChip(s, x, y, w, h, i == 0 ? RPTR("Wanita") : (i == 1 ? RPTR("Pria") : RPTR("Model")), vaPickTab == i);
+  }
+  if (vaPickTab < 2) {
+    int base = vaPickTab == 0 ? 0 : VA_VOICE_NF, cnt = vaPkCnt(vaPickTab), per = vaPkPer();
+    int pages = vaPkPages(vaPickTab), pg = vaPkPageNow();
+    for (int i = 0; i < per; i++) {
+      int li = pg * per + i; if (li >= cnt) break;
+      const char* nm = VA_VOICES[base + li];
+      vaPkVoiceRect(i, &x, &y, &w, &h);
+      vaChip(s, x, y, w, h, nm, strcmp(nm, vaVoiceName) == 0);
+    }
+    if (pages > 1) {
+      vaPkPrevRect(&x, &y, &w, &h); vaChip(s, x, y, w, h, "<", false);
+      vaPkNextRect(&x, &y, &w, &h); vaChip(s, x, y, w, h, ">", false);
+      char pb[24]; snprintf(pb, sizeof(pb), "%d/%d", pg + 1, pages);
+      s.setTextColor(T().subtext);
+      s.setCursor((SCR_W - s.textWidth(pb)) / 2, vaPkBottom() - 22 + 6); s.print(pb);
+    }
+  } else {
+    s.setTextColor(T().subtext);
+    s.setCursor(8, vaPkTop()); s.print(RPTR("Model percakapan Live"));
+    for (int i = 0; i < VA_LM_N; i++) {
+      vaPkLmRect(i, &x, &y, &w, &h);
+      vaChip(s, x, y, w, h, VA_LM_LABEL[i], strcmp(VA_LM_ID[i], vaLiveModelId) == 0);
+    }
+    vaPkTmRect(0, &x, &y, &w, &h);
+    s.setTextColor(T().subtext);
+    s.setCursor(8, y - 12); s.print(RPTR("Model suara jawaban AI Chat"));
+    for (int i = 0; i < VA_TM_N; i++) {
+      vaPkTmRect(i, &x, &y, &w, &h);
+      vaChip(s, x, y, w, h, VA_TM_LABEL[i], strcmp(VA_TM_ID[i], vaTtsModelId) == 0);
+    }
+    vaPkTmRect(0, &x, &y, &w, &h);
+    s.setTextColor(T().text);
+    vaPkNote(s, y + h + 8, vaLiveModelId);
+    s.setTextColor(T().subtext);
+    vaPkNote(s, y + h + 18, RPTR("Dipakai di sambungan Live berikutnya"));
+  }
+  drawBack(s);
+  drawToast(s);
+}
+
+static void vaPkTouch(int x, int y) {
+  if (isBack(x, y)) { vaPkClose(); return; }
+  int rx, ry, rw, rh;
+  vaPkOpenRect(&rx, &ry, &rw, &rh);
+  if (vaPkHit(x, y, rx, ry, rw, rh + 4)) { vaPkClose(); return; }
+  for (int i = 0; i < 3; i++) {
+    vaPkTabRect(i, &rx, &ry, &rw, &rh);
+    if (vaPkHit(x, y, rx, ry, rw, rh + 4)) {
+      if (vaPickTab != i) { vaPickTab = (uint8_t)i; vaPickPage = 0; vibTap(); needRedraw = true; }
+      return;
+    }
+  }
+  if (vaPickTab < 2) {
+    int base = vaPickTab == 0 ? 0 : VA_VOICE_NF, cnt = vaPkCnt(vaPickTab), per = vaPkPer();
+    int pages = vaPkPages(vaPickTab), pg = vaPkPageNow();
+    if (pages > 1) {
+      vaPkPrevRect(&rx, &ry, &rw, &rh);
+      if (vaPkHit(x, y, rx, ry, rw, rh)) { vaPickPage = (uint8_t)((pg + pages - 1) % pages); vibTap(); needRedraw = true; return; }
+      vaPkNextRect(&rx, &ry, &rw, &rh);
+      if (vaPkHit(x, y, rx, ry, rw, rh)) { vaPickPage = (uint8_t)((pg + 1) % pages); vibTap(); needRedraw = true; return; }
+    }
+    for (int i = 0; i < per; i++) {
+      int li = pg * per + i; if (li >= cnt) break;
+      vaPkVoiceRect(i, &rx, &ry, &rw, &rh);
+      if (vaPkHit(x, y, rx, ry, rw, rh)) {
+        if (strcmp(vaVoiceName, VA_VOICES[base + li]) != 0) { strcpy(vaVoiceName, VA_VOICES[base + li]); vaPkChanged(); }
+        return;
+      }
+    }
+  } else {
+    for (int i = 0; i < VA_LM_N; i++) {
+      vaPkLmRect(i, &rx, &ry, &rw, &rh);
+      if (vaPkHit(x, y, rx, ry, rw, rh)) {
+        if (strcmp(vaLiveModelId, VA_LM_ID[i]) != 0) { strcpy(vaLiveModelId, VA_LM_ID[i]); vaPkChanged(); }
+        return;
+      }
+    }
+    for (int i = 0; i < VA_TM_N; i++) {
+      vaPkTmRect(i, &rx, &ry, &rw, &rh);
+      if (vaPkHit(x, y, rx, ry, rw, rh)) {
+        if (strcmp(vaTtsModelId, VA_TM_ID[i]) != 0) { strcpy(vaTtsModelId, VA_TM_ID[i]); vaPkChanged(); }
+        return;
+      }
+    }
+  }
+}
+
 void drawVoiceAi(LGFX_Sprite& s) {
   if (wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s);
   drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   s.setTextWrap(false, false);
+  if (vaPick) { vaPkDraw(s); return; }                   // VA_VOICE_PICK_V1
   iosTitle(s, 8, 26, RPTR("Suara AI"));
   {                                                      // label output: TWS atau speaker
     const char* ot = aiBtSelected() ? "TWS" : "SPK";
     s.setTextColor(aiBtSelected() ? (uint16_t)T().good : (uint16_t)T().subtext);
-    s.setCursor(SCR_W - 8 - s.textWidth(ot), 30); s.print(ot);
+    int ox, oy, ow, oh; vaPkOpenRect(&ox, &oy, &ow, &oh);   // VA_VOICE_PICK_V1: chip nama suara; label TWS/SPK bergeser ke kirinya
+    s.setCursor(ox - 8 - s.textWidth(ot), 30); s.print(ot);
+    vaChip(s, ox, oy, ow, oh, vaVoiceName, false);
   }
 
   uint8_t st = vaState;
@@ -1159,7 +1417,12 @@ static void vaMicTap() {
 void vaiTouch(int x, int y, bool held, bool isNew) {
   (void)held;
   if (!isNew) return;
+  if (vaPick) { vaPkTouch(x, y); return; }               // VA_VOICE_PICK_V1
   if (isBack(x, y)) { navBack(); return; }
+  {
+    int ox, oy, ow, oh; vaPkOpenRect(&ox, &oy, &ow, &oh);
+    if (x >= ox && x < ox + ow && y >= oy - 4 && y < oy + oh + 6) { vaPkOpen(); return; }
+  }
   int dx = x - vaMicCx(), dy = y - vaMicCy(), rr = vaMicR() + 12;
   if (dx * dx + dy * dy <= rr * rr) { vaMicTap(); return; }
   int bx, by, bw, bh;
@@ -1181,6 +1444,7 @@ void vaiTouch(int x, int y, bool held, bool isNew) {
 }
 
 void vaiEnter() {
+  vaPrefsLoad(); vaPick = false;                         // VA_VOICE_PICK_V1 (loop utama: aman menyentuh NVS)
   if (!vaTaskH) { vaStop = false; vaState = VA_IDLE; }
   vaErrBuf[0] = 0;
   if (!vaTimer) vaTimer = xTimerCreate("vaTmr", pdMS_TO_TICKS(110), pdTRUE, NULL, vaTimerCb);
@@ -1195,6 +1459,7 @@ void vaiEnter() {
 }
 
 void vaiExit() {
+  vaPick = false;                                        // VA_VOICE_PICK_V1
   vaStop = true; vaFinishRec = true;                    // task berhenti sendiri di titik cek berikutnya
   if (vaTimer) xTimerStop(vaTimer, 0);
 }

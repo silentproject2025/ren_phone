@@ -7996,6 +7996,7 @@ void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,i
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
 void wcsiEnter(); void wcsiExit(); void drawWcsi(LGFX_Sprite&); void wcsiTouch(int,int,bool,bool); void wcsiPoll();   // WCSI_V1
 void vaiEnter(); void vaiExit(); void drawVoiceAi(LGFX_Sprite&); void vaiTouch(int,int,bool,bool);   // VOICEAI_V1
+void vaPrefsBoot();   // VA_VOICE_PICK_V1 (voiceai_renphone.ino)
 // ---- backup_renphone.ino: Backup & Restore pengaturan ----
 void backupEnter(); void backupExit(); void drawBackup(LGFX_Sprite&); void backupTouch(int,int,bool,bool);
 void backupAutoBoot(); void backupAutoPoll();   // backup otomatis NVS -> SD (/backup/auto.nbk) + pulihkan otomatis saat NVS kosong
@@ -23648,6 +23649,7 @@ void setup(){
   loadNote();
   loadGeminiKey();
   loadAiModel();   // AI_MODEL_PICK_V1
+  vaPrefsBoot();   // VA_VOICE_PICK_V1: suara + model Suara AI / TTS dari NVS
   loadKbTapDy();   // KB_TAPOFF_V1
   loadWallpaper(); // v47: muat wallpaper custom kalau ada (fallback warna solid tema kalau gak ada)
   canvasApp.setPsram(true);
