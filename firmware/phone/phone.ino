@@ -5475,7 +5475,7 @@ int diTargetW(){
     return constrain(w, 24, SCR_W-28); // v17: diklem jg spy badge panjang gak pernah minta lebar > layar
   }
   int tw = (int)canvas.textWidth(diTitle.c_str());
-  int w = 20 + tw + 16; // ikon + teks + padding
+  int w = 46 + tw; // DI_POLISH_V1: 8 pad-kiri + ikon 20 + 6 jarak + teks + 12 pad-kanan (sama dgn drawDynamicIsland)
   return constrain(w, 96, SCR_W-28);
 }
 // v17: tinggi expanded dikecilkan (30->26) krn skrg cuma 1 baris teks,
@@ -5491,7 +5491,7 @@ void diBeginAnim(){ diAnimFromW=diCurW; diAnimFromH=diCurH; diAnimStartMs=millis
 // satu sama lain (gak ada lagi kasus pil di-clamp sempit tapi teksnya
 // tetap digambar sepanjang aslinya).
 void diFitTitle(const String& title){
-  int maxTextPx = (SCR_W-28) - 36; // 36 = padding kiri(20) + padding kanan(16), sama dgn diTargetW()
+  int maxTextPx = (SCR_W-28) - 46; // DI_POLISH_V1: 46 = sama dgn diTargetW()
   int maxChars = maxTextPx/6;
   if(maxChars<3) maxChars=3;
   if((int)title.length() > maxChars) diTitle = title.substring(0, maxChars-2) + "..";
@@ -5693,7 +5693,7 @@ void drawDynamicIsland(LGFX_Sprite& s){
   uint16_t pillC = isAchv?blend565(0x0000,0xFE05,18):0x0000; // UI-POLISH-V2
   if(h>=20) shadowSoft(s,x,y,w,h,h/2);                       // bayangan lembut: pil terasa melayang
   nyxAaRR(s, x,y,w,h,h/2,pillC);
-  if(h>=14) nyxAaRRRing(s, x,y,w,h,h/2,blend565(0x0000,0xFFFF,26)); // rim halus
+  if(h>=14) nyxAaRRRing(s, x,y,w,h,h/2,blend565(0x0000,0xFFFF,46)); // rim halus (DI_POLISH_V1: 26->46)
   if(w>h){
     uint16_t sheen = blend565(0x0000, 0xFFFF, 30);
     s.drawFastHLine(x+h/2, y+1, max(0,w-h), sheen);
@@ -5745,7 +5745,12 @@ void drawDynamicIsland(LGFX_Sprite& s){
     int textX = iconCx+iconR+6;
     // v17: cuma SATU baris title -- subtitle dihapus total (lihat catatan
     // v17 di atas struct DIState utk alasan lengkapnya).
-    s.setCursor(textX, y+h/2-4); s.print(diTitle);
+    s.setCursor(textX, y+h/2-4);
+    int diSep = (diIcon=='c') ? diTitle.indexOf(": ") : -1;   // DI_POLISH_V1: "Nama: pesan" dua warna
+    if(diSep>0){
+      s.setTextColor(blend565(pillC, diColor, (uint8_t)(255.0f*ca))); s.print(diTitle.substring(0, diSep+2));
+      s.setTextColor(blend565(pillC, 0xFFFF, (uint8_t)(255.0f*ca))); s.print(diTitle.substring(diSep+2));
+    } else s.print(diTitle);
     if(diProgress>=0){
       int pbY=y+h-5, pbX=textX, pbW=(x+w-6)-textX;
       if(pbW>10){
