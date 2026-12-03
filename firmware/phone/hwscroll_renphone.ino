@@ -341,7 +341,7 @@ static bool hwsGeomNow(){
 }
 static bool hwsRailWanted(){
   const int clipTop = homeGridClipTop(), contentBot = homeDockY() - 4;
-  return homeMaxScroll() > 0 && (contentBot - 2 - (clipTop + 6)) > 20;
+  return HOME_RAIL && homeMaxScroll() > 0 && (contentBot - 2 - (clipTop + 6)) > 20;   // HOME_RAIL_OFF_V1
 }
 // nullptr = boleh. Selain itu = alasan keluar / tidak masuk mode (juga dicetak ke Serial).
 static const char* hwsWhyNot(){

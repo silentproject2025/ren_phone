@@ -278,8 +278,8 @@ static void hpCoverCanvas(LGFX_Sprite& cv, int p){
   for(int i = 0; i < n; i++){
     const int a = seg[i][0], h = seg[i][1] - seg[i][0];
     if(h <= 0) continue;
-    if(wallpaperReady){ cv.setClipRect(0, a, SCR_W - 12, h); wallpaperImg.pushSprite(&cv, 0, 0); }
-    else cv.fillRect(0, a, SCR_W - 12, h, T().bg);                  // sisakan 12 px kanan utk rail
+    if(wallpaperReady){ cv.setClipRect(0, a, SCR_W - HOME_RAIL_W, h); wallpaperImg.pushSprite(&cv, 0, 0); }
+    else cv.fillRect(0, a, SCR_W - HOME_RAIL_W, h, T().bg);                  // sisakan 12 px kanan utk rail
   }
   cv.setClipRect(cx, cy, cw, ch);
 }

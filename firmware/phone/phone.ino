@@ -1725,6 +1725,8 @@ LGFX_Sprite transShot(&display);   // snapshot layar lama, dipakai animasi trans
 Orientation currentOrient = ORIENT_LANDSCAPE;
 int SCR_W = 320, SCR_H = 240;
 #define STATUS_H 22   // tinggi status bar
+#define HOME_RAIL 0   // HOME_RAIL_OFF_V1: 1 = tampilkan garis indikator scroll biru di tepi kanan Home, 0 = sembunyikan
+#define HOME_RAIL_W (HOME_RAIL ? 12 : 0)
 // NO-DOCK: Home tanpa dock. Isi dock (Jam/Notepad/AI Chat/Files) sudah ada di grid. 1 = dock dihapus, 0 = dock lama.
 #ifndef RP_NO_DOCK
 #define RP_NO_DOCK 1
@@ -9534,7 +9536,7 @@ void drawHome(LGFX_Sprite& s,float sc){
 
     // ---- indikator scroll ----
     int maxSc = homeMaxScroll();
-    if(maxSc>0){
+    if(HOME_RAIL && maxSc>0){
       int railX=SCR_W-5, railTop=clipTop+6, railH=contentBot-2-railTop;
       if(railH>20){
         nyxAaRR(s, railX,railTop,3,railH,1,blend565(T().surface,0xFFFF,50));
@@ -15682,7 +15684,7 @@ static void homeCacheBlit(float sc){
   if(scPx<0 || scPx+contentBot>homeCacheH) canvas.fillRect(0,clipTop,SCR_W,contentH,T().bg);   // overscroll / ujung bawah
   homeCache.pushSprite(&canvas,0,-scPx);   // pushSprite menghormati clip canvas -> cuma pita yg tersalin
   int maxSc=homeMaxScroll();
-  if(maxSc>0){   // indikator scroll (sama dgn drawHome)
+  if(HOME_RAIL && maxSc>0){   // indikator scroll (sama dgn drawHome)
     int railX=SCR_W-5, railTop=clipTop+6, railH=contentBot-2-railTop;
     if(railH>20){
       nyxAaRR(canvas, railX,railTop,3,railH,1,blend565(T().surface,0xFFFF,50));
