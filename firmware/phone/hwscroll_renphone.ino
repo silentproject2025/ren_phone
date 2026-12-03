@@ -297,7 +297,7 @@ static float     hwsRailSc = 0.0f;          // homeScrollY frame terakhir (utk r
 static unsigned long hwsLastFastMs = 0;
 static const char* hwsLastWhy = nullptr;
 static TaskHandle_t hwsLoopTask = nullptr;
-static LGFX_Sprite hwsStrip(&display);
+static LGFX_Sprite EXT_RAM_BSS_ATTR hwsStrip(&display);
 static int       hwsStripH = 0;
 
 static inline bool hwsOnLoop(){ return hwsLoopTask != nullptr && xTaskGetCurrentTaskHandle() == hwsLoopTask; }

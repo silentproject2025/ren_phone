@@ -179,8 +179,8 @@ static StackType_t*     vaStack     = nullptr;
 static StaticTask_t     vaTCB;
 static TimerHandle_t    vaTimer     = NULL;
 
-static char   vaUserBuf[256] = "";
-static char   vaReplyBuf[512] = "";
+static char   vaUserBuf[256] EXT_RAM_BSS_ATTR = "";
+static char   vaReplyBuf[512] EXT_RAM_BSS_ATTR = "";
 static char   vaErrBuf[64]   = "";
 static String vaHist[VA_HIST_MAX];
 static int    vaHistN = 0;
@@ -566,7 +566,7 @@ static char*    vaWsRx  = nullptr;  static size_t vaWsRxLen = 0;  static bool va
 static uint8_t* vaWsTx  = nullptr;
 static char*    vaWsJs  = nullptr;
 static uint8_t* vaPcm   = nullptr;  static size_t vaPcmCap = 0;
-static int16_t  vaAcc[VA_WS_CHUNK]; static int vaAccN = 0;
+static int16_t  vaAcc[VA_WS_CHUNK] EXT_RAM_BSS_ATTR; static int vaAccN = 0;
 static uint8_t* vaBtBuf = nullptr;  static size_t vaBtCap = 0, vaBtLen = 0;   // mode TWS: [44 hdr][PCM]
 static bool vaWsBt = false, vaSpkOpen = false, vaWsReady = false, vaWsMicOn = false;
 static bool vaWsSpoke = false, vaWsTurnDone = false, vaWsNewTurn = true, vaWsAny = false, vaWsHeard = false;

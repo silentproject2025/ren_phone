@@ -80,7 +80,7 @@ static bool      gutNoWbuf = false;     // true = tanpa buffer besar (tulis SD l
 static uint8_t   gutHead[8] = {0}; static uint8_t gutHeadN = 0;   // 8 byte pertama yg DITERIMA dari jaringan (utk diagnosis "bukan EPUB")
 static char      gutCT[64] = "";                                 // Content-Type (+ Content-Encoding) balasan server
 static volatile uint32_t gutSdKBs = 0;                // kode diagnosis utk layar kesalahan (+ Serial)
-static char      gutReqUrl[220] = "";
+static char      gutReqUrl[220] EXT_RAM_BSS_ATTR = "";
 static volatile uint32_t gutInstBps = 0, gutSpdT = 0, gutSpdB = 0, gutLastDataMs = 0;   // kecepatan SAAT INI (jendela ~2 dtk)
 static volatile uint16_t gutRetries = 0;               // jumlah sambung ulang unduhan berjalan
 static char      gutPartUrl[GUT_URL_LEN + 8] = "";   // URL milik .part yang tertinggal (utk melanjutkan)

@@ -110,7 +110,7 @@ static volatile bool     mbFailF   = false;             // download gagal sebelu
 static volatile bool     mbIdle    = true;              // task download tidak memegang koneksi
 static volatile bool     mbUrlOk   = false;             // mbUrl valid (ditulis penuh)
 static volatile uint32_t mbCmdSeq  = 0;                 // naik tiap start/stop dari musTask
-static char              mbUrl[256] = {0};
+static char              mbUrl[256] EXT_RAM_BSS_ATTR = {0};
 static TaskHandle_t      mbTaskH   = nullptr;
 static StaticTask_t      mbTCB;
 static StackType_t*      mbStack   = nullptr;
@@ -175,8 +175,8 @@ static volatile bool musNetMode = false;     // true = yg diputar berasal dari d
 static volatile int  musNetCur  = -1;        // indeks di daftar Jamendo
 static char          musNetTitle[64] = "";
 static char          musNetArtist[40] = "";
-static char          musNetUrl[JAM_URL_LEN] = "";   // MUS_PLST_V2: salinan lagu online yg sedang diputar (indeks musNetCur bisa basi kalau daftar dicari ulang)
-static char          musNetImg[JAM_IMG_LEN] = "";
+static char          musNetUrl[JAM_URL_LEN] EXT_RAM_BSS_ATTR = "";   // MUS_PLST_V2: salinan lagu online yg sedang diputar (indeks musNetCur bisa basi kalau daftar dicari ulang)
+static char          musNetImg[JAM_IMG_LEN] EXT_RAM_BSS_ATTR = "";
 static int           musNetDurSec = 0;
 static String        musJamQuery;            // target keyboard (kotak cari)
 static int           musJamTop  = 0;         // baris pertama yg tampak
@@ -526,9 +526,9 @@ static int musBtReadBlk() {
 #define MUS_COVER_SZ    120                 // sprite cover selalu 120x120 (layar landscape diskala di UI)
 #define MUS_COVER_MAX   (1536 * 1024)       // frame APIC lebih besar dari ini dilewati (hemat PSRAM)
 
-static LGFX_Sprite   musCvA(&display), musCvB(&display);      // dobel-buffer: task isi yg 'belakang', UI baca yg 'depan'
+static LGFX_Sprite EXT_RAM_BSS_ATTR   musCvA(&display), musCvB(&display);      // dobel-buffer: task isi yg 'belakang', UI baca yg 'depan'
 static LGFX_Sprite*  musCvP[2] = { &musCvA, &musCvB };
-static LGFX_Sprite   musCvTmp(&display);                      // hasil decode ukuran asli (sementara)
+static LGFX_Sprite EXT_RAM_BSS_ATTR   musCvTmp(&display);                      // hasil decode ukuran asli (sementara)
 static PsramJpeg     musCvJpeg;
 static volatile int  musCoverCur = 0;
 static volatile bool musCoverReady = false;
@@ -537,7 +537,7 @@ static uint32_t      musCoverReqMs = 0;
 static char          musCoverPath[96];
 static uint32_t      musCoverNetSeq = 0;              // COVER_NET_V1: nomor permintaan cover lagu online (naik tiap ganti lagu)
 static bool          musCoverNetWant = false;
-static char          musCoverNetUrl[JAM_IMG_LEN] = "";
+static char          musCoverNetUrl[JAM_IMG_LEN] EXT_RAM_BSS_ATTR = "";
 static uint16_t      musCoverTint = 0;                // MUS_COVER_V2: warna rata-rata cover (RGB565), 0 = belum ada
 
 static uint32_t musSynchsafe(const uint8_t* p) {
@@ -906,7 +906,7 @@ static volatile int      lyFsRes = 0;
 static volatile bool     lyNetBusy = false;
 static volatile uint32_t lyNetSeq = 0, lyNetDoneSeq = 0;
 static volatile int      lyNetRes = 0;                    // 1 ketemu, 2 instrumental, 0 tidak ada, -1 WiFi, -2 RAM, -3 jaringan
-static char              lyNU[JAM_URL_LEN];               // JAMENDO_LYRICS_V1: URL audio lagu online (untuk ambil trackid)
+static char              lyNU[JAM_URL_LEN] EXT_RAM_BSS_ATTR;               // JAMENDO_LYRICS_V1: URL audio lagu online (untuk ambil trackid)
 static char              lyNT[64], lyNA[40];              // salinan utk worker
 static uint32_t          lyND = 0;
 static uint8_t*          lyCacheBuf = nullptr;            // hasil unduhan yg menunggu ditulis ke cache oleh musTask
@@ -2885,7 +2885,7 @@ static int musWrapLines(LGFX_Sprite& s, const char* txt, int x, int y, int w, in
 // MUS_GLASS_V2: cache kaca buram asli (latar cover yang di-blur + kartu frost). Memakai mesin kaca Home:
 // wpbBuf/wpbBw/wpbBh + drawFrostCardBlur() (static di phone.ino, satu translation unit). Buffer wallpaper Home
 // DISIMPAN lalu dikembalikan di sekitar pemanggilan, jadi Home tidak terganggu.
-static LGFX_Sprite musGlC(&display);        // layar penuh, PSRAM
+static LGFX_Sprite EXT_RAM_BSS_ATTR musGlC(&display);        // layar penuh, PSRAM
 static bool     musGlOk = false;
 static uint32_t musGlKey = 0, musGlFailKey = 0;
 static void musGlassFree() {

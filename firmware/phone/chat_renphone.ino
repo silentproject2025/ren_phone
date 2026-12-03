@@ -98,7 +98,7 @@ static char              chatToastBuf[44] = "";
 // status pesan yg KITA kirim: bubble sementara "Mengirim..." -> hilang digantikan bubble asli (+tanda terkirim)
 // begitu pesannya kembali dari broker; kalau gagal/10 dtk tak kembali -> "Gagal" + ketuk untuk kirim ulang.
 static volatile uint8_t  chatOutState = 0;                   // 0 tidak ada, 1 mengirim, 2 gagal
-static char              chatOutText[CHAT_TEXT_LEN] = "";
+static char              chatOutText[CHAT_TEXT_LEN] EXT_RAM_BSS_ATTR = "";
 static char              chatOutName[CHAT_USER_LEN] = "";
 static uint32_t          chatOutMs = 0;
 static int               chatOutX = 0, chatOutY = 0, chatOutW = 0, chatOutH = 0;   // area bubble (utk ketuk kirim ulang)
@@ -142,7 +142,7 @@ static bool              chatNotifBaseline = false; // pemasangan pertama: batch
 static int               chatNotifCount = 0;
 static volatile bool     chatNotifFlag = false;
 static char              chatNotifName[CHAT_USER_LEN] = "";
-static char              chatNotifText[CHAT_TEXT_LEN] = "";
+static char              chatNotifText[CHAT_TEXT_LEN] EXT_RAM_BSS_ATTR = "";
 
 static void chatCfgLoad() {
   Preferences p;

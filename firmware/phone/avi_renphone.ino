@@ -124,7 +124,7 @@ static int       aviSplashY = 0;
 static bool      aviReqStop = false, aviReqHome = false;       // diset panel kontrol
 static int       aviVolCur = 80, aviVolPend = -1;              // volume 0..127 (nilai terbaru / belum terkirim)
 static unsigned long aviVolMs = 0;
-static LGFX_Sprite aviOsdSpr(&display);                      // OSD kecil (di-push 1x per frame)
+static LGFX_Sprite EXT_RAM_BSS_ATTR aviOsdSpr(&display);                      // OSD kecil (di-push 1x per frame)
 static bool aviOsdSprOk = false, aviOsdDirty = false, aviBarDirty = true;
 static int  aviBarFw = -1;
 static bool aviBarShow = true;                      // garis progres tipis tampil / sembunyi otomatis

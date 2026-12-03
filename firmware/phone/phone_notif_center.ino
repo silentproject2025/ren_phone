@@ -36,7 +36,7 @@
 // notifShadeTouch()).
 struct NotifEntry { char icon; String title; uint16_t color; String badge; unsigned long ts; Screen linkScreen; bool hasLink; };
 #define NOTIF_HIST_MAX 15
-NotifEntry    notifHist[NOTIF_HIST_MAX];
+NotifEntry    notifHist[NOTIF_HIST_MAX] EXT_RAM_BSS_ATTR;
 int           notifHistCount = 0; // berapa slot terisi (maks NOTIF_HIST_MAX)
 
 // v91: 2 parameter baru (linkScreen, hasLink) -- SENGAJA tanpa default
@@ -75,7 +75,7 @@ void notifHistRemove(int idx){
 // -----------------------------------------------------------------
 struct DiQueueItem { char icon; String title; uint16_t color; String badge; unsigned long expandMs; bool pulse; };
 #define DI_QUEUE_MAX 6
-DiQueueItem diQueue[DI_QUEUE_MAX];
+DiQueueItem diQueue[DI_QUEUE_MAX] EXT_RAM_BSS_ATTR;
 int         diQueueCount = 0;
 
 void diQueuePush(char icon, const String& title, uint16_t color, const String& badge,

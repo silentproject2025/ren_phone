@@ -164,7 +164,7 @@ static esp_elf_t nyxElf; static uint8_t* nyxElfBuf = nullptr; static bool nyxElf
 
 // HTTP worker
 static volatile int nyxHttpState = NYX_HTTP_IDLE; static volatile int nyxHttpCode = 0; static volatile uint32_t nyxHttpLen = 0;
-static uint8_t* nyxHttpBuf = nullptr; static char nyxHttpUrl[208]; static volatile bool nyxHttpAbort = false;
+static uint8_t* nyxHttpBuf = nullptr; static char nyxHttpUrl[208] EXT_RAM_BSS_ATTR; static volatile bool nyxHttpAbort = false;
 static TaskHandle_t nyxHttpTask = nullptr; static StackType_t* nyxHttpStack = nullptr; static StaticTask_t nyxHttpTcb;
 
 // ------------------------- backend: grafis ----------------------------

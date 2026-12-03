@@ -286,7 +286,7 @@ typedef int dpkv_handle_t;
 struct DpKvEnt { char k[8]; uint8_t used; uint8_t len; uint8_t v[DPKV_VMAX]; };
 struct DpKvFile { uint32_t magic; DpKvEnt e[DPKV_MAX]; uint32_t crc; };
 static_assert(sizeof(DpBlob) <= DPKV_VMAX, "DpBlob terlalu besar untuk DPKV_VMAX");
-static DpKvFile g_dpkv;
+static DpKvFile g_dpkv EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 static bool g_dpkvMounted = false;
 
 static uint32_t dpkvCrc(const DpKvFile& f) {

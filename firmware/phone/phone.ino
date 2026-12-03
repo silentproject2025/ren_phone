@@ -1716,7 +1716,7 @@ public:
 };
 LGFX display;
 LGFX_Sprite canvas(&display);      // frame buffer utama (full screen)
-LGFX_Sprite canvasApp(&display);   // buffer khusus app Canvas (drawing)
+LGFX_Sprite EXT_RAM_BSS_ATTR canvasApp(&display);   // buffer khusus app Canvas (drawing)
 LGFX_Sprite transShot(&display);   // snapshot layar lama, dipakai animasi transisi antar-layar
 
 // =============================================
@@ -5875,7 +5875,7 @@ bool    aodFxHome=false;       // fx milik AOD Home (true) atau lock screen (fal
 bool    aodFxNeedSnap=false;   // WAKE: frame hidup belum dirender
 unsigned long aodFxT0=0;
 float   aodFxBlCur=200.0f, aodFxBl0=200.0f;
-LGFX_Sprite aodSnap(&display);
+LGFX_Sprite EXT_RAM_BSS_ATTR aodSnap(&display);
 bool    aodSnapOk=false;
 
 static void aodSnapFree(){ if(aodSnap.getBuffer()) aodSnap.deleteSprite(); aodSnapOk=false; }
@@ -6567,7 +6567,7 @@ bool  ccAnimating=false;
 #ifndef CC_CACHE_V1
 #define CC_CACHE_V1 1
 #endif
-LGFX_Sprite ccCache(&display);
+LGFX_Sprite EXT_RAM_BSS_ATTR ccCache(&display);
 static bool ccBgValid=false;
 bool ccCacheValid=false;
 int  ccCacheW=0, ccCacheH=0;
@@ -8461,7 +8461,7 @@ bool switcherSuppressUntilRelease=false;
 // sentuh/interaksi ulang dgn panel-nya.
 bool switcherHasRealTouch=false;
 // SW_BGCACHE_V1: wallpaper + dim (120) disimpan SEKALI selagi switcher penuh terbuka -> frame swipe cukup 1 salinan.
-static LGFX_Sprite swBgDim(&display);
+static LGFX_Sprite EXT_RAM_BSS_ATTR swBgDim(&display);
 static bool swBgDimOk=false;
 static void swBgDimFree(){ if(swBgDim.getBuffer()) swBgDim.deleteSprite(); swBgDimOk=false; }
 static bool swBgDimGet(){
@@ -8478,7 +8478,7 @@ static bool swBgDimGet(){
 // SW_XFADE_V1: salinan layar yg DITINGGALKAN (Home/app, tanpa dim) diambil saat Switcher dibuka. Selama animasi buka/tutup, latar =
 // campuran (layar asli <-> wallpaper ber-dim). Dulu latar cuma wallpaper ber-dim, jadi animasi tutup selesai dgn LONCAT ke Home/app.
 // Sekarang tutup berakhir PERSIS di layar asli (tanpa loncat), dan buka juga memudar masuk. Kalau PSRAM tipis -> jalur lama.
-static LGFX_Sprite swUnder(&display);
+static LGFX_Sprite EXT_RAM_BSS_ATTR swUnder(&display);
 static bool swUnderOk=false;
 static void swUnderFree(){ if(swUnder.getBuffer()) swUnder.deleteSprite(); swUnderOk=false; }
 static void swUnderTake(){
@@ -13016,7 +13016,7 @@ static bool expAvail(){ return expUseFfat ? ffatReady : sdReady; }
 bool rpPngDims(const uint8_t* d, size_t len, int* w, int* h);
 float rpPngFitScale(int iw,int ih,int boxW,int boxH);
 bool expViewIsImg = false;             // true = expViewFileName berisi gambar FFat yg ada di sprite expImg
-LGFX_Sprite expImg(&display);
+LGFX_Sprite EXT_RAM_BSS_ATTR expImg(&display);
 static PsramJpeg expJpeg;
 static int expJpegCb(JPEGDRAW* d){
   expImg.pushImage(d->x, d->y, d->iWidth, d->iHeight, (lgfx::swap565_t*)d->pPixels);
@@ -15513,7 +15513,7 @@ void rpPushForceFull(){
 #endif
 }
 // CC_CACHE_V1: snapshot latar. Selama CC bergerak latar (Home/app) diam -> disalin, bukan digambar ulang.
-static LGFX_Sprite ccBg(&display);
+static LGFX_Sprite EXT_RAM_BSS_ATTR ccBg(&display);
 static void ccBgFree(){ if(ccBg.getBuffer()) ccBg.deleteSprite(); ccBgValid=false; }
 extern bool nsAnimating;   // phone_notif_center.ino
 static bool ccMotionNow(){
@@ -20437,7 +20437,7 @@ bool nasaDownloadImageToPsram(const String& imgUrl){
 // =============================================
 #include <JPEGDEC.h> // sudah ke-include jg di puncak file (MJPEG player) -- aman didobel, header guard
 PsramJpeg apodJpeg;
-LGFX_Sprite apodImg(&display); // sprite persisten khusus gambar APOD (dipakai spy gak perlu decode ulang tiap redraw)
+LGFX_Sprite EXT_RAM_BSS_ATTR apodImg(&display); // sprite persisten khusus gambar APOD (dipakai spy gak perlu decode ulang tiap redraw)
 bool  apodImgReady=false;
 String apodImgNote=""; // v117: alasan gambar gak tampil (format gak didukung / unduh gagal) -- ditampilkan di kotak gambar
 int   apodImgW=0, apodImgH=0;
@@ -22087,7 +22087,7 @@ SearchBarState epicSearchBar;
 String epicSearchInput="";
 
 PsramJpeg epicJpeg;
-LGFX_Sprite epicImg(&display);
+LGFX_Sprite EXT_RAM_BSS_ATTR epicImg(&display);
 bool epicImgReady=false;
 int epicImgW=0, epicImgH=0;
 
@@ -22458,7 +22458,7 @@ SearchBarState imgLibSearchBar;
 String imgLibSearchInput="";
 
 PsramJpeg imgLibJpeg;
-LGFX_Sprite imgLibImgSpr(&display);
+LGFX_Sprite EXT_RAM_BSS_ATTR imgLibImgSpr(&display);
 bool imgLibImgReady=false;
 int imgLibImgW=0, imgLibImgH=0;
 

@@ -106,8 +106,8 @@ static unsigned long galLastTickMs = 0;
 static unsigned long galClearArmUntil = 0, galDelArmUntil = 0;
 
 // ---- animasi ----
-static LGFX_Sprite galSnap(&display);          // snapshot layar LAMA
-static LGFX_Sprite galNew(&display);           // frame BARU (dirender sekali per transisi)
+static LGFX_Sprite EXT_RAM_BSS_ATTR galSnap(&display);          // snapshot layar LAMA
+static LGFX_Sprite EXT_RAM_BSS_ATTR galNew(&display);           // frame BARU (dirender sekali per transisi)
 static bool      galSnapReady = false, galNewValid = false, galFadeActive = false;
 static int       galAnimKind = 0;              // 0 maju (geser dr kanan), 1 mundur, 2 foto berikutnya, 3 foto sebelumnya
 static int       galPressIdx = -1;             // kartu yg sedang ditekan (umpan balik sentuhan)
@@ -116,9 +116,9 @@ static int       galPressIdx = -1;             // kartu yg sedang ditekan (umpan
 static int galCols = 4, galX0 = 8, galTop = 42, galBot = 200, galRowH = GAL_THUMB + GAL_GAP;
 
 // ---- viewer ----
-static LGFX_Sprite galView(&display);
+static LGFX_Sprite EXT_RAM_BSS_ATTR galView(&display);
 // ---- geser foto mengikuti jari: foto tetangga (prefetch) + zoom dari/ke thumbnail ----
-static LGFX_Sprite galPrev(&display), galNext(&display);       // foto sebelum/sesudah (1 layar, PSRAM)
+static LGFX_Sprite EXT_RAM_BSS_ATTR galPrev(&display), galNext(&display);       // foto sebelum/sesudah (1 layar, PSRAM)
 static LGFX_Sprite* galDecDst = &galView;                       // sprite tujuan decoder viewer
 static int       galDecW = 0, galDecH = 0;                      // dimensi asli hasil decode terakhir
 static int       galAdjIdx[3] = { -1, -1, -1 };                 // [1]=prev [2]=next: indeks item yg sudah dicoba

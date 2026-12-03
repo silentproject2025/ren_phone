@@ -904,8 +904,8 @@ static int       nyxThShN    = 0;
 static int       nyxThFw = 0, nyxThFh = 0;     // ukuran bingkai
 static int       nyxThFy = 0;                  // y layar tepi atas bingkai (tetap)
 // ---- jalur (band) layar tempat thumbnail bergerak ----
-static LGFX_Sprite nyxThBg(&display);          // latar bersih di jalur (salinan canvas, TANPA thumbnail)
-static LGFX_Sprite nyxThStrip(&display);       // buffer kerja: latar + bayangan + kartu -> ke layar
+static LGFX_Sprite EXT_RAM_BSS_ATTR nyxThBg(&display);          // latar bersih di jalur (salinan canvas, TANPA thumbnail)
+static LGFX_Sprite EXT_RAM_BSS_ATTR nyxThStrip(&display);       // buffer kerja: latar + bayangan + kartu -> ke layar
 static bool nyxThSprOk = false;
 static int  nyxThBx = 0, nyxThBy = 0, nyxThBw = 0, nyxThBh = 0;
 static int  nyxThScrW = 0, nyxThScrH = 0;

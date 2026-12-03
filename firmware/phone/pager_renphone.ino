@@ -126,7 +126,7 @@ static const char* hpLastWhy = nullptr;
 static HwsEngine hpEng;
 static int   hwlModeV = -1;
 
-static LGFX_Sprite hpImg0(&display), hpImg1(&display), hpImg2(&display);
+static LGFX_Sprite EXT_RAM_BSS_ATTR hpImg0(&display), hpImg1(&display), hpImg2(&display);
 static LGFX_Sprite* const hpImgP[3] = { &hpImg0, &hpImg1, &hpImg2 };
 static int   hpImgPg[3] = { -1, -1, -1 };     // halaman yang tersimpan di slot (p % 3); -1 = tak sah
 

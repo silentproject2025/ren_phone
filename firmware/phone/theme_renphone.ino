@@ -57,7 +57,7 @@ static volatile bool     thBusy = false;       // worker sedang memproses pekerj
 static uint32_t          thT0 = 0;             // awal pekerjaan (untuk penjaga macet)
 static WiFiClient*       thLiveClient = nullptr;
 static StackType_t*      thStack = nullptr; static StaticTask_t thTcb;
-static LGFX_Sprite       thPrev(&display);
+static LGFX_Sprite EXT_RAM_BSS_ATTR       thPrev(&display);
 static PsramJpeg         thJpeg;
 static const char* const TH_STYLE[3]  = { "Normal", "Black & white", "Blur" };
 static const char* const TH_SRCNAME[2] = { "Picsum", "Unsplash" };
