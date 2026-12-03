@@ -8,7 +8,8 @@
 //  Mode "Auto": selesai bicara langsung mendengarkan lagi (ngobrol terus).
 //
 //  Butuh: WiFi, API key Gemini (Setting), speaker MAX98357A (pin Opsi Developer) ATAU TWS
-//  (Musik > Output: BT + TWS tersambung -> suara AI lewat ESP32-CAM ke TWS, seperti memo suara).
+//  (Musik > Output: BT + TWS tersambung -> suara AI lewat ESP32-CAM ke TWS; AI_STREAM_V1: SATU sesi putar terbuka
+//  yang diisi terus selama AI bicara, jadi tanpa jeda antar potongan).
 //  File ini digabung SESUDAH musicbt_renphone.ino (urutan abjad), jadi fungsi
 //  static di musspk.h (spkLiveBegin, spkWritePcm, ...) terlihat di sini.
 //  Memakai ulang dari phone.ino: micEnsureI2S/micReleaseI2S, wakeYieldMic,
@@ -651,7 +652,8 @@ static bool vaBtAlloc() {
 
 static void vaBtPump(bool final);                       // didefinisikan di bawah (mode TWS)
 
-// potongan PCM 24 kHz dari AI: mode speaker = langsung diputar; mode TWS = dikumpulkan sampai giliran selesai
+// potongan PCM 24 kHz dari AI: mode speaker = langsung diputar; mode TWS (AI_STREAM_V1) = dikumpulkan sebentar (VA_BT_FIRST_MS)
+// lalu satu sesi putar terbuka dimulai dan sisanya ditambahkan langsung (aiStreamAppend)
 static void vaWsPlay(const uint8_t* pcm, size_t bytes) {
   bytes &= ~(size_t)1;
   if (bytes < 2) return;
