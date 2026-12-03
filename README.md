@@ -21,7 +21,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
 | **Built-in apps** | 48 entries in the app table (51 when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`). Four of them (Home Layout, Backup & Restore, Developer options, Wallpaper) are hidden from the Home grid and opened from Settings, so the default Home grid shows 44 icons |
-| **Code size** | ~78,500 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + ~1,640 lines of coprocessor firmware (counted with `wc -l`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h` and `i18n_dict.h`, excluded) |
+| **Code size** | ~82,000 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + ~1,700 lines of coprocessor firmware (counted with `wc -l`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h` and `i18n_dict.h`, excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
 | **Version** | 1.0.4 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
