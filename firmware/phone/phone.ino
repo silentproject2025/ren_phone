@@ -6585,7 +6585,10 @@ extern bool powerMenuOpen; void powerMenuShow(); void drawPowerMenu(LGFX_Sprite&
 bool btCcEnabled(); bool btCcConnected(); void btCcToggle();
 int ccPanelH(); // forward decl - didefinisikan di bawah, dipakai openControlCenter()
 void ccSnapBtnAnim(); // v108 forward decl (definisi di bawah, dekat drawCCIcon)
+int  ccVolGet(); void ccVolSync(); void ccVolSet(int v); void ccVolCommit();   // CC_VOL_V1: volume 0..127, definisi di musicbt_renphone.ino
+uint16_t appIconInk(uint16_t c);   // CC_STYLE_V2: definisi di bawah (bagian APP ICONS)
 void openControlCenter(){
+  ccVolSync();   // CC_VOL_V1: ambil volume tersimpan sebelum slider digambar
   ccSnapBtnAnim();
   controlCenterOpen=true;
   ccAnimFromH=ccOffset; ccAnimToH=(float)ccPanelH();
@@ -6625,13 +6628,15 @@ int ccCircleD(){
   return d;
 }
 int ccGridX(){ return ccMarginX()+ccGap(); }
+#define CC_SLD_H 26   // CC_STYLE_V2: tinggi slider pil (Kecerahan | Volume berdampingan)
 #define CC_MUS_H 28   // SYSUI_CC_MUSIC_V1: tinggi kartu musik (di bawah grid tile, di atas slider)
 #define CC_HDR_H 24   // CC_UX_V2: tinggi strip info (baterai | Wi-Fi) di atas tile
 int ccGridTop(){ return STATUS_H+6+CC_HDR_H; }
 // CC_UX_V4: tinggi tile dihitung dari sisa layar. Dulu tetap 50 px (portrait) -> total panel 330 px > 312 px yg tersedia,
 // jadi slider Kecerahan terpotong di portrait. Sekarang: sisa tinggi setelah strip info + slider + handle dibagi rata ke baris.
 int ccCardH(){
-  const int fixedBelow = ccGap()+CC_MUS_H+8+14+14+12;      // SYSUI_CC_MUSIC_V1: + jarak + kartu musik                       // jarak label, label->track, track, handle (sama dgn ccSliderLabelY..ccPanelH)
+  const int fixedBelow = ccGap()+CC_MUS_H+8+CC_SLD_H+12;   // CC_STYLE_V2: musik + jarak + 1 baris slider pil + handle
+//      // SYSUI_CC_MUSIC_V1: + jarak + kartu musik                       // jarak label, label->track, track, handle (sama dgn ccSliderLabelY..ccPanelH)
   int avail = (SCR_H-8) - ccGridTop() - fixedBelow;
   int h = (avail - (CC_ROWS-1)*ccGap()) / CC_ROWS;
   const int hMax = currentOrient==ORIENT_LANDSCAPE ? 54 : 52;
@@ -6651,9 +6656,12 @@ int ccCellY(int i){ return ccGridTop()+(i/CC_COLS)*(ccCardH()+ccGap()); }
 // CC_UX_V4: tile yg punya aksi tahan-lama (sinkron dgn ccLongPress) -> menampilkan bar progres selagi ditahan
 bool ccHasLong(int i){ return i!=2 && i!=8 && i!=11; }   // SYSUI_SAVER_V1: tile 11 (Hemat) tanpa aksi tahan-lama
 int ccMusY(){ return ccGridTop()+ccGridH()+ccGap(); }   // SYSUI_CC_MUSIC_V1
-int ccSliderLabelY(){ return ccMusY()+CC_MUS_H+8; }
-int ccSliderTrackY(){ return ccSliderLabelY()+14; } // v109: label Kecerahan + persen balik lagi, track turun dikit
-int ccContentBottom(){ return ccSliderTrackY()+14; }
+// CC_STYLE_V2: dua slider pil berdampingan -- kiri Kecerahan (0), kanan Volume (1)
+int ccSliderRowY(){ return ccMusY()+CC_MUS_H+8; }
+int ccSliderGapX(){ return 8; }
+int ccSliderW(){ return (ccPanelW()-ccGap()*2-ccSliderGapX())/2; }
+int ccSliderX(int which){ return ccGridX()+which*(ccSliderW()+ccSliderGapX()); }
+int ccContentBottom(){ return ccSliderRowY()+CC_SLD_H; }
 int ccPanelH(){
   int needed = ccContentBottom()+12;   // + ruang utk drag-handle di bawah
   int maxAvail = SCR_H-8;              // jgn sampai nutup 1 layar penuh
@@ -6730,6 +6738,8 @@ int   ccPressIdx=-1;
 unsigned long ccPressMs=0;
 const unsigned long CC_PRESS_MS=140;
 bool  ccSliderDrag=false;
+int   ccSliderWhich=0;      // CC_VOL_V1: slider yg sedang di-drag: 0 = Kecerahan, 1 = Volume
+int   ccVolMuteSave=0;      // CC_VOL_V1: volume sebelum di-mute (ketuk ikon speaker)
 // CC-LONGPRESS: tahan tile >= CC_LONG_MS = buka pengaturan fitur itu; ketuk biasa = aksi (diproses saat jari lepas)
 const unsigned long CC_LONG_MS=450;
 int  ccHoldIdx=-1;            // tile yg sedang ditekan (-1 = tidak ada)
@@ -6781,7 +6791,13 @@ void ccTick(){
   if(ccMusPendingMs && now-ccMusPendingMs>250UL){ ccMusPendingMs=0; needRedraw=true; }   // SYSUI_CC_MUSIC_V1
 }
 void ccSliderSet(int x){
-  int sx=ccGridX(), sw=ccPanelW()-ccGap()*2;
+  const int sx=ccSliderX(ccSliderWhich), sw=ccSliderW();
+  if(ccSliderWhich==1){   // CC_VOL_V1: Volume 0..127 (sama dgn slider app Musik / pemutar video / telepon)
+    int v=constrain(map(x-sx,0,sw,0,127),0,127);
+    { static bool atEndV=false; bool e=(v<=0||v>=127); if(e&&!atEndV&&v!=ccVolGet()) vibTap(); atEndV=e; }
+    if(v!=ccVolGet()){ ccVolSet(v); needRedraw=true; }
+    return;
+  }
   int b=constrain(map(x-sx,0,sw,0,255),10,255);
   { static bool atEnd=false; bool e=(b<=10||b>=255); if(e&&!atEnd&&b!=brightness) vibTap(); atEnd=e; }   // CC_UX_V4: tick di ujung slider
   if(b!=brightness){
@@ -7038,14 +7054,15 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
   s.setClipRect(mx,0,pw,max(1,ph-10));
   if(openP>0.30f) ccDrawHeader(s);   // CC_UX_V2
 
-  int cw=ccCardW(), ch=ccCardH(), gap=ccGap(), top=ccGridTop(), gx=ccGridX();
-  int d=ccCircleD(), crad=d/2;
-  int iconR = crad-5; if(iconR<9) iconR=9; if(iconR>16) iconR=16;
+  int cw=ccCardW(), ch=ccCardH(), gx=ccGridX();
   unsigned long nowMs=millis();
+  // CC_STYLE_V2: tombol BULAT (lingkaran + label di bawahnya, tanpa kotak/cincin/kilap) -- gaya quick-toggle HP modern.
+  // OFF = lingkaran kaca redup, ON = lingkaran aksen penuh + halo lembut. Label di luar lingkaran, memakai warna teks panel.
+  int d0=ch-14; if(d0>cw-8) d0=cw-8; if(d0>44) d0=44; if(d0<20) d0=20;
   for(int i=0;i<CC_ITEMS;i++){
     int x=ccCellX(i);          // CC_UX_V4: baris terakhir ditengahkan
     int y=ccCellY(i);
-    int ccx=x+cw/2, ccy=y+ch/2;
+    int ccx=x+cw/2, ccy=y+1+d0/2;
 
     // pop-in bergantian: tombol ke-i mulai sedikit lebih lambat
     float li=(openP-0.20f-0.03f*i)/0.45f;
@@ -7060,85 +7077,92 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
       rs *= 1.0f-0.12f*sinf(pt*PI);
     }
     if(ccHoldIdx==i) rs *= 0.94f; // CC-LONGPRESS: tetap sedikit mengecil selagi ditahan
-    // v109: tile persegi membulat (bukan lingkaran): ikon di atas, label kecil di bawah
-    int tw2=(int)(cw*rs+0.5f), th2=(int)(ch*rs+0.5f); if(tw2<6) tw2=6; if(th2<6) th2=6;
-    int tx=ccx-tw2/2, ty=ccy-th2/2, trad=min(14,th2/2);
+    int rr=(int)(d0*rs*0.5f+0.5f); if(rr<3) rr=3;
 
     float a=ccBtnAnim[i];
-    uint16_t glassIdle = blend565(T().surface2,0xFFFF,24);
-    uint16_t fillC = lerpColor565(glassIdle, T().accent, a);
-    if(a>0.05f) nyxAaRR(s, tx-2,ty-2,tw2+4,th2+4,trad+2,blend565(T().surface,T().accent,(uint8_t)(70.0f*a)));
-    nyxAaRR(s, tx,ty,tw2,th2,trad,fillC);
-    nyxAaRRRing(s, tx,ty,tw2,th2,trad,blend565(fillC,0xFFFF,50));
-    s.drawFastHLine(tx+trad,ty+1,max(0,tw2-2*trad),blend565(fillC,0xFFFF,a>0.5f?90:40));   // CC_UX_V3: kilap tipis
-    if(li>=0.85f){ // ikon + label baru muncul setelah tile hampir penuh
+    uint16_t idleC = blend565(T().surface2,0xFFFF,24);
+    uint16_t fillC = lerpColor565(idleC, T().accent, a);
+    if(a>0.05f) nyxAaCircle(s, ccx,ccy,rr+2,blend565(T().surface,T().accent,(uint8_t)(70.0f*a)));   // halo tombol aktif
+    nyxAaCircle(s, ccx,ccy,rr,fillC);
+    if(li>=0.85f){ // ikon + label baru muncul setelah lingkaran hampir penuh
       static const char* ccLbl[CC_ITEMS]={"Wi-Fi","Pesawat","DND","Tema","Rotasi","Goyang","Kunci","LED","Senyap","BT","Tangkap","Hemat"};
       uint16_t icC = lerpColor565(T().text, T().bg, a);
-      int ir = iconR>14 ? 14 : iconR;
-      // CC_UX_V2: ikon di atas lingkaran lembut + titik kecil di pojok tile yang aktif
-      int br=ir+3; if(br>15) br=15;
-      { int brMax=(th2-16)/2; if(br>brMax) br=brMax; if(ir>br-3) ir=br-3; if(ir<5) ir=5; }   // SYSUI_CC_MUSIC_V1: tile pendek (portrait 240x320 = 38 px) -> badge mengecil, tidak menabrak label
-      int bcy=(th2>=44) ? ty+th2/2-7 : ty+2+br;
-      uint16_t badgeC=blend565(fillC,0xFFFF,(uint8_t)(a>0.5f?46:20));
-      nyxAaCircle(s, ccx,bcy,br,badgeC);
-      drawCCIcon(s, i, ccx, bcy, ir, a>0.5f, icC, badgeC);
-      if(a>0.5f) nyxAaCircle(s, tx+tw2-9, ty+9, 2, T().bg);
+      int ir=rr-5; if(ir>14) ir=14; if(ir<5) ir=5;
+      drawCCIcon(s, i, ccx, ccy, ir, a>0.5f, icC, fillC);
       s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-      // CC_UX_V3: label = status (nama Wi-Fi, nama tema, status BT), dipotong ".." supaya tetap di dalam tile
+      // CC_UX_V3: label = status (nama Wi-Fi, nama tema, status BT), dipotong ".." supaya tetap di dalam kolom
       char lbuf[20]; strlcpy(lbuf, ccLbl[i], sizeof(lbuf));
       if(i==0 && wifiConnected && ccSsid()[0]) strlcpy(lbuf, ccSsid(), sizeof(lbuf));
       else if(i==3) strlcpy(lbuf, themes[themeIdx].name, sizeof(lbuf));
       else if(i==4) strlcpy(lbuf, autoRotateEnabled ? "Auto" : RPTR("Kunci"), sizeof(lbuf));   // SYSUI_UX_V1
       else if(i==9) strlcpy(lbuf, btCcConnected() ? RPTR("Terhubung") : (btCcEnabled() ? RPTR("Aktif") : "BT"), sizeof(lbuf));
-      ccFitLabel(s, lbuf, sizeof(lbuf), tw2-8);
-      s.setTextColor(lerpColor565(T().subtext, T().bg, a));
-      s.setCursor(ccx-s.textWidth(lbuf)/2, ty+th2-13);
+      ccFitLabel(s, lbuf, sizeof(lbuf), cw-4);
+      s.setTextColor(lerpColor565(T().subtext, T().text, a));
+      s.setCursor(ccx-s.textWidth(lbuf)/2, y+ch-10);
       s.print(lbuf);
-      // CC_UX_V4: selagi ditahan, bar tipis di tepi bawah tile terisi pelan = petunjuk bhw tahan-lama membuka pengaturan
+      // CC_UX_V4: selagi ditahan, bar tipis di dasar sel terisi pelan = petunjuk bhw tahan-lama membuka pengaturan
       if(ccHoldIdx==i && ccHasLong(i)){
         float hp=(float)(nowMs-ccHoldStart)/(float)CC_LONG_MS; if(hp>1.0f) hp=1.0f;
-        int bw=(int)((tw2-2*trad)*hp);
-        if(bw>0) s.fillRect(tx+trad, ty+th2-3, bw, 2, a>0.5f ? T().bg : T().accent);
+        int bw=(int)((cw-12)*hp);
+        if(bw>0) s.fillRect(x+6, y+ch-2, bw, 2, T().accent);
       }
     }
   }
 
   if(openP>0.62f) ccDrawMusicCard(s);   // SYSUI_CC_MUSIC_V1
 
-  // Slider Brightness: label + persen (v109), garis tebal + knob.
-  if(openP>0.7f){
-    char bp[8]; sprintf(bp,"%d%%",(int)(brightness*100/255));
-    s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-    {   // CC_UX_V3: ikon matahari kecil di depan label
-      int sxn=gx+5, syn=ccSliderLabelY()+4;
-      nyxAaCircle(s, sxn,syn,2,T().subtext);
-      for(int k=0;k<8;k++){
-        float an=(float)k*PI/4.0f;
-        s.drawLine(sxn+(int)lroundf(cosf(an)*4.0f),syn+(int)lroundf(sinf(an)*4.0f),sxn+(int)lroundf(cosf(an)*6.0f),syn+(int)lroundf(sinf(an)*6.0f),T().subtext);
+  // CC_STYLE_V2 + CC_VOL_V1: dua slider PIL berdampingan. Kiri = Kecerahan (ikon matahari), kanan = Volume (ikon speaker;
+  // ketuk ikon = bisukan / pulihkan). Isi aksen mengisi pil dari kiri, persen di ujung kanan.
+  {
+    float sp=(openP-0.55f)/0.45f; if(sp>1.0f) sp=1.0f;
+    if(sp>0.0f){
+      const int ry=ccSliderRowY(), sh=CC_SLD_H, sw=ccSliderW();
+      const int w=(int)(sw*sp);
+      const int vol=ccVolGet();
+      const uint16_t inkA=appIconInk(T().accent);
+      s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+      for(int k=0;k<2 && w>=sh;k++){
+        const int px=ccSliderX(k);
+        const float f = (k==0) ? (float)brightness/255.0f : (float)vol/127.0f;
+        const int pct = (k==0) ? (int)(brightness*100/255) : (int)(vol*100/127);
+        nyxAaRR(s, px,ry,w,sh,sh/2,blend565(T().surface,0xFFFF,38));
+        int fillW=(int)(w*f); if(fillW>w) fillW=w;
+        if(fillW>0){
+          int fw2=max(fillW,sh);
+          if(fw2>w) fw2=w;
+          nyxAaRR(s, px,ry,fw2,sh,sh/2,T().accent);
+          s.drawFastHLine(px+sh/2,ry+2,max(0,fw2-sh),blend565(T().accent,0xFFFF,ccSliderDrag&&ccSliderWhich==k?150:90));
+        }
+        const bool covered = fillW>0;
+        const uint16_t ink = covered ? inkA : T().text;
+        const int icx=px+sh/2+1, icy=ry+sh/2;
+        if(sp>=1.0f){
+          if(k==0){   // matahari
+            nyxAaCircle(s, icx,icy,3,ink);
+            for(int q=0;q<8;q++){
+              float an=(float)q*PI/4.0f;
+              s.drawLine(icx+(int)lroundf(cosf(an)*5.0f),icy+(int)lroundf(sinf(an)*5.0f),icx+(int)lroundf(cosf(an)*7.0f),icy+(int)lroundf(sinf(an)*7.0f),ink);
+            }
+          } else {    // speaker
+            s.fillRect(icx-6,icy-2,4,5,ink);
+            s.fillTriangle(icx-3,icy-2, icx+1,icy-5, icx+1,icy+5, ink);
+            s.fillTriangle(icx-3,icy-2, icx-3,icy+2, icx+1,icy+5, ink);
+            if(vol<=0){
+              s.drawLine(icx+4,icy-3,icx+9,icy+3,T().danger); s.drawLine(icx+4,icy+3,icx+9,icy-3,T().danger);
+            } else {
+              s.drawFastVLine(icx+4,icy-2,5,ink);
+              if(vol>=64) s.drawFastVLine(icx+7,icy-4,9,ink);
+            }
+          }
+          if(w>=90){   // persen di ujung kanan pil
+            char pb[8]; snprintf(pb,sizeof(pb),"%d%%",pct);
+            const int tw3=(int)s.textWidth(pb);
+            const int tx3=px+w-8-tw3;
+            s.setTextColor(fillW>tx3-px+2 ? inkA : T().subtext);
+            s.setCursor(tx3, ry+(sh-8)/2); s.print(pb);
+          }
+        }
       }
-    }
-    s.setTextColor(T().subtext); s.setCursor(gx+16,ccSliderLabelY()); s.print(RPTR("Kecerahan"));
-    s.setTextColor(T().text);    s.setCursor(gx+(pw-gap*2)-s.textWidth(bp),ccSliderLabelY()); s.print(bp);
-  }
-  int sx=gx, sw=pw-gap*2, sy=ccSliderTrackY();
-  float sp=(openP-0.55f)/0.45f; if(sp>1.0f) sp=1.0f;
-  if(sp>0.0f){
-    int tw=(int)(sw*sp);
-    // UI-MODERN: track tebal 12px (pil penuh), isi aksen + kilap, grip pil putih di ujung isi
-    int trY = sy-4, trH = 12;
-    nyxAaRR(s, sx,trY,tw,trH,6,blend565(T().surface,0xFFFF,38));
-    int fillW = map(brightness,0,255,0,sw);
-    if(fillW>tw) fillW=tw;
-    if(fillW>0){
-      int fw2 = max(fillW,trH);
-      nyxAaRR(s, sx,trY,fw2,trH,6,T().accent);
-      s.drawFastHLine(sx+6,trY+1,max(0,fw2-12),blend565(T().accent,0xFFFF,110));
-    }
-    if(sp>=1.0f && fillW>trH){
-      // CC_UX_V2: kenop bulat (membesar sedikit selagi di-drag)
-      int kr = ccSliderDrag ? 8 : 6, kx2 = sx+(fillW<trH?trH:fillW)-7;
-      nyxAaCircle(s, kx2,trY+trH/2+1,kr,blend565(T().surface,0x0000,90));
-      nyxAaCircle(s, kx2,trY+trH/2,kr,0xFFFF);
     }
   }
   s.clearClipRect();
@@ -7302,10 +7326,21 @@ void ccTouch(int x,int y){
       return;
     }
   }
-  int sy=ccSliderTrackY();
-  if(y>=sy-14 && y<=sy+18){
-    ccSliderDrag=true; // v108: lanjut ikut jari selagi masih menempel (lihat loop())
-    ccSliderSet(x);
+  { // CC_STYLE_V2 + CC_VOL_V1: dua slider pil (kiri Kecerahan, kanan Volume)
+    const int ry=ccSliderRowY();
+    if(y>=ry-8 && y<=ry+CC_SLD_H+10){
+      const int w = (x < ccSliderX(1)-ccSliderGapX()/2) ? 0 : 1;
+      if(w==1 && x<=ccSliderX(1)+26){   // ketuk ikon speaker = bisukan / pulihkan volume
+        int cur=ccVolGet();
+        if(cur>0){ ccVolMuteSave=cur; ccVolSet(0); }
+        else ccVolSet(ccVolMuteSave>0 ? ccVolMuteSave : 80);
+        ccVolCommit(); vibTap(); needRedraw=true;
+        return;
+      }
+      ccSliderWhich=w;
+      ccSliderDrag=true; // v108: lanjut ikut jari selagi masih menempel (lihat loop())
+      ccSliderSet(x);
+    }
   }
 }
 
@@ -24221,7 +24256,7 @@ void loop(){
     }
     if(!touched) ccSwArm=false;
     ccHoldTick(touched,tx,ty); // CC-LONGPRESS: tahan tile = buka pengaturannya; ketuk = aksi saat jari lepas
-    if(!touched) ccSliderDrag=false;
+    if(!touched){ if(ccSliderDrag && ccSliderWhich==1) ccVolCommit(); ccSliderDrag=false; }   // CC_VOL_V1: simpan volume saat jari lepas
     if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
     wasTouched=touched; delay(1); return;
   }

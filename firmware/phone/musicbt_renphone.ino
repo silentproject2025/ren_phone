@@ -1987,6 +1987,30 @@ void musExtEnd()         { musPost('e', 0, nullptr); }
 int  musExtGetVol()      { return musVol; }
 void musExtSetVol(int v) { musSetVol(v); musPost('v', musVol, nullptr); }
 
+// CC_VOL_V1: slider Volume di Control Center. Nilai = musVol (0..127), SAMA dgn slider app Musik / pemutar video / telepon.
+// Musik belum pernah dibuka (musStarted=false): musVol belum terisi dari NVS -> ccVolSync() membacanya, ccVolSet() langsung
+// memasang gain speaker, ccVolCommit() menyimpan ke NVS (saat jari lepas). Kalau musik sudah jalan: musTask yg mengurus.
+int  ccVolGet() { return (int)musVol; }
+void ccVolSync() {
+  if (musStarted) return;
+  Preferences p; p.begin("music", true);
+  musVol = p.getInt("vol", 80);
+  p.end();
+  spkSetVolume((int)musVol);
+}
+void ccVolSet(int v) {
+  musSetVol(v);
+  if (musStarted) musPost('v', musVol, nullptr);
+  else spkSetVolume((int)musVol);
+}
+void ccVolCommit() {
+  if (musStarted) return;   // sudah dijalankan musicLoopPoll (musPrefsDirty)
+  Preferences p; p.begin("music", false);
+  p.putInt("vol", (int)musVol);
+  p.end();
+  musPrefsDirty = false;
+}
+
 // =====================================================================
 //  BT_NET_V1 -- download lagu online -> ring PSRAM (dipompa musTask ke CAM -> TWS)
 //  Task ini satu-satunya yang menyentuh koneksi HTTP-nya; ring di-reset OLEH TASK INI
