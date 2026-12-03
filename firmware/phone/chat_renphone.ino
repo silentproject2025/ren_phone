@@ -118,6 +118,32 @@ static float             chatTypeAnim = 0.0f;                // 0..1: tinggi slo
 // ---------------------------------------------------------------------
 // konfigurasi
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+// CHAT_BG_V1: Chat siaga di latar. Mode dipilih lewat chip "Siaga" di header Chat.
+// ---------------------------------------------------------------------
+#define CHAT_BG_OFF         0          // hanya tersambung saat app Chat terbuka (perilaku lama)
+#define CHAT_BG_ALWAYS      1          // tetap tersambung di latar
+#define CHAT_BG_POLL        2          // cek berkala: konek sebentar, ambil riwayat, putus
+#define CHAT_BG_HYBRID      3          // tersambung selagi RAM lega, kalau sempit turun ke berkala
+#define CHAT_POLL_MS        120000UL   // jeda antar cek (Berkala / Hybrid saat RAM sempit)
+#define CHAT_POLL_RETRY_MS  30000UL    // jeda ulang kalau cek gagal
+#define CHAT_HYB_LOW        8000       // Hybrid: blok kontigu RAM internal < ini -> lepas koneksi
+#define CHAT_HYB_MARGIN     12000      // Hybrid: sambung lagi kalau blok >= CHAT_MIN_BLOCK + ini
+
+static volatile uint8_t  chatBgMode = CHAT_BG_OFF;
+static volatile bool     chatSessionLive = false;   // task: sesi MQTT sudah "siap" (riwayat masuk)
+static volatile bool     chatViewing = false;       // UI: Chat sedang tampil & HP tidak terkunci
+static bool              chatBgMenu = false;        // menu pilihan siaga terbuka
+static uint32_t          chatNotifRef = 0;          // seq tertinggi yang sudah dilihat/diberitahukan (disimpan di NVS)
+static uint32_t          chatNotifSaved = 0;
+static uint32_t          chatNotifMax = 0;          // seq tertinggi di batch riwayat yang sedang masuk
+static uint32_t          chatNotifShown = 0;        // seq pesan yang namanya/isinya dipakai notifikasi
+static bool              chatNotifBaseline = false; // pemasangan pertama: batch pertama hanya jadi acuan, tanpa notifikasi
+static int               chatNotifCount = 0;
+static volatile bool     chatNotifFlag = false;
+static char              chatNotifName[CHAT_USER_LEN] = "";
+static char              chatNotifText[CHAT_TEXT_LEN] = "";
+
 static void chatCfgLoad() {
   Preferences p;
   if (p.begin("chat", false)) {
@@ -125,6 +151,9 @@ static void chatCfgLoad() {
     chatUser = p.getString("user", "");
     chatPass = p.getString("pass", "");
     chatName = p.getString("name", "");
+    chatBgMode = p.getUChar("bg", CHAT_BG_OFF);          // CHAT_BG_V1
+    if (chatBgMode > CHAT_BG_HYBRID) chatBgMode = CHAT_BG_OFF;
+    chatNotifRef = p.getUInt("seen", 0); chatNotifSaved = chatNotifRef;
     p.end();
   }
   if (!chatName.length()) { chatName = devRegName(); chatName.trim(); }       // AVATAR_NET_V1: username = foto tampil di Chat orang lain
@@ -152,6 +181,25 @@ static bool chatConfigured() { return chatHost.length() > 3 && chatUser.length()
 
 static bool chatBcWait = false;               // BROKERCFG_V1: sedang menunggu kredensial dari cloud
 static bool chatBcForce = false;              // BROKERCFG_V1: ambil ulang manual (tombol "Ambil ulang") -> boleh menimpa config lama
+
+// CHAT_BG_V1: siaga di latar hanya jalan kalau mode bukan Mati, login ada, dan tidak sedang mengubah login
+static bool chatBgReady() { return chatBgMode != CHAT_BG_OFF && chatConfigured() && !chatCfgMode && !chatBcWait; }
+
+static const char* chatBgLabel(int m) {
+  static const char* L[4] = { "Mati", "Terus", "Berkala", "Hybrid" };
+  return L[(m >= 0 && m < 4) ? m : 0];
+}
+
+static void chatBgSave() {
+  Preferences p;
+  if (p.begin("chat", false)) { p.putUChar("bg", chatBgMode); p.end(); }
+}
+
+static void chatNotifSave() {
+  Preferences p;
+  if (p.begin("chat", false)) { p.putUInt("seen", chatNotifRef); p.end(); }
+  chatNotifSaved = chatNotifRef;
+}
 static bool chatCfgFromSd() {
   if (!sdReady || !SD_MMC.exists("/chat.cfg")) return false;
   File f = SD_MMC.open("/chat.cfg", FILE_READ);
@@ -241,6 +289,21 @@ static void chatInsert(uint32_t seq, uint32_t ts, const char* user, int ulen, co
       chatCount++;
       if (seq > chatLastSeq) chatLastSeq = seq;
       chatDirty = true;
+      if (seq > chatNotifRef) {                                  // CHAT_BG_V1
+        if (seq > chatNotifMax) chatNotifMax = seq;
+        if (!chatNotifBaseline && !chatViewing && strcmp(m.user, chatName.c_str()) != 0) {
+          chatNotifCount++;
+          if (seq >= chatNotifShown) {                           // yang ditampilkan = pesan terbaru di batch
+            chatNotifShown = seq;
+            const char* body = m.text;
+            if (body[0] == '{' && body[1] == 'r' && body[2] == ':') { const char* e = strchr(body, '}'); if (e) body = e + 1; }
+            strncpy(chatNotifName, m.user, sizeof(chatNotifName) - 1); chatNotifName[sizeof(chatNotifName) - 1] = 0;
+            strncpy(chatNotifText, body, sizeof(chatNotifText) - 1);   chatNotifText[sizeof(chatNotifText) - 1] = 0;
+          }
+          chatNotifFlag = true;
+        }
+        if (chatConn == 1) chatNotifRef = seq;                   // pesan live: sudah dihitung, jangan dihitung lagi
+      }
     }
   }
   xSemaphoreGive(chatMx);
@@ -289,12 +352,39 @@ static void chatErrFromState(int st) {
   else { char b[28]; snprintf(b, sizeof(b), "MQTT error %d", st); chatSetErr(b); }
 }
 
+// CHAT_BG_V1: apakah sesi MQTT yang sedang berjalan masih perlu dipertahankan?
+// kind: 1 = menetap (app terbuka / Terus / Hybrid), 2 = sekali cek (Berkala)
+static bool chatKeepSession(int kind, bool ready) {
+  if (chatActive) return true;
+  if (!chatBgReady()) return false;
+  if (kind == 2) return !ready;                         // Berkala: bubar begitu riwayat masuk
+  return chatBgMode == CHAT_BG_ALWAYS || chatBgMode == CHAT_BG_HYBRID;
+}
+
 static void chatTaskFunc(void*) {
+  uint32_t nextPollAt = 0;          // kapan cek Berkala berikutnya (millis)
+  uint32_t hybRecheck = 0;          // Hybrid: kapan boleh coba menetap lagi
+  bool hybLow = false;              // Hybrid: RAM sempit -> sementara pakai Berkala
+  int fails = 0;
   for (;;) {
-    if (!chatActive) { vTaskDelay(pdMS_TO_TICKS(250)); continue; }
+    const bool fg = chatActive;
+    const uint8_t mode = chatBgMode;
+    if (fg || mode != CHAT_BG_HYBRID) hybLow = false;
+    if (hybLow && (int32_t)(millis() - hybRecheck) >= 0) {
+      hybRecheck = millis() + 10000UL;
+      if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= (size_t)(CHAT_MIN_BLOCK + CHAT_HYB_MARGIN)) hybLow = false;
+    }
+    int kind = 0;                                      // 0 diam, 1 menetap, 2 sekali cek
+    if (fg) kind = 1;
+    else if (chatBgReady()) {
+      if (mode == CHAT_BG_ALWAYS || (mode == CHAT_BG_HYBRID && !hybLow)) kind = 1;
+      else if ((int32_t)(millis() - nextPollAt) >= 0) kind = 2;      // Berkala, atau Hybrid saat RAM sempit
+    }
+    if (kind == 0) { vTaskDelay(pdMS_TO_TICKS(250)); continue; }
+
     if (WiFi.status() != WL_CONNECTED) {
-      chatConn = 2; chatSetErr("WiFi belum terhubung"); chatDirty = true;
-      vTaskDelay(pdMS_TO_TICKS(1500)); continue;
+      if (fg) { chatConn = 2; chatSetErr("WiFi belum terhubung"); chatDirty = true; }
+      vTaskDelay(pdMS_TO_TICKS(fg ? 1500 : 5000)); continue;
     }
     {   // CHAT_RAM_FIX_V1: tunggu RAM dilepas dulu (lwIP butuh waktu), baru menyerah
       size_t lb = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
@@ -302,19 +392,25 @@ static void chatTaskFunc(void*) {
         vTaskDelay(pdMS_TO_TICKS(100));
         lb = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
       }
-      if (!chatActive) continue;
+      if (fg && !chatActive) continue;
       if (lb < CHAT_MIN_BLOCK) {
-        char eb[44];
-        snprintf(eb, sizeof(eb), "RAM padat: blok %uK, perlu %uK", (unsigned)(lb / 1024), (unsigned)(CHAT_MIN_BLOCK / 1024));
-        chatConn = 2; chatSetErr(eb); chatDirty = true;
-        Serial.printf("[chat] RAM padat: largestBlock=%u freeInternal=%u perlu=%u\n",
-                      (unsigned)lb, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)CHAT_MIN_BLOCK);
-        vTaskDelay(pdMS_TO_TICKS(2000)); continue;
+        if (chatActive) {
+          char eb[44];
+          snprintf(eb, sizeof(eb), "RAM padat: blok %uK, perlu %uK", (unsigned)(lb / 1024), (unsigned)(CHAT_MIN_BLOCK / 1024));
+          chatConn = 2; chatSetErr(eb); chatDirty = true;
+          Serial.printf("[chat] RAM padat: largestBlock=%u freeInternal=%u perlu=%u\n",
+                        (unsigned)lb, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)CHAT_MIN_BLOCK);
+          vTaskDelay(pdMS_TO_TICKS(2000)); continue;
+        }
+        if (mode == CHAT_BG_HYBRID) { hybLow = true; hybRecheck = millis() + 10000UL; }
+        nextPollAt = millis() + CHAT_POLL_RETRY_MS;
+        vTaskDelay(pdMS_TO_TICKS(kind == 1 ? 10000 : 2000)); continue;
       }
     }
     String host = chatCleanHost(), user = chatUser, pass = chatPass;
-    chatConn = 0; chatDirty = true;
-    int fails = 0;
+    chatConn = 0; chatSessionLive = false; chatDirty = true;
+    chatNotifBaseline = (chatNotifRef == 0);           // pemasangan pertama: batch pertama jadi acuan saja
+    bool failed = false, ready = false, dropped = false;
     {
       WiFiClientSecure net;             // dilepas (buffer TLS) begitu blok ini selesai
       net.setInsecure();
@@ -330,11 +426,13 @@ static void chatTaskFunc(void*) {
         mqtt.subscribe(CHAT_TOPIC_BASE "+", 1);
         mqtt.subscribe(CHAT_TOPIC_TYPING, 0);
         uint32_t readyAt = millis() + 1500UL;          // beri waktu riwayat retained masuk
-        bool ready = false;
-        while (chatActive && mqtt.connected() && WiFi.status() == WL_CONNECTED) {
+        uint32_t ramChk = millis() + 5000UL;
+        while (chatKeepSession(kind, ready) && mqtt.connected() && WiFi.status() == WL_CONNECTED) {
           mqtt.loop();
           if (!ready && (int32_t)(millis() - readyAt) >= 0) {
-            ready = true; chatConn = 1; chatErrBuf[0] = 0; chatDirty = true;
+            ready = true; chatConn = 1; chatSessionLive = true; chatErrBuf[0] = 0; chatDirty = true; fails = 0;
+            if (chatNotifMax > chatNotifRef) chatNotifRef = chatNotifMax;   // batch riwayat selesai
+            chatNotifBaseline = false;
           }
           if (ready && chatSendPending) {
             String body = "";
@@ -365,17 +463,24 @@ static void chatTaskFunc(void*) {
             chatTypeSendReq = false;
             mqtt.publish(CHAT_TOPIC_TYPING, chatTypeNameBuf);      // QoS 0, tidak retained
           }
-          vTaskDelay(pdMS_TO_TICKS(20));
+          if (ready && chatBgMode == CHAT_BG_HYBRID && !chatActive && (int32_t)(millis() - ramChk) >= 0) {
+            ramChk = millis() + 5000UL;                  // Hybrid: RAM mulai sempit -> lepas koneksi, pakai Berkala
+            if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (size_t)CHAT_HYB_LOW) {
+              hybLow = true; hybRecheck = millis() + 15000UL; dropped = true;
+              break;
+            }
+          }
+          vTaskDelay(pdMS_TO_TICKS(chatActive ? 20 : 100));        // di latar cukup 10 Hz
         }
-        if (chatActive) {
-          fails++;
+        if (!dropped && chatKeepSession(kind, ready)) {            // loop berhenti padahal masih dibutuhkan = koneksi putus
+          failed = true;
           chatConn = 2;
           if (WiFi.status() != WL_CONNECTED) chatSetErr("WiFi putus");
           else chatSetErr("Koneksi ke broker terputus");
           chatDirty = true;
         }
       } else {
-        fails++;
+        failed = true;
         chatConn = 2;
         chatErrFromState(mqtt.state());
         chatDirty = true;
@@ -383,9 +488,15 @@ static void chatTaskFunc(void*) {
       mqtt.disconnect();
       net.stop();
     }
+    chatSessionLive = false;
+    if (failed) fails++;
+    nextPollAt = millis() + (failed ? CHAT_POLL_RETRY_MS : CHAT_POLL_MS);
     if (chatActive) {
       int waitMs = 3000 * (fails < 5 ? (fails > 0 ? fails : 1) : 5);   // 3..15 dtk
       for (int w = 0; w < waitMs && chatActive; w += 100) vTaskDelay(pdMS_TO_TICKS(100));
+    } else if (failed && kind == 1) {                  // sesi menetap di latar putus: jeda dulu sebelum sambung lagi
+      int waitMs = 5000 * (fails < 6 ? (fails > 0 ? fails : 1) : 6);   // 5..30 dtk
+      for (int w = 0; w < waitMs && !chatActive && chatBgReady(); w += 100) vTaskDelay(pdMS_TO_TICKS(100));
     }
   }
 }
@@ -419,15 +530,17 @@ void chatEnter() {
   rpHeapEnsure(CHAT_MIN_BLOCK + 4000, 1200);   // RAM_V5: bersihkan RAM internal aktif (konteks UI) sebelum task TLS jalan
   chatBcWait = bcShouldFetch(BC_SVC_CHAT, chatHost, chatUser, chatPass) && bcRequest(BC_SVC_CHAT);   // BROKERCFG_V1
   chatCfgMode = !chatConfigured() && !chatBcWait;
-  chatConn = 0;
+  if (!chatSessionLive) chatConn = 0;          // CHAT_BG_V1: sesi latar yang masih hidup tetap "terhubung"
+  chatBgMenu = false;
   chatErrBuf[0] = 0;
   chatActive = !chatCfgMode && !chatBcWait;
 }
 
 void chatExit() {
   chatBcWait = false; chatBcForce = false;   // BROKERCFG_V1
-  chatActive = false;     // task melepas koneksi TLS sendiri
-  chatConn = 0;
+  chatActive = false;     // task melepas koneksi TLS sendiri (kecuali mode siaga menahannya)
+  chatBgMenu = false;
+  if (!chatSessionLive) chatConn = 0;
 }
 
 // dipanggil tiap putaran loop() (lihat apply_chat_patch.py)
@@ -463,6 +576,37 @@ void chatLoopPoll() {
   if (chatDirty) {
     chatDirty = false;
     if (curScreen() == SCR_CHAT) needRedraw = true;
+  }
+  // ---- CHAT_BG_V1 ----
+  static bool bgBoot = false;
+  static uint32_t notifSaveAt = 0;
+  if (!bgBoot && millis() > 20000UL) {            // setelah boot tenang: nyalakan task latar tanpa perlu membuka Chat
+    bgBoot = true;
+    if (!chatCfgLoaded) chatCfgLoad();
+    if (chatBgMode != CHAT_BG_OFF && chatConfigured()) chatEnsureInit();
+  }
+  chatViewing = (curScreen() == SCR_CHAT) && !locked;
+  if (chatNotifFlag && chatMx) {
+    char nm[CHAT_USER_LEN]; char tx[34]; int cnt = 0;
+    if (xSemaphoreTake(chatMx, pdMS_TO_TICKS(20)) == pdTRUE) {
+      cnt = chatNotifCount; chatNotifCount = 0; chatNotifShown = 0; chatNotifFlag = false;
+      strncpy(nm, chatNotifName, sizeof(nm) - 1); nm[sizeof(nm) - 1] = 0;
+      strncpy(tx, chatNotifText, sizeof(tx) - 1); tx[sizeof(tx) - 1] = 0;
+      xSemaphoreGive(chatMx);
+    }
+    if (cnt > 0 && curScreen() != SCR_CHAT) {
+      emjCutZ(tx, 30);
+      String t;
+      if (cnt > 1) t = String("Chat: ") + String(cnt) + String(" pesan baru");
+      else         t = String(nm) + String(": ") + String(tx);
+      diNotify('c', t, T().accent, 3500, false, String(""), SCR_CHAT, true);
+      notifAdd(SCR_CHAT, cnt);
+      vibTap();
+    }
+  }
+  if (chatNotifRef != chatNotifSaved && (int32_t)(millis() - notifSaveAt) >= 0) {   // tulis NVS paling sering tiap 10 dtk
+    notifSaveAt = millis() + 10000UL;
+    chatNotifSave();
   }
   if (chatBcWait) {                         // BROKERCFG_V1: tunggu hasil ambil broker dari cloud
     const uint8_t st = bcState(BC_SVC_CHAT);
@@ -668,6 +812,50 @@ static void chatDrawCfg(LGFX_Sprite& s) {
   }
 }
 
+// CHAT_BG_V1: menu "Siaga di latar" (ditumpuk di atas area pesan)
+#define CHAT_BGM_X   6
+#define CHAT_BGM_RH  26
+#define CHAT_BGM_HD  20
+static void chatBgMenuGeom(int* py, int* pw, int* ph) {
+  *py = CHAT_TOP + 2; *pw = SCR_W - 12; *ph = CHAT_BGM_HD + CHAT_BGM_RH * 4 + 4;
+}
+
+static void chatDrawBgMenu(LGFX_Sprite& s) {
+  int py, pw, ph; chatBgMenuGeom(&py, &pw, &ph);
+  static const char* NM[4] = { "Mati", "Tetap tersambung", "Berkala", "Hybrid" };
+  static const char* DS[4] = { "Tersambung hanya saat app dibuka", "Pesan masuk langsung, boros RAM",
+                               "Cek tiap 2 menit, hemat RAM", "Tersambung selagi RAM lega" };
+  iosRR(s, CHAT_BGM_X, py, pw, ph, 8, T().surface);
+  s.setTextColor(T().accent); s.setCursor(CHAT_BGM_X + 8, py + 6); s.print(RPTR("Siaga di latar"));
+  for (int i = 0; i < 4; i++) {
+    int ry = py + CHAT_BGM_HD + i * CHAT_BGM_RH;
+    bool sel = (chatBgMode == i);
+    if (sel) iosRR(s, CHAT_BGM_X + 4, ry, pw - 8, CHAT_BGM_RH - 2, 6, T().surface2);
+    int cx = CHAT_BGM_X + 16, cy = ry + 12;
+    nyxAaCircle(s, cx, cy, 5, sel ? (uint16_t)T().accent : (uint16_t)T().subtext);
+    nyxAaCircle(s, cx, cy, 3, sel ? (uint16_t)T().surface2 : (uint16_t)T().surface);
+    if (sel) nyxAaCircle(s, cx, cy, 2, T().accent);
+    s.setTextColor(T().text);    s.setCursor(CHAT_BGM_X + 30, ry + 4);  s.print(RPTR(NM[i]));
+    s.setTextColor(T().subtext); s.setCursor(CHAT_BGM_X + 30, ry + 14); s.print(RPTR(DS[i]));
+  }
+}
+
+static void chatBgMenuTouch(int x, int y) {
+  int py, pw, ph; chatBgMenuGeom(&py, &pw, &ph);
+  if (x < CHAT_BGM_X || x > CHAT_BGM_X + pw || y < py || y > py + ph) { chatBgMenu = false; needRedraw = true; return; }
+  if (y < py + CHAT_BGM_HD) return;
+  int i = (y - py - CHAT_BGM_HD) / CHAT_BGM_RH;
+  if (i < 0 || i > 3) return;
+  chatBgMode = (uint8_t)i;
+  chatBgSave();
+  static char tb[32];
+  snprintf(tb, sizeof(tb), "Siaga: %s", chatBgLabel(i));
+  showToast(tb, 1600);
+  vibTap();
+  chatBgMenu = false;
+  needRedraw = true;
+}
+
 void drawChat(LGFX_Sprite& s) {
   iosBackdrop(s); drawStatusBar(s);
   s.setTextWrap(false); s.setTextSize(1);
@@ -690,11 +878,14 @@ void drawChat(LGFX_Sprite& s) {
   uint16_t dot = (chatConn == 1) ? (uint16_t)T().good : ((chatConn == 2) ? (uint16_t)T().danger : (uint16_t)T().subtext);
   nyxAaCircle(s, 46, 30, 3, dot);
   String stt = (chatConn == 1) ? String("terhubung") : ((chatConn == 2) ? String(chatErrBuf) : String("menyambung..."));
-  int maxSt = (SCR_W - 54 - 84) / 6;
+  int maxSt = (SCR_W - 54 - 84 - 44) / 6;        // CHAT_BG_V1: sisakan ruang chip Siaga
   if ((int)stt.length() > maxSt) stt = stt.substring(0, maxSt > 2 ? maxSt - 2 : maxSt) + "..";
   s.setTextColor(T().subtext); s.setCursor(54, 26); s.print(stt.c_str());
   iosRR(s, SCR_W - 78, 24, 74, 18, 9, T().surface2);
   s.setTextColor(chatBcWait ? (uint16_t)T().subtext : (uint16_t)T().accent); chatPrintCentered(s, SCR_W - 78, 74, 29, RPTR("Ambil ulang"));
+  iosRR(s, SCR_W - 78 - 44, 24, 40, 18, 9, T().surface2);          // CHAT_BG_V1: chip Siaga (aksen = aktif)
+  s.setTextColor(chatBgMode != CHAT_BG_OFF ? (uint16_t)T().accent : (uint16_t)T().subtext);
+  chatPrintCentered(s, SCR_W - 78 - 44, 40, 29, RPTR("Siaga"));
   s.drawFastHLine(0, CHAT_TOP - 1, SCR_W, T().divider);
 
   // ---- area pesan (bubble) ----
@@ -909,6 +1100,7 @@ void drawChat(LGFX_Sprite& s) {
   }
   bool canSend = chatInput.length() > 0 && !chatSendPending && chatConn == 1;
   cuSendBtn(s, SCR_W - 56, inputY, 52, 22, canSend, chatSendPending, RPTR("Kirim"));
+  if (chatBgMenu) chatDrawBgMenu(s);                                // CHAT_BG_V1
 
   if (kbVisible) drawKb(s); else drawBack(s);
   drawToast(s);
@@ -1050,6 +1242,8 @@ void chatTouch(int x, int y, bool held, bool isNew) {
   if (isNew) {
     dragging = false;
     lpStart = millis(); lpX = x; lpY = y; lpFired = false;
+    if (chatBgMenu && !isBack(x, y)) { chatBgMenuTouch(x, y); return; }   // CHAT_BG_V1
+    if (x >= SCR_W - 78 - 44 && x < SCR_W - 78 - 2 && y >= 24 && y <= 42) { chatBgMenu = true; needRedraw = true; return; }
     if (chatReplyOn && x >= SCR_W - 30 && y >= inputY - 20 && y < inputY - 2) { chatReplyOn = false; needRedraw = true; return; }
     if (isBack(x, y)) { navBack(); return; }
     if (chatScroll > 40 && abs(x - (SCR_W - 18)) <= 14 && abs(y - (bot - 14)) <= 14) {   // CHAT_UI_V2: ke pesan terbaru

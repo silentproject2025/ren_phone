@@ -71,9 +71,24 @@ Chess uses its own, separate broker settings; see [Chess](./chess.md#broker). If
 - The number of Serverless deployments is limited to 2; a second one requires a payment method. One deployment is enough.
 - An earlier version of this guide stated that the code had not yet been tried against a real broker; the project status now lists Chat as tested with a real broker (`OK`). The broker-specific details above (SNI, retained-message limits) were not individually confirmed. To test history: send a message from phone A, close the app on phone B, send again from A, then open the app on B; the history should appear.
 
+## Background standby
+
+`CHAT_BG_V1`. The **Siaga** chip in the Chat header (left of *Ambil ulang*) opens a menu with four modes. The choice is stored on the phone (NVS, key `bg`).
+
+| Mode | What it does | Cost |
+|---|---|---|
+| **Mati** (default) | Connected only while the Chat app is open (old behaviour). | None |
+| **Tetap tersambung** | The MQTT task stays connected after you leave Chat. A new message shows up at once. | Holds the TLS connection and its internal RAM all the time; more battery. |
+| **Berkala** | Every 2 minutes (`CHAT_POLL_MS`) the phone connects, reads the 24 retained slots, disconnects. | RAM is free in between; the notification can be up to 2 minutes late. |
+| **Hybrid** | Stays connected while the largest free internal block is at least `CHAT_HYB_LOW` (8 KB). When RAM gets tight it drops the connection and falls back to *Berkala*; it reconnects when the block is back above `CHAT_MIN_BLOCK + CHAT_HYB_MARGIN`. | Between the two. |
+
+A message from someone else that arrives while Chat is not on screen (or the phone is locked) shows a Dynamic Island pill, a badge on the Chat icon and a short vibration. The highest *seen* sequence number is kept in NVS (`seen`), so old messages do not notify again after a reboot; right after a fresh install the first batch only sets that reference and does not notify.
+
+Needs a stored broker login (open Chat once, or use *Ambil ulang*) and WiFi. In *Berkala*, history is the only thing fetched; "is typing" is not.
+
 ## Limitations
 
-- No notification while the app is closed; new messages are seen as soon as Chat is opened.
+- With *Siaga* set to **Mati** (default) there is no notification while the app is closed; new messages are seen as soon as Chat is opened. See [Background standby](#background-standby) to change that.
 - Two phones sending in exactly the same second can collide on the same slot (one message disappears from the history).
 - The screen displays ASCII and emoji only (other letters appear as `?`). Usernames are ASCII only.
 - The connection uses `setInsecure()` (the broker certificate is not verified), like other network features in this firmware. Do not send anything sensitive. See [Security](../security.md).

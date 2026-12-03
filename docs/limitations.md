@@ -21,7 +21,7 @@
 
 ## Other features
 
-- **Chat:** the screen shows ASCII and emoji (other letters appear as `?`); there is no notification while the app is closed.
+- **Chat:** the screen shows ASCII and emoji (other letters appear as `?`); there is no notification while the app is closed unless *Siaga* (Chat header) is switched on.
 - **Chess:** there is no chess clock. Online mode is tested on devices in different cities; it needs an MQTT broker with your own account (separate from Chat).
 - **Broker login from Supabase:** fetched only once and kept on the phone (use **Refetch** after changing a password); the login is readable by anyone who reads the repository, so it is not a secret.
 - **WiFi Sensing:** only "motion" and "someone still is breathing"; no pose and no seeing through walls. Breathing needs a still phone, a still person within about 1-3 m and a router that is not too far away. Needs CSI in the custom core libraries. Its labels are Indonesian only.
