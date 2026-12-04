@@ -7364,6 +7364,7 @@ static void ccCacheBlit(LGFX_Sprite& s, int ph){
   s.clearClipRect();
 }
 
+unsigned long ccDbgFrameMs = 0;   // DBG_TIMING_V1
 void drawControlCenter(LGFX_Sprite& s){
   int ph = (int)ccOffset;
   const bool motion = controlCenterOpen && (panelPullActive || ccAnimating);
@@ -7373,7 +7374,7 @@ void drawControlCenter(LGFX_Sprite& s){
     return;
   }
   if(ph<=0) return;
-  ccDrawLiveH(s, ph, true);                      // jalur live (diam / PSRAM tipis)
+  { unsigned long dbgT = millis(); ccDrawLiveH(s, ph, true); ccDbgFrameMs = millis() - dbgT; }   // DBG_TIMING_V1: jalur live (diam / PSRAM tipis)
 }
 
 // CC-LONGPRESS ---------------------------------------------------------------
@@ -7381,7 +7382,9 @@ void ccRunTap(int i){
   void(*actions[CC_ITEMS])() = { ccActWifi, ccActAirplane, ccActDnd, ccActTheme, ccActOrient, ccActShake, nullptr, ccActNeopixel, ccActSilent, ccActBluetooth, ccActScreenshot, ccActBatSaver };
   if(i==6){ locked=true; lockScreenReset(); closeControlCenter(); return; }
   vibTap();   // CC_UX_V4: getar halus tiap tombol (dulu senyap)
+  unsigned long dbgT = millis();   // DBG_TIMING_V1
   if(actions[i]) actions[i]();
+  { static char dbg[48]; snprintf(dbg, sizeof(dbg), "CC aksi %lums frame %lums", (unsigned long)(millis() - dbgT), ccDbgFrameMs); showToast(dbg, 3000); }
   needRedraw=true;
 }
 

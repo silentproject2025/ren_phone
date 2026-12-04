@@ -90,6 +90,7 @@ static size_t lcMaterial(uint8_t kind, const char* b, uint8_t n, char* out) {   
   memcpy(out + 1, b, n); out[n + 1] = 0;
   return (size_t)n + 1;
 }
+static uint32_t lcDbgHash = 0;   // DBG_TIMING_V1
 static bool lcCheck(const char* b, uint8_t n) {
   char m[LC_PAT_MAX + 2]; size_t ml = lcMaterial(lcMode, b, n, m);
   uiBoostKick();   // UNLOCK_FAST_V1: hash jangan jalan di clock idle
@@ -97,6 +98,7 @@ static bool lcCheck(const char* b, uint8_t n) {
   uint8_t h[32]; bkPbkdf2((const uint8_t*)m, ml, lcSalt, 16, lcIter, h, 32);
   bool ok = bkCtEq(h, lcHash, 32);
   memset(m, 0, sizeof(m)); memset(h, 0, sizeof(h));
+  lcDbgHash = millis() - t0;   // DBG_TIMING_V1
   Serial.printf("[LOCK] verifikasi %lu ms (iter=%u)\n", (unsigned long)(millis() - t0), (unsigned)lcIter);
   return ok;
 }
@@ -179,7 +181,8 @@ static void lcUnlock() {
   locked = false; lockDragY = 0; lockDragging = false; unlockFollowActive = false;
   unlockZoomHome();
   Serial.printf("[LOCK] animasi buka %lu ms\n", (unsigned long)(millis() - t0));
-  diNotify('D', RPTR("Terbuka"), T().accent, 1100, false);
+  { static char dbg[56]; snprintf(dbg, sizeof(dbg), "Terbuka hash %lums buka %lums", (unsigned long)lcDbgHash, (unsigned long)(millis() - t0));   // DBG_TIMING_V1
+    diNotify('D', dbg, T().accent, 3000, false); }
 }
 static uint8_t lcWantLen() {                 // PIN: panjang yang memicu kirim otomatis
   if (lcKind != LCM_PIN) return 0;
