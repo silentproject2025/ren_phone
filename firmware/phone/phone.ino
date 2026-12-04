@@ -3988,6 +3988,10 @@ int brightness=200;
 bool needRedraw=true;
 void needRedrawNow(){ needRedraw=true; }
 bool locked = true;
+// LOCKCRED_V1: kunci layar PIN / pola (lockcred_renphone.ino)
+extern bool lcOpen;
+bool lockcredEnabled(); bool lockcredFullscreen(); const char* lockcredModeLabel();
+void lockcredOpenGate(); void lockcredOpenMenu(); void lockcredInput(bool touched,bool newT,int tx,int ty); void drawLockCred(LGFX_Sprite& s);
 bool controlCenterOpen = false;
 // v90: dua overlay baru -- Notification Shade (histori notif, swipe-turun
 // dari SETENGAH KIRI tepi atas, lihat gesture di loop()) & context menu
@@ -6572,11 +6576,15 @@ void lockScreenInput(bool touched,bool newT,int tx,int ty){
     lockDragging=false;
     if(unlockFollowActive){
       unsigned long el=millis()-startMs;
-      if(unlockMaxDy>=40 && (unlockP>=0.20f || el<220UL)) unlockFollowFinish(unlockP);
+      if(unlockMaxDy>=40 && (unlockP>=0.20f || el<220UL)){
+        if(lockcredEnabled()){ unlockFollowCancel(unlockP); lockcredOpenGate(); }   // LOCKCRED_V1: PIN/pola dulu
+        else unlockFollowFinish(unlockP);
+      }
       else unlockFollowCancel(unlockP);
       return;
     }
-    if(lockDragY>50){
+    if(lockDragY>50 && lockcredEnabled()){ lockDragY=0; lockcredOpenGate(); }   // LOCKCRED_V1
+    else if(lockDragY>50){
       locked=false; unlockZoomHome();   // v124: zoom, bukan geser
       diNotify('D', RPTR("Terbuka"), T().accent, 1100, false); // v95: event DI baru -- pil singkat pas layar dibuka
       lockDragY=0;
@@ -11534,7 +11542,7 @@ void devoptSetOn(bool on){
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */,
-       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */ };
+       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */ };
 #define SETT_MAXROWS 44
 int settRT[SETT_MAXROWS], settRG[SETT_MAXROWS], settRY[SETT_MAXROWS], settRH[SETT_MAXROWS], settRA[SETT_MAXROWS];
 const char* settRL[SETT_MAXROWS];
@@ -11610,6 +11618,7 @@ const char* settKeys(int t){
     case SR_BACKUP:   return "backup restore cadangan";
     case SR_POWER:    return "daya power matikan restart shutdown";
     case SR_FACTORY:  return "reset pabrik factory hapus";
+    case SR_LOCKSCR:  return "kunci layar lock screen pin pola pattern sandi keamanan security";   // LOCKCRED_V1
     case SR_DEVOPT:   return "developer opsi pengembang pin gpio adc ina219 baterai sensor";   // DEVOPT_IN_SETTINGS_V1
   }
   return "";
@@ -11683,7 +11692,7 @@ void settBuildLayout(){
       SGRP();
     }
     if(sq || pg==4){   // SENSOR & LAYAR
-      SADD(SR_MPU,34); SADD(SR_TCAL,34); SADD(SR_KBTAP,38);
+      SADD(SR_MPU,34); SADD(SR_TCAL,34); SADD(SR_KBTAP,38); SADD(SR_LOCKSCR,34);   /* LOCKCRED_V1 */
       SGRP();
     }
     if(sq || pg==5){   // SISTEM
@@ -11737,7 +11746,7 @@ bool settPressable(int t){
   switch(t){
     case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_HEAPLOG: case SR_SPIAPPLY: case SR_WALL:
     case SR_SCAN: case SR_WIFI: case SR_SSID: case SR_PASS: case SR_CONNECT: case SR_MPU: case SR_TCAL:
-    case SR_OWNER: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_FACTORY: case SR_CAT: case SR_DEVOPT:
+    case SR_OWNER: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_FACTORY: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR:
       return true;
   }
   return false;
@@ -11745,7 +11754,7 @@ bool settPressable(int t){
 bool settHasChip(int t){
   switch(t){
     case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST:
-    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FACTORY: case SR_KBTAP: case SR_CAT: case SR_DEVOPT:
+    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FACTORY: case SR_KBTAP: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR:
       return true;
   }
   return false;
@@ -11775,6 +11784,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_POWER:    col=CHIP_RED;    break;
     case SR_FACTORY:  col=CHIP_RED;    break;   // FACTORY_RESET_V1
     case SR_DEVOPT:   col=CHIP_GREEN;  break;   // DEVOPT_IN_SETTINGS_V1
+    case SR_LOCKSCR:  col=CHIP_BLUE;   break;   // LOCKCRED_V1
     default: return;
   }
   const uint16_t W=0xFFFF;
@@ -11792,6 +11802,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       case SR_TCAL:   us=UIC_TAP; break;      case SR_BACKUP: us=UIC_CLOUD_UP; break; case SR_KBTAP: us=UIC_KEYBOARD; break;
       case SR_HWS:    us=UIC_ARROWS_UD; break; case SR_HEAPLOG: us=UIC_CHART; break;  case SR_ABOUT: us=UIC_INFO; break;
       case SR_FACTORY: us=UIC_TRASH; break;   case SR_DEVOPT: us=UIC_CODE; break;     case SR_POWER: us=UIC_POWER; break;
+      case SR_LOCKSCR: us=UIC_LOCK; break;   // LOCKCRED_V1
     }
     if(us>=0 && uiIconDraw(s, us, cx, cy, 11, W)) return;
   }
@@ -12183,6 +12194,11 @@ void drawSettings(LGFX_Sprite& s){
         settTextR(s,xr-12,ty,vl,T().subtext);
         } break;
         break;
+      case SR_LOCKSCR:   // LOCKCRED_V1
+        settPrintFit(s,xl,ty,RPTR("Kunci Layar"),xr-xl-70,T().text);
+        settTextR(s,xr-12,ty,lockcredModeLabel(),T().subtext);
+        settChevron(s,xr-4,ty+4,T().subtext);
+        break;
       case SR_DEVOPT:   // DEVOPT_IN_SETTINGS_V1
         settPrintFit(s,xl,ty,RPTR("Opsi Developer"),xr-xl-(rpPinBootState==1?30:16),T().text);
         if(rpPinBootState==1) nyxAaCircle(s,xr-20,ty+4,3,T().accent);   // pin percobaan menunggu konfirmasi
@@ -12357,6 +12373,8 @@ void settTap(int x,int y){
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_ABOUT); break;
     case SR_BACKUP:
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_BACKUP); break;
+    case SR_LOCKSCR:   // LOCKCRED_V1
+      lockcredOpenMenu(); break;
     case SR_DEVOPT:   // DEVOPT_IN_SETTINGS_V1
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_DEVOPT); break;
     case SR_POWER:
@@ -15775,6 +15793,8 @@ void renderCurrentFrame(){
     // CC_CACHE_V1: latar dari snapshot
   } else if(callOverlayActive()){
     drawCallOverlay(canvas); // panggilan masuk / panggilan saat terkunci menimpa semua layar
+  } else if(lockcredFullscreen()){
+    // LOCKCRED_V1: papan PIN/pola menggambar seluruh layar sendiri (drawLockCred di bawah)
   } else if(appSwitcherOpen){
     drawAppSwitcher(canvas); // v96: App Switcher -- modal penuh, gantiin base+overlay lain sepenuhnya selagi kebuka
   } else if(locked){
@@ -15803,8 +15823,9 @@ void renderCurrentFrame(){
   }
   if(!locked){ if(nyxShotThumbActive()) drawShotThumb(canvas); if(callBannerActive()) drawCallBanner(canvas); } // NYX-EXTRAS-V1
   if(powerMenuOpen && !callOverlayActive()) drawPowerMenu(canvas); // menu Daya: modal di atas semuanya
+  if(lcOpen && !callOverlayActive()) drawLockCred(canvas);          // LOCKCRED_V1: papan PIN/pola / menu Kunci Layar
   // v133: canvas sekarang = layar app polos? (syarat capture preview App Switcher)
-  swLastFrameApp = !locked && !appSwitcherOpen && !callOverlayActive() && !powerMenuOpen && !controlCenterOpen &&
+  swLastFrameApp = !locked && !appSwitcherOpen && !callOverlayActive() && !powerMenuOpen && !lcOpen && !controlCenterOpen &&
                    !notifShadeOpen && !homeAodActive && !diMenuOpen && curScreen()!=SCR_HOME;
 }
 
@@ -24457,6 +24478,11 @@ void loop(){
   }
   if(powerMenuOpen){
     powerMenuTouch(newT,tx,ty);
+    if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
+    wasTouched=touched; delay(1); return;
+  }
+  if(lcOpen){   // LOCKCRED_V1: papan PIN / pola (gerbang lock screen + menu Pengaturan), modal penuh
+    lockcredInput(touched,newT,tx,ty);
     if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
     wasTouched=touched; delay(1); return;
   }

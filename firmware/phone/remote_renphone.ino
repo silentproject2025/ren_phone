@@ -579,7 +579,7 @@ static void rcRunAct() {
       needRedraw = true;
       break;
     case RCA_UNLOCK:
-      if (locked) {
+      if (locked && !lockcredEnabled()) {   // LOCKCRED_V1: dengan PIN/pola, buka kunci hanya lewat layar
         locked = false; lockDragY = 0; lockDragging = false;
         navGoHome();
         diNotify('D', RPTR("Terbuka"), T().accent, 1100, false);
@@ -604,7 +604,7 @@ static void rcRunAct() {
       if (arg < 0 || arg >= APP_COUNT) break;
       if (apps[arg].screen == SCR_HOMEEDIT) break;
       rcCloseOverlays();
-      if (locked) { locked = false; lockDragY = 0; lockDragging = false; }
+      if (locked) { if (lockcredEnabled()) break; locked = false; lockDragY = 0; lockDragging = false; }   // LOCKCRED_V1
       if (navDepth > 0) navGoHome();
       if (navDepth > 0) break;                       // mis. dialog "simpan Notepad?" menahan navigasi
       navPush(apps[arg].screen);

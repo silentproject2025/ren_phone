@@ -287,6 +287,7 @@ jobs:
           cp firmware/phone/ppu_engine_renphone.ino build_sketch/
           cp firmware/phone/wakeword_renphone.ino build_sketch/
           cp firmware/phone/power_renphone.ino build_sketch/
+          cp firmware/phone/lockcred_renphone.ino build_sketch/   # LOCKCRED_V1: kunci layar PIN / pola
           cp firmware/phone/musicbt_renphone.ino build_sketch/
           cp firmware/phone/musspk.h build_sketch/              # pemutar MP3/WAV lokal -> MAX98357A
           cp firmware/phone/musfs.h build_sketch/               # SPK_FFAT_V1: worker FFat + musRamLog (di-include musspk.h)
