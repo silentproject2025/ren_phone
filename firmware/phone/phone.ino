@@ -475,6 +475,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <math.h>     // dipakai boot sequence (cosf/sinf utk animasi logo) + sensor 3D
 #include <Wire.h>     // I2C utk MPU6050 (accel+gyro)
 #include "display_conf.h"
+#include "icons_data.h"   // NYX_ICONS_V1: mask ikon Phosphor (dihasilkan tools/gen_icons.py)
 #include "devpins.h"   // DEVPINS_V1: pin runtime yg bisa diubah dari app Opsi Developer (devopt_renphone.ino)
 #include "i18n.h" // I18N_V1_CORE: sistem 2 bahasa (English default + Indonesia) // profil layar: ILI9341 (default) / ST7796 (-DRP_DISPLAY_ST7796)
 #include "esp_bt.h"   // v29 FIX: buat esp_bt_controller_mem_release()
@@ -7413,9 +7414,50 @@ uint16_t appIconInk(uint16_t c){
   int lum=(r*299+g*587+b*114)/1000;
   return lum>=120 ? (uint16_t)0x1082 : (uint16_t)0xFFFF;
 }
+// NYX_ICONS_V1: gambar mask alpha 4-bit (icons_data.h) berwarna `ink`, diskalakan ke sisi ~1.3*r.
+// Skala turun >25% -> 2x2 supersample bilinear (halus), selain itu 1 sampel bilinear (cepat).
+static inline uint8_t nyxIcA(const uint8_t* m, int x, int y){
+  uint8_t b = pgm_read_byte(m + ((y*NYX_IC_N + x) >> 1));
+  return (x & 1) ? (b & 15) : (b >> 4);
+}
+static bool nyxIconDraw(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t ink){
+  const uint8_t* m = nullptr;
+  for(int i=0;i<NYX_ICON_COUNT;i++) if(nyxIconTbl[i].sym==sym){ m = nyxIconTbl[i].m; break; }
+  if(!m) return false;
+  int D = (r*13)/10; if(D<8) D=8;
+  const int N = NYX_IC_N;
+  const int ns = (D*4 >= N*3) ? 1 : 2;
+  const int x0 = cx - D/2, y0 = cy - D/2, sw = s.width(), sh = s.height();
+  const uint32_t den = (uint32_t)(ns*ns) * 983040u;   // ns^2 * 15 * 65536
+  for(int dy=0; dy<D; dy++){
+    int py = y0+dy; if(py<0 || py>=sh) continue;
+    for(int dx=0; dx<D; dx++){
+      int px = x0+dx; if(px<0 || px>=sw) continue;
+      uint32_t acc = 0;
+      for(int oy=0; oy<ns; oy++){
+        int32_t fy = ((int32_t)(2*ns*dy+2*oy+1)*N*128)/(ns*D) - 128;
+        if(fy<0) fy=0; if(fy>(N-1)*256) fy=(N-1)*256;
+        int iy=fy>>8, wy=fy&255, iy1=(iy+1<N)?iy+1:N-1;
+        for(int ox=0; ox<ns; ox++){
+          int32_t fx = ((int32_t)(2*ns*dx+2*ox+1)*N*128)/(ns*D) - 128;
+          if(fx<0) fx=0; if(fx>(N-1)*256) fx=(N-1)*256;
+          int ix=fx>>8, wx=fx&255, ix1=(ix+1<N)?ix+1:N-1;
+          acc += (uint32_t)nyxIcA(m,ix ,iy )*(256-wx)*(256-wy) + (uint32_t)nyxIcA(m,ix1,iy )*wx*(256-wy)
+               + (uint32_t)nyxIcA(m,ix ,iy1)*(256-wx)*wy       + (uint32_t)nyxIcA(m,ix1,iy1)*wx*wy;
+        }
+      }
+      uint32_t a = (acc*255u)/den;
+      if(a < 10) continue;
+      if(a >= 246) s.drawPixel(px, py, ink);
+      else s.drawPixel(px, py, blend565((uint16_t)s.readPixel(px,py), ink, (uint8_t)a));
+    }
+  }
+  return true;
+}
 void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCircle){
   modernIconBase(s,cx,cy,r,bgCircle); // UI-MODERN: squircle (dulu s.fillCircle)
   uint16_t ic = appIconInk(bgCircle); // warna vektor ikon (kontras dgn lingkaran berwarna)
+  if(nyxIconDraw(s,sym,cx,cy,r,ic)) return; // NYX_ICONS_V1: pakai pack Phosphor; simbol tanpa mask jatuh ke gambar lama di bawah
   switch(sym){
     case 'J': { // Jam: wajah jam + jarum
       nyxAaCircleRing(s, cx,cy,r-3,ic);

@@ -321,6 +321,7 @@ jobs:
           cp firmware/phone/nyxhost.h build_sketch/
           cp firmware/phone/nyx_app.h build_sketch/
           cp firmware/phone/nyxmem.h build_sketch/
+          cp firmware/phone/icons_data.h build_sketch/   # NYX_ICONS_V1: mask ikon app (Phosphor)
           cp firmware/phone/nyxapp_renphone.ino build_sketch/
           cp firmware/phone/nyxstore_core.h build_sketch/        # NYXSTORE_V1: Nyx Store
           cp firmware/phone/nyxstore_renphone.ino build_sketch/
