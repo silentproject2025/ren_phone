@@ -155,6 +155,30 @@ static int aboutUsage(char* out, size_t n, uint64_t used, uint64_t total) {
   return pct;
 }
 
+// CREATOR_BADGE_V1: lencana kreator -- hanya board yang tag-nya cocok dgn RP_CREATOR_TAG (creator_conf.h).
+#include <mbedtls/sha256.h>
+#include "creator_conf.h"
+const char* devRegId();
+static int creatorState = -1;                 // -1 belum dihitung, 0 bukan, 1 ya
+static bool creatorIsMe() {
+  if (creatorState >= 0) return creatorState == 1;
+  creatorState = 0;
+  uint8_t in[17 + 16], out[32];
+  memcpy(in, "ren_phone_creator", 17);
+  memcpy(in + 17, devRegId(), 16);
+  mbedtls_sha256(in, sizeof(in), out, 0);
+  char tag[17];
+  for (int i = 0; i < 8; i++) sprintf(tag + i * 2, "%02x", out[i]);
+  const char* want = RP_CREATOR_TAG;
+  if (!*want) { Serial.printf("[creator] tag perangkat ini: %s\n", tag); return false; }   // salin ke RP_CREATOR_TAG
+  if (strlen(want) == 16) {
+    int diff = 0;
+    for (int i = 0; i < 16; i++) { char a = want[i]; if (a >= 'A' && a <= 'F') a = (char)(a + 32); diff |= (a ^ tag[i]); }
+    if (diff == 0) creatorState = 1;
+  }
+  return creatorState == 1;
+}
+
 // Bangun ulang seluruh baris info. Dipanggil saat app dibuka & tiap ~1 detik.
 static void aboutRefresh() {
   char a[ABOUT_VAL_LEN];
@@ -162,7 +186,8 @@ static void aboutRefresh() {
 
   // ---- Perangkat ----
   aboutHead("Perangkat");
-  { const char* on = ownerName(); aboutAdd("Pemilik", (on && *on) ? on : "-"); }
+  { const char* on = ownerName(); const char* nm = (on && *on) ? on : "-";          // CREATOR_BADGE_V1
+    if (creatorIsMe()) aboutAdd("Kreator", nm); else aboutAdd("Pemilik", nm); }
   aboutAdd("Papan", RP_BOARD_NAME);
   aboutAdd("Layar", RP_DISP_NAME);
 
@@ -735,6 +760,12 @@ void drawAbout(LGFX_Sprite& s) {
       nyxAaCircle(s, lx, ly, 7, T().bg);
       s.fillEllipse(lx, ly, lr + 5, 4, T().accent);        // cincin miring
       nyxAaCircle(s, lx, ly, 5, T().bg);
+    }
+    if (creatorIsMe()) {                                   // CREATOR_BADGE_V1: ikon dari icon pack aktif
+      int bx = lx + lr - 3, by = ly + lr - 3, br = 10;
+      nyxAaCircle(s, bx, by, br + 2, blend565(panel, T().accent, 30));   // cincin pemisah dari kartu
+      nyxAaCircle(s, bx, by, br, T().accent);
+      nyxIconDraw(s, RP_CREATOR_SYM, bx, by, 7, T().bg);
     }
 
     int tx = lx + lr + 14;
