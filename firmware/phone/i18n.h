@@ -17,8 +17,8 @@ enum { LANG_EN = 0, LANG_ID = 1 };
 static int uiLang = LANG_EN;                      // DEFAULT: English
 
 #define I18N_CACHE_N 512                          // harus pangkat 2
-static const char* i18nKey[I18N_CACHE_N];         // alamat literal
-static int16_t     i18nIdx[I18N_CACHE_N];         // indeks pasangan kamus, -1 = tak ada terjemahan
+static const char* i18nKey[I18N_CACHE_N] EXT_RAM_BSS_ATTR;   // alamat literal  PSRAM_MISC_V1
+static int16_t     i18nIdx[I18N_CACHE_N] EXT_RAM_BSS_ATTR;   // indeks pasangan kamus, -1 = tak ada terjemahan  PSRAM_MISC_V1
 
 static int i18nFind(const char* s){
   for(int i=0;i<I18N_DICT_N;i++){

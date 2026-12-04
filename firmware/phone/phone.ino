@@ -18127,7 +18127,7 @@ const float infTorchY[INF_TORCH_COUNT] = {4.5f, 4.5f,  10.5f,10.5f};
 InfEnemy infEnemies[INF_MAX_ENEMIES];
 int   infEnemyCount;
 float infPosX, infPosY, infDirX, infDirY, infPlaneX, infPlaneY;
-float infZBuf[INF_MAX_COLS];
+float infZBuf[INF_MAX_COLS] EXT_RAM_BSS_ATTR; // PSRAM_MISC_V1
 int   infLevel, infLives, infScore, infBestScore, infMaxLevelReached;
 float infHealth, infMaxHealth;
 bool  infShowNewBest, infProgressLoaded;
