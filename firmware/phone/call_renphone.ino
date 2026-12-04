@@ -2788,8 +2788,15 @@ static void callAvatar(LGFX_Sprite& s, int cx, int cy, int r, const char* nm) {
 // AVATAR_NET_V1: foto lawan bicara (database) bila dia NyxOS ber-username dan fotonya ada; kalau tidak avatar huruf.
 static void callAvatarP(LGFX_Sprite& s, int cx, int cy, int r, const char* nm) {
   char u[17]; callLock(); callCopy(u, sizeof(u), callPeerUser); callUnlock();
-  if (u[0] && avatarPeerDraw(s, u, cx, cy, r)) { if (r >= 14) nyxAaCircleRing(s, cx, cy, r, blend565(T().bg, T().text, 60)); return; }
+  bool isCr = u[0] && creatorNameIs(u);                      // CREATOR_NET_V1: lencana kreator di pojok kanan bawah foto
+  int bx = cx + (r * 7) / 10, by = cy + (r * 7) / 10, br = r / 3 + 3;
+  if (u[0] && avatarPeerDraw(s, u, cx, cy, r)) {
+    if (r >= 14) nyxAaCircleRing(s, cx, cy, r, blend565(T().bg, T().text, 60));
+    if (isCr) creatorDrawBadge(s, bx, by, br);
+    return;
+  }
   callAvatar(s, cx, cy, r, nm);
+  if (isCr) creatorDrawBadge(s, bx, by, br);
 }
 
 // gagang telepon: busur tebal + dua bantalan. bulgeDeg = arah tonjolan (-90 = ke atas = "tutup", 135 = "angkat")

@@ -1778,6 +1778,7 @@ void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
 void devRegTick(); const char* devRegId(); const char* devRegName(); bool devRegNameSynced();   // DEVREG_V1 (devreg_renphone.ino)
+void creatorNetTick(); bool creatorNameIs(const char* nm); void creatorDrawBadge(LGFX_Sprite& s, int cx, int cy, int r);   // CREATOR_NET_V1 (creators_renphone.ino)
 void hpTouchHeld(bool,int,int); void hpRelease(); void hpStep(float); void hpDrawDots(LGFX_Sprite&); void hpHomeCover(LGFX_Sprite&); void hpLoopGuard(); void briLoad(); void briTick();   // BRI_NVS_V1
 void hpLeaveHook(const char*,int); int hpModeGet(); bool hpModeSet(int);
 void drawShotThumb(LGFX_Sprite&); bool nyxShotThumbTouch(bool,bool,int,int);
@@ -24277,6 +24278,7 @@ void loop(){
   briTick();        // BRI_NVS_V1
   hpLoopGuard();    // HOME_PAGER_V1
   devRegTick();     // DEVREG_V1: daftar perangkat anonim sekali (no-op kalau sudah / tak dikonfigurasi)
+  creatorNetTick(); // CREATOR_NET_V1: daftar kreator dari server (no-op kalau tak dikonfigurasi)
   avatarTick();     // AVATAR_NET_V1: sinkron foto profil ke database + foto orang lain (no-op kalau tak dikonfigurasi)
   if(curScreen()!=SCR_HOME || locked){ if(homeCache.getBuffer()) homeCacheFree(); }   // HOME_CACHE_V1: PSRAM kembali utk app lain (Doom/NES)
   if(!controlCenterOpen && !panelPullActive){   // CC_CACHE_V1: sesi selesai -> cache/snapshot basi; PSRAM dibebaskan kalau bukan di Home

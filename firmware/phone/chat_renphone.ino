@@ -166,6 +166,7 @@ static void chatCfgSave() {
   chatHost.trim(); chatUser.trim(); chatPass.trim(); chatName.trim();
   chatName = emjAsciiOnly(chatName);            // nama pengguna: ASCII saja (emoji di nama tidak dikirim)
   if (chatName.length() > 16) chatName = chatName.substring(0, 16);
+  if (creatorNameIs(chatName.c_str()) && !(devRegNameSynced() && strcasecmp(chatName.c_str(), devRegName()) == 0)) chatName = "";   // CREATOR_NET_V1: bukan pemilik username kreator itu
   if (!chatName.length()) chatName = "HP";
   Preferences p;
   if (p.begin("chat", false)) {
@@ -1019,6 +1020,7 @@ void drawChat(LGFX_Sprite& s) {
       if (showName) {
         s.setTextColor(chatNameColor(chatMsgs[i].user));
         s.setCursor(bx + 4, y + dh + gap); s.print(chatMsgs[i].user);
+        if (creatorNameIs(chatMsgs[i].user)) creatorDrawBadge(s, bx + 4 + chatTW(chatMsgs[i].user) + 8, y + dh + gap + 4, 5);   // CREATOR_NET_V1
       }
       cuBubble(s, bx, by, bw, bh, bc, mine, lastInGroup);
       if (!mine && lastInGroup) chatSenderAv(s, chatMsgs[i].user, 6 + CB_AV_R, by + bh - CB_AV_R, CB_AV_R);   // AVATAR_NET_V1: foto di pesan terakhir kelompok
