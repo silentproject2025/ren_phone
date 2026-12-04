@@ -3128,7 +3128,7 @@ void wifiConnectStep(){
     if(a==1){ if(wifiConnected) disconnectWifi(); else connectWifi(); }
     else if(a==2) toggleAirplaneMode();
     else if(a==3) saveTheme();
-    needRedraw=true;
+    needRedrawNow();   // needRedraw belum dideklarasikan di sini
   }
   if(wifiConnecting){
     if(WiFi.status()==WL_CONNECTED){
