@@ -24,6 +24,7 @@
 #define LC_MAX_FAILS   5
 #define LC_IDLE_MS     30000UL    // tanpa sentuhan selama ini -> papan menutup sendiri
 #define LC_TOP         72         // y awal papan angka / grid pola
+#define LC_ITER        300        // putaran PBKDF2 utk kunci layar (PIN kecil ruangnya; yg melindungi = penguncian bertingkat, bukan putaran). Web login tetap 2000.
 
 enum { LCM_NONE = 0, LCM_PIN = 1, LCM_PAT = 2 };
 enum { LCV_MENU = 0, LCV_ENTRY = 1 };
@@ -34,6 +35,8 @@ bool lcOpen = false;                       // papan/menu kunci sedang tampil (di
 static bool     lcLoaded = false;
 static uint8_t  lcMode = LCM_NONE, lcPlen = LC_PIN_MIN, lcFails = 0, lcLvl = 0;
 static uint8_t  lcSalt[16], lcHash[32];
+static uint32_t lcIter = SEC_PW_ITER;     // putaran yg dipakai hash tersimpan (kunci lama = 2000, baru = LC_ITER)
+static bool     lcBgReady = false;         // latar papan sudah di-cache di transShot
 static uint32_t lcLockUntil = 0;           // millis() sampai kapan terkunci (0 = tidak)
 static bool     lcGate = false;            // dibuka dari lock screen (true) / dari Pengaturan (false)
 static uint8_t  lcView = LCV_MENU, lcPurpose = LCP_GATE, lcKind = LCM_PIN, lcTarget = LCM_NONE;
@@ -54,6 +57,8 @@ static void lcLoad() {
   uint8_t m = p.getUChar("mode", 0);
   if ((m == LCM_PIN || m == LCM_PAT) && p.getBytes("salt", lcSalt, 16) == 16 && p.getBytes("hash", lcHash, 32) == 32) {
     lcMode = m;
+    lcIter = p.getUInt("it", SEC_PW_ITER);
+    if (lcIter < 50 || lcIter > 20000) lcIter = SEC_PW_ITER;
     lcPlen = p.getUChar("plen", LC_PIN_MIN);
     if (lcPlen < LC_PIN_MIN || lcPlen > LC_PIN_MAX) lcPlen = LC_PIN_MIN;
   }
@@ -87,25 +92,29 @@ static size_t lcMaterial(uint8_t kind, const char* b, uint8_t n, char* out) {   
 }
 static bool lcCheck(const char* b, uint8_t n) {
   char m[LC_PAT_MAX + 2]; size_t ml = lcMaterial(lcMode, b, n, m);
-  bool ok = secPwCheck(m, ml, lcSalt, lcHash);
-  memset(m, 0, sizeof(m));
+  uint32_t t0 = millis();
+  uint8_t h[32]; bkPbkdf2((const uint8_t*)m, ml, lcSalt, 16, lcIter, h, 32);
+  bool ok = bkCtEq(h, lcHash, 32);
+  memset(m, 0, sizeof(m)); memset(h, 0, sizeof(h));
+  Serial.printf("[LOCK] verifikasi %lu ms (iter=%u)\n", (unsigned long)(millis() - t0), (unsigned)lcIter);
   return ok;
 }
 static bool lcSave(uint8_t kind, const char* b, uint8_t n) {
   uint8_t salt[16], hash[32];
   for (int i = 0; i < 16; i += 4) { uint32_t r = esp_random(); memcpy(salt + i, &r, 4); }
   char m[LC_PAT_MAX + 2]; size_t ml = lcMaterial(kind, b, n, m);
-  secPwHash(m, ml, salt, hash);
+  bkPbkdf2((const uint8_t*)m, ml, salt, 16, LC_ITER, hash, 32);
   memset(m, 0, sizeof(m));
   Preferences p;
   if (!p.begin("lockcred", false)) return false;
   bool ok = p.putUChar("mode", kind) && p.putBytes("salt", salt, 16) == 16 && p.putBytes("hash", hash, 32) == 32;
+  p.putUInt("it", LC_ITER);
   p.putUChar("plen", kind == LCM_PIN ? n : 0);
   p.putUChar("fails", 0); p.putUChar("lvl", 0); p.putBool("pend", false);
   p.end();
   if (!ok) return false;
   memcpy(lcSalt, salt, 16); memcpy(lcHash, hash, 32);
-  lcMode = kind; lcPlen = (kind == LCM_PIN) ? n : LC_PIN_MIN;
+  lcMode = kind; lcIter = LC_ITER; lcPlen = (kind == LCM_PIN) ? n : LC_PIN_MIN;
   lcFails = 0; lcLvl = 0; lcLockUntil = 0;
   return true;
 }
@@ -127,12 +136,12 @@ bool lockcredFullscreen() { return lcOpen && lcView == LCV_ENTRY; }
 static void lcSetMsg(const char* m, bool bad) { strlcpy(lcMsg, m, sizeof(lcMsg)); lcMsgBad = bad; lcMsgMs = millis(); }
 static void lcResetEntry() { lcLen = 0; lcBuf[0] = 0; lcPatDown = false; }
 static void lcClose() {
-  lcOpen = false; lcGate = false; lcResetEntry();
+  lcOpen = false; lcGate = false; lcBgReady = false; lcResetEntry();
   memset(lcFirst, 0, sizeof(lcFirst)); lcMsg[0] = 0; lcPress = -1;
   lastLockActivityMs = millis(); needRedraw = true;
 }
 static void lcStartEntry(uint8_t purpose, uint8_t kind) {
-  lcView = LCV_ENTRY; lcPurpose = purpose; lcKind = kind;
+  lcView = LCV_ENTRY; lcPurpose = purpose; lcKind = kind; lcBgReady = false;
   if (purpose == LCP_NEW1) memset(lcFirst, 0, sizeof(lcFirst));
   lcResetEntry(); lcMsg[0] = 0; lcPress = -1; lcLastMs = millis(); needRedraw = true;
 }
@@ -164,9 +173,11 @@ static void lcWrong() {
   }
 }
 static void lcUnlock() {
+  uint32_t t0 = millis();
   lcClose();
   locked = false; lockDragY = 0; lockDragging = false; unlockFollowActive = false;
   unlockZoomHome();
+  Serial.printf("[LOCK] animasi buka %lu ms\n", (unsigned long)(millis() - t0));
   diNotify('D', RPTR("Terbuka"), T().accent, 1100, false);
 }
 static uint8_t lcWantLen() {                 // PIN: panjang yang memicu kirim otomatis
@@ -368,9 +379,15 @@ void drawLockCred(LGFX_Sprite& s) {
   }
 
   // ---- papan angka / pola layar penuh ----
-  const bool wp = lcGate && wallpaperReady;
-  if (lcGate && wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s);
-  if (wp) drawGlassPanel(s, 0, 0, SCR_W, SCR_H, 0, 0x0000, 170);
+  // Latar (wallpaper + redup / backdrop) mahal digambar tiap sentuhan -> cache sekali di transShot, lalu cukup disalin.
+  const bool cacheOk = transShot.getBuffer() && transShot.width() == SCR_W && transShot.height() == SCR_H;
+  if (cacheOk && lcBgReady) transShot.pushSprite(&s, 0, 0);
+  else {
+    const bool wp = lcGate && wallpaperReady;
+    if (wp) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s);
+    if (wp) drawGlassPanel(s, 0, 0, SCR_W, SCR_H, 0, 0x0000, 170);
+    if (cacheOk) { s.pushSprite(&transShot, 0, 0); lcBgReady = true; }
+  }
   const uint16_t fg  = lcGate ? (uint16_t)0xFFFF : T().text;
   const uint16_t fg2 = lcGate ? (uint16_t)0xDEFB : T().subtext;
   const uint16_t pillBg = lcGate ? blend565(0x0000, 0xFFFF, 50) : T().surface2;
