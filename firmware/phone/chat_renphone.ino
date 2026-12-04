@@ -524,6 +524,8 @@ static bool chatEnsureInit() {
 void chatEnter() {
   if (!chatEnsureInit()) { showToast(RPTR("RAM tidak cukup utk Chat"), 2500); return; }
   if (!chatConfigured() && chatCfgFromSd()) { chatCfgSave(); showToast(RPTR("Konfigurasi dimuat dari SD"), 2200); }
+  { const char* un = devRegName();                    // CHAT_NAME_FOLLOW_V1: nama Chat = username publik yg sudah sinkron
+    if (un && un[0] && devRegNameSynced() && !chatName.equals(un)) { chatName = un; chatCfgSave(); } }
   chatScroll = 0; chatUnread = 0; chatSeenSeq = chatLastSeq;   // CHAT_UI_V2
   chatCfgEdit = -1;
   chatOutState = 0; chatReplyOn = false;
