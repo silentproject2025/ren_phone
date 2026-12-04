@@ -71,11 +71,11 @@
 #define IN_RING_FALLBACK      (24*1024)
 #define PCM_RING_PSRAM        (512*1024)   // buffer PCM hasil decode (~3 dtk)
 #define PCM_RING_FALLBACK     (48*1024)
-#define IN_CHUNK              2048
+#define IN_CHUNK              1024        // kecil: satu enc->write() tidak boleh menahan CPU0 lama (anti task watchdog)
 #define PREFILL_BYTES         (32*1024)
 #define TRACK_END_SILENCE_CB  120     // callback kosong berturut2 sebelum dianggap selesai
 #ifdef RP_BT_ONLY
-  #define DECODE_TASK_STACK   (20*1024)   // WROOM: RAM sempit. Pantau "stack bebas dec" di [DIAG] saat lagu main; kalau <2000 naikkan.
+  #define DECODE_TASK_STACK   (12*1024)   // WROOM: RAM sempit (dulu 20K, terpakai <2K). Pantau "stack bebas dec" di [DIAG] SAAT lagu main; kalau <2000 naikkan.
 #else
   #define DECODE_TASK_STACK   32768
 #endif
@@ -87,6 +87,7 @@
 #define TX_GAIN_LEVELS        8
 #define BYTES_PER_SEC         176400  // 44.1kHz * 2ch * 16bit
 #define DEC_MIN_BLOCK         (14*1024) // blok kontigu RAM internal minimal sblm bangun ulang decoder Helix
+#define DEC_MIN_FREE          (28*1024) // total heap bebas minimal sblm bangun decoder Helix (butuh ~24K, terbagi beberapa blok)
 #define DIAG_INTERVAL_MS      5000      // log diagnosa memori/link ke Serial USB-TTL CAM
 #define RP_AVRCP_ENABLE       1         // 0 = matikan total AVRCP Target (utk isolasi bug memori/link); tombol earbuds tidak jalan
 
@@ -511,16 +512,23 @@ static void decodeTask(void* param) {
   MP3DecoderHelix*     codec = nullptr;
   EncodedAudioStream*  enc   = nullptr;
   uint32_t inBytesTrack = 0;                 // byte MP3 yg sudah disuapkan ke decoder utk track ini
+  bool decOk = false;                        // false = RAM tidak cukup utk Helix -> JANGAN disuapi (bisa spin & memicu task watchdog)
   auto rebuild = [&]() {
     if (enc)   { enc->end(); delete enc; enc = nullptr; }
     if (codec) { delete codec; codec = nullptr; }
     // Helix butuh beberapa blok kontigu (~10KB). Kalau RAM internal terfragmentasi, kasih waktu stack BT lepas buffer.
-    for (int i = 0; i < 6 && ESP.getMaxAllocHeap() < DEC_MIN_BLOCK; i++) vTaskDelay(pdMS_TO_TICKS(40));
+    for (int i = 0; i < 6 && (ESP.getMaxAllocHeap() < DEC_MIN_BLOCK || ESP.getFreeHeap() < DEC_MIN_FREE); i++) vTaskDelay(pdMS_TO_TICKS(40));
     uint32_t blk = ESP.getMaxAllocHeap();
-    if (blk < DEC_MIN_BLOCK) Serial.printf("[DEC] PERINGATAN: blok terbesar cuma %u B (< %u) -> decoder bisa gagal\n", (unsigned)blk, (unsigned)DEC_MIN_BLOCK);
+    if (blk < DEC_MIN_BLOCK || ESP.getFreeHeap() < DEC_MIN_FREE) {
+      decOk = false;
+      Serial.printf("[DEC] RAM kurang: free=%u blokMax=%u (perlu >=%u / >=%u) -> decoder TIDAK dibangun\n",
+                    (unsigned)ESP.getFreeHeap(), (unsigned)blk, (unsigned)DEC_MIN_FREE, (unsigned)DEC_MIN_BLOCK);
+      return;
+    }
     codec = new MP3DecoderHelix();
     enc   = new EncodedAudioStream(&pcmSink, codec);
     enc->begin();
+    decOk = true;
     Serial.printf("[DEC] decoder dibangun. heap=%u blokMax=%u min=%u\n",
                   (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), (unsigned)ESP.getMinFreeHeap());
   };
@@ -547,8 +555,8 @@ static void decodeTask(void* param) {
     if (av == 0) {
       // urutan penting: baca streamEnded DULU baru cek ring lagi
       if (streamEnded.load() && inRing.avail() == 0) {
-        enc->end();                      // bilas sisa frame di decoder
-        if (inBytesTrack > 16384 && pcmProduced == 0) {
+        if (enc && decOk) enc->end();    // bilas sisa frame di decoder
+        if (!wavMode && inBytesTrack > 16384 && pcmProduced == 0) {
           // MP3 masuk puluhan KB tapi nol PCM keluar = decoder mati (alokasi Helix gagal). JANGAN dianggap "lagu habis"
           decErr = true;
           Serial.printf("[DEC] ERROR: %u B MP3 masuk, 0 B PCM keluar. heap=%u blokMax=%u\n",
@@ -566,8 +574,11 @@ static void decodeTask(void* param) {
       wavFeed(buf + 44, n - 44);
     } else if (wavMode) {
       wavFeed(buf, n);
-    } else {
+    } else if (decOk && enc) {
       enc->write(buf, n);
+    } else {
+      // decoder tidak ada (RAM kurang): buang data, tandai error, jangan sampai nyangkut
+      decErr = true;                         // decoder dibangun ulang lagi di track berikutnya (flushReq)
     }
     inBytesTrack += n;
     // ANTI WATCHDOG TASK: taskYIELD() cuma ngalah ke task berprioritas SAMA/lebih tinggi, jadi IDLE0 (prioritas 0)
@@ -758,7 +769,7 @@ void setup() {
   uint32_t inSz  = IN_RING_FALLBACK;
 #ifdef RP_BT_ONLY
   {   // sisa heap setelah BT dibagi: cadangan = stack decode + Helix + task link + sambung TWS + margin
-    const uint32_t RESERVE = 85 * 1024;
+    const uint32_t RESERVE = 100 * 1024;
     uint32_t fh = ESP.getFreeHeap();
     uint32_t budget = fh > RESERVE ? fh - RESERVE : 0;
     pcmSz = budget * 2 / 3;  if (pcmSz < 24u * 1024u) pcmSz = 24u * 1024u;  if (pcmSz > (uint32_t)PCM_RING_FALLBACK) pcmSz = PCM_RING_FALLBACK;
