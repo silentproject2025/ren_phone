@@ -92,6 +92,7 @@ static size_t lcMaterial(uint8_t kind, const char* b, uint8_t n, char* out) {   
 }
 static bool lcCheck(const char* b, uint8_t n) {
   char m[LC_PAT_MAX + 2]; size_t ml = lcMaterial(lcMode, b, n, m);
+  uiBoostKick();   // UNLOCK_FAST_V1: hash jangan jalan di clock idle
   uint32_t t0 = millis();
   uint8_t h[32]; bkPbkdf2((const uint8_t*)m, ml, lcSalt, 16, lcIter, h, 32);
   bool ok = bkCtEq(h, lcHash, 32);

@@ -3103,6 +3103,9 @@ void saveWifiCreds(){
   p.putString("pass",WIFI_PASSWORD);
   p.end();
 }
+// CC_DEFER_V1: aksi berat tile Control Center ditunda ke loop() berikutnya (sesudah frame digambar)
+volatile uint8_t ccDeferAct=0;   // 1 = toggle Wi-Fi, 2 = toggle Pesawat, 3 = simpan tema
+void disconnectWifi(); void toggleAirplaneMode(); void saveTheme();
 void connectWifi(bool announceResult=false){
   if(airplaneMode || !strlen(WIFI_SSID)) return;
   smHoldRelease(); // SYSMEM: beri ruang kontigu utk init radio WiFi (no-op kalau cadangan belum dipegang)
@@ -3120,6 +3123,13 @@ void connectWifi(bool announceResult=false){
 // perilaku akhirnya (berhasil/gagal) sama, cuma caranya yg beda -- gak
 // nge-freeze layar sama sekali sekarang.
 void wifiConnectStep(){
+  if(ccDeferAct){   // CC_DEFER_V1
+    uint8_t a=ccDeferAct; ccDeferAct=0;
+    if(a==1){ if(wifiConnected) disconnectWifi(); else connectWifi(); }
+    else if(a==2) toggleAirplaneMode();
+    else if(a==3) saveTheme();
+    needRedraw=true;
+  }
   if(wifiConnecting){
     if(WiFi.status()==WL_CONNECTED){
       wifiConnecting=false;
@@ -4205,6 +4215,9 @@ void navZoomCorners(bool fromShot,int x0,int y0,int w,int h,int rr,int bx0,int b
   }
 }
 // NAV_ROUND_V1 END ---------------------------------------------------------------------------------
+#ifndef UNLOCK_ZOOM_MS
+#define UNLOCK_ZOOM_MS 280UL   // UNLOCK_FAST_V1: zoom buka-kunci (navZoomPlain) lebih singkat dari buka-app
+#endif
 void navPlayZoomOpen(){
   const bool rnd=!navZoomPlain;   // NAV_ROUND_V1
   if(rnd) canvas.pushSprite(&transShot,0,0);   // NAV_ROUND_V1: salinan Home (canvas msh berisi layar lama) utk mengisi sudut membulat
@@ -4214,6 +4227,7 @@ void navPlayZoomOpen(){
   navZoomSX=ox; navZoomSY=oy; navZoomSW=ow; navZoomSH=oh; navZoomSR=orad; navZoomSCol=col; // UI-POLISH-V3
   navZoomScr=SCR_W*1000+SCR_H; navZoomSaved=true;
   const unsigned long t0=millis();
+  const unsigned long zoomMs = navZoomPlain ? UNLOCK_ZOOM_MS : NAV_ZOOM_MS;   // UNLOCK_FAST_V1
   int lx0=-1,ly0=-1,lx1=-1,ly1=-1;
   bool inApp=false;       // SMOOTH-ZOOM: true = rect terakhir di panel sudah berisi isi app (fase 2)
   int prr=0;              // NAV_ROUND_V1: radius sudut jendela frame sebelumnya (0 = tidak ada sudut yg perlu dipulihkan)
@@ -4221,8 +4235,8 @@ void navPlayZoomOpen(){
   for(;;){
     uiBoostKick();
     unsigned long el=millis()-t0;
-    bool lastFrame = el>=NAV_ZOOM_MS;
-    float lin = lastFrame ? 1.0f : (float)el/(float)NAV_ZOOM_MS;
+    bool lastFrame = el>=zoomMs;
+    float lin = lastFrame ? 1.0f : (float)el/(float)zoomMs;
     float ez=navSpringEase(lin,NAV_SPRING_W);   // NAV_IOS_V1 (dulu ease-out quad)
     //                                // SMOOTH-ZOOM: ease-out quad (dulu cubic: frame pertama sudah loncat ~50%)
     int x0=(int)lroundf(ox*(1.0f-ez));
@@ -6710,10 +6724,16 @@ int ccPanelH(){
   return needed<maxAvail? needed : maxAvail;
 }
 
-void ccActWifi(){ if(wifiConnected) disconnectWifi(); else connectWifi(); }
-void ccActAirplane(){ toggleAirplaneMode(); }
+void ccActWifi(){      // CC_DEFER_V1
+  showToast(wifiConnected ? "Mematikan Wi-Fi..." : (wifiConnecting ? "Membatalkan..." : "Menyambung Wi-Fi..."));
+  ccDeferAct=1; needRedraw=true;
+}
+void ccActAirplane(){  // CC_DEFER_V1
+  showToast(airplaneMode ? "Mode pesawat mati..." : "Mode pesawat aktif...");
+  ccDeferAct=2; needRedraw=true;
+}
 void ccActDnd(){ dndMode=!dndMode; }
-void ccActTheme(){ themeIdx=(themeIdx+1)%THEME_COUNT; saveTheme(); }
+void ccActTheme(){ themeIdx=(themeIdx+1)%THEME_COUNT; ccDeferAct=3; needRedraw=true; }   // CC_DEFER_V1: tulis NVS sesudah frame
 void ccActOrient(){
   applyOrientation(currentOrient==ORIENT_LANDSCAPE?ORIENT_PORTRAIT:ORIENT_LANDSCAPE, true);
   if(autoRotateEnabled){
