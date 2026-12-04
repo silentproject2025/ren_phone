@@ -16,6 +16,7 @@
 // ATURAN PROYEK: fungsi publik hanya bertipe primitif / LGFX_Sprite& (bug prototype arduino-cli).
 // =====================================================================
 #include "gempa_core.h"
+#include "devreg_conf.h"   // GEMPA_PROXY_V1: RP_REG_URL / RP_REG_KEY (proyek Supabase yang sama)
 
 #define GMP_ROW_H       28
 #define GMP_SEL_EXTRA   72
@@ -30,6 +31,14 @@ static const char* const GMP_URL[GMP_TABS] = {
   "https://data.bmkg.go.id/DataMKG/TEWS/gempadirasakan.json"
 };
 static uint8_t gmpTab = 1;                           // default: M5+
+// GEMPA_PROXY_V1: mbedTLS di ESP32 ditolak server BMKG (TLS alert fatal -0x7780), jadi data diambil lewat
+// edge function Supabase "gempa" (supabase/functions/gempa/index.ts) yang meneruskan JSON BMKG apa adanya.
+// RP_REG_URL kosong -> kembali ke alamat BMKG langsung (GMP_URL).
+static String gmpUrlFor(int tab) {
+  if (tab < 0 || tab >= GMP_TABS) tab = 1;
+  if (sizeof(RP_REG_URL) > 1) return String(RP_REG_URL) + "/functions/v1/gempa?t=" + String(tab);
+  return String(GMP_URL[tab]);
+}
 
 static GmpQuake gmpQ[GMP_MAX]   EXT_RAM_BSS_ATTR;    // yang ditampilkan (hanya diubah di loop utama)
 static GmpQuake gmpTmp[GMP_MAX] EXT_RAM_BSS_ATTR;    // hasil parse task; disalin di gmpPoll()
@@ -90,7 +99,11 @@ static void gmpTaskFunc(void* parameter) {
     for (int attempt = 0; attempt < 2 && n < 0; attempt++) {
       WiFiClientSecure client; client.setInsecure(); client.setTimeout(10000);
       HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(10000);
-      if (http.begin(client, GMP_URL[gmpTab < GMP_TABS ? gmpTab : 1])) {
+      if (http.begin(client, gmpUrlFor(gmpTab))) {
+        if (sizeof(RP_REG_URL) > 1) {   // GEMPA_PROXY_V1: kunci proyek Supabase (publik by design), pola sama dgn devreg
+          http.addHeader("apikey", RP_REG_KEY);
+          if (strncmp(RP_REG_KEY, "sb_", 3) != 0) http.addHeader("Authorization", String("Bearer ") + RP_REG_KEY);
+        }
         http.setUserAgent("Mozilla/5.0 (compatible; RenPhone-ESP32S3)"); http.addHeader("Accept", "application/json");   // GMP_UA_V1: situs pemerintah sering menolak UA bawaan
         gmpHeapBlk = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);   // GMP_DIAG_V1
         gmpHeapFree = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
