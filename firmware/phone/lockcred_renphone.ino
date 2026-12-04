@@ -196,6 +196,7 @@ static void lcSubmit() {
       if (lcLockedNow()) { lcResetEntry(); return; }
       if (!lcCheck(lcBuf, lcLen)) { lcWrong(); lcResetEntry(); return; }
       lcOkReset();
+      if (lcPurpose == LCP_GATE && lcIter != LC_ITER) lcSave(lcMode, lcBuf, lcLen);   // LOCK_REHASH_V1
       if (lcPurpose == LCP_GATE) { lcUnlock(); return; }
       if (lcTarget == LCM_NONE) { lcClearAll(); lcClose(); vibSuccess(); showToast(RPTR("Kunci layar dimatikan")); return; }
       lcStartEntry(LCP_NEW1, lcTarget);
