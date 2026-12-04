@@ -476,6 +476,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <Wire.h>     // I2C utk MPU6050 (accel+gyro)
 #include "display_conf.h"
 #include "icons_data.h"   // NYX_ICONS_V1: mask ikon Phosphor (dihasilkan tools/gen_icons.py)
+#include "iconpack_core.h"   // UI_ICONS_V1: simbol UIC_* (ikon UI dari Icon Pack)
 #include "devpins.h"   // DEVPINS_V1: pin runtime yg bisa diubah dari app Opsi Developer (devopt_renphone.ino)
 #include "i18n.h" // I18N_V1_CORE: sistem 2 bahasa (English default + Indonesia) // profil layar: ILI9341 (default) / ST7796 (-DRP_DISPLAY_ST7796)
 #include "esp_bt.h"   // v29 FIX: buat esp_bt_controller_mem_release()
@@ -1779,6 +1780,8 @@ bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushH
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
 void devRegTick(); const char* devRegId(); const char* devRegName(); bool devRegNameSynced();   // DEVREG_V1 (devreg_renphone.ino)
 void creatorNetTick(); bool creatorNameIs(const char* nm); void creatorDrawBadge(LGFX_Sprite& s, int cx, int cy, int r);   // CREATOR_NET_V1 (creators_renphone.ino)
+static bool uiIconDraw(LGFX_Sprite& s, int sym, int cx, int cy, int r, uint16_t ink);   // UI_ICONS_V1 (definisi dekat nyxIconDraw)
+static bool uiIconDrawAny(LGFX_Sprite& s, int symA, int symB, int cx, int cy, int r, uint16_t ink);
 void hpTouchHeld(bool,int,int); void hpRelease(); void hpStep(float); void hpDrawDots(LGFX_Sprite&); void hpHomeCover(LGFX_Sprite&); void hpLoopGuard(); void briLoad(); void briTick();   // BRI_NVS_V1
 void hpLeaveHook(const char*,int); int hpModeGet(); bool hpModeSet(int);
 void drawShotThumb(LGFX_Sprite&); bool nyxShotThumbTouch(bool,bool,int,int);
@@ -5086,6 +5089,7 @@ void iosSwitch(LGFX_Sprite& s,int x,int y,bool on){
 }
 // Chevron tebal "<" (2 garis) buat tombol Kembali
 void iosChevron(LGFX_Sprite& s,int cx,int cy,uint16_t col){
+  if(uiIconDraw(s, UIC_CHEV_L, cx, cy, 10, col)) return;   // UI_ICONS_V1
   s.drawLine(cx+3,cy-6,cx-3,cy,col); s.drawLine(cx-3,cy,cx+3,cy+6,col);
   s.drawLine(cx+4,cy-6,cx-2,cy,col); s.drawLine(cx-2,cy,cx+4,cy+6,col);
 }
@@ -5289,6 +5293,10 @@ void drawStatusBar(LGFX_Sprite& s){
   // --- Baterai: kapsul + persen ---
   int bw=24,bh=11, bx=rx-bw, by=6;
   uint16_t bc = battCharging ? T().good : battColor();
+  bool batUi;   // UI_ICONS_V1: ikon baterai dari pack (warna ikon = warna level; level tak ada di pack -> ikon penuh)
+  { int lvS = battCharging ? UIC_BAT_CHG : (battPercent>=75 ? UIC_BAT_3 : battPercent>=45 ? UIC_BAT_2 : battPercent>=15 ? UIC_BAT_1 : UIC_BAT_0);
+    batUi = uiIconDrawAny(s, lvS, UIC_BAT_3, bx+bw/2, 12, 15, bc); }
+  if(!batUi){
   nyxAaRRRing(s, bx,by,bw-2,bh,3,fg2);
   nyxAaRR(s, bx+bw-2,by+3,2,bh-6,1,fg2); // kutub kecil
   int innerW = bw-2-6;
@@ -5298,6 +5306,7 @@ void drawStatusBar(LGFX_Sprite& s){
     int zx=bx+(bw-2)/2, zy=by+bh/2;
     s.fillTriangle(zx+2,by+1, zx-3,zy+1, zx,zy+1, 0xFFFF);
     s.fillTriangle(zx,zy, zx+3,zy-1, zx-2,by+bh-2, 0xFFFF);
+  }
   }
   rx = bx-4;
   char pctBuf[6]; sprintf(pctBuf,"%d%%",battPercent);
@@ -5314,23 +5323,29 @@ void drawStatusBar(LGFX_Sprite& s){
   if(airplaneMode){
     rx -= 12;
     int acx=rx, acy=12;
+    if(!uiIconDraw(s, UIC_AIRPLANE, acx, acy, 11, fg2)){   // UI_ICONS_V1
     s.fillTriangle(acx,acy-5, acx-3,acy+5, acx+3,acy+5, fg2);
     s.fillTriangle(acx-5,acy+6, acx+5,acy+6, acx,acy-1, fg2);
+    }
     rx -= 4;
   } else if(wifiConnected){
     int rssi=WiFi.RSSI(); int lv=(rssi>-60)?3:(rssi>-72)?2:1; // v109: kuat sinyal -> 1..3 lengkung menyala
     rx -= 9;
+    if(!uiIconDrawAny(s, (lv>=3)?UIC_WIFI_HI:(lv==2)?UIC_WIFI_MID:UIC_WIFI_LO, UIC_WIFI_HI, rx, 12, 12, fg)){   // UI_ICONS_V1
     nyxAaCircle(s, rx,16,2,fg);
     s.drawArc(rx,18,5,4,210,330,(lv>=2)?fg:fgDim);
     s.drawArc(rx,18,9,8,210,330,(lv>=3)?fg:fgDim);
+    }
     rx -= 12;
   } else {
     rx -= 12;
     int wcx=rx, wcy=14;
+    if(!uiIconDraw(s, UIC_WIFI_OFF, wcx, 12, 12, T().danger)){   // UI_ICONS_V1
     nyxAaCircle(s, wcx,wcy+2,1,T().danger);
     s.drawArc(wcx,wcy+2,4,3,210,330,T().danger);
     s.drawArc(wcx,wcy+2,7,6,210,330,T().danger);
     s.drawLine(wcx-6,wcy-4,wcx+6,wcy+8,T().danger);
+    }
     rx -= 4;
   }
 
@@ -5339,11 +5354,13 @@ void drawStatusBar(LGFX_Sprite& s){
     rx -= 8;
     uint16_t btc = btCcConnected() ? (wp?(uint16_t)0xFFFF:T().accent) : fg2;
     int b0=rx, y0=5;
+    if(!uiIconDraw(s, UIC_BT, b0, 12, 11, btc)){   // UI_ICONS_V1
     s.drawLine(b0,y0,b0,y0+12,btc);
     s.drawLine(b0,y0,b0+3,y0+3,btc);
     s.drawLine(b0+3,y0+3,b0-3,y0+9,btc);
     s.drawLine(b0-3,y0+3,b0+3,y0+9,btc);
     s.drawLine(b0+3,y0+9,b0,y0+12,btc);
+    }
     rx -= 6;
   }
   // --- SD ---
@@ -5360,17 +5377,20 @@ void drawStatusBar(LGFX_Sprite& s){
   if(!vibEnabled){
     rx -= 10;
     int lx=rx, ly=6;
+    if(!uiIconDraw(s, UIC_BELL_OFF, lx+5, 12, 11, fg2)){   // UI_ICONS_V1
     s.fillTriangle(lx+5,ly, lx,ly+8, lx+10,ly+8, fg2);   // badan lonceng
     s.fillRect(lx,ly+8,11,2,fg2);
     nyxAaCircle(s, lx+5,ly+12,1,fg2);                    // klapper
     s.drawLine(lx-1,ly+1,lx+11,ly+12,T().danger);        // coretan
     s.drawLine(lx-1,ly+2,lx+11,ly+13,T().danger);
+    }
   }
   // --- SYSUI_ROT_V1: auto-rotate mati -> ikon rotasi terkunci (panah melingkar + gembok kecil).
   //     Prioritas rendah: dilewati kalau sisa ruang kiri tinggal menabrak jam / titik notifikasi. ---
   if(!autoRotateEnabled && rx-14>clockRight){
     rx -= 12;
     const int rcx=rx+5, rcy=12;
+    if(!uiIconDraw(s, UIC_ROT_LOCK, rcx, rcy, 11, fg2)){   // UI_ICONS_V1
     s.drawArc(rcx,rcy,6,5,30,300,fg2);                     // cincin terbuka di kanan-atas
     {
       float th=300.0f*0.0174532925f;                       // kepala panah di ujung busur, searah jarum jam
@@ -5382,15 +5402,18 @@ void drawStatusBar(LGFX_Sprite& s){
     s.fillRect(rcx-2,rcy,5,4,fg2);                         // badan gembok
     s.drawFastHLine(rcx-1,rcy-2,3,fg2);                    // busur gembok
     s.drawFastVLine(rcx-1,rcy-1,1,fg2); s.drawFastVLine(rcx+1,rcy-1,1,fg2);
+    }
     rx -= 4;
   }
   // --- SYSUI_MUS_V1: not musik kecil saat lagu SEDANG diputar (tetap terlihat di app lain). Prioritas rendah juga. ---
   if(homeMusPlaying() && rx-14>clockRight){
     rx -= 10;
     uint16_t mc = wp ? (uint16_t)0xFFFF : T().accent;
+    if(!uiIconDraw(s, UIC_NOTE, rx+4, 12, 10, mc)){         // UI_ICONS_V1
     nyxAaCircle(s, rx+2, 16, 2, mc);                        // kepala not
     s.drawFastVLine(rx+3, 6, 11, mc);                       // tangkai
     s.drawLine(rx+3,6, rx+7,9, mc); s.drawLine(rx+3,7, rx+7,10, mc);   // bendera
+    }
     rx -= 4;
   }
 }
@@ -6830,6 +6853,30 @@ void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uin
   // ic = warna ikon & fillCol = warna latar tombol SAAT INI (di-lerp oleh pemanggil), supaya "potongan" bulan DND
   // dan coretan lonceng ikut halus saat transisi ON/OFF.
   if(r<6) r=6;
+  { // UI_ICONS_V1: ikon dari Icon Pack (kalau pack aktif punya simbolnya). Lebar logis ~2r -> r*3/2 utk nyxIconDrawMask.
+    int us=-1;
+    switch(idx){
+      case 0: us = wifiConnected ? UIC_WIFI_HI : UIC_WIFI_OFF; break;
+      case 1: us = UIC_AIRPLANE; break;
+      case 2: us = UIC_MOON;     break;
+      case 3: us = UIC_PALETTE;  break;
+      case 4: us = UIC_ROTATE;   break;
+      case 5: us = UIC_SHAKE;    break;
+      case 6: us = UIC_LOCK;     break;
+      case 7: us = UIC_BULB;     break;
+      case 8: us = active ? UIC_BELL_OFF : UIC_BELL; break;
+      case 9: us = UIC_BT;       break;
+      case 10: us = UIC_CAPTURE; break;
+      case 11: us = UIC_BATSAVE; break;
+    }
+    if(us>=0 && uiIconDraw(s, us, cx, cy, r*3/2, ic)){
+      if(idx==9 && btCcConnected()){   // titik hijau TWS tersambung (sama dgn gambar lama)
+        nyxAaCircle(s, cx+r-1,cy-r+3,4,fillCol);
+        nyxAaCircle(s, cx+r-1,cy-r+3,3,T().good);
+      }
+      return;
+    }
+  }
   auto U=[&](float n)->int{ return (int)lroundf(n*(float)r/10.0f); };
   const int th = (r+3)/5 < 1 ? 1 : (r+3)/5;                 // tebal garis/lengkung
   auto TL=[&](int x0,int y0,int x1,int y1,uint16_t c){        // garis tebal (2 px kalau ikon cukup besar)
@@ -7460,6 +7507,18 @@ static bool nyxIconDraw(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_
   if(!m) return false;
   nyxIconDrawMask(s, m, cx, cy, r, ink);
   return true;
+}
+// UI_ICONS_V1: ikon UI dari pack aktif. false = pack aktif tak punya simbol ini (atau tak ada pack) -> pemanggil memakai gambar vektor lama.
+// r = jari-jari logis; sisi gambar ~1.3*r (sama dgn nyxIconDraw). Ringan: pencarian linear <= 160 entri.
+static bool uiIconDraw(LGFX_Sprite& s, int sym, int cx, int cy, int r, uint16_t ink){
+  const uint8_t* m = icpLookup((char)sym);
+  if(!m) return false;
+  nyxIconDrawMask(s, m, cx, cy, r, ink);
+  return true;
+}
+// coba symA dulu, kalau pack tak punya -> symB (mis. level Wi-Fi/baterai yg tak ada di pack -> ikon penuh)
+static bool uiIconDrawAny(LGFX_Sprite& s, int symA, int symB, int cx, int cy, int r, uint16_t ink){
+  return uiIconDraw(s, symA, cx, cy, r, ink) || uiIconDraw(s, symB, cx, cy, r, ink);
 }
 // ICONSTYLE_V1: gaya latar ikon app. 0=Warna (bawaan), 1=Hitam, 2=Putih. NVS "ui"/"icst".
 static int iconStyleV = -1;
@@ -11723,6 +11782,19 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
   nyxAaRR(s, x,y+1,22,22,6,blend565(col,0x0000,70));   // tepi bawah tipis
   nyxAaRR(s, x,y,22,22,6,col);
   s.drawFastHLine(x+6,y+1,10,blend565(col,0xFFFF,70));      // kilap atas
+  { // UI_ICONS_V1: glyph chip dari Icon Pack; simbol tak ada di pack -> gambar vektor di bawah
+    int us=-1;
+    switch(type){
+      case SR_BRIGHT: us=UIC_SUN; break;      case SR_THEME: us=UIC_PALETTE; break;   case SR_FONT: us=UIC_TEXT; break;
+      case SR_LANG:   us=UIC_GLOBE; break;    case SR_ROT: us=UIC_ROTATE; break;      case SR_HOMEEDIT: us=UIC_GRID; break;
+      case SR_WALL:   us=UIC_IMAGE; break;    case SR_SPI: us=UIC_BOLT; break;        case SR_SCAN: us=UIC_WIFI_HI; break;
+      case SR_SSID:   us=UIC_GLOBE; break;    case SR_PASS: us=UIC_LOCK; break;       case SR_MPU: us=UIC_CROSSHAIR; break;
+      case SR_TCAL:   us=UIC_TAP; break;      case SR_BACKUP: us=UIC_CLOUD_UP; break; case SR_KBTAP: us=UIC_KEYBOARD; break;
+      case SR_HWS:    us=UIC_ARROWS_UD; break; case SR_HEAPLOG: us=UIC_CHART; break;  case SR_ABOUT: us=UIC_INFO; break;
+      case SR_FACTORY: us=UIC_TRASH; break;   case SR_DEVOPT: us=UIC_CODE; break;     case SR_POWER: us=UIC_POWER; break;
+    }
+    if(us>=0 && uiIconDraw(s, us, cx, cy, 11, W)) return;
+  }
   switch(type){
     case SR_BRIGHT: {  // matahari
       nyxAaCircle(s, cx,cy,3,W);
@@ -11873,12 +11945,14 @@ void drawSettings(LGFX_Sprite& s){
         bool foc=(kbVisible && settFocus==2);
         nyxAaRR(s, px,py,pw,ph,ph/2,blend565(T().surface2,T().text,18));
         if(foc) nyxAaRRRing(s, px,py,pw,ph,ph/2,T().accent);
+        if(!uiIconDraw(s, UIC_SEARCH, px+16, my, 10, T().subtext)){   // UI_ICONS_V1
         nyxAaCircleRing(s, px+15,my-1,5,T().subtext); s.drawLine(px+19,my+3,px+22,my+6,T().subtext); s.drawLine(px+20,my+3,px+23,my+6,T().subtext);
+        }
         bool has=settQuery.length()>0;
         String qv=has ? (settQuery+(foc?"|":"")) : String(RPTR("Cari pengaturan"));
         qv=settFit(s,qv,pw-34-(has?30:12));
         s.setTextColor(has?T().text:T().subtext); s.setCursor(px+32,my-4); s.print(qv.c_str());
-        if(has){ int bx=px+pw-18; nyxAaCircle(s, bx,my,7,T().subtext); s.drawLine(bx-3,my-3,bx+3,my+3,T().bg); s.drawLine(bx-3,my+3,bx+3,my-3,T().bg); }
+        if(has){ int bx=px+pw-18; nyxAaCircle(s, bx,my,7,T().subtext); if(!uiIconDraw(s, UIC_CLOSE, bx, my, 6, T().bg)){ s.drawLine(bx-3,my-3,bx+3,my+3,T().bg); s.drawLine(bx-3,my+3,bx+3,my-3,T().bg); } }
         } break;
       case SR_QUICK: {    // UI-REVAMP: 3 jalan pintas (Wi-Fi, Rotasi, Tema)
         int gap=8, tw=(cw-2*gap)/3, th=rh-4, ty0=ry+2;
@@ -20327,6 +20401,7 @@ const int   SB_ICON_R  = 11;
 const int   SB_H       = 22;
 
 void drawSearchGlyph(LGFX_Sprite& s,int cx,int cy,uint16_t col){
+  if(uiIconDraw(s, UIC_SEARCH, cx, cy, 11, col)) return;   // UI_ICONS_V1
   nyxAaCircleRing(s, cx-2,cy-2,5,col);
   nyxAaCircleRing(s, cx-2,cy-2,4,col);
   s.drawLine(cx+1,cy+1,cx+4,cy+4,col);

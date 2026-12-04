@@ -2449,6 +2449,8 @@ static uint16_t musHsv(float h, float sat, float v) {
 
 // ---- ikon vektor ----   kind: 0 prev, 1 next, 2 play, 3 pause
 static void musDrawIcon(LGFX_Sprite& s, int kind, int cx, int cy, uint16_t c) {
+  { static const int ui[4] = { UIC_PREV, UIC_NEXT, UIC_PLAY, UIC_PAUSE };   // UI_ICONS_V1: ikon dari Icon Pack
+    if (uiIconDraw(s, ui[(kind >= 0 && kind < 4) ? kind : 3], cx, cy, 15, c)) return; }
   switch (kind) {
     case 0: s.fillRect(cx - 9, cy - 8, 3, 16, c); s.fillTriangle(cx + 8, cy - 8, cx + 8, cy + 8, cx - 6, cy, c); break;
     case 1: s.fillRect(cx + 6, cy - 8, 3, 16, c); s.fillTriangle(cx - 8, cy - 8, cx - 8, cy + 8, cx + 6, cy, c); break;
@@ -2457,12 +2459,17 @@ static void musDrawIcon(LGFX_Sprite& s, int kind, int cx, int cy, uint16_t c) {
   }
 }
 static void musDrawShuffle(LGFX_Sprite& s, int cx, int cy, uint16_t c) {
+  if (uiIconDraw(s, UIC_SHUFFLE, cx, cy, 13, c)) return;   // UI_ICONS_V1
   s.drawLine(cx - 9, cy - 5, cx + 4, cy + 5, c); s.drawLine(cx - 9, cy - 4, cx + 4, cy + 6, c);
   s.drawLine(cx - 9, cy + 5, cx + 4, cy - 5, c); s.drawLine(cx - 9, cy + 6, cx + 4, cy - 4, c);
   s.fillTriangle(cx + 10, cy + 5, cx + 4, cy + 1, cx + 4, cy + 9, c);
   s.fillTriangle(cx + 10, cy - 5, cx + 4, cy - 9, cx + 4, cy - 1, c);
 }
 static void musDrawRepeat(LGFX_Sprite& s, int cx, int cy, uint16_t c, bool one) {
+  if (uiIconDraw(s, one ? UIC_REPEAT1 : UIC_REPEAT, cx, cy, 13, c)) return;   // UI_ICONS_V1
+  if (one && uiIconDraw(s, UIC_REPEAT, cx, cy, 13, c)) {                       // pack tanpa "repeat-once": ulang biasa + angka 1
+    s.setTextSize(1); s.setTextColor(c); s.setCursor(cx - 2, cy - 3); s.print("1"); return;
+  }
   nyxAaRRRing(s, cx - 10, cy - 6, 20, 12, 4, c);
   s.fillRect(cx + 3, cy - 7, 7, 3, T().bg);
   s.fillRect(cx - 10, cy + 4, 7, 3, T().bg);
@@ -2471,11 +2478,14 @@ static void musDrawRepeat(LGFX_Sprite& s, int cx, int cy, uint16_t c, bool one) 
   if (one) { s.setTextSize(1); s.setTextColor(c); s.setCursor(cx - 2, cy - 3); s.print("1"); }
 }
 static void musDrawHeart(LGFX_Sprite& s, int cx, int cy, uint16_t c) {
+  if (uiIconDraw(s, UIC_HEART, cx, cy, 10, c)) return;   // UI_ICONS_V1
   nyxAaCircle(s, cx - 3, cy - 2, 3, c);
   nyxAaCircle(s, cx + 3, cy - 2, 3, c);
   s.fillTriangle(cx - 6, cy - 1, cx + 6, cy - 1, cx, cy + 6, c);
 }
 static void musDrawSpeaker(LGFX_Sprite& s, int cx, int cy, uint16_t c, int lvl) {
+  if (lvl <= 0 ? uiIconDraw(s, UIC_VOL_OFF, cx, cy, 11, c)                                  // UI_ICONS_V1 (mati tak boleh jatuh ke ikon keras)
+               : uiIconDrawAny(s, lvl == 1 ? UIC_VOL_LO : UIC_VOL_HI, UIC_VOL_HI, cx, cy, 11, c)) return;
   s.fillRect(cx - 7, cy - 3, 4, 6, c);
   s.fillTriangle(cx - 3, cy - 3, cx + 2, cy - 7, cx + 2, cy + 7, c);
   s.fillTriangle(cx - 3, cy - 3, cx + 2, cy + 7, cx - 3, cy + 3, c);

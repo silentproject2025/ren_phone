@@ -33,6 +33,30 @@ int main() {
   CHECK(!iconpack::validate(b.data(), 3, &cnt));
   for (size_t cut = 0; cut < b.size(); cut += 97) CHECK(!iconpack::validate(b.data(), cut, &cnt));
 
+  // ---- UI_ICONS_V1: simbol UI 0x80..0xFE ----
+  { std::string u = "kp"; u += (char)UIC_WIFI_HI; u += (char)UIC_CHECK; u += (char)0xFE;
+    auto bu = mk(u.c_str()); int c2 = 0;
+    CHECK(iconpack::validate(bu.data(), bu.size(), &c2) && c2 == 5);
+    const uint8_t* mu = iconpack::find(bu.data(), c2, (char)UIC_CHECK);
+    CHECK(mu && mu[0] == (uint8_t)UIC_CHECK);
+    CHECK(iconpack::find(bu.data(), c2, (char)UIC_PLAY) == nullptr);
+    CHECK(iconpack::symOk(0x21) && iconpack::symOk(0x7E) && iconpack::symOk(0x80) && iconpack::symOk(0xFE));
+    CHECK(!iconpack::symOk(0x20) && !iconpack::symOk(0x7F) && !iconpack::symOk(0xFF) && !iconpack::symOk(0x00));
+    auto b7f = mk("k\x7F");   CHECK(!iconpack::validate(b7f.data(), b7f.size(), &c2));
+    auto bff = mk("k\xFF");   CHECK(!iconpack::validate(bff.data(), bff.size(), &c2));
+    // batas jumlah: 160 lolos, 161 ditolak (UIC dipakai sbg simbol sungguhan)
+    std::vector<uint8_t> big = { 'N','Y','X','I', ICP_VER, ICP_SIDE, 160, 0 };
+    for (int i = 0; i < 160; i++) { big.push_back((uint8_t)(i < 90 ? 0x21 + i : 0x80 + (i - 90))); big.resize(big.size() + ICP_MASK_BYTES, 7); }
+    CHECK(iconpack::validate(big.data(), big.size(), &c2) && c2 == 160);
+    CHECK(ICP_MAX_FILE == ICP_HDR + 160 * ICP_ENTRY_BYTES);
+    big[6] = 161; CHECK(!iconpack::validate(big.data(), big.size(), &c2));
+    // semua UIC_* unik (dibaca dari berkas header)
+    FILE* hf = fopen("firmware/phone/iconpack_core.h", "r"); if (!hf) hf = fopen("../firmware/phone/iconpack_core.h", "r");
+    if (hf) { char ln[256]; int seen[256] = {0}; int nd = 0;
+      while (fgets(ln, sizeof ln, hf)) { unsigned v; if (sscanf(ln, "#define UIC_%*s 0x%x", &v) == 1) { nd++; CHECK(v >= 0x80 && v < 0xFF); CHECK(!seen[v & 255]); seen[v & 255] = 1; } }
+      fclose(hf); CHECK(nd >= 50); }
+  }
+
   // ---- parseIndex ----
   std::string j = std::string("{\"v\":1,\"packs\":[") +
     "{\"id\":\"tabler\",\"name\":\"Tabler\",\"license\":\"MIT\",\"style\":\"outline\",\"icons\":52,\"size\":26697,\"sha256\":\"" + SHA + "\",\"file\":\"tabler.icp\",\"extra\":{\"a\":[1,2]}},"

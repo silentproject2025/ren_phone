@@ -6,7 +6,7 @@
 //
 // Format berkas .icp (dibuat tools/gen_iconpacks.py), semua byte:
 //   0..3  "NYXI"        4  versi (1)      5  sisi mask (32 = NYX_IC_N)      6..7  jumlah ikon (little-endian)
-//   lalu `jumlah` entri @ 513 byte:  [1 byte simbol app][512 byte mask alpha 4-bit 32x32, 2 piksel/byte, nibble tinggi dulu]
+//   lalu `jumlah` entri @ 513 byte:  [1 byte simbol: 0x21..0x7E = ikon app, 0x80..0xFE = ikon UI (lihat UIC_* di bawah)][512 byte mask alpha 4-bit 32x32, 2 piksel/byte, nibble tinggi dulu]
 //   -> format mask SAMA dgn icons_data.h, jadi dipakai langsung oleh nyxIconDraw().
 //
 // Format indeks (rilis "iconpacks"):
@@ -23,12 +23,73 @@
 #define ICP_MASK_BYTES   512
 #define ICP_ENTRY_BYTES  513
 #define ICP_HDR          8
-#define ICP_MAX_COUNT    96
+#define ICP_MAX_COUNT    160   // UI_ICONS_V1: 96 -> 160 (ikon app + ikon UI)
 #define ICP_MAX_FILE     (ICP_HDR + ICP_MAX_COUNT * ICP_ENTRY_BYTES)
 #define ICP_MAX_PACKS    12
 #define ICP_INDEX_MAX    (16u * 1024u)
 
+// UI_ICONS_V1: ikon UI (status bar, Control Center, Pengaturan, kontrol musik, ...). Simbol 0x80..0xFE, TIDAK bentrok dgn ikon app (ASCII).
+// Pack TANPA simbol ini -> bagian UI itu tetap memakai gambar vektor bawaan (per simbol, bukan per pack).
+// tools/gen_iconpacks.py membaca daftar ini langsung dari berkas ini (regex "#define UIC_<NAMA> 0x<HH>") -> tambah baris di sini + di tabel generator.
+#define UIC_WIFI_HI    0x80
+#define UIC_WIFI_MID   0x81
+#define UIC_WIFI_LO    0x82
+#define UIC_WIFI_OFF   0x83
+#define UIC_AIRPLANE   0x84
+#define UIC_MOON       0x85
+#define UIC_PALETTE    0x86
+#define UIC_ROTATE     0x87
+#define UIC_SHAKE      0x88
+#define UIC_LOCK       0x89
+#define UIC_BULB       0x8A
+#define UIC_BELL       0x8B
+#define UIC_BELL_OFF   0x8C
+#define UIC_BT         0x8D
+#define UIC_CAPTURE    0x8E
+#define UIC_BATSAVE    0x8F
+#define UIC_BAT_0      0x90
+#define UIC_BAT_1      0x91
+#define UIC_BAT_2      0x92
+#define UIC_BAT_3      0x93
+#define UIC_BAT_CHG    0x94
+#define UIC_ROT_LOCK   0x95
+#define UIC_NOTE       0x96
+#define UIC_SEARCH     0x97
+#define UIC_CLOSE      0x98
+#define UIC_CHEV_L     0x99
+#define UIC_PREV       0x9A
+#define UIC_NEXT       0x9B
+#define UIC_PLAY       0x9C
+#define UIC_PAUSE      0x9D
+#define UIC_SHUFFLE    0x9E
+#define UIC_REPEAT     0x9F
+#define UIC_REPEAT1    0xA0
+#define UIC_HEART      0xA1
+#define UIC_VOL_OFF    0xA2
+#define UIC_VOL_LO     0xA3
+#define UIC_VOL_HI     0xA4
+#define UIC_SUN        0xA5
+#define UIC_TEXT       0xA6
+#define UIC_GLOBE      0xA7
+#define UIC_GRID       0xA8
+#define UIC_IMAGE      0xA9
+#define UIC_BOLT       0xAA
+#define UIC_CROSSHAIR  0xAB
+#define UIC_TAP        0xAC
+#define UIC_CLOUD_UP   0xAD
+#define UIC_KEYBOARD   0xAE
+#define UIC_ARROWS_UD  0xAF
+#define UIC_CHART      0xB0
+#define UIC_INFO       0xB1
+#define UIC_TRASH      0xB2
+#define UIC_CODE       0xB3
+#define UIC_POWER      0xB4
+#define UIC_CHECK      0xB5
+
 namespace iconpack {
+
+// simbol yg sah di berkas .icp: ASCII tercetak (ikon app) ATAU 0x80..0xFE (ikon UI)
+inline bool symOk(uint8_t s) { return (s >= 0x21 && s < 0x7F) || (s >= 0x80 && s < 0xFF); }
 
 struct Pack {
   char     id[24];
@@ -54,7 +115,7 @@ inline bool validate(const uint8_t* b, size_t len, int* count) {
   if (len != (size_t)ICP_HDR + (size_t)n * ICP_ENTRY_BYTES) return false;
   for (int i = 0; i < n; i++) {                       // simbol harus ASCII tercetak & tak boleh ganda
     uint8_t s = b[ICP_HDR + (size_t)i * ICP_ENTRY_BYTES];
-    if (s < 0x21 || s >= 0x7F) return false;
+    if (!symOk(s)) return false;
     for (int j = 0; j < i; j++) if (b[ICP_HDR + (size_t)j * ICP_ENTRY_BYTES] == s) return false;
   }
   if (count) *count = n;

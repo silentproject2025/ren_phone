@@ -18,7 +18,7 @@
 # (laporan "LEWAT" di akhir tiap pack).
 #
 # Format .icp & katalog: firmware/phone/iconpack_core.h.
-import os, sys, json, hashlib, argparse, importlib.util, urllib.request
+import os, re, sys, json, hashlib, argparse, importlib.util, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("gen_icons", os.path.join(HERE, "gen_icons.py"))
@@ -37,6 +37,7 @@ LIBS = {
   "heroicons": ("Heroicons", "MIT", "outline", "https://cdn.jsdelivr.net/npm/heroicons@2/24/outline/{n}.svg"),
 }
 PHOSPHOR = {  # id: (nama tampil, bobot)
+  "phosphor-bold": ("Phosphor Bold", "bold"),   # UI_ICONS_V1: gaya bawaan firmware, tapi lengkap dgn ikon UI
   "phosphor-fill": ("Phosphor Fill", "fill"),
   "phosphor-thin": ("Phosphor Thin", "thin"),
 }
@@ -100,6 +101,106 @@ l | hourglass | hourglass | clock | hourglass-split | clock
 """
 COLS = ["tabler", "lucide", "feather", "bootstrap", "heroicons"]
 
+# ---- UI_ICONS_V1: ikon UI (status bar, Control Center, Pengaturan, musik, ...) ----
+# Id simbol dibaca dari firmware/phone/iconpack_core.h ("#define UIC_<NAMA> 0x<HH>") -> satu sumber kebenaran.
+# Nama di tabel di bawah = <NAMA> huruf kecil. Pustaka yg tak punya padanan -> sel kosong; di perangkat bagian itu jatuh ke gambar vektor bawaan.
+def load_uic():
+    path = os.path.join(HERE, "..", "firmware", "phone", "iconpack_core.h")
+    d = {}
+    for ln in open(path, encoding="utf-8"):
+        m = re.match(r"#define\s+UIC_(\w+)\s+0x([0-9A-Fa-f]{2})\b", ln)
+        if m: d[m.group(1).lower()] = int(m.group(2), 16)
+    return d
+
+# nama | tabler | lucide | feather | bootstrap | heroicons
+PICK_UI = """
+wifi_hi   | wifi | wifi | wifi | wifi | wifi
+wifi_mid  | wifi-2 | wifi-high | | wifi-2 |
+wifi_lo   | wifi-1 | wifi-low | | wifi-1 |
+wifi_off  | wifi-off | wifi-off | wifi-off | wifi-off |
+airplane  | plane | plane | | airplane | paper-airplane
+moon      | moon | moon | moon | moon | moon
+palette   | palette | palette | | palette | swatch
+rotate    | rotate-2 | rotate-cw | rotate-cw | arrow-repeat | arrow-path
+shake     | vibrate | vibrate | smartphone | phone-vibrate | device-phone-mobile
+lock      | lock | lock | lock | lock | lock-closed
+bulb      | bulb | lightbulb | | lightbulb | light-bulb
+bell      | bell | bell | bell | bell | bell
+bell_off  | bell-off | bell-off | bell-off | bell-slash | bell-slash
+bt        | bluetooth | bluetooth | bluetooth | bluetooth |
+capture   | capture | scan | crop | fullscreen | viewfinder-circle
+batsave   | battery-eco | battery-plus | | battery-charging | battery-100
+bat_0     | battery | battery | battery | battery | battery-0
+bat_1     | battery-1 | battery-low | battery | battery-half | battery-0
+bat_2     | battery-2 | battery-medium | battery | battery-half | battery-50
+bat_3     | battery-4 | battery-full | battery | battery-full | battery-100
+bat_chg   | battery-charging | battery-charging | battery-charging | battery-charging |
+rot_lock  | lock | lock-keyhole | lock | lock | lock-closed
+note      | music | music | music | music-note | musical-note
+search    | search | search | search | search | magnifying-glass
+close     | x | x | x | x-lg | x-mark
+chev_l    | chevron-left | chevron-left | chevron-left | chevron-left | chevron-left
+prev      | player-skip-back | skip-back | skip-back | skip-backward-fill | backward
+next      | player-skip-forward | skip-forward | skip-forward | skip-forward-fill | forward
+play      | player-play | play | play | play-fill | play
+pause     | player-pause | pause | pause | pause-fill | pause
+shuffle   | arrows-shuffle | shuffle | shuffle | shuffle | arrows-right-left
+repeat    | repeat | repeat | repeat | repeat | arrow-path
+repeat1   | repeat-once | repeat-1 | | repeat-1 |
+heart     | heart | heart | heart | heart | heart
+vol_off   | volume-off | volume-x | volume-x | volume-mute | speaker-x-mark
+vol_lo    | volume-2 | volume-1 | volume-1 | volume-down | speaker-wave
+vol_hi    | volume | volume-2 | volume-2 | volume-up | speaker-wave
+sun       | sun | sun | sun | sun | sun
+text      | typography | type | type | fonts | language
+globe     | world | globe | globe | globe | globe-alt
+grid      | layout-grid | layout-grid | grid | grid | squares-2x2
+image     | photo | image | image | image | photo
+bolt      | bolt | zap | zap | lightning | bolt
+crosshair | crosshair | crosshair | crosshair | crosshair |
+tap       | hand-click | pointer | | hand-index | cursor-arrow-rays
+cloud_up  | cloud-upload | cloud-upload | upload-cloud | cloud-arrow-up | cloud-arrow-up
+keyboard  | keyboard | keyboard | | keyboard |
+arrows_ud | arrows-up-down | arrow-up-down | | arrow-down-up | arrows-up-down
+chart     | chart-bar | chart-column | bar-chart-2 | bar-chart | chart-bar
+info      | info-circle | info | info | info-circle | information-circle
+trash     | trash | trash-2 | trash-2 | trash | trash
+code      | code | code | code | code-slash | code-bracket
+power     | power | power | power | power | power
+check     | check | check | check | check-lg | check
+"""
+# Phosphor (nama sama utk semua bobot; "-<bobot>" ditambah otomatis). Kandidat dicoba berurutan.
+PH_UI = {
+  "wifi_hi": ["wifi-high"], "wifi_mid": ["wifi-medium"], "wifi_lo": ["wifi-low"], "wifi_off": ["wifi-slash", "wifi-x"],
+  "airplane": ["airplane-tilt", "airplane"], "moon": ["moon"], "palette": ["palette"],
+  "rotate": ["device-rotate", "arrows-clockwise"], "shake": ["vibrate"], "lock": ["lock-simple", "lock"],
+  "bulb": ["lightbulb"], "bell": ["bell-simple", "bell"], "bell_off": ["bell-simple-slash", "bell-slash"],
+  "bt": ["bluetooth"], "capture": ["frame-corners", "crop"], "batsave": ["battery-plus"],
+  "bat_0": ["battery-empty"], "bat_1": ["battery-low"], "bat_2": ["battery-medium"], "bat_3": ["battery-high", "battery-full"],
+  "bat_chg": ["battery-charging"], "rot_lock": ["lock-key", "lock-simple"], "note": ["music-note", "music-notes"],
+  "search": ["magnifying-glass"], "close": ["x"], "chev_l": ["caret-left"], "prev": ["skip-back"], "next": ["skip-forward"],
+  "play": ["play"], "pause": ["pause"], "shuffle": ["shuffle"], "repeat": ["repeat"], "repeat1": ["repeat-once"],
+  "heart": ["heart"], "vol_off": ["speaker-x", "speaker-slash", "speaker-none"], "vol_lo": ["speaker-low"], "vol_hi": ["speaker-high"],
+  "sun": ["sun"], "text": ["text-aa"], "globe": ["globe"], "grid": ["squares-four"], "image": ["image"],
+  "bolt": ["lightning"], "crosshair": ["crosshair"], "tap": ["hand-tap"], "cloud_up": ["cloud-arrow-up"],
+  "keyboard": ["keyboard"], "arrows_ud": ["arrows-down-up"], "chart": ["chart-bar"], "info": ["info"],
+  "trash": ["trash"], "code": ["code"], "power": ["power"], "check": ["check"],
+}
+
+def parse_pick_ui():
+    uic = load_uic()
+    t = {c: {} for c in COLS}
+    for ln in PICK_UI.strip().splitlines():
+        cells = [c.strip() for c in ln.split("|")]
+        nm = cells[0]
+        if nm not in uic: sys.exit("GAGAL: ikon UI '%s' ada di tabel tapi tak ada UIC_%s di iconpack_core.h" % (nm, nm.upper()))
+        for i, c in enumerate(COLS):
+            names = [x.strip() for x in (cells[i + 1] if i + 1 < len(cells) else "").split(",") if x.strip()]
+            if names: t[c][uic[nm]] = names
+    for nm in uic:
+        if nm not in PH_UI: sys.exit("GAGAL: UIC_%s belum punya padanan Phosphor di PH_UI" % nm.upper())
+    return t, {uic[k]: v for k, v in PH_UI.items() if k in uic}
+
 def parse_pick():
     t = {c: {} for c in COLS}
     for ln in PICK.strip().splitlines():
@@ -129,7 +230,7 @@ def pack_bytes(rows):
     out = bytearray(b"NYXI" + bytes([1, SIDE, n & 255, n >> 8]))
     for sym, m in rows:
         assert len(m) == 512
-        out += sym.encode("ascii") + m
+        out += bytes([sym if isinstance(sym, int) else ord(sym)]) + m
     return bytes(out)
 
 def main():
@@ -141,6 +242,7 @@ def main():
     want = set(x for x in a.only.split(",") if x)
     os.makedirs(a.out, exist_ok=True)
     pick = parse_pick()
+    pick_ui, ph_ui = parse_pick_ui()   # UI_ICONS_V1
     index = []
 
     def emit(pid, label, lic, style, candidates):
@@ -163,15 +265,17 @@ def main():
         index.append({"id": pid, "name": label, "license": lic, "style": style, "icons": len(rows),
                       "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "file": pid + ".icp"})
         print("OK   %-14s %2d ikon  %5.1f KB%s" % (pid, len(rows), len(data) / 1024.0,
-              ("   tanpa: " + "".join(miss)) if miss else ""))
+              ("   tanpa: " + " ".join((m if isinstance(m, str) else "ui:%02X" % m) for m in miss)) if miss else ""))
 
     for pid, (label, lic, style, tpl) in LIBS.items():
         if want and pid not in want: continue
         cands = [(s, [(nm, tpl.format(n=nm)) for nm in names]) for s, names in pick[pid].items()]
+        cands += [(u, [("ui-" + nm, tpl.format(n=nm)) for nm in names]) for u, names in pick_ui[pid].items()]   # UI_ICONS_V1
         emit(pid, label, lic, style, cands)
     for pid, (label, wt) in PHOSPHOR.items():
         if want and pid not in want: continue
         cands = [(s, [(nm + "-" + wt, gi.svg_url(nm, wt)) for nm in names]) for s, (_w, names) in gi.MAP.items()]
+        cands += [(u, [(nm + "-" + wt, gi.svg_url(nm, wt)) for nm in names]) for u, names in ph_ui.items()]   # UI_ICONS_V1
         emit(pid, label, "MIT", wt, cands)
 
     index.sort(key=lambda p: p["name"].lower())
