@@ -38,6 +38,11 @@ static volatile int  gmpTmpN = 0;
 static volatile bool gmpReady = false, gmpDone = false, gmpBusy = false;
 static volatile uint8_t gmpErrCode = 0;              // 0 ok, 1 WiFi, 2 HTTP, 3 data, 4 konek, 5 memori
 static volatile int  gmpHttp = 0;
+// GMP_DIAG_V1: detail kegagalan utk layar (TLS error, DNS, sisa heap internal)
+static volatile int      gmpTlsErr = 0;
+static volatile int      gmpDnsOk = -1;           // -1 belum dites, 0 gagal, 1 ok
+static volatile uint32_t gmpHeapBlk = 0, gmpHeapFree = 0;
+static char              gmpTlsMsg[40] = {0};
 static unsigned long gmpLastTry = 0, gmpLastOk = 0;
 static bool  gmpAgain = false;                       // tab diganti selagi unduhan lama jalan -> ambil ulang segera
 static char  gmpSelKey[32] = "";                     // "tanggal jam" gempa terpilih (bertahan antar penyegaran)
@@ -78,14 +83,18 @@ static void gmpKeyOf(int i, char* out, size_t cap) { snprintf(out, cap, "%s %s",
 static void gmpTaskFunc(void* parameter) {
   (void)parameter;
   int n = -1;
-  gmpErrCode = 0; gmpHttp = 0;
+  gmpErrCode = 0; gmpHttp = 0; gmpTlsErr = 0; gmpTlsMsg[0] = 0; gmpDnsOk = -1;   // GMP_DIAG_V1
   if (WiFi.status() == WL_CONNECTED) {
     nasaWaitForHeap();
+    { IPAddress ip; gmpDnsOk = WiFi.hostByName("data.bmkg.go.id", ip) == 1 ? 1 : 0; }   // GMP_DIAG_V1
     for (int attempt = 0; attempt < 2 && n < 0; attempt++) {
       WiFiClientSecure client; client.setInsecure(); client.setTimeout(10000);
       HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(10000);
       if (http.begin(client, GMP_URL[gmpTab < GMP_TABS ? gmpTab : 1])) {
+        gmpHeapBlk = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);   // GMP_DIAG_V1
+        gmpHeapFree = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
         int code = http.GET();
+        if (code <= 0) { gmpTlsErr = client.lastError(gmpTlsMsg, sizeof(gmpTlsMsg)); Serial.printf("[GMP] GET %d tls=%d '%s' dns=%d blok=%u bebas=%u\n", code, gmpTlsErr, gmpTlsMsg, (int)gmpDnsOk, (unsigned)gmpHeapBlk, (unsigned)gmpHeapFree); }
         if (code == HTTP_CODE_OK) {
           String body = rpHttpBody(http, 64 * 1024);
           n = gmpParse(body.c_str(), gmpTmp, GMP_MAX);
@@ -237,6 +246,14 @@ static void gmpDrawList(LGFX_Sprite& s) {
     if (gmpErrCode == 2) { snprintf(hb, sizeof(hb), "HTTP %d", (int)gmpHttp); m = hb; }
     s.setTextColor(col);
     s.setCursor(gmpLx + (gmpLw - (int)s.textWidth(m)) / 2, gmpLy + gmpLh / 2 - 4); s.print(m);
+    if (!gmpBusy && gmpErrCode == 2) {   // GMP_DIAG_V1: sebab asli kegagalan
+      char d1[48], d2[48];
+      snprintf(d1, sizeof(d1), "DNS %s  TLS %d", gmpDnsOk == 1 ? "ok" : (gmpDnsOk == 0 ? "GAGAL" : "?"), (int)gmpTlsErr);
+      snprintf(d2, sizeof(d2), "blok %uK  bebas %uK", (unsigned)(gmpHeapBlk / 1024), (unsigned)(gmpHeapFree / 1024));
+      s.setTextColor(T().subtext);
+      s.setCursor(gmpLx + (gmpLw - (int)s.textWidth(d1)) / 2, gmpLy + gmpLh / 2 + 10); s.print(d1);
+      s.setCursor(gmpLx + (gmpLw - (int)s.textWidth(d2)) / 2, gmpLy + gmpLh / 2 + 22); s.print(d2);
+    }
     return;
   }
   gmpClampScroll();
