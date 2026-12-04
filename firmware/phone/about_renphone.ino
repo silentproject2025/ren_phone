@@ -160,7 +160,7 @@ static int aboutUsage(char* out, size_t n, uint64_t used, uint64_t total) {
 #include "creator_conf.h"
 const char* devRegId();
 static int creatorState = -1;                 // -1 belum dihitung, 0 bukan, 1 ya
-static bool creatorIsMe() {
+static bool creatorTagIsMe() {                // CREATOR_ABOUT_NET_V1: cek tag lokal (cadangan)
   if (creatorState >= 0) return creatorState == 1;
   creatorState = 0;
   uint8_t in[17 + 16], out[32];
@@ -177,6 +177,17 @@ static bool creatorIsMe() {
     if (diff == 0) creatorState = 1;
   }
   return creatorState == 1;
+}
+
+// CREATOR_ABOUT_NET_V1: kreator = username publik terisi + sudah sinkron ke server + ada di daftar kreator server.
+// Murah (<= 8 perbandingan), jadi aman dipanggil tiap refresh / gambar. Tag lokal hanya cadangan.
+const char* devRegName();
+bool devRegNameSynced();
+bool creatorNameIs(const char* nm);
+static bool creatorIsMe() {
+  const char* u = devRegName();
+  if (u && u[0] && devRegNameSynced() && creatorNameIs(u)) return true;
+  return creatorTagIsMe();
 }
 
 // Bangun ulang seluruh baris info. Dipanggil saat app dibuka & tiap ~1 detik.
