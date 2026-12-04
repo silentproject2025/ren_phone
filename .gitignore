@@ -31,3 +31,7 @@ sysmem_bundle.zip
 ota_private.pem
 tests/security/extracted_blocks.inc
 tools/icons_cache/
+
+# ICONPACK_V1
+tools/iconpacks_cache/
+dist/

@@ -1,4 +1,9 @@
-// theme_renphone.ino -- app bawaan "Wallpaper": foto dari Picsum atau Unsplash, dengan pratinjau.   // THEME_BUILTIN_V1, WALL_UNSPLASH_V1, WALL_STABLE_V1
+// theme_renphone.ino -- app bawaan "Theme": tab Wallpaper (foto Picsum / Unsplash + pratinjau) dan tab Icons (Icon Pack unduhan).   // THEME_BUILTIN_V1, WALL_UNSPLASH_V1, WALL_STABLE_V1, ICONPACK_V1
+//
+// ICONPACK_V1: tab "Icons" mengunduh pack ikon (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor lain) dari rilis GitHub
+// "iconpacks" (dibuat tools/gen_iconpacks.py + .github/workflows/build-iconpacks.yml). Unduhan memakai worker + thBuf yg SAMA dgn
+// wallpaper (satu pekerjaan jaringan dalam satu waktu). Berkas pack + pilihan aktif disimpan di FFat (BUKAN NVS) -- lihat
+// iconpack_renphone.ino. UI tab Icons sengaja berbeda dari Nyx Store: kartu dgn pratinjau 4 ikon langsung di baris.
 //
 // Pengganti app ELF "Theme". Alur: New / Search -> task FreeRTOS mengunduh JPG (sesuai ukuran layar) ke buffer PSRAM dan
 // mendekodenya ke sprite PRATINJAU (thPrev) -> layar menampilkan pratinjau + tombol Apply / Next / Discard -> Apply
@@ -62,6 +67,34 @@ static PsramJpeg         thJpeg;
 static const char* const TH_STYLE[3]  = { "Normal", "Black & white", "Blur" };
 static const char* const TH_SRCNAME[2] = { "Picsum", "Unsplash" };
 static const char* const TH_KEY_FILE = "/unsplash_key.txt";
+
+// ---- ICONPACK_V1: tab Icons ----
+#include "iconpack_core.h"
+#define ICP_BASE      "https://github.com/silentproject2025/ren_phone/releases/download/iconpacks/"
+#define ICP_INDEX     "iconpacks.json"
+#define TH_TAB_WALL   0
+#define TH_TAB_ICON   1
+#define TH_ICP_ROW    56      // tinggi baris (kartu 50 + jarak 6)
+#define TH_ICP_TOP    94      // awal daftar, di bawah kartu status
+#define TH_ICP_BTN_W  58
+#define TH_ICP_BTN_H  26
+#define TH_ICP_PREV   2048    // 4 mask x 512 byte per pack
+static uint8_t           thTab = TH_TAB_WALL;
+static volatile uint8_t  icpJobSt = 0;         // 0 diam, 1 jalan, 2 selesai ok, 3 gagal (langkah TERAKHIR worker)
+static uint8_t           icpJobKind = 0;       // 1 indeks katalog, 2 berkas pack
+static int               icpJobIdx = -1;       // pack yg sedang diunduh
+static bool              icpDiscard = false;   // app ditutup saat unduhan jalan -> hasil dibuang
+static bool              icpHaveIndex = false;
+static iconpack::Pack    icpList[ICP_MAX_PACKS] EXT_RAM_BSS_ATTR;
+static int               icpN = 0;
+static bool              icpHave[ICP_MAX_PACKS];      // pack sudah ada di FFat (di-cache; jangan FFat.exists tiap frame)
+static uint8_t           icpPrevMask[ICP_MAX_PACKS];  // bit i = pratinjau simbol i tersedia
+static uint8_t*          icpPrevBuf = nullptr;        // ICP_MAX_PACKS x 2048 (PSRAM)
+static int               icpPrevPos = 0;              // pratinjau dimuat satu pack per putaran loop()
+static char              icpMsg[48] = "";
+static float             icpScroll = 0;
+static int               icpDownY = 0, icpLastX = 0, icpLastY = 0, icpPrevY = 0;
+static bool              icpDrag = false, icpMoved = false;
 
 static void thSetErr(const char* m){
   strncpy(thMsg, m, sizeof(thMsg) - 1); thMsg[sizeof(thMsg) - 1] = 0;
@@ -214,8 +247,43 @@ static bool thDecodePreview(int kind, size_t n){
 #endif
 }
 
+// ---- ICONPACK_V1: pekerjaan worker utk tab Icons. TIDAK menyentuh FFat (task ber-stack PSRAM dilarang) ----
+static void icpFail(const char* m){
+  strncpy(icpMsg, m, sizeof(icpMsg) - 1); icpMsg[sizeof(icpMsg) - 1] = 0;
+  icpJobSt = 3;                                  // langkah terakhir
+}
+static void icpFailCode(int code){
+  char m[48];
+  if(code == 404) strcpy(m, "Not published yet (404)");
+  else if(code == -100) strcpy(m, "Connect failed");
+  else if(code == -101) strcpy(m, "File too big");
+  else if(code == -102) strcpy(m, "Download incomplete");
+  else snprintf(m, sizeof(m), "HTTP %d", code);
+  icpFail(m);
+}
+static void thRunIcons(){
+  char url[200];
+  if(icpJobKind == 1) snprintf(url, sizeof(url), "%s%s", ICP_BASE, ICP_INDEX);
+  else {
+    int i = icpJobIdx;
+    if(i < 0 || i >= icpN){ icpFail("No pack"); return; }
+    snprintf(url, sizeof(url), "%s%s", ICP_BASE, icpList[i].file);
+  }
+  thPhase = 1; thGot = 0; thTot = 0;
+  size_t n = 0; int code = thHttpGet(url, &n);
+  if(code != 200){ icpFailCode(code); return; }
+  if(icpJobKind == 1){
+    int sk = 0;
+    int cnt = iconpack::parseIndex((const char*)thBuf, n, icpList, ICP_MAX_PACKS, &sk);
+    if(cnt < 0){ icpFail("Bad catalog"); return; }
+    if(cnt == 0){ icpFail("Catalog is empty"); return; }
+    icpN = cnt;
+  } else thLen = (uint32_t)n;                    // SHA + tulis FFat dikerjakan loop() (icpFinish)
+  icpJobSt = 2;                                  // langkah terakhir
+}
 static void thRun(){
   char url[400];
+  if(icpJobSt == 1){ thRunIcons(); return; }     // ICONPACK_V1
   thDoPing();                                    // laporan foto sebelumnya (kalau ada)
   if(!thJobImg) return;
   if(thJobSrc == 1 && thJobList){
@@ -392,10 +460,93 @@ static void thReset(){
   showToast("Wallpaper removed"); needRedraw = true;
 }
 
+// ---- ICONPACK_V1: logika tab Icons di konteks loop() (FFat BOLEH disentuh di sini) ----
+static void icpRefreshStates(){
+  for(int i = 0; i < icpN; i++) icpHave[i] = icpHasPack(icpList[i].id);
+  icpPrevPos = 0;                                // pratinjau dimuat ulang, satu pack per putaran loop()
+  memset(icpPrevMask, 0, sizeof(icpPrevMask));
+}
+static void icpFreeBuf(){
+  if(thBuf && thState != TH_PREVIEW){ heap_caps_free(thBuf); thBuf = nullptr; }
+}
+// hasil worker -> pasang ke FFat (SHA-256 + format dicek di icpInstall)
+static void icpFinish(){
+  uint8_t st = icpJobSt, kind = icpJobKind;
+  icpJobSt = 0; icpJobKind = 0;
+  if(icpDiscard){ icpDiscard = false; thRelease(); needRedraw = true; return; }   // app ditutup saat unduhan jalan
+  if(st == 3){
+    if(kind == 1){ icpHaveIndex = false; icpN = 0; }
+    vibError();
+  } else if(kind == 1){
+    icpHaveIndex = true; icpMsg[0] = 0;
+    icpRefreshStates();
+  } else {
+    int i = icpJobIdx;
+    if(i < 0 || i >= icpN || !thBuf) snprintf(icpMsg, sizeof(icpMsg), "Download lost");
+    else {
+      int rc = icpInstall(icpList[i].id, thBuf, thLen, icpList[i].sha);
+      if(rc == 0){ icpMsg[0] = 0; icpRefreshStates(); showToast("Pack downloaded"); }
+      else {
+        snprintf(icpMsg, sizeof(icpMsg), "%s", rc == 1 ? "Checksum mismatch" : (rc == 2 ? "Bad pack file" : "Flash write failed"));
+        vibError();
+      }
+    }
+  }
+  icpFreeBuf();
+  needRedraw = true;
+}
+// tiap putaran loop(): hasil worker, pratinjau (satu pack per putaran), animasi titik
+static void icpTick(){
+  if(icpJobSt == 2 || icpJobSt == 3) icpFinish();
+  if(thTab == TH_TAB_ICON && icpHaveIndex && icpPrevPos < icpN && curScreen() == SCR_THEME){
+    if(!icpPrevBuf) icpPrevBuf = (uint8_t*)heap_caps_calloc(ICP_MAX_PACKS, TH_ICP_PREV, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if(icpPrevBuf){
+      int i = icpPrevPos++;
+      icpPrevMask[i] = icpHave[i] ? (uint8_t)icpPreview(icpList[i].id, icpPrevBuf + (size_t)i * TH_ICP_PREV) : 0;
+      needRedraw = true;
+    } else icpPrevPos = icpN;                    // tanpa PSRAM: tanpa pratinjau, daftar tetap jalan
+  }
+  if(thTab == TH_TAB_ICON && icpJobSt == 1 && curScreen() == SCR_THEME){
+    static uint32_t lastIc = 0; uint32_t now = millis();
+    if(now - lastIc >= 120UL){ lastIc = now; needRedraw = true; }
+  }
+}
+// siapkan buffer + worker utk pekerjaan jaringan tab Icons. false = tidak bisa mulai (pesan sudah ditampilkan)
+static bool icpKick(uint8_t kind, int idx){
+  if(icpJobSt != 0 || thBusy || thState == TH_LOADING){ showToast("Please wait"); return false; }
+  if(WiFi.status() != WL_CONNECTED){ showToast("WiFi not connected"); vibError(); return false; }
+  if(kind == 2 && !ffatReady){ showToast("Flash storage not ready"); vibError(); return false; }
+  if(thState == TH_ERR || thState == TH_OK){ thState = TH_IDLE; thMsg[0] = 0; }   // supaya thLoopTick tak membebaskan thBuf
+  if(!thBuf) thBuf = (uint8_t*)heap_caps_malloc(TH_BUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if(!thBuf){ showToast("Out of PSRAM"); vibError(); return false; }
+  nasaHeapReadyForTask();
+  if(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 8192){ showToast("Low memory, close other apps"); vibError(); return false; }
+  if(kind == 1){ icpN = 0; icpHaveIndex = false; }
+  icpJobKind = kind; icpJobIdx = idx; icpMsg[0] = 0; icpDiscard = false;
+  thPhase = 1; thGot = 0; thTot = 0;
+  icpJobSt = 1;
+  if(!thKick()){ icpJobSt = 0; icpJobKind = 0; showToast("Task failed"); vibError(); return false; }
+  needRedraw = true;
+  return true;
+}
+static void icpOpenTab(){
+  if(thState == TH_PREVIEW){                     // pratinjau wallpaper memakai thBuf -> buang dulu
+    thPrev.deleteSprite();
+    if(thBuf){ heap_caps_free(thBuf); thBuf = nullptr; }
+    thState = TH_IDLE;
+  } else if(thState == TH_ERR || thState == TH_OK){ thState = TH_IDLE; thMsg[0] = 0; }
+  thTab = TH_TAB_ICON; icpScroll = 0; icpDrag = false;
+  if(kbVisible && kbTarget == &thQuery){ kbVisible = false; kbTarget = nullptr; }
+  if(icpHaveIndex) icpRefreshStates();
+  else if(icpJobSt == 0 && !thBusy) icpKick(1, -1);
+  needRedraw = true;
+}
+
 // dipanggil dari loop() tiap putaran (murah): simpan hasil, bebaskan buffer, animasi loading
 void thLoopTick(){
   if(thWantApply){ thWantApply = false; thApplyNow(); }
-  else if(thState == TH_ERR && thBuf){ heap_caps_free(thBuf); thBuf = nullptr; }
+  else if(thState == TH_ERR && thBuf && icpJobSt != 1){ heap_caps_free(thBuf); thBuf = nullptr; }   // ICONPACK_V1: jangan bebaskan buffer unduhan pack
+  icpTick();
   if(thDiscard && thState != TH_LOADING && !thBusy){ thDiscard = false; thRelease(); if(thState != TH_ERR) thState = TH_IDLE; }
   if(thState == TH_PREVIEW && (thPrev.width() != SCR_W || thPrev.height() != SCR_H)){   // layar diputar
     thRelease(); thState = TH_IDLE; needRedraw = true;
@@ -467,8 +618,12 @@ static void thNext(){ if(thSrc == 1 && thQueryChanged()) thSubmit(); else thStar
 static void thGeo(int* styleY, int* rowY, int* bh){
   *bh = 32; *rowY = SCR_H - BACK_H - 9 - *bh; *styleY = *rowY - *bh - 8;
 }
-static bool thHitBox(int x, int y){ return y >= 26 && y <= 54 && x >= 70 && x <= SCR_W - 10 - TH_GO_W - 4; }
-static bool thHitGo(int x, int y){ return y >= 26 && y <= 54 && x > SCR_W - 10 - TH_GO_W - 4 && x <= SCR_W - 6; }
+// ICONPACK_V1: header sekarang = judul + tab (y 22..56); kotak cari pindah ke baris sendiri (y 60..94)
+#define TH_SEARCH_Y   60
+static bool thHitBox(int x, int y){ return y >= TH_SEARCH_Y + 4 && y <= TH_SEARCH_Y + 32 && x >= 8 && x <= SCR_W - 10 - TH_GO_W - 4; }
+static bool thHitGo(int x, int y){ return y >= TH_SEARCH_Y + 4 && y <= TH_SEARCH_Y + 32 && x > SCR_W - 10 - TH_GO_W - 4 && x <= SCR_W - 6; }
+static bool thHitTabs(int x, int y){ return y >= 24 && y <= 54 && x >= 70; }
+static int  thTabAt(int x){ return x < 70 + (SCR_W - 10 - 70) / 2 ? TH_TAB_WALL : TH_TAB_ICON; }
 // kolom tombol baris bawah: n = 2 (New | Reset) atau 3 (Apply | Next | Discard)
 static void thCols(int n, int* cx, int* cwid){
   int cw = SCR_W - 16;
@@ -501,10 +656,154 @@ static void thFit(LGFX_Sprite& s, char* b, int maxW){
   if(cut){ b[n - 1] = '.'; b[n - 2] = '.'; }
 }
 
-void thEnter(){ if(thState != TH_LOADING) thState = TH_IDLE; thMsg[0] = 0; thDiscard = false; }
+// ---- ICONPACK_V1: tampilan tab Icons ----
+static const char TH_PREV_SYM[4] = { 'p', 'm', 'k', '@' };   // urutan SAMA dgn icpPreview()
+static const uint8_t* thBuiltinMask(char sym){
+  for(int i = 0; i < NYX_ICON_COUNT; i++) if(nyxIconTbl[i].sym == sym) return nyxIconTbl[i].m;
+  return nullptr;
+}
+static int icpListBot(){ return backY() - 4; }
+static int icpRows(){ return 1 + icpN; }                      // baris 0 = Phosphor bawaan
+static void icpClampScroll(){
+  float maxS = (float)(icpRows() * TH_ICP_ROW - (icpListBot() - TH_ICP_TOP));
+  if(maxS < 0) maxS = 0;
+  if(icpScroll > maxS) icpScroll = maxS;
+  if(icpScroll < 0) icpScroll = 0;
+}
+// geometri satu baris (dipakai DRAW dan HIT-TEST). y = tepi atas baris di layar
+static void icpRowGeo(int y, int idx, int* btnX, int* btnY, int* delX, bool* hasDel){
+  int w = SCR_W - 16, h = TH_ICP_ROW - 6;
+  *btnX = 8 + w - 8 - TH_ICP_BTN_W; *btnY = y + (h - TH_ICP_BTN_H) / 2;
+  *hasDel = (idx >= 0 && icpHave[idx]);
+  *delX = *btnX - 4 - 22;
+}
+static void icpDrawRow(LGFX_Sprite& s, int y, int idx){
+  const bool isDef = (idx < 0);
+  const char* id = isDef ? "" : icpList[idx].id;
+  const bool active = icpIsActive(id);
+  const bool have = isDef || icpHave[idx];
+  const bool dl = (icpJobSt == 1 && icpJobKind == 2 && icpJobIdx == idx);
+  const bool busy = (icpJobSt == 1);
+  int w = SCR_W - 16, h = TH_ICP_ROW - 6;
+  drawGlassCard(s, 8, y, w, h, 14, T().surface, 200);
+  int bx, by, dx; bool hasDel; icpRowGeo(y, idx, &bx, &by, &dx, &hasDel);
+  // pratinjau 4 ikon (hanya yg ikonnya tersedia: bawaan atau sudah diunduh)
+  int px1 = hasDel ? dx - 4 : bx - 4;
+  int px0 = px1 - 4 * 24;
+  bool showPrev = isDef || (have && icpPrevBuf && icpPrevMask[idx] != 0);
+  int textR = showPrev ? px0 - 6 : px1 - 4;
+  uint16_t chip = blend565(T().bg, T().text, 36);
+  if(showPrev){
+    for(int i = 0; i < 4; i++){
+      const uint8_t* m = isDef ? thBuiltinMask(TH_PREV_SYM[i]) : ((icpPrevMask[idx] & (1 << i)) ? icpPrevBuf + (size_t)idx * TH_ICP_PREV + i * ICP_MASK_BYTES : nullptr);
+      int cx = px0 + 12 + i * 24, cy = y + h / 2;
+      modernIconBase(s, cx, cy, 10, chip);
+      if(m) nyxIconDrawMask(s, m, cx, cy, 10, appIconInk(chip));
+    }
+  }
+  // nama + info
+  char nm[32], sub[48];
+  thAscii(nm, isDef ? "Phosphor" : icpList[idx].name, sizeof(nm));
+  if(isDef) snprintf(sub, sizeof(sub), "Built-in  bold");
+  else snprintf(sub, sizeof(sub), "%s  %s  %lu KB", icpList[idx].lic, icpList[idx].style, (unsigned long)((icpList[idx].size + 1023UL) / 1024UL));
+  { char t[48]; thAscii(t, sub, sizeof(t)); strcpy(sub, t); }
+  thFit(s, nm, textR - 20); thFit(s, sub, textR - 20);
+  s.setTextColor(T().text);    s.setCursor(20, y + 11); s.print(nm);
+  s.setTextColor(T().subtext); s.setCursor(20, y + 27); s.print(sub);
+  // tombol hapus (pack terunduh)
+  if(hasDel){
+    nyxAaRR(s, dx, by + 2, 22, 22, 11, T().divider);
+    s.setTextColor(T().danger); s.setCursor(dx + (22 - s.textWidth("x")) / 2, by + 2 + 7); s.print("x");
+  }
+  // tombol aksi
+  if(active){
+    nyxAaRR(s, bx, by, TH_ICP_BTN_W, TH_ICP_BTN_H, TH_ICP_BTN_H / 2, T().good);
+    s.setTextColor(T().bg); s.setCursor(bx + (TH_ICP_BTN_W - s.textWidth("Active")) / 2, by + (TH_ICP_BTN_H - 8) / 2); s.print("Active");
+  } else if(dl){
+    char b[12];
+    if(thTot > 0) snprintf(b, sizeof(b), "%lu%%", (unsigned long)(thGot * 100UL / thTot));
+    else snprintf(b, sizeof(b), "%lu KB", (unsigned long)(thGot / 1024UL));
+    thBtn(s, bx, by, TH_ICP_BTN_W, TH_ICP_BTN_H, b, false, false);
+  } else if(have) thBtn(s, bx, by, TH_ICP_BTN_W, TH_ICP_BTN_H, "Use", true, !busy);
+  else thBtn(s, bx, by, TH_ICP_BTN_W, TH_ICP_BTN_H, "Get", true, !busy);
+}
+static void icpDrawTab(LGFX_Sprite& s){
+  // kartu status / muat ulang
+  drawGlassPanel(s, 4, 60, SCR_W - 8, 30, 12, T().surface, 200);
+  char l[64]; uint16_t c = T().subtext;
+  if(icpJobSt == 1 && icpJobKind == 1){
+    int d = (int)((millis() / 350UL) % 4UL);
+    snprintf(l, sizeof(l), "Loading catalog%s", "..." + (3 - d)); c = T().accent;
+  } else if(icpMsg[0]){ snprintf(l, sizeof(l), "%s  -  tap to retry", icpMsg); c = T().danger; }
+  else if(icpHaveIndex) snprintf(l, sizeof(l), "%d packs online  -  tap to refresh", icpN);
+  else snprintf(l, sizeof(l), "Tap to load the catalog");
+  thFit(s, l, SCR_W - 36);
+  s.setTextColor(c); s.setCursor(16, 71); s.print(l);
+  // daftar (digulir, dipotong di antara kartu status dan tombol Back)
+  icpClampScroll();
+  int top = TH_ICP_TOP, bot = icpListBot();
+  s.setClipRect(0, top, SCR_W, bot - top);
+  for(int i = 0; i < icpRows(); i++){
+    int y = top + i * TH_ICP_ROW - (int)icpScroll;
+    if(y + TH_ICP_ROW < top || y > bot) continue;
+    icpDrawRow(s, y, i - 1);
+  }
+  s.clearClipRect();
+}
+static void icpTap(int x, int y){
+  int top = TH_ICP_TOP;
+  int row = (y - top + (int)icpScroll) / TH_ICP_ROW;
+  if(y < top || row < 0 || row >= icpRows()) return;
+  int idx = row - 1;
+  int ry = top + row * TH_ICP_ROW - (int)icpScroll;
+  int bx, by, dx; bool hasDel; icpRowGeo(ry, idx, &bx, &by, &dx, &hasDel);
+  const char* id = (idx < 0) ? "" : icpList[idx].id;
+  bool onBtn = (x >= bx - 4 && x < bx + TH_ICP_BTN_W + 6);
+  bool onDel = (hasDel && x >= dx - 4 && x < dx + 26);
+  if(onDel && !onBtn){
+    vibTap();
+    if(icpJobSt == 1){ showToast("Please wait"); return; }
+    icpRemovePack(id); icpRefreshStates();
+    showToast("Pack removed"); needRedraw = true; return;
+  }
+  if(!onBtn) return;
+  if(icpIsActive(id) && (idx < 0 || icpHave[idx])) return;       // sudah aktif
+  vibTap();
+  if(idx < 0 || icpHave[idx]){
+    if(icpUse(id)) showToast(idx < 0 ? "Icons: built-in" : "Icon pack applied");
+    else { showToast("Could not load pack"); vibError(); }
+    needRedraw = true; return;
+  }
+  icpKick(2, idx);                                               // Get
+}
+static void icpTouch(int x, int y, bool held, bool isNew){
+  if(isNew){
+    icpLastX = x; icpLastY = y;
+    if(isBack(x, y)){ navBack(); return; }
+    if(thHitTabs(x, y)){ if(thTabAt(x) == TH_TAB_WALL){ vibTap(); thTab = TH_TAB_WALL; needRedraw = true; } return; }
+    if(y >= 60 && y <= 90){ vibTap(); if(icpJobSt == 0) icpKick(1, -1); else showToast("Please wait"); return; }
+    icpDrag = (y >= TH_ICP_TOP && y <= icpListBot()); icpDownY = y; icpPrevY = y; icpMoved = false;
+    return;
+  }
+  if(!held){                                                     // jari dilepas: ketukan = aksi baris
+    if(icpDrag && !icpMoved) icpTap(icpLastX, icpLastY);
+    icpDrag = false; return;
+  }
+  icpLastX = x; icpLastY = y;
+  if(!icpDrag) return;
+  if(abs(y - icpDownY) > 8) icpMoved = true;
+  icpScroll += (float)(icpPrevY - y); icpPrevY = y;
+  icpClampScroll();
+  needRedraw = true;
+}
+
+void thEnter(){ if(thState != TH_LOADING) thState = TH_IDLE; thMsg[0] = 0; thDiscard = false; thTab = TH_TAB_WALL; icpDiscard = false; }
 void thExit(){
   if(kbVisible && kbTarget == &thQuery){ kbVisible = false; kbTarget = nullptr; }
   thWantApply = false;
+  if(icpPrevBuf){ heap_caps_free(icpPrevBuf); icpPrevBuf = nullptr; }   // ICONPACK_V1: pratinjau pack hanya hidup selama app terbuka
+  icpPrevPos = 0;
+  if(icpJobSt == 1){ icpDiscard = true; return; }          // unduhan pack dibuang saat selesai (loop -> icpFinish)
   if(thState == TH_LOADING){ thDiscard = true; return; }   // unduhan dibuang saat selesai (loop -> thLoopTick)
   thRelease();
   if(thState != TH_ERR) thState = TH_IDLE;
@@ -522,24 +821,37 @@ void drawTheme(LGFX_Sprite& s){
   drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   int cw = SCR_W - 16;
-  // kepala: judul + kotak cari + tombol Search
-  drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
-  iosTitle(s, 10, 26, "Wallpaper");
   uint16_t chip = blend565(T().bg, T().text, 28);
-  int bx = 70, bw = SCR_W - 10 - TH_GO_W - 4 - bx;
+  // ICONPACK_V1: kepala = judul + dua tab (Wallpaper | Icons)
+  drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
+  iosTitle(s, 10, 26, "Theme");
+  {
+    int tx = 70, tw = (SCR_W - 10 - tx - 6) / 2;
+    static const char* const TN[2] = { "Wallpaper", "Icons" };
+    for(int i = 0; i < 2; i++){
+      int x0 = tx + i * (tw + 6); bool on = (thTab == i);
+      nyxAaRR(s, x0, 28, tw, 22, 11, on ? T().accent : chip);
+      s.setTextColor(on ? T().bg : T().subtext);
+      s.setCursor(x0 + (tw - s.textWidth(TN[i])) / 2, 35); s.print(TN[i]);
+    }
+  }
+  if(thTab == TH_TAB_ICON){ icpDrawTab(s); drawBack(s); drawToast(s); return; }
+  // baris cari: kotak + tombol Search
+  drawGlassPanel(s, 4, TH_SEARCH_Y, SCR_W - 8, 34, 12, T().surface, 200);
+  int bx = 14, bw = SCR_W - 10 - TH_GO_W - 4 - bx;
   bool uns = (thSrc == 1);
-  nyxAaRR(s, bx, 29, bw, 20, 10, chip);
+  nyxAaRR(s, bx, TH_SEARCH_Y + 7, bw, 20, 10, chip);
   char q[44]; strncpy(q, thQuery.c_str(), sizeof(q) - 1); q[sizeof(q) - 1] = 0;
   { char qa[44]; thAscii(qa, q, sizeof(qa)); strcpy(q, qa); }
   thFit(s, q, bw - 20);
   s.setTextColor(q[0] ? T().text : T().subtext);
-  s.setCursor(bx + 10, 35); s.print(q[0] ? q : (uns ? "search keyword" : "keyword (Unsplash)"));
-  if(kbOn && q[0]){ int cx = bx + 11 + s.textWidth(q); if(cx < bx + bw - 8) s.fillRect(cx, 33, 1, 12, T().accent); }
-  nyxAaRR(s, SCR_W - 10 - TH_GO_W, 29, TH_GO_W, 20, 10, uns ? T().accent : T().divider);
+  s.setCursor(bx + 10, TH_SEARCH_Y + 13); s.print(q[0] ? q : (uns ? "search keyword" : "keyword (Unsplash)"));
+  if(kbOn && q[0]){ int cx = bx + 11 + s.textWidth(q); if(cx < bx + bw - 8) s.fillRect(cx, TH_SEARCH_Y + 11, 1, 12, T().accent); }
+  nyxAaRR(s, SCR_W - 10 - TH_GO_W, TH_SEARCH_Y + 7, TH_GO_W, 20, 10, uns ? T().accent : T().divider);
   s.setTextColor(uns ? T().bg : T().subtext);
-  s.setCursor(SCR_W - 10 - TH_GO_W + (TH_GO_W - s.textWidth("Search")) / 2, 35); s.print("Search");
+  s.setCursor(SCR_W - 10 - TH_GO_W + (TH_GO_W - s.textWidth("Search")) / 2, TH_SEARCH_Y + 13); s.print("Search");
   // panel status
-  drawGlassPanel(s, 8, 60, cw, 44, 14, T().surface, 190);
+  drawGlassPanel(s, 8, TH_SEARCH_Y + 38, cw, 44, 14, T().surface, 190);
   char l1[64], l2[64], t[64];
   if(st == TH_PREVIEW){
     if(thShownSrc == 1){
@@ -567,8 +879,8 @@ void drawTheme(LGFX_Sprite& s){
     thAscii(t, thQApplied, sizeof(t)); snprintf(l2, sizeof(l2), "Tap New for more: %s", t);
   } else snprintf(l2, sizeof(l2), "Tap New for a random photo");
   thFit(s, l1, cw - 24); thFit(s, l2, cw - 24);
-  s.setTextColor(T().subtext); s.setCursor(20, 70); s.print(l1);
-  s.setTextColor(c2); s.setCursor(20, 86); s.print(l2);
+  s.setTextColor(T().subtext); s.setCursor(20, TH_SEARCH_Y + 48); s.print(l1);
+  s.setTextColor(c2); s.setCursor(20, TH_SEARCH_Y + 64); s.print(l2);
 
   if(kbOn){ drawKb(s); drawToast(s); return; }
   bool busy = (st == TH_LOADING);
@@ -593,7 +905,7 @@ void drawTheme(LGFX_Sprite& s){
 }
 
 void themeTouch(int x, int y, bool held, bool isNew){
-  (void)held;
+  if(thTab == TH_TAB_ICON){ icpTouch(x, y, held, isNew); return; }   // ICONPACK_V1
   if(!isNew) return;
   bool kbOn = kbVisible && kbTarget == &thQuery;
   if(kbOn){
@@ -603,6 +915,7 @@ void themeTouch(int x, int y, bool held, bool isNew){
     return;
   }
   if(isBack(x, y)){ navBack(); return; }
+  if(thHitTabs(x, y)){ if(thTabAt(x) == TH_TAB_ICON){ vibTap(); icpOpenTab(); } return; }   // ICONPACK_V1
   if(thHitGo(x, y)){ vibTap(); thSubmit(); return; }
   if(thHitBox(x, y)){
     if(thState == TH_LOADING) return;

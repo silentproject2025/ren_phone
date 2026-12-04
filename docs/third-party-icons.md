@@ -12,3 +12,17 @@ or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. See the upstream
 LICENSE file for the full text.
+
+## Downloadable icon packs (Theme app, "Icons" tab)
+
+`tools/gen_iconpacks.py` renders these libraries into 32x32 alpha masks (`.icp`) published to the `iconpacks` release.
+Only the rendered masks are distributed; each library keeps its own licence.
+
+| Pack | Source | Licence |
+|---|---|---|
+| Tabler | https://github.com/tabler/tabler-icons | MIT, (c) Pawel Kuna |
+| Lucide | https://github.com/lucide-icons/lucide | ISC, (c) Lucide Contributors (portions MIT, (c) Cole Bemis) |
+| Feather | https://github.com/feathericons/feather | MIT, (c) Cole Bemis |
+| Bootstrap Icons | https://github.com/twbs/icons | MIT, (c) The Bootstrap Authors |
+| Heroicons | https://github.com/tailwindlabs/heroicons | MIT, (c) Tailwind Labs |
+| Phosphor Fill / Thin | https://phosphoricons.com | MIT, (c) Phosphor Icons |

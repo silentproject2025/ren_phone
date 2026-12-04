@@ -7420,10 +7420,10 @@ static inline uint8_t nyxIcA(const uint8_t* m, int x, int y){
   uint8_t b = pgm_read_byte(m + ((y*NYX_IC_N + x) >> 1));
   return (x & 1) ? (b & 15) : (b >> 4);
 }
-static bool nyxIconDraw(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t ink){
-  const uint8_t* m = nullptr;
-  for(int i=0;i<NYX_ICON_COUNT;i++) if(nyxIconTbl[i].sym==sym){ m = nyxIconTbl[i].m; break; }
-  if(!m) return false;
+// ICONPACK_V1: pack ikon unduhan (tab Icons di app Theme) -- lihat iconpack_renphone.ino. nullptr = pakai Phosphor bawaan.
+const uint8_t* icpLookup(char sym);
+// gambar satu mask 512 byte (format icons_data.h) -- dipakai nyxIconDraw() dan pratinjau pack di app Theme
+static void nyxIconDrawMask(LGFX_Sprite& s, const uint8_t* m, int cx, int cy, int r, uint16_t ink){
   int D = (r*13)/10; if(D<8) D=8;
   const int N = NYX_IC_N;
   const int ns = (D*4 >= N*3) ? 1 : 2;
@@ -7452,6 +7452,12 @@ static bool nyxIconDraw(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_
       else s.drawPixel(px, py, blend565((uint16_t)s.readPixel(px,py), ink, (uint8_t)a));
     }
   }
+}
+static bool nyxIconDraw(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t ink){
+  const uint8_t* m = icpLookup(sym);   // ICONPACK_V1: pack aktif menang; simbol yg tak ada di pack jatuh ke Phosphor bawaan
+  if(!m) for(int i=0;i<NYX_ICON_COUNT;i++) if(nyxIconTbl[i].sym==sym){ m = nyxIconTbl[i].m; break; }
+  if(!m) return false;
+  nyxIconDrawMask(s, m, cx, cy, r, ink);
   return true;
 }
 // ICONSTYLE_V1: gaya latar ikon app. 0=Warna (bawaan), 1=Hitam, 2=Putih. NVS "ui"/"icst".
@@ -8163,6 +8169,9 @@ void devoptLoopPoll(); void devoptUnlock(); void pwrReleaseHold();
 bool devoptIsOn(); void devoptSetOn(bool);   // DEVOPT_IN_SETTINGS_V1
 // ---- theme_renphone.ino: Wallpaper acak (Picsum)  // THEME_BUILTIN_V1 ----
 void thEnter(); void thExit(); void drawTheme(LGFX_Sprite&); void themeTouch(int,int,bool,bool); void thLoopTick();
+// ---- iconpack_renphone.ino: Icon Pack (FFat, tanpa NVS)  // ICONPACK_V1 ----
+bool icpHasPack(const char* id); bool icpIsActive(const char* id); bool icpUse(const char* id); bool icpRemovePack(const char* id);
+int icpInstall(const char* id, const uint8_t* data, size_t len, const char* shaHex); int icpPreview(const char* id, uint8_t* out);
 void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,int,bool,bool);   // WEATHER_APP_V1
 void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,int,bool,bool); void fltPoll();   // FLIGHT_APP_V1
 void gmpEnter(); void gmpExit(); void drawGmp(LGFX_Sprite&); void gmpTouch(int,int,bool,bool); void gmpPoll();   // GEMPA_APP_V1
@@ -8255,7 +8264,7 @@ AppDef apps[] = {  // ukuran otomatis
   // ---- Opsi Developer: pin yang bisa diubah + pantau ADC / INA219 (disembunyikan dari grid; buka dgn ketuk judul About Phone 7x) ----  // DEVPINS_V1
   { "Opsi Developer", 'd', 0, devoptEnter, devoptExit, drawDevopt, devoptTouch, SCR_DEVOPT },
   // ---- Wallpaper: ganti wallpaper Home dari Picsum (disembunyikan dari grid; ada di Setting > Tampilan) ----  // THEME_BUILTIN_V1
-  { "Wallpaper", 'f', 0, thEnter, thExit, drawTheme, themeTouch, SCR_THEME },
+  { "Theme",     'f', 0, thEnter, thExit, drawTheme, themeTouch, SCR_THEME },   // ICONPACK_V1: dulu "Wallpaper"; sekarang Wallpaper + Icon Pack
   // ---- Cuaca: cuaca sekarang + prakiraan 5 hari, kota bisa dipilih ----  // WEATHER_APP_V1
   { "Cuaca", 'x', 0, wxaEnter, wxaExit, drawWxa, wxaTouch, SCR_WEATHER },
   // ---- Pesawat: radar ADS-B di sekitar kota Cuaca (airplanes.live) ----  // FLIGHT_APP_V1
