@@ -91,6 +91,7 @@ static void gmpTaskFunc(void* parameter) {
       WiFiClientSecure client; client.setInsecure(); client.setTimeout(10000);
       HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(10000);
       if (http.begin(client, GMP_URL[gmpTab < GMP_TABS ? gmpTab : 1])) {
+        http.setUserAgent("Mozilla/5.0 (compatible; RenPhone-ESP32S3)"); http.addHeader("Accept", "application/json");   // GMP_UA_V1: situs pemerintah sering menolak UA bawaan
         gmpHeapBlk = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);   // GMP_DIAG_V1
         gmpHeapFree = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
         int code = http.GET();
