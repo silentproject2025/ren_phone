@@ -37,7 +37,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 > - **Backup & Restore**: the **Cloud** tab (back up and restore) is tested on a device; the **SD Card** tab is `OK` too. **Chess** online is `OK`: tested between two devices in different cities over a real broker. The AI levels (Mirror, the Gemini referee) were tested on a PC; only the on-device measurements listed in the [Chess page](./docs/features/chess.md) are confirmed.
 > - **ST7796 display tricks beyond Home** are `OK`: hardware scroll on other portrait screens (Settings, Files, Chat, Books and more) and row-diff screen push (`RP_PUSH_DIFF`, on by default in ST7796 and Aether builds). If the screen shows leftovers or corruption, build with `push_diff=0`. The **Aether Board** profile is still `BETA`.
 >
-> - **Suara AI** (Gemini Live over WebSocket, voice conversation) is `BETA`: with *Output: BT* the answer is now played as one open stream to the TWS without gaps between pieces (AI_STREAM_V1); this is not yet compiled or tested on a device.
+> - **Suara AI** (Gemini Live over WebSocket, voice conversation, voice and model picker) is `OK`: tested on a device by the maintainer. With *Output: BT* the answer is played as one open stream to the TWS without gaps between pieces (AI_STREAM_V1).
 >
 > - **Speaker output** (optional MAX98357A module: Music *Output: SPK*, call audio through the speaker, MP3 from internal flash) is `BETA`: not yet tested on hardware. Bluetooth stays the default output.
 >
@@ -48,12 +48,8 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 >
 > - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is `EXP`: the build profile and its CI job exist, and the SPI link has a standalone test (`firmware/spi_link/`), but there is no file RPC yet, so the phone behaves like a v2 without an SD card. See [Hardware](./docs/hardware.md#accretion-v3-variant).
 >
-> - **Newest additions** are `BETA`: written and checked on a PC where possible, but not yet compiled on the real build or tested on a device. See the *Unreleased* section of the [changelog](./CHANGELOG.md). They are:
->   - *Apps and Home:* the Weather app with hourly forecast and city search, the Flights radar, the Satellites app, the **Earthquake (Gempa)** app (BMKG data, fetched through a Supabase function because BMKG rejects the ESP32 TLS handshake), **Icon Packs** in the Theme app and the *Icon style* setting.
->   - *System UI:* the Control Center restyle with volume slider, music card and Battery saver tile, the Dynamic Island music pill, the new status bar icons, the Lock Screen weather line, smoother scrolling while dragging and a faster App Switcher.
->   - *Music:* the liquid glass cover page, the sleeve with a spinning record, the real audio spectrum (with *Output: BT* it needs a new ESP32-CAM firmware), synced lyrics and a playlist for online songs.
->   - *Chat, voice and AI:* Chat standby in the background, the voice and model picker in *Suara AI*, AI Chat actions (play a song by name, Notepad, Pomodoro, clear notifications) and the profile photo in the database.
->   - *Files:* File Explorer can browse the internal flash (FFat) as well as the SD card.
+> - **Newest additions** (see the *Unreleased* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on FFat. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
+> - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit.
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
 
@@ -95,33 +91,36 @@ Status markers used throughout the documentation:
 | | Hardware scroll on other portrait screens (Settings, Files, Notepad, AI Chat, Chat, Books, Backup, About, Gallery grid and more) — [details](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796) | `OK` (ST7796 builds) |
 | | Row-diff screen push (`RP_PUSH_DIFF`): only the rows that changed are sent to the panel | `OK` (ST7796; on by default in ST7796 and Aether) |
 | | New gestures (pull-to-refresh, edge swipe-back, finger-following panels) | `OK` |
-| | Grouped notifications, swipe-to-dismiss, quick actions, App Switcher previews | `OK` (the new App Switcher carousel and Control Center layout are `BETA` until tested) |
-| | App Switcher closes faster without a lingering card; the portrait weather card shows the bold description and humidity inside its box — [details](./docs/features/system-ui.md) | `BETA` (not yet tested on a device) |
+| | Grouped notifications, swipe-to-dismiss, quick actions, App Switcher previews | `OK` |
+| | App Switcher carousel closes faster without a lingering card — [details](./docs/features/system-ui.md) | `OK` |
+| | The portrait weather card shows the bold description and humidity inside its box | `BETA` (not yet tested on a device) |
 | | [Developer options](./docs/features/system-tools.md#developer-options-ok): change pins without rebuilding (tried first, then confirmed), live ADC calculation or INA219 readings, found in *Settings > System*; unlock by tapping the *Firmware version* row in *About Phone* 7 times | `OK` |
-| | Control Center music card and Battery saver tile, music pill in the Dynamic Island, status bar icons (locked rotation, music, microphone/camera in use), weather line on the Lock Screen — [details](./docs/features/system-ui.md) | `BETA` |
+| | Control Center restyle with volume slider, music card and Battery saver tile, music pill in the Dynamic Island — [details](./docs/features/system-ui.md) | `OK` |
+| | Status bar icons (locked rotation, music, microphone/camera in use), weather line on the Lock Screen | `BETA` |
 | | Color emoji (built-in set and full set from SD) | `OK` |
 | | Keyboard dictionary (word suggestions + autocorrect) | `OK` |
 | **Communication** | [Chat over an MQTT broker](./docs/features/chat.md) | `OK` |
 | | [Phone calls (SIP and LAN)](./docs/features/phone-calls.md) | `OK` (SIP) / unconfirmed (LAN, TURN) |
 | | [Chess (online and vs. AI)](./docs/features/chess.md) | `OK` (online) / `BETA` (AI Mirror level and Gemini referee) |
 | | [Automatic broker login](./docs/features/chat.md#automatic-broker-login-ok) for Chat and Chess: fetched once from Supabase, with a **Refetch** button instead of the old *Set* button | `OK` |
-| | Chat standby in the background (**Siaga** chip: off, stay connected, periodic, hybrid) with new-message alerts in the Dynamic Island | `BETA` |
-| | [Profile photo in the database](./docs/features/profile-photo.md): restored after an erase, shown in Chat and calls | `BETA` |
+| | Chat standby in the background (**Siaga** chip: off, stay connected, periodic, hybrid) with new-message alerts in the Dynamic Island | `OK` |
+| | [Profile photo in the database](./docs/features/profile-photo.md): restored after an erase, shown in Chat and calls | `OK` |
 | **Remote** | [Remote Control (web) and web gamepad](./docs/features/remote-control.md) | `OK` |
 | **Media** | [Bluetooth music, AVI/MJPEG player, Gallery](./docs/features/media.md) | `OK` |
 | | [Camera (OV2640 on the ESP32-CAM)](./docs/features/camera.md) | `OK` |
 | | [Books (`.txt`, `.md`, `.epub`) and Project Gutenberg downloads](./docs/features/books.md) | `OK` |
-| | Music big cover page (tap the cover in the player) with **liquid glass**: blurred, saturated cover as background; clear glass cards and buttons with edge refraction and a two-sided specular rim; glossy play button. Rendered once into a cache, so no extra cost per frame — [details](./docs/features/media.md) | `BETA` |
-| | Music app extras: square sleeve with a spinning record, bars measured from the real audio (32-band spectrum), synced lyrics (**LIRIK** pill; `.lrc` file or online) and a playlist for online songs (saved in NVS, up to 30) | `BETA` |
+| | Music big cover page (tap the cover in the player) with **liquid glass**: blurred, saturated cover as background; clear glass cards and buttons with edge refraction and a two-sided specular rim; glossy play button. Rendered once into a cache, so no extra cost per frame — [details](./docs/features/media.md) | `OK` |
+| | Music app extras: square sleeve with a spinning record, bars measured from the real audio (32-band spectrum), synced lyrics (**LIRIK** pill; `.lrc` file or online) and a playlist for online songs (saved in NVS, up to 30) | `OK` |
 | | Optional speaker output (MAX98357A): Music *Output: SPK*, call audio without earbuds, MP3 from internal flash when there is no SD card — [details](./docs/features/media.md) | `BETA` |
 | | [Online music (Jamendo, Audius)](./docs/features/media.md#online-music-jamendo): search or browse by tag, then play through the TWS earbuds (*Output: BT*) or the speaker (*Output: SPK*) | `OK` (*Output: BT*) / `BETA` (*Output: SPK*) |
-| **Apps** | Weather (current, hourly strip, 5-day forecast, choose a city), Flights (aircraft radar around the weather city, airplanes.live), Satellites (low-orbit tracking, SGP4 computed on the device from CelesTrak TLEs), Earthquakes / *Gempa* (latest, M 5+ and felt events from BMKG, through the `gempa` Supabase function) | `BETA` |
-| | **Theme** app (the old Wallpaper app): *Wallpaper* tab (Picsum, Unsplash) and *Icons* tab with downloadable icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor); *Icon style* in Settings (Color, Black, White) | `BETA` |
-| **Voice and AI** | [Wake word "Hei Nyx", Gemini AI Chat, *Suara AI* (Gemini Live voice conversation), voice memo](./docs/features/voice-and-ai.md) | `OK` (voice commands and *Suara AI* `BETA`) |
-| | *Suara AI* voice and model picker (30 Gemini voices, Live model) and AI Chat actions: play a song by name, write to Notepad, control Pomodoro, clear notifications; AI Chat history goes to FFat when there is no SD card | `BETA` |
+| **Apps** | Weather (current, hourly strip, 5-day forecast, choose a city), Satellites (low-orbit tracking, SGP4 computed on the device from CelesTrak TLEs), Earthquakes / *Gempa* (latest, M 5+ and felt events from BMKG, through the `gempa` Supabase function) | `OK` |
+| | Flights (aircraft radar around the weather city, airplanes.live) | `BETA` |
+| | **Theme** app (the old Wallpaper app): *Wallpaper* tab (Picsum, Unsplash) and *Icons* tab with downloadable icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor); *Icon style* in Settings (Color, Black, White) | `OK` |
+| **Voice and AI** | [Wake word "Hei Nyx", Gemini AI Chat, *Suara AI* (Gemini Live voice conversation), voice memo](./docs/features/voice-and-ai.md) | `OK` |
+| | *Suara AI* voice and model picker (30 Gemini voices, Live model) and AI Chat actions: play a song by name, write to Notepad, control Pomodoro, clear notifications; AI Chat history goes to FFat when there is no SD card | `OK` |
 | **System** | [Battery (INA219), per-channel OTA with release notes, HWmonitor, crash log](./docs/features/system-tools.md) | `OK` |
 | | [Settings Backup & Restore](./docs/features/system-tools.md#settings-backup-and-restore-ok) | `OK` (Cloud and SD Card) |
-| | File Explorer on the phone screen switches between the SD card and the internal flash (FFat): browse, read text, delete, open JPG/PNG/BMP images | `BETA` |
+| | File Explorer on the phone screen switches between the SD card and the internal flash (FFat): browse, read text, delete, open JPG/PNG/BMP images | `OK` |
 | | [Device registry](./docs/security.md) (anonymous id, optional public username, public dashboard) | `OK` |
 | | [Nyx Apps](./docs/features/native-apps.md): native ELF apps loaded from the SD card, or from internal flash when no SD card is inserted. Example apps are compiled by CI and downloadable from the web flasher, or installable on the phone itself through the **Nyx Store**. The loader and the `hello` example are confirmed on a device; the Store and the rest are not | `PARTIAL` (Store `BETA`) |
 | | [Security hardening](./docs/security.md): Web File Manager login (salted PBKDF2 hash, escalating lockout, only active while File Explorer is open), encrypted Gemini/NASA API keys, random Remote Control WiFi password, optional signed OTA updates (ECDSA P-256) | `OK` |
