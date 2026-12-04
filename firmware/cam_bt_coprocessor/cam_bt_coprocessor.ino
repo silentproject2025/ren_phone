@@ -75,7 +75,8 @@
 #define PREFILL_BYTES         (32*1024)
 #define TRACK_END_SILENCE_CB  120     // callback kosong berturut2 sebelum dianggap selesai
 #ifdef RP_BT_ONLY
-  #define DECODE_TASK_STACK   (12*1024)   // WROOM: RAM sempit (dulu 20K, terpakai <2K). Pantau "stack bebas dec" di [DIAG] SAAT lagu main; kalau <2000 naikkan.
+  #define DECODE_TASK_STACK   (8*1024)    // WROOM_HEAP_V1: 12K->8K (stack bebas idle 10,7K dari 12K)
+  //   // WROOM: RAM sempit (dulu 20K, terpakai <2K). Pantau "stack bebas dec" di [DIAG] SAAT lagu main; kalau <2000 naikkan.
 #else
   #define DECODE_TASK_STACK   32768
 #endif
@@ -89,7 +90,9 @@
 #define DEC_MIN_BLOCK         (14*1024) // blok kontigu RAM internal minimal sblm bangun ulang decoder Helix
 #define DEC_MIN_FREE          (28*1024) // total heap bebas minimal sblm bangun decoder Helix (butuh ~24K, terbagi beberapa blok)
 #define DIAG_INTERVAL_MS      5000      // log diagnosa memori/link ke Serial USB-TTL CAM
+#ifndef RP_AVRCP_ENABLE   // WROOM_HEAP_V1: bisa di-override lewat -DRP_AVRCP_ENABLE=0
 #define RP_AVRCP_ENABLE       1         // 0 = matikan total AVRCP Target (utk isolasi bug memori/link); tombol earbuds tidak jalan
+#endif
 
 static const esp_power_level_t txGainEnum[TX_GAIN_LEVELS] = {
   ESP_PWR_LVL_N12, ESP_PWR_LVL_N9, ESP_PWR_LVL_N6, ESP_PWR_LVL_N3,
@@ -773,7 +776,7 @@ void setup() {
     uint32_t fh = ESP.getFreeHeap();
     uint32_t budget = fh > RESERVE ? fh - RESERVE : 0;
     pcmSz = budget * 2 / 3;  if (pcmSz < 24u * 1024u) pcmSz = 24u * 1024u;  if (pcmSz > (uint32_t)PCM_RING_FALLBACK) pcmSz = PCM_RING_FALLBACK;
-    inSz  = budget / 3;      if (inSz  < 12u * 1024u) inSz  = 12u * 1024u;  if (inSz  > (uint32_t)IN_RING_FALLBACK)  inSz  = IN_RING_FALLBACK;
+    inSz  = budget / 3;      if (inSz  < 8u * 1024u) inSz  = 8u * 1024u;   /* WROOM_HEAP_V1 */  if (inSz  > (uint32_t)IN_RING_FALLBACK)  inSz  = IN_RING_FALLBACK;
     Serial.printf("[RING] heap=%uK budget=%uK -> PCM=%uK MP3=%uK\n", (unsigned)(fh / 1024), (unsigned)(budget / 1024), (unsigned)(pcmSz / 1024), (unsigned)(inSz / 1024));
   }
 #endif
@@ -798,7 +801,11 @@ void setup() {
   keyQ = xQueueCreate(12, sizeof(KeyEvt));
 #endif
 
+#ifdef RP_BT_ONLY
+  Serial2.setRxBufferSize(4096);   // WROOM_HEAP_V1: hemat 4K RAM internal (linkrx task menguras terus)
+#else
   Serial2.setRxBufferSize(8192);
+#endif
   Serial2.begin(RP_BAUD, SERIAL_8N1, LINK_RX_PIN, LINK_TX_PIN);
 
   if (xTaskCreatePinnedToCore(decodeTask, "decode", DECODE_TASK_STACK, nullptr, 3, &decodeTaskH, 0) != pdPASS) {
@@ -819,6 +826,8 @@ void setup() {
 #endif
   applyTxGain(txGain);
   avrcpStackInit();
+  Serial.printf("[HEAP] WROOM_HEAP_V1 setelah init: %uK blokMax=%uK (target >=45K setelah TWS connect)\n",
+                (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMaxAllocHeap() / 1024));
 
   // HELLO v2: [versi][alasan reset]. S3 menampilkan di layar kalau CAM restart krn crash/brownout/watchdog
   uint8_t hello[2] = { 1, (uint8_t)esp_reset_reason() };
