@@ -7454,7 +7454,39 @@ static bool nyxIconDraw(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_
   }
   return true;
 }
+// ICONSTYLE_V1: gaya latar ikon app. 0=Warna (bawaan), 1=Hitam, 2=Putih. NVS "ui"/"icst".
+static int iconStyleV = -1;
+const char* iconStyleText(int m){ return m == 1 ? "Latar hitam" : (m == 2 ? "Latar putih" : "Berwarna-warni"); }
+int iconStyleGet(){
+  if(iconStyleV < 0){
+    Preferences p; p.begin("ui", true);
+    int v = p.getInt("icst", 0);
+    p.end();
+    if(v < 0 || v > 2) v = 0;
+    iconStyleV = v;
+  }
+  return iconStyleV;
+}
+bool iconStyleSet(int v){
+  if(v < 0 || v > 2) return false;
+  Preferences p;
+  if(!p.begin("ui", false)) return false;
+  size_t w = p.putInt("icst", v);
+  int back = p.getInt("icst", -1);
+  p.end();
+  bool ok = (w > 0 && back == v);
+  if(ok) iconStyleV = v;
+  return ok;
+}
+// true kalau simbol ini punya mask Phosphor (= ikon app). Glyph feedback/Dynamic Island tidak punya -> tetap berwarna.
+static bool nyxIconHas(char sym){
+  for(int i=0;i<NYX_ICON_COUNT;i++) if(nyxIconTbl[i].sym==sym) return true;
+  return false;
+}
 void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCircle){
+  modernIconBase(s,cx,cy,r,bgCircle); // UI-MODERN: squircle (dulu s.fillCircle)
+  { int st = iconStyleGet();   // ICONSTYLE_V1: paksa latar hitam / putih; glyph ikut otomatis lewat appIconInk()
+    if(st != 0 && nyxIconHas(sym)) bgCircle = (st == 1) ? (uint16_t)0x1082 : (uint16_t)0xF7BE; }
   modernIconBase(s,cx,cy,r,bgCircle); // UI-MODERN: squircle (dulu s.fillCircle)
   uint16_t ic = appIconInk(bgCircle); // warna vektor ikon (kontras dgn lingkaran berwarna)
   if(nyxIconDraw(s,sym,cx,cy,r,ic)) return; // NYX_ICONS_V1: pakai pack Phosphor; simbol tanpa mask jatuh ke gambar lama di bawah
@@ -11433,7 +11465,7 @@ void devoptSetOn(bool on){
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */,
-       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */ };
+       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */ };
 #define SETT_MAXROWS 44
 int settRT[SETT_MAXROWS], settRG[SETT_MAXROWS], settRY[SETT_MAXROWS], settRH[SETT_MAXROWS], settRA[SETT_MAXROWS];
 const char* settRL[SETT_MAXROWS];
@@ -11496,6 +11528,7 @@ const char* settKeys(int t){
     case SR_ROT:      return "rotasi rotate putar auto";
     case SR_HOMEEDIT: return "home layar atur edit";
     case SR_WALL:     return "wallpaper latar belakang tema theme picsum unsplash foto gambar";   // THEME_BUILTIN_V1
+    case SR_ICST:     return "gaya ikon icon style warna hitam putih color black white latar aplikasi";   // ICONSTYLE_V1
     case SR_SPI:      return "spi overclock kecepatan speed";
     case SR_HWS:      return "scroll hardware gulir";
     case SR_HEAPLOG:  return "heaplog ram log";
@@ -11562,7 +11595,7 @@ void settBuildLayout(){
     int firstRow=settRowN;
 
     if(sq || pg==1){   // TAMPILAN
-      SADD(SR_BRIGHT,34); SADD(SR_THEME,52); SADD(SR_FONT,34); SADD(SR_LANG,34); SADD(SR_ROT,34); SADD(SR_HOMEEDIT,34); SADD(SR_WALL,34);
+      SADD(SR_BRIGHT,34); SADD(SR_THEME,52); SADD(SR_FONT,34); SADD(SR_LANG,34); SADD(SR_ROT,34); SADD(SR_HOMEEDIT,34); SADD(SR_WALL,34); SADD(SR_ICST,38);   /* ICONSTYLE_V1 */
       SGRP();
     }
     if(sq || pg==2){   // KINERJA
@@ -11642,7 +11675,7 @@ bool settPressable(int t){
 }
 bool settHasChip(int t){
   switch(t){
-    case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL:
+    case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST:
     case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FACTORY: case SR_KBTAP: case SR_CAT: case SR_DEVOPT:
       return true;
   }
@@ -11658,6 +11691,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_ROT:      col=CHIP_GREEN;  break;
     case SR_HOMEEDIT: col=CHIP_PURPLE; break;
     case SR_WALL:     col=CHIP_PINK;   break;   // THEME_BUILTIN_V1
+    case SR_ICST:     col=CHIP_ORANGE; break;   // ICONSTYLE_V1
     case SR_SPI:      col=CHIP_ORANGE; break;
     case SR_SCAN:     col=CHIP_BLUE;   break;
     case SR_SSID:     col=CHIP_TEAL;   break;
@@ -11702,6 +11736,9 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_HOMEEDIT:  // kisi 2x2
       nyxAaRR(s, cx-6,cy-6,5,5,1,W); nyxAaRR(s, cx+1,cy-6,5,5,1,W);
       nyxAaRR(s, cx-6,cy+1,5,5,1,W); nyxAaRR(s, cx+1,cy+1,5,5,1,W);
+      break;
+    case SR_ICST:      // ICONSTYLE_V1: squircle setengah isi
+      nyxAaRRRing(s, cx-7,cy-7,14,14,4,W); s.fillRect(cx,cy-6,6,12,W);
       break;
     case SR_WALL:      // THEME_BUILTIN_V1: bingkai foto + gunung + matahari
       nyxAaRRRing(s, cx-8,cy-6,16,12,2,W); s.fillTriangle(cx-6,cy+4,cx-1,cy-2,cx+4,cy+4,W); nyxAaCircle(s, cx+4,cy-2,2,W);
@@ -11930,6 +11967,19 @@ void drawSettings(LGFX_Sprite& s){
         s.setTextColor(T().text); s.setCursor(xl,ty); s.print(RPTR("Atur Layar Home"));
         settChevron(s,xr-4,ry+rh/2,T().subtext);
         break;
+      case SR_ICST: {   // ICONSTYLE_V1: pil 3 pilihan Warna / Hitam / Putih
+        int m=iconStyleGet();
+        settPrintFit(s,xl,ty-4,"Gaya Ikon",xr-150-8-xl,T().text);
+        settPrintFit(s,xl,ty+6,iconStyleText(m),xr-150-8-xl,T().subtext);
+        int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/3;
+        nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
+        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        const char* il[3]={"Warna","Hitam","Putih"};
+        for(int k=0;k<3;k++){
+          s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
+          s.setCursor(sx+k*segW+segW/2-s.textWidth(il[k])/2,sy+7); s.print(il[k]);
+        }
+        } break;
       case SR_WALL:   // THEME_BUILTIN_V1
         s.setTextColor(T().text); s.setCursor(xl,ty); s.print("Wallpaper");
         settChevron(s,xr-4,ry+rh/2,T().subtext);
@@ -12135,6 +12185,19 @@ void settTap(int x,int y){
       needRedraw=true; break;
     case SR_HOMEEDIT:
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_HOMEEDIT); break;
+    case SR_ICST: {   // ICONSTYLE_V1
+      int sw=150, sx=xr-sw;
+      if(x>=sx && x<=sx+sw){
+        int m=(x-sx)*3/sw; if(m<0) m=0; if(m>2) m=2;
+        if(m!=iconStyleGet()){
+          if(iconStyleSet(m)){
+            homeCacheValid=false; homeBandReady=false; ccCacheValid=false; ccBgValid=false;   // gambar ulang semua ikon
+            char tb[40]; snprintf(tb,sizeof(tb),"Gaya ikon: %s",iconStyleText(m)); showToast(tb);
+          } else showToast(RPTR("Gagal simpan"));
+          needRedraw=true;
+        }
+      }
+      } break;
     case SR_WALL:   // THEME_BUILTIN_V1
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_THEME); break;
     case SR_ROT:
