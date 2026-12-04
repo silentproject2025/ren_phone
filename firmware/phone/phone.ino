@@ -8187,12 +8187,12 @@ AppDef apps[] = {  // ukuran otomatis
   // ---- v86: NES -- emulator NES pakai core Nofrendo (permintaan user) ----
   { "NES",        'D', 0, nesEnter,     nesExit,      drawNes,          nesTouch,      SCR_NES }, // v98: sym dipindah dr 'Y' (ketabrak ikon centang Trivia) ke 'D' (gamepad)
   // ---- DOOM -- port doomgeneric (lib ESP-DOOM), non-audio (permintaan user) ----
-  { "DOOM",       '!', 0, doomEnter,    doomExit,     drawDoom,         doomTouch,     SCR_DOOM },
+  { "DOOM",       'j', 0, doomEnter,    doomExit,     drawDoom,         doomTouch,     SCR_DOOM },
   // ---- v97: PPU Demo -- bukti jalan engine NyxPPU (tile layer + sprite
   // OAM + parallax scroll), lihat ppu_engine_renphone.ino ----
   { "PPU Demo",   'y', 0, ppuAppEnter,  ppuAppExit,   drawPpuApp,       ppuAppTouch,   SCR_PPU },
   // ---- v112: Pomodoro -- timer fokus/istirahat buat belajar (permintaan user) ----
-  { "Pomodoro",   'T', 0, pomoEnter,    pomoExit,     drawPomo,         pomoTouch,     SCR_POMODORO },
+  { "Pomodoro",   'l', 0, pomoEnter,    pomoExit,     drawPomo,         pomoTouch,     SCR_POMODORO },
   // ---- v115: Wake Word -- kata kunci suara buatan sendiri (permintaan user) ----
   { "Wake Word",  'w', 0, wakeEnter,    wakeExit,     drawWake,         wakeTouch,     SCR_WAKE },
   // ---- Musik: pemutar MP3 SD -> TWS lewat ESP32-CAM (kabel UART) ----
@@ -8223,7 +8223,7 @@ AppDef apps[] = {  // ukuran otomatis
   // ---- Opsi Developer: pin yang bisa diubah + pantau ADC / INA219 (disembunyikan dari grid; buka dgn ketuk judul About Phone 7x) ----  // DEVPINS_V1
   { "Opsi Developer", 'd', 0, devoptEnter, devoptExit, drawDevopt, devoptTouch, SCR_DEVOPT },
   // ---- Wallpaper: ganti wallpaper Home dari Picsum (disembunyikan dari grid; ada di Setting > Tampilan) ----  // THEME_BUILTIN_V1
-  { "Wallpaper", 'W', 0, thEnter, thExit, drawTheme, themeTouch, SCR_THEME },
+  { "Wallpaper", 'f', 0, thEnter, thExit, drawTheme, themeTouch, SCR_THEME },
   // ---- Cuaca: cuaca sekarang + prakiraan 5 hari, kota bisa dipilih ----  // WEATHER_APP_V1
   { "Cuaca", 'x', 0, wxaEnter, wxaExit, drawWxa, wxaTouch, SCR_WEATHER },
   // ---- Pesawat: radar ADS-B di sekitar kota Cuaca (airplanes.live) ----  // FLIGHT_APP_V1

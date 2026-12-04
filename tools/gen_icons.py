@@ -22,6 +22,7 @@ CACHE = os.path.join("tools", "icons_cache")
 
 # sym (huruf di apps[]) -> (bobot atau None=bawaan, [nama Phosphor, urut dicoba])
 # Sengaja TIDAK dipetakan: 'Y' 'W' 'L' 'I' '!' -- dipakai juga sbg glyph feedback/Dynamic Island.
+# (DOOM, Wallpaper, Pomodoro dipindah ke sym baru 'j' 'f' 'l' lewat apply_icons_fix.py.)
 MAP = {
  'J': (None,   ["clock"]),
  '+': (None,   ["calculator"]),
@@ -34,7 +35,7 @@ MAP = {
  'M': (None,   ["film-strip", "film-reel"]),
  'U': (None,   ["download-simple", "arrow-circle-down"]),
  'B': (None,   ["battery-high", "battery-full"]),
- 'S': (None,   ["worm", "snake"]),
+ 'S': (None,   ["worm", "snake", "wave-sine"]),
  'V': (None,   ["bird"]),
  '2': (None,   ["number-square-two", "squares-four"]),
  'X': (None,   ["hash-straight", "hash", "x"]),
@@ -58,9 +59,9 @@ MAP = {
  'v': (None,   ["microphone"]),
  'g': (None,   ["image-square", "image"]),
  'k': (None,   ["camera"]),
- 'h': (None,   ["microphone-stage", "sparkle"]),
+ 'h': ("fill", ["sparkle", "robot"]),
  'u': (None,   ["wifi-high"]),
- 's': (None,   ["satellite"]),
+ 's': (None,   ["satellite", "orbit", "rocket", "shooting-star"]),
  'e': (None,   ["pulse", "activity"]),
  'a': ("fill", ["airplane-tilt"]),
  'x': (None,   ["cloud-sun"]),
@@ -74,6 +75,10 @@ MAP = {
  'd': (None,   ["code"]),
  'i': (None,   ["info"]),
  'o': (None,   ["user"]),
+ # sym baru (dipasang apply_icons_fix.py): app yg dulu berbagi simbol dgn glyph feedback / Dynamic Island
+ 'j': ("fill", ["skull"]),                          # DOOM  (dulu '!')
+ 'f': (None,   ["mountains", "image"]),             # Wallpaper (dulu 'W')
+ 'l': (None,   ["hourglass-medium", "hourglass"]),  # Pomodoro (dulu 'T' = trofi)
 }
 
 def svg_url(name, w):
