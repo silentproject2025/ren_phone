@@ -20,8 +20,8 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 | | |
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
-| **Built-in apps** | 48 entries in the app table (51 when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`). Four of them (Home Layout, Backup & Restore, Developer options, Wallpaper) are hidden from the Home grid and opened from Settings, so the default Home grid shows 44 icons |
-| **Code size** | ~82,000 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + ~1,700 lines of coprocessor firmware (counted with `wc -l`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h` and `i18n_dict.h`, excluded) |
+| **Built-in apps** | 50 entries in the app table (53 when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`). Four of them (Home Layout, Backup & Restore, Developer options, Theme) are hidden from the Home grid and opened from Settings, so the default Home grid shows 46 icons |
+| **Code size** | ~84,000 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + ~1,700 lines of coprocessor firmware (counted with `wc -l`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h` and `i18n_dict.h`, excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
 | **Version** | 1.0.4 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
@@ -48,7 +48,12 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 >
 > - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is `EXP`: the build profile and its CI job exist, and the SPI link has a standalone test (`firmware/spi_link/`), but there is no file RPC yet, so the phone behaves like a v2 without an SD card. See [Hardware](./docs/hardware.md#accretion-v3-variant).
 >
-> - **Newest additions** (the Weather app with hourly forecast and city search, the Flights radar, the Satellites app, the Control Center music card and battery saver tile, the Dynamic Island music pill, the new status bar icons, the Lock Screen weather line and the liquid glass cover page in Music) are `BETA`: written and checked on a PC where possible, but not yet compiled on the real build or tested on a device. See the *Unreleased* section of the [changelog](./CHANGELOG.md).
+> - **Newest additions** are `BETA`: written and checked on a PC where possible, but not yet compiled on the real build or tested on a device. See the *Unreleased* section of the [changelog](./CHANGELOG.md). They are:
+>   - *Apps and Home:* the Weather app with hourly forecast and city search, the Flights radar, the Satellites app, the **Earthquake (Gempa)** app (BMKG data, fetched through a Supabase function because BMKG rejects the ESP32 TLS handshake), **Icon Packs** in the Theme app and the *Icon style* setting.
+>   - *System UI:* the Control Center restyle with volume slider, music card and Battery saver tile, the Dynamic Island music pill, the new status bar icons, the Lock Screen weather line, smoother scrolling while dragging and a faster App Switcher.
+>   - *Music:* the liquid glass cover page, the sleeve with a spinning record, the real audio spectrum (with *Output: BT* it needs a new ESP32-CAM firmware), synced lyrics and a playlist for online songs.
+>   - *Chat, voice and AI:* Chat standby in the background, the voice and model picker in *Suara AI*, AI Chat actions (play a song by name, Notepad, Pomodoro, clear notifications) and the profile photo in the database.
+>   - *Files:* File Explorer can browse the internal flash (FFat) as well as the SD card.
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
 
@@ -100,17 +105,23 @@ Status markers used throughout the documentation:
 | | [Phone calls (SIP and LAN)](./docs/features/phone-calls.md) | `OK` (SIP) / unconfirmed (LAN, TURN) |
 | | [Chess (online and vs. AI)](./docs/features/chess.md) | `OK` (online) / `BETA` (AI Mirror level and Gemini referee) |
 | | [Automatic broker login](./docs/features/chat.md#automatic-broker-login-ok) for Chat and Chess: fetched once from Supabase, with a **Refetch** button instead of the old *Set* button | `OK` |
+| | Chat standby in the background (**Siaga** chip: off, stay connected, periodic, hybrid) with new-message alerts in the Dynamic Island | `BETA` |
+| | [Profile photo in the database](./docs/features/profile-photo.md): restored after an erase, shown in Chat and calls | `BETA` |
 | **Remote** | [Remote Control (web) and web gamepad](./docs/features/remote-control.md) | `OK` |
 | **Media** | [Bluetooth music, AVI/MJPEG player, Gallery](./docs/features/media.md) | `OK` |
 | | [Camera (OV2640 on the ESP32-CAM)](./docs/features/camera.md) | `OK` |
 | | [Books (`.txt`, `.md`, `.epub`) and Project Gutenberg downloads](./docs/features/books.md) | `OK` |
 | | Music big cover page (tap the cover in the player) with **liquid glass**: blurred, saturated cover as background; clear glass cards and buttons with edge refraction and a two-sided specular rim; glossy play button. Rendered once into a cache, so no extra cost per frame — [details](./docs/features/media.md) | `BETA` |
+| | Music app extras: square sleeve with a spinning record, bars measured from the real audio (32-band spectrum), synced lyrics (**LIRIK** pill; `.lrc` file or online) and a playlist for online songs (saved in NVS, up to 30) | `BETA` |
 | | Optional speaker output (MAX98357A): Music *Output: SPK*, call audio without earbuds, MP3 from internal flash when there is no SD card — [details](./docs/features/media.md) | `BETA` |
 | | [Online music (Jamendo, Audius)](./docs/features/media.md#online-music-jamendo): search or browse by tag, then play through the TWS earbuds (*Output: BT*) or the speaker (*Output: SPK*) | `OK` (*Output: BT*) / `BETA` (*Output: SPK*) |
-| **Apps** | Weather (current, hourly strip, 5-day forecast, choose a city), Flights (aircraft radar around the weather city, airplanes.live), Satellites (low-orbit tracking, SGP4 computed on the device from CelesTrak TLEs) | `BETA` |
+| **Apps** | Weather (current, hourly strip, 5-day forecast, choose a city), Flights (aircraft radar around the weather city, airplanes.live), Satellites (low-orbit tracking, SGP4 computed on the device from CelesTrak TLEs), Earthquakes / *Gempa* (latest, M 5+ and felt events from BMKG, through the `gempa` Supabase function) | `BETA` |
+| | **Theme** app (the old Wallpaper app): *Wallpaper* tab (Picsum, Unsplash) and *Icons* tab with downloadable icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor); *Icon style* in Settings (Color, Black, White) | `BETA` |
 | **Voice and AI** | [Wake word "Hei Nyx", Gemini AI Chat, *Suara AI* (Gemini Live voice conversation), voice memo](./docs/features/voice-and-ai.md) | `OK` (voice commands and *Suara AI* `BETA`) |
+| | *Suara AI* voice and model picker (30 Gemini voices, Live model) and AI Chat actions: play a song by name, write to Notepad, control Pomodoro, clear notifications; AI Chat history goes to FFat when there is no SD card | `BETA` |
 | **System** | [Battery (INA219), per-channel OTA with release notes, HWmonitor, crash log](./docs/features/system-tools.md) | `OK` |
 | | [Settings Backup & Restore](./docs/features/system-tools.md#settings-backup-and-restore-ok) | `OK` (Cloud and SD Card) |
+| | File Explorer on the phone screen switches between the SD card and the internal flash (FFat): browse, read text, delete, open JPG/PNG/BMP images | `BETA` |
 | | [Device registry](./docs/security.md) (anonymous id, optional public username, public dashboard) | `OK` |
 | | [Nyx Apps](./docs/features/native-apps.md): native ELF apps loaded from the SD card, or from internal flash when no SD card is inserted. Example apps are compiled by CI and downloadable from the web flasher, or installable on the phone itself through the **Nyx Store**. The loader and the `hello` example are confirmed on a device; the Store and the rest are not | `PARTIAL` (Store `BETA`) |
 | | [Security hardening](./docs/security.md): Web File Manager login (salted PBKDF2 hash, escalating lockout, only active while File Explorer is open), encrypted Gemini/NASA API keys, random Remote Control WiFi password, optional signed OTA updates (ECDSA P-256) | `OK` |
@@ -118,6 +129,7 @@ Status markers used throughout the documentation:
 | | [WiFi CSI](./docs/features/system-ui.md#wifi-csi-app-wcsi_v1-beta): five tabs (**Amp**, **Heat**, **Fase**, **Orang**, **Info**) show the CSI amplitude of 52 subcarriers, a waterfall, the cleaned phase, and motion / presence / breathing detection (router as transmitter, no camera; 15 s calibration saved per router); **Rek** records raw I/Q to the SD card | `BETA` |
 | **Games** | [Inferno, NES, DOOM, Maze, classics, PPU demo](./docs/features/games.md) | `OK` |
 | **Experimental** | [SPI overclock (`HW`), NyxPPU pixel engine (`EXP`)](./docs/features/experimental.md) | — |
+| | [`yt_server/`](./yt_server/README.md): a small FastAPI + yt-dlp + ffmpeg server (made for the Render Free plan) that streams YouTube video as small JPEG frames plus mono PCM audio. It is the server side of a planned *Tube* app; the firmware has no Tube app yet | `EXP` |
 | **Platform** | Custom core libraries (mbedTLS and WiFi/lwIP buffers in PSRAM, larger CPU cache, optional ELF loader, optional WiFi CSI for the WiFi CSI app). Built **manually** once with *Build Arduino Libs*; every CI firmware build then installs them automatically when they exist — [details](#what-the-automatic-build-does-and-does-not-do) | `OK` |
 | | Web flasher on GitHub Pages: stable and test firmware, SHA-256 checksums, and a **Nyx Apps** tab with the example apps | `OK` (firmware) / `PARTIAL` (Nyx Apps tab) |
 
@@ -256,10 +268,11 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── cam_bt_coprocessor/   ESP32-CAM coprocessor sketch (Bluetooth audio + camera)
 │   ├── spi_link/             Standalone SPI link test: Luckfox Pico Mini B (master) <-> ESP32-S3 (slave); uses the pins of the Accretion v3 profile but is not part of the phone firmware
 │   └── prebuilt/             Alternative prebuilt firmware (Bruce fork), separate from NyxOS
-├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql) and the Chat/Chess broker login (broker_config.sql)
+├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql), profile photos (avatar.sql) and the Chat/Chess broker login (broker_config.sql), plus the `gempa` Edge Function (functions/gempa/index.ts, the BMKG proxy for the Earthquake app)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
-├── tests/                    Host-side (PC) tests: backup, camera, chess, devpins, dictionary, ebook, flight, gutenberg, nyxapp, sat, security, splink, sysmem, wallpaper, wificsi
-├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, Nyx App packaging)
+├── yt_server/                Optional server for a planned Tube app (FastAPI + yt-dlp + ffmpeg, Dockerfile for Render); not part of the firmware build
+├── tests/                    Host-side (PC) tests: avatar, backup, camera, chess, devpins, dictionary, ebook, flight, gempa, gutenberg, iconpack, nyxapp, sat, security, splink, sysmem, wallpaper, wificsi
+├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, icons and icon packs, RAM report, Nyx App packaging)
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}
 │   ├── nyxapps_release.py    Zip built ELFs + build the nyxapps.json index for the web flasher
 │   ├── ota_keygen.sh         Create the ECDSA key pair for signed OTA updates (see docs/security.md)
@@ -267,7 +280,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── patches/              Idempotent patch scripts for phone.ino; the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history
 │   ├── ci/                   Helper scripts used by the CI workflows
 │   └── legacy-patches/       Archived one-shot patch scripts, including elf_loader.patch (see its README)
-├── apply_*.py, *.patch       Recent idempotent patch scripts for the firmware (music glass, liquid glass, sleeve and playlist, search UX, perf, App Switcher, weather, AI actions on FFat); older ones are in tools/patches/
+├── apply_*.py, *.patch       Recent idempotent patch scripts for the firmware (music glass, liquid glass, sleeve, spectrum and playlist, search UX, perf, App Switcher, weather, icons and icon style, voice picker, AI actions and File Explorer on FFat); all of them are already applied in `firmware/phone/` (`--check` reports "sudah terpasang"); older ones are in tools/patches/
 ├── CHANGELOG.md              Release notes; the matching section is shown on the phone during an OTA update
 ├── CONTRIBUTING.md
 ├── LICENSE                   AGPL-3.0
@@ -286,6 +299,7 @@ The folder name `firmware/phone/` matches `phone.ino` so the sketch can also be 
 | **Build CAM BT Co-Processor** (`build-cam-coprocessor.yml`) | Compiles the ESP32-CAM coprocessor firmware. |
 | **Build Arduino Libs** (`build-arduino-libs.yml`) | Manual: builds the custom core libraries (mbedTLS in PSRAM, cache sizes, WiFi/lwIP in PSRAM, optional `elf_loader` 2.0.0, optional WiFi CSI with the `wifi_csi` input). Re-run only when the core version or the options change. |
 | **Build Nyx Apps (ELF)** (`build-nyxapps.yml`) | Compiles each `examples/native/<id>/` with ESP-IDF to an ELF, checks it (magic, Xtensa, ≤ 1 MB), and on `main`/`master` publishes zips to the `nyxapps` pre-release and refreshes the web flasher. Pushes and pull requests only prove the apps still compile. |
+| **Build Icon Packs** (`build-iconpacks.yml`) | When `tools/gen_iconpacks.py`, `tools/gen_icons.py`, `iconpack_core.h` or `tests/iconpack/**` changes: generates the `.icp` icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor, SVG from npm through jsDelivr), runs the PC tests, and on `main`/`master` (or a manual run) publishes them to the `iconpacks` pre-release that the *Icons* tab of the Theme app reads. |
 | **Build SPI Link** (`build-spi-link.yml`) | When `firmware/spi_link/**` or `tests/splink/**` changes: checks that both copies of `splink.h` are identical, runs the PC framing tests with ASan + UBSan, compiles the Luckfox master test and the ESP32-S3 slave sketch. |
 | **Web Flasher (GitHub Pages)** (`flasher-pages.yml`) | Builds the flasher page: stable vs. test firmware, `.bin` downloads, SHA-256, and the Nyx Apps tab. |
 | **nyxapp-tests**, **sysmem-tests**, **security-tests** | Run the PC test suites when the related files change. `security-tests` also checks the OTA signing flow (key generation, signing, device-style verification). |
@@ -326,6 +340,7 @@ More detail, including the install conditions and the log lines to look for, is 
 | Security and privacy considerations | [docs/security.md](./docs/security.md) |
 | SysMem: central memory manager for the main firmware (Indonesian) | [docs/sysmem.md](./docs/sysmem.md) |
 | Nyx Apps: manifest, API, building, storage, CI builds | [docs/features/native-apps.md](./docs/features/native-apps.md) |
+| Third-party icons (Phosphor masks, icon packs) | [docs/third-party-icons.md](./docs/third-party-icons.md) |
 | Known limitations | [docs/limitations.md](./docs/limitations.md) |
 | Troubleshooting | [docs/troubleshooting.md](./docs/troubleshooting.md) |
 | Host-side tests | [tests/README.md](./tests/README.md) |
@@ -338,6 +353,8 @@ A short list; the full list is in [docs/limitations.md](./docs/limitations.md).
 - Audio goes through Bluetooth by default. Without the ESP32-CAM and earbuds, sound needs the optional MAX98357A speaker (Music, online music and calls only, `BETA`); AVI video sound and everything else stay silent. Online music and AVI video share one PSRAM ring, so opening a video stops an online track. DOOM has no sound at all.
 - DOOM needs a contiguous block of about 6.25 MB of PSRAM for its full 6 MiB zone; with less it runs with a 5 or 4 MiB zone and big levels may fail. A WAD on FFat is streamed by a helper task and no longer has to fit in PSRAM (see [Games](./docs/features/games.md#doom-wad-files)).
 - Hardware scroll and row-diff push exist only on ST7796-based builds (Accretion v2 and v3, Aether Board). Vertical scrolling in landscape cannot use hardware scroll, because the panel can only scroll along its long (480-pixel) axis; landscape Home uses swipeable pages instead. Hardware scroll also steps aside while someone views Remote Control, in game mode, while an overlay is open and, on portrait Home, when a wallpaper is set (see [System UI](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796)).
+- The Earthquake app cannot call BMKG directly: its server refuses the ESP32 TLS handshake (fatal alert `-0x7780`). Data goes through the `gempa` Supabase function, which you must deploy yourself on a fork (`supabase functions deploy gempa --no-verify-jwt`); without it the app shows the failure reason (TLS error, DNS, free internal block) instead of data.
+- Real audio spectrum in Music with *Output: BT* needs a new ESP32-CAM firmware; with an old one the bars still follow the loudness but show no per-frequency detail.
 - Phone calls: partially tested; no ICE; TURN over UDP only; no PSTN numbers through free services.
 - WiFi CSI reports only "motion" and "someone still is breathing" (no pose, no seeing through walls). Breathing needs the phone to be still, the person within about 1-3 m and a router that is not too far away.
 - TLS certificates are not verified (see the security notice). The Web File Manager uses HTTP Basic authentication over plain HTTP, so use it only on networks you trust.
@@ -379,5 +396,7 @@ Licensed under [AGPL-3.0](./LICENSE). Third-party code follows its own license:
 |---|---|
 | Nofrendo (`third_party/nofrendo_core/`) | NES emulator |
 | ESP-DOOM / doomgeneric (`third_party/esp_doom_core/`) | DOOM port |
+| Phosphor Icons (`firmware/phone/icons_data.h`) | MIT; other icon packs are downloaded at run time (see [docs/third-party-icons.md](./docs/third-party-icons.md)) |
+| yt-dlp, FastAPI, ffmpeg (`yt_server/`) | Installed in the server image at build time |
 | LovyanGFX, JPEGDEC, PubSubClient, WebSockets | Arduino libraries installed at build time |
 | audio-tools, arduino-libhelix, ESP32-A2DP | Libraries for the ESP32-CAM coprocessor firmware |
