@@ -1981,7 +1981,9 @@ void npxHsvToRgb(float h,uint8_t sat,uint8_t val,uint8_t& r,uint8_t& g,uint8_t& 
   r=(uint8_t)((rf+m)*255); g=(uint8_t)((gf+m)*255); b=(uint8_t)((bf+m)*255);
 }
 
-void saveNpxPref(){
+unsigned long npxSaveDue=0;   // NVS_DEFER_V1: 0 = tidak ada simpan tertunda
+void saveNpxPref(){ npxSaveDue=millis()+1200UL; if(!npxSaveDue) npxSaveDue=1; }   // NVS_DEFER_V1: tulis flash ditunda, jangan di tengah sentuh
+void saveNpxPrefNow(){
   Preferences p; p.begin("npx",false);
   p.putBool("on",npxOn); p.putInt("mode",npxMode);
   p.putInt("r",npxR); p.putInt("g",npxG); p.putInt("b",npxB);
@@ -2025,6 +2027,7 @@ void loadNpxPref(){
 // rainbow scr non-blocking, ~30 langkah/detik (halus di mata, gak
 // membanjiri peripheral RMT dgn panggilan berlebihan).
 void npxStep(){
+  if(npxSaveDue && (long)(millis()-npxSaveDue)>=0){ npxSaveDue=0; saveNpxPrefNow(); }   // NVS_DEFER_V1
   if(!npxOn || npxMode!=1) return;
   unsigned long now=millis();
   if(now-npxLastStepMs<30) return;
@@ -3105,7 +3108,7 @@ void saveWifiCreds(){
 }
 // CC_DEFER_V1: aksi berat tile Control Center ditunda ke loop() berikutnya (sesudah frame digambar)
 volatile uint8_t ccDeferAct=0;   // 1 = toggle Wi-Fi, 2 = toggle Pesawat, 3 = simpan tema
-void disconnectWifi(); void toggleAirplaneMode(); void saveTheme();
+void disconnectWifi(); void toggleAirplaneMode(); void saveTheme(); void saveShakePref(); void saveVibPref();
 void connectWifi(bool announceResult=false){
   if(airplaneMode || !strlen(WIFI_SSID)) return;
   smHoldRelease(); // SYSMEM: beri ruang kontigu utk init radio WiFi (no-op kalau cadangan belum dipegang)
@@ -3128,6 +3131,8 @@ void wifiConnectStep(){
     if(a==1){ if(wifiConnected) disconnectWifi(); else connectWifi(); }
     else if(a==2) toggleAirplaneMode();
     else if(a==3) saveTheme();
+    else if(a==4) saveShakePref();   // NVS_DEFER_V1
+    else if(a==5) saveVibPref();
     needRedrawNow();   // needRedraw belum dideklarasikan di sini
   }
   if(wifiConnecting){
@@ -6745,7 +6750,7 @@ void ccActOrient(){
 void ccActBluetooth(){ btCcToggle(); } // nyalakan/matikan Bluetooth (modul CAM)
 void ccActShake(){
   shakeEnabled = !shakeEnabled;
-  saveShakePref();
+  ccDeferAct=4;   // NVS_DEFER_V1
   showToast(shakeEnabled?RPTR("Shake to Home aktif"):RPTR("Shake to Home mati"));
 }
 // v24: toggle cepat LED Neopixel dr Control Center -- SENGAJA selalu
@@ -6762,7 +6767,7 @@ void ccActNeopixel(){
 // toggle di sini aja, gak perlu ubah apa2 di kode getarnya sendiri.
 void ccActSilent(){
   vibEnabled = !vibEnabled;
-  saveVibPref(); // v94: simpen ke NVS spy gak balik ke default tiap restart HP
+  ccDeferAct=5; // v94 + NVS_DEFER_V1: simpen ke NVS sesudah frame digambar
   showToast(vibEnabled? RPTR("Getar aktif") : RPTR("Mode senyap: getar mati"));
 }
 // SYSUI_SAVER_V1: mode hemat baterai -- kecerahan diturunkan (nilai asli diingat & dipulihkan), animasi cuaca Home mati
