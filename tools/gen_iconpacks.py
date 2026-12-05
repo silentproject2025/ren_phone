@@ -724,12 +724,72 @@ def parse_pick():
 IC_MIRRORS = ["https://api.iconify.design", "https://api.simplesvg.com", "https://api.unisvg.com"]   # cadangan bila satu host menolak
 UA = "Mozilla/5.0 (ren_phone iconpack builder)"   # UA bawaan urllib sering ditolak (403)
 
+# ---- ICONIFY_NPM_V1: koleksi Iconify diambil SEKALI per koleksi dari npm (@iconify-json/<prefix>/icons.json) lewat jsDelivr,
+# SVG dirakit lokal. api.iconify.design memblokir/rate-limit IP runner GitHub (HTTP 429/403), jsDelivr tidak.
+IC_NPM = "https://cdn.jsdelivr.net/npm/@iconify-json/%s@1/icons.json"
+_ICSET = {}
+def iconify_set(prefix, offline=False):
+    if prefix in _ICSET: return _ICSET[prefix]
+    d = os.path.join(CACHE, "_iconify"); os.makedirs(d, exist_ok=True)
+    cp = os.path.join(d, prefix + ".json")
+    raw = None
+    if os.path.exists(cp):
+        raw = open(cp, "rb").read()
+        if not raw: return None                       # pernah 404 asli
+    elif offline: return None
+    else:
+        try:
+            req = urllib.request.Request(IC_NPM % prefix, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=180) as r: raw = r.read()
+            open(cp, "wb").write(raw)
+        except urllib.error.HTTPError as e:
+            print("  ! koleksi %s -> HTTP %d (%s)" % (prefix, e.code, IC_NPM % prefix), file=sys.stderr)
+            if e.code == 404: open(cp, "wb").write(b"")
+            return None
+        except Exception as e:
+            print("  ! koleksi %s -> %s" % (prefix, e), file=sys.stderr); return None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data.get("icons"), dict): return None
+    except Exception: return None
+    while len(_ICSET) >= 2: _ICSET.pop(next(iter(_ICSET)))   # hemat memori (koleksi besar)
+    _ICSET[prefix] = data
+    return data
+
+def iconify_names(prefix, offline=False):
+    d = iconify_set(prefix, offline)
+    if not d: return None
+    nm = set(d["icons"])
+    for k, v in (d.get("aliases") or {}).items():
+        if v.get("parent") in d["icons"] and not any(x in v for x in ("rotate", "hFlip", "vFlip")): nm.add(k)
+    lic = (d.get("info") or {}).get("license") or {}
+    return sorted(nm), (lic.get("spdx") or lic.get("title") or "")
+
+def iconify_svg(d, name):
+    ic = d["icons"]; e = ic.get(name)
+    if e is None:
+        al = (d.get("aliases") or {}).get(name)
+        if not al or any(x in al for x in ("rotate", "hFlip", "vFlip")) or al.get("parent") not in ic: return None
+        e = dict(ic[al["parent"]]); e.update({k: v for k, v in al.items() if k != "parent"})
+    w = e.get("width", d.get("width", 16)); h = e.get("height", d.get("height", 16))
+    l = e.get("left", d.get("left", 0)); t = e.get("top", d.get("top", 0))
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="%s %s %s %s" width="%s" height="%s">%s</svg>'
+            % (l, t, w, h, w, h, e.get("body", ""))).encode("utf-8")
+
+
 def fetch(key, name, url, offline):
     d = os.path.join(CACHE, key); os.makedirs(d, exist_ok=True)
     cp = os.path.join(d, name + ".svg")
     if os.path.exists(cp):
         b = open(cp, "rb").read()
         return b or None                              # berkas kosong = pernah 404 asli
+    m = re.match(r"https://api\.iconify\.design/([^/]+)/([^/]+)\.svg$", url)
+    if m:                                             # ICONIFY_NPM_V1: layani dari set lokal, tanpa API Iconify
+        d = iconify_set(m.group(1), offline)
+        if d is not None:
+            b = iconify_svg(d, m.group(2))
+            open(cp, "wb").write(b or b"")
+            return b
     if offline: return None
     urls = [url]
     if url.startswith(IC_MIRRORS[0]):
@@ -865,28 +925,7 @@ def auto_queries(pick, pick_ui, ph_ui):
     return q
 
 def iconify_collection(prefix, offline):
-    d = os.path.join(CACHE, prefix); os.makedirs(d, exist_ok=True)
-    cp = os.path.join(d, "_collection.json")
-    data = None
-    if os.path.exists(cp):
-        try: data = json.load(open(cp, encoding="utf-8"))
-        except Exception: data = None
-    if data is None:
-        if offline: return None
-        for m in IC_MIRRORS:
-            try:
-                req = urllib.request.Request(m + IC_COLL % prefix, headers={"User-Agent": UA})
-                with urllib.request.urlopen(req, timeout=30) as r: data = json.loads(r.read().decode("utf-8"))
-                if isinstance(data, dict) and (data.get("uncategorized") or data.get("categories")): break
-                data = None
-            except Exception as e:
-                print("  ! koleksi %s -> %s (%s)" % (prefix, e, m), file=sys.stderr)
-        if data is None: return None
-        with open(cp, "w", encoding="utf-8") as f: json.dump(data, f)
-    names = set(data.get("uncategorized") or [])
-    for v in (data.get("categories") or {}).values(): names.update(v)
-    lic = (data.get("info") or {}).get("license") or {}
-    return sorted(names), (lic.get("spdx") or lic.get("title") or "")
+    return iconify_names(prefix, offline)          # ICONIFY_NPM_V1
 
 def lic_ok(s): return s.strip().lower().replace(" ", "-").replace("-license", "") in OK_LIC
 
@@ -952,6 +991,8 @@ def main():
             else: miss.append(sym)
         if len(rows) < MIN_ICONS:
             print("LEWAT pack %-14s hanya %d ikon (< %d)" % (pid, len(rows), MIN_ICONS)); return
+        if len(rows) < 0.6 * (len(rows) + len(miss)):   # pack separuh kosong (jaringan / rate-limit) jangan diterbitkan
+            print("LEWAT pack %-14s hanya %d dari %d ikon ditemukan (jaringan / rate-limit?)" % (pid, len(rows), len(rows) + len(miss))); return
         data = pack_bytes(rows)
         open(os.path.join(a.out, pid + ".icp"), "wb").write(data)
         index.append({"id": pid, "name": label, "license": lic, "style": style, "icons": len(rows),
