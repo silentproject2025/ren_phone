@@ -162,6 +162,7 @@ jobs:
           cp -a "$DEST" /tmp/esp32s3-libs.orig
           cp -a /tmp/customlibs/esp32s3/. "$DEST"/
           echo "::notice::Library kustom (mbedTLS di PSRAM) terpasang utk core $CORE_NOW"
+          echo "LIBS_INSTALLED=1" >> "$GITHUB_ENV"   # LIBS_PERF_UI_V1
 
       # NYX-DIAG-LD: bandingkan kompiler pembuat arsip kustom vs arsip asli + linker yg dipakai.
       # Hanya mencetak info; tidak menggagalkan build.
@@ -455,6 +456,15 @@ jobs:
           [ "$VARIANT" = "st7796" ] && DISP_FLAG="-DRP_DISPLAY_ST7796"
           [ "$VARIANT" = "aether" ] && DISP_FLAG="-DRP_BOARD_AETHER"
           [ "$VARIANT" = "accretion3" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3"
+          # LIBS_PERF_UI_V1: tandai profil library HANYA bila library kustom benar-benar terpasang
+          LIBP_FLAG=""
+          if [ "${LIBS_INSTALLED:-0}" = "1" ]; then
+            case "$LIBS_TAG" in
+              arduino-libs-hemat) LIBP_FLAG=" -DRP_LIBS_PROFILE=1" ;;
+              arduino-libs-perf)  LIBP_FLAG=" -DRP_LIBS_PROFILE=2" ;;
+              *)                  LIBP_FLAG=" -DRP_LIBS_PROFILE=3" ;;
+            esac
+          fi
           PD_FLAG=""
           case "$PUSH_DIFF_IN" in
             0|1) if [ "$VARIANT" != "ili9341" ]; then PD_FLAG=" -DRP_PUSH_DIFF=$PUSH_DIFF_IN"; fi ;;
@@ -469,7 +479,7 @@ jobs:
           arduino-cli compile --fqbn esp32:esp32:esp32s3 \
             --build-property "upload.maximum_size=3670016" \
           --board-options "FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB${LOOP_OPT}" \
-            --build-property "compiler.cpp.extra_flags=-DWSENSE_FORCE=1 -DRP_BUILD_NUM=${{ github.run_number }} -DRP_BRANCH=${RP_BRANCH} -DRP_VERSION=${RP_VERSION} ${DISP_FLAG}${PD_FLAG}${CHS_FLAGS}${JAM_FLAG} -I${NOF_INCLUDE}" \
+            --build-property "compiler.cpp.extra_flags=-DWSENSE_FORCE=1 -DRP_BUILD_NUM=${{ github.run_number }} -DRP_BRANCH=${RP_BRANCH} -DRP_VERSION=${RP_VERSION} ${DISP_FLAG}${PD_FLAG}${LIBP_FLAG}${CHS_FLAGS}${JAM_FLAG} -I${NOF_INCLUDE}" \
             --build-property "compiler.c.extra_flags=-I${NOF_INCLUDE}" \
             build_sketch --output-dir build 2>&1 | tee compile.log
 

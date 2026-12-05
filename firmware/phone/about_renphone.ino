@@ -209,6 +209,9 @@ static void aboutRefresh() {
   aboutAdd("Versi firmware", a); aboutVerIdx = aboutRowN - 1;   // DEVPINS_V2
   snprintf(a, sizeof(a), "%s %s", __DATE__, __TIME__);
   aboutAdd("Waktu build", a);
+#if RP_LIBS_PROFILE != 0   // LIBS_PERF_UI_V1
+  aboutAdd("Profil library", rpLibsProfileName());
+#endif
   {
     uint64_t sk = ESP.getSketchSize(), fr = ESP.getFreeSketchSpace();
     int pct = aboutUsage(a, sizeof(a), sk, sk + fr);
@@ -758,7 +761,7 @@ void drawAbout(LGFX_Sprite& s) {
   // ---- kartu identitas (ketuk 7x = cerita tersembunyi) ----
   if (y0 + ABOUT_HERO_H > top && y0 < bot) {
     int hx = px, hy = y0, hw = pw, hh = ABOUT_HERO_H;
-    nyxAaRR(s, hx, hy, hw, hh, 12, blend565(panel, T().accent, 30));
+    nyxAaRR(s, hx, hy, hw, hh, 12, blend565(panel, (RP_PERF ? (uint16_t)RP_PERF_COL : (uint16_t)T().accent), 30));   // LIBS_PERF_UI_V1
 
     // logo kecil: cakram accretion (lingkaran gelap + cincin aksen)
     int lr = 20, lx = hx + 12 + lr, ly = hy + hh / 2;
@@ -797,6 +800,12 @@ void drawAbout(LGFX_Sprite& s) {
     s.print("  ");
     { char vl[16]; otaVersionLabel(vl, sizeof(vl)); s.print(vl); }
     s.setCursor(tx, l2 + 14); s.print(RP_BOARD_NAME);
+#if RP_LIBS_PROFILE == 2   // LIBS_PERF_UI_V1: pil "HI-PERF" di kartu identitas
+    { const char* pt = "HI-PERF"; int pwid = (int)strlen(pt) * 6 + 26; int pxx = hx + hw - 8 - pwid, pyy = hy + hh - 20;
+      nyxAaRR(s, pxx, pyy, pwid, 14, 7, blend565(panel, RP_PERF_COL, 70));
+      nyxIconDraw(s, RP_PERF_SYM, pxx + 9, pyy + 7, 5, RP_PERF_COL2);
+      s.setTextColor(RP_PERF_COL); s.setCursor(pxx + 19, pyy + 3); s.print(pt); }
+#endif
   }
 
   // ---- tiga petak ringkasan ----

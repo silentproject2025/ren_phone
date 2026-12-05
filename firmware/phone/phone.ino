@@ -475,6 +475,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <math.h>     // dipakai boot sequence (cosf/sinf utk animasi logo) + sensor 3D
 #include <Wire.h>     // I2C utk MPU6050 (accel+gyro)
 #include "display_conf.h"
+#include "perf_conf.h"   // LIBS_PERF_UI_V1: RP_LIBS_PROFILE / tampilan high-performance
 #include "icons_data.h"   // NYX_ICONS_V1: mask ikon Phosphor (dihasilkan tools/gen_icons.py)
 #include "iconpack_core.h"   // UI_ICONS_V1: simbol UIC_* (ikon UI dari Icon Pack)
 #include "devpins.h"   // DEVPINS_V1: pin runtime yg bisa diubah dari app Opsi Developer (devopt_renphone.ino)
@@ -12057,7 +12058,7 @@ void drawSettings(LGFX_Sprite& s){
         } break;
       case SR_FOOT: {    // SETT_UX_V1: footer
         char vl[16]; otaVersionLabel(vl,sizeof(vl));
-        char fb[40]; snprintf(fb,sizeof(fb),"NyxOS %s",vl);
+        char fb[40]; snprintf(fb,sizeof(fb),"NyxOS %s%s",vl,RP_LIBS_PROFILE==2?"  HI-PERF":"");   // LIBS_PERF_UI_V1
         const char* dn="Accretion Phone";
         s.setTextColor(T().subtext);
         s.setCursor(cx+cw/2-s.textWidth(dn)/2,ry+8); s.print(dn);
@@ -12214,6 +12215,10 @@ void drawSettings(LGFX_Sprite& s){
       case SR_OWNER: {
         int ar=22, acy=ry+rh/2, acx=xl+ar-4;
         ownerDrawAvatar(s,acx,acy,ar);
+#if RP_LIBS_PROFILE == 2   // LIBS_PERF_UI_V1: cincin api + lencana ikon di kartu profil
+        nyxAaCircleRing(s,acx,acy,ar+1,RP_PERF_COL);
+        { int bx=acx+ar-5, by=acy+ar-5; nyxAaCircle(s,bx,by,9,T().bg); nyxAaCircle(s,bx,by,8,RP_PERF_COL); nyxIconDraw(s,RP_PERF_SYM,bx,by,6,0xFFFF); }
+#endif
         int tx0=acx+ar+10;
         s.setTextSize(2);
         String onm=settFit(s,String(ownerName()),xr-18-tx0);
@@ -16465,6 +16470,44 @@ void bootStageHorizonReveal(int w,int h,unsigned long DUR){
 }
 
 // ---- Tahap 4: tagline fade-in halus, terakhir. ----
+// LIBS_PERF_UI_V1: lencana "HIGH PERFORMANCE" di boot (hanya build dgn library profil high-performance)
+#if RP_LIBS_PROFILE == 2
+void bootDrawPerfBadge(int cx,int cy,float p){   // p 0..1 = terang label + jumlah segmen menyala
+  if(p<0.0f) p=0.0f; if(p>1.0f) p=1.0f;
+  const int by=cy+46;
+  const char* lb="HIGH PERFORMANCE"; const int tw=(int)strlen(lb)*6;
+  const uint16_t C1=RP_PERF_COL, C2=RP_PERF_COL2;
+  nyxIconDraw(canvas,RP_PERF_SYM,cx-tw/2-6,by+4,(int)(4+4*p),lerpColor565(0x0000,C2,p));   // ikon api dari icon pack
+  canvas.setTextSize(1);
+  canvas.setTextColor(lerpColor565(0x0000,C1,p));
+  canvas.setCursor(cx-tw/2+4,by); canvas.print(lb);
+  const int N=12, sw=8, gp=2, tot=N*(sw+gp)-gp; const int x0=cx-tot/2;   // meter segmen ala rev counter
+  const int lit=(int)(p*N+0.5f);
+  for(int i=0;i<N;i++){
+    uint16_t c=(i<lit)? lerpColor565(C2,0xF800,(float)i/(float)(N-1)) : bootRGB(30,30,34);
+    canvas.fillRect(x0+i*(sw+gp),by+16,sw,4,c);
+  }
+}
+void bootStagePerf(int w,int h,unsigned long DUR){
+  if(bootSkipReq) return;
+  const int cx=w/2, cy=h/2-16;
+  unsigned long t0=millis();
+  for(;;){
+    float lp=(float)(millis()-t0)/DUR; if(lp>1.0f) lp=1.0f;
+    float p=navEase(lp);
+    canvas.fillSprite(0x0000);
+    bootDrawNyxText(cx,cy,0,1.0f);
+    bootDrawPerfBadge(cx,cy,p);
+    push();
+    if(lp>=1.0f) break;
+    if(bootSkipPoll()) return;
+    delay(1);
+    if(wifiConnected && webServerRunning) webServer.handleClient();
+    yield();
+  }
+}
+#endif
+
 void bootStageHorizonTagline(int w,int h,unsigned long DUR,unsigned long holdMs){
   if(bootSkipReq) return; // v125
   const int cx=w/2, cy=h/2-16;
@@ -16480,6 +16523,9 @@ void bootStageHorizonTagline(int w,int h,unsigned long DUR,unsigned long holdMs)
     canvas.setTextSize(1);
     canvas.setTextColor(lerpColor565(0x0000,bootRGB(150,150,165),p));
     canvas.setCursor(cx-twTag/2,cy+26); canvas.print(tag);
+#if RP_LIBS_PROFILE == 2
+    bootDrawPerfBadge(cx,cy,1.0f);   // LIBS_PERF_UI_V1
+#endif
 
     push();
     if(lp>=1.0f) break;
@@ -16526,6 +16572,9 @@ void runBootSequence(){
     bootFade(0,255,4,4);                     // fade masuk singkat
     bootQuickDotIn(w,h);                     // titik hangat (lanjutan animasi mati)
     bootStageHorizonReveal(w,h,1000);        // titik meledak -> huruf "NyxOS" terlempar (lebih cepat)
+#if RP_LIBS_PROFILE == 2
+    bootStagePerf(w,h,350);                   // LIBS_PERF_UI_V1
+#endif
     bootStageHorizonTagline(w,h,320,140);    // tagline singkat
   } else {
     bootFade(0,255,8,6); // fade masuk gelap->terang (reuse persis fungsi lama)
@@ -16533,6 +16582,9 @@ void runBootSequence(){
     bootStageHorizonPause(w,h);              // 1) jeda hitam
     bootStageEventHorizon(w,h);              // 2) singularitas -> lubang hitam + piringan akresi -> runtuh
     bootStageHorizonReveal(w,h,1500);        // 3) garis cahaya -> "NyxOS" muncul
+#if RP_LIBS_PROFILE == 2
+    bootStagePerf(w,h,900);                   // LIBS_PERF_UI_V1
+#endif
     bootStageHorizonTagline(w,h,550,380);    // 4) tagline fade-in
   }
   if(bootSkipReq){                           // v125: dilewati dgn ketuk -> frame akhir (NyxOS + tagline), lalu langsung ke lock screen
@@ -16543,6 +16595,9 @@ void runBootSequence(){
     canvas.setTextSize(1);
     canvas.setTextColor(bootRGB(150,150,165));
     canvas.setCursor(cx-twTag/2,cy+26); canvas.print(tag);
+#if RP_LIBS_PROFILE == 2
+    bootDrawPerfBadge(cx,cy,1.0f);   // LIBS_PERF_UI_V1
+#endif
     push();
   }
 
