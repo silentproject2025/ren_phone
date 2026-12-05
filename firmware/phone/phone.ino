@@ -5692,7 +5692,12 @@ void diUpdate(){
   }
   bool midAnim = (diState!=diTargetState) || (millis()-diAnimStartMs < (unsigned long)DI_ANIM_MS);
   if(midAnim) uiBoostKick(); // v108
-  if(midAnim || (diState==DI_COMPACT && diPulse) || diTargetState==DI_EXPANDED) needRedraw=true;
+  {   // DI_SWIPE_DEFER_V1: selagi halaman Home digeser, jangan paksa redraw pil; gambar sekali setelah gerakan selesai
+    static bool diDeferred = false;
+    const bool diWant = midAnim || (diState==DI_COMPACT && diPulse) || diTargetState==DI_EXPANDED;
+    if(diWant && hpMotionNow()) diDeferred = true;
+    else if(diWant || diDeferred){ needRedraw = true; diDeferred = false; }
+  }
 }
 
 void drawDynamicIsland(LGFX_Sprite& s){
