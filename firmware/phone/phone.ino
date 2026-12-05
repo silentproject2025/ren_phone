@@ -6413,7 +6413,7 @@ int   unlockMaxDy=0;
 int   ufX=0,ufY=0,ufW=0,ufH=0,ufR=0;                 // asal jendela (ukuran "ikon" di bawah-tengah)
 int   ufPX0=0,ufPY0=0,ufPX1=0,ufPY1=0; bool ufHasPrev=false;
 
-bool unlockFollowAllowed(){ return !notepadNeedsConfirm(); }
+bool unlockFollowAllowed(){ return !notepadNeedsConfirm() && !lockcredEnabled(); }   // LOCK_NOFOLLOW_V1: ada PIN/pola -> Home jangan terlihat sebelum terbuka
 
 void unlockFollowPush(LGFX_Sprite& spr,int x,int y,int w,int h){
   if(w<=0||h<=0) return;
