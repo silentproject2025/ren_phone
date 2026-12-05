@@ -95,8 +95,8 @@ jobs:
               TITLE="Library core kustom - profil HEMAT RAM" ;;
             high-performance)
               # Secepat mungkin: cache maksimum chip, buffer WiFi/lwIP di RAM internal, kode WiFi/lwIP tetap di IRAM,
-              # malloc <= 16 KB tetap internal, window TCP 16 KB. cache line 64B sengaja mati (eksperimen, curiga crash boot).
-              C64=false; DC=64; IC=32; LWIP=false; AI=default; TCP=16;      I2F=false; DYN=default; TAG=arduino-libs-perf
+              # malloc <= 16 KB tetap internal, window TCP 16 KB. cache line 64B aktif (sudah diuji stabil).
+              C64=true;  DC=64; IC=32; LWIP=false; AI=default; TCP=16;      I2F=false; DYN=default; TAG=arduino-libs-perf
               TITLE="Library core kustom - profil HIGH PERFORMANCE" ;;
             *)
               C64="${{ inputs.psram_cache_line_64b }}"; DC="${{ inputs.dcache_kb }}"; IC="${{ inputs.icache_kb }}"
