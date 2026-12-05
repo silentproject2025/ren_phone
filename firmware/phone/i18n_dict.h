@@ -1083,5 +1083,8 @@ static const I18nPair I18N_DICT[] = {
   { "Memuat gempa...", "Loading earthquakes..." },
   { "Tidak ada data gempa", "No earthquake data" },
   { "gempa", "quakes" },
+  { "Ulangi", "Run again" },
+  { "Terbaik", "Best" },
+  { "Clock saat tes", "Clock during test" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

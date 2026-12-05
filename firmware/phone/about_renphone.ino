@@ -38,7 +38,7 @@
 // Nama papan TIDAK ditulis di sini: diambil dari profil build (RP_BOARD_NAME di display_conf.h),
 // jadi build ILI9341 = "Accretion v1", ST7796 = "Accretion v2", Aether = "Aether Board".
 
-#define ABOUT_MAX_ROWS     44
+#define ABOUT_MAX_ROWS     52   // NYXSCORE_V1: dulu 44; +7 baris hasil Nyx Score
 #define ABOUT_KEY_LEN      22
 #define ABOUT_VAL_LEN      44
 
@@ -77,11 +77,12 @@ static unsigned long aboutLastPoll = 0;
 #define ABOUT_BAR_H     32
 #define ABOUT_PAD       10                  // jarak isi panel dari tepinya
 #define ABOUT_C_WARN    0xFCA0              // oranye (peringatan sedang)
+#define NSC_CARD_H      92                  // NYXSCORE_V1: tinggi kartu Nyx Score (samakan dgn NSC_CARD_H_INT)
 
 static int aboutViewTop()    { return ABOUT_TITLE_Y + 18; }
 static int aboutViewBottom() { return SCR_H - BACK_H - 3 - 6; }                     // di atas tombol Kembali
 static int aboutInnerW()     { return SCR_W - 16 - 2 * ABOUT_PAD; }                 // lebar isi panel
-static int aboutRowsStart()  { return ABOUT_HERO_H + ABOUT_TILE_GAP + ABOUT_TILE_H + 2; }   // y relatif baris pertama
+static int aboutRowsStart()  { return ABOUT_HERO_H + ABOUT_TILE_GAP + ABOUT_TILE_H + ABOUT_TILE_GAP + NSC_CARD_H + 2; }   // y relatif baris pertama (NYXSCORE_V1: + kartu skor)
 
 // tinggi satu baris. Baris KV yang nilainya tidak muat sejajar kuncinya turun jadi 2 baris teks.
 static int aboutRowH(int i) {
@@ -191,6 +192,174 @@ static bool creatorIsMe() {
 }
 
 // Bangun ulang seluruh baris info. Dipanggil saat app dibuka & tiap ~1 detik.
+// =====================================================================
+// NYX SCORE (NYXSCORE_V1): benchmark singkat ~1,5 dtk, dijalankan dengan mengetuk kartu
+// "Nyx Score" di About Phone. 5 uji, masing-masing NSC_BUDGET_US:
+//   CPU  = integer (xorshift + kali)        -> kilo-iterasi/dtk
+//   FPU  = float (perkalian-tambah)         -> kilo-iterasi/dtk
+//   RAM  = salin 4 KB di RAM internal       -> KB/dtk
+//   PSRAM= salin 64 KB di PSRAM (lewat cache)-> KB/dtk
+//   GFX  = bentuk UI (nyxAaRR + nyxAaCircle) -> bentuk/dtk
+// Skor tiap uji = nilai mentah * 1000 / NSC_REF_*; total = rata-rata berbobot.
+// NSC_REF_* di bawah adalah PERKIRAAN awal (belum dikalibrasi di perangkat): setelah
+// run pertama, samakan supaya HP referensi = ~1000 poin. Angka mentah tampil di bagian
+// "Nyx Score" About Phone dan di Serial ([NYX-SCORE]).
+// Berjalan bertahap dari aboutLoopPoll() (1 uji per putaran, ada jeda 1 frame supaya
+// progres tergambar), tanpa String, tanpa alokasi permanen: buffer uji dibuat sebentar
+// lalu dibebaskan; RAM internal cuma 8 KB sesaat. Hasil disimpan di NVS "nyxscore".
+// =====================================================================
+#define NSC_PHASES      5
+#define NSC_BUDGET_US   280000UL
+#define NSC_VER         1
+#define NSC_CARD_H_INT  92
+#define NSC_REF_CPU     27000UL      // kilo-iterasi/dtk   (perkiraan S3 240 MHz)
+#define NSC_REF_FPU     30000UL      // kilo-iterasi/dtk
+#define NSC_REF_RAM     250000UL     // KB/dtk
+#define NSC_REF_PSRAM   30000UL      // KB/dtk
+#define NSC_REF_GFX     1500UL       // bentuk/dtk
+
+static volatile uint32_t nscSink = 0;
+static bool          nscRunning = false;
+static uint8_t       nscPhase   = 0;
+static unsigned long nscLastEnd = 0;
+static bool          nscTapCand = false;
+static int           nscDownY   = 0;
+static bool          nscHave    = false;
+static bool          nscNewBest = false;
+static uint32_t      nscRaw[5];
+static uint32_t      nscSc[5];
+static uint32_t      nscTotal = 0, nscBest = 0;
+static uint16_t      nscMHz = 0;
+
+static uint32_t nscRefOf(int i) {
+  switch (i) {
+    case 0: return NSC_REF_CPU;
+    case 1: return NSC_REF_FPU;
+    case 2: return NSC_REF_RAM;
+    case 3: return NSC_REF_PSRAM;
+    default: return NSC_REF_GFX;
+  }
+}
+static uint32_t nscScoreOf(uint32_t raw, uint32_t ref) {
+  uint64_t v = (uint64_t)raw * 1000ULL / (uint64_t)ref;
+  if (v > 9999ULL) v = 9999ULL;
+  return (uint32_t)v;
+}
+
+static uint32_t nscTestCpu() {
+  uint32_t x = 2463534242UL, a = 1, n = 0, t0 = micros(), el;
+  do {
+    for (int i = 0; i < 1000; i++) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; a += x * 2654435761UL; }
+    n += 1000; el = micros() - t0;
+  } while (el < NSC_BUDGET_US);
+  nscSink = a ^ x;
+  return (uint32_t)(((uint64_t)n * 1000ULL) / el);
+}
+
+static uint32_t nscTestFpu() {
+  float acc = 1.0f, y = 0.5f;
+  uint32_t n = 0, t0 = micros(), el;
+  do {
+    for (int i = 0; i < 1000; i++) { acc = acc * 0.99999f + y; y = y * 0.99999f + 0.5f; }
+    n += 1000; el = micros() - t0;
+  } while (el < NSC_BUDGET_US);
+  uint32_t bits; memcpy(&bits, &acc, sizeof bits);
+  nscSink = bits;
+  return (uint32_t)(((uint64_t)n * 1000ULL) / el);
+}
+
+static uint32_t nscTestRam() {
+  const int SZ = 4096;
+  uint8_t* a = (uint8_t*)heap_caps_malloc(SZ, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  uint8_t* b = (uint8_t*)heap_caps_malloc(SZ, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!a || !b) { if (a) heap_caps_free(a); if (b) heap_caps_free(b); return 0; }
+  memset(a, 0x5A, SZ); memset(b, 0, SZ);
+  uint32_t n = 0, t0 = micros(), el;
+  do {
+    for (int i = 0; i < 64; i++) { memcpy(b, a, SZ); a[i] ^= b[i + 1]; }
+    n += 64; el = micros() - t0;
+  } while (el < NSC_BUDGET_US);
+  nscSink = (uint32_t)a[0] ^ (uint32_t)b[0];
+  heap_caps_free(a); heap_caps_free(b);
+  return (uint32_t)(((uint64_t)n * (uint64_t)(SZ / 1024) * 1000000ULL) / el);
+}
+
+static uint32_t nscTestPsram() {
+  const uint32_t HALF = 65536;
+  uint8_t* p = (uint8_t*)heap_caps_malloc(2 * HALF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!p) return 0;
+  memset(p, 0x3C, 2 * HALF);
+  uint32_t n = 0, t0 = micros(), el;
+  do {
+    memcpy(p + HALF, p, HALF); p[n & 1023] ^= p[HALF + 7];
+    n++; el = micros() - t0;
+  } while (el < NSC_BUDGET_US);
+  nscSink = p[0] ^ p[HALF];
+  heap_caps_free(p);
+  return (uint32_t)(((uint64_t)n * (uint64_t)(HALF / 1024) * 1000000ULL) / el);
+}
+
+static uint32_t nscTestGfx() {
+  uint32_t r = 0x9E3779B9UL, n = 0, t0 = micros(), el;
+  int W = SCR_W, H = SCR_H;
+  if (W < 100) W = 100;
+  if (H < 60) H = 60;
+  canvas.setClipRect(0, 0, W, H);
+  do {
+    for (int i = 0; i < 8; i++) {
+      r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+      int x = (int)(r % (uint32_t)(W - 90)), y = (int)((r >> 8) % (uint32_t)(H - 50));
+      uint16_t c = (uint16_t)(r >> 16);
+      if (i & 1) nyxAaCircle(canvas, x + 20, y + 20, 18, c);
+      else       nyxAaRR(canvas, x, y, 80, 40, 10, c);
+    }
+    n += 8; el = micros() - t0;
+  } while (el < NSC_BUDGET_US);
+  canvas.clearClipRect();
+  return (uint32_t)(((uint64_t)n * 1000000ULL) / el);
+}
+
+// ---- NVS: namespace "nyxscore", blob "r" = {ver,total,sc[5],raw[5],mhz}, uint "best" ----
+static void nscLoad() {
+  nscHave = false;
+  Preferences p;
+  if (!p.begin("nyxscore", true)) return;
+  uint32_t d[13]; memset(d, 0, sizeof d);
+  size_t n = p.getBytes("r", d, sizeof d);
+  nscBest = p.getUInt("best", 0);
+  p.end();
+  if (n == sizeof d && d[0] == NSC_VER) {
+    nscTotal = d[1];
+    for (int i = 0; i < 5; i++) { nscSc[i] = d[2 + i]; nscRaw[i] = d[7 + i]; }
+    nscMHz = (uint16_t)d[12];
+    nscHave = true;
+  }
+}
+static void nscSave() {
+  uint32_t d[13];
+  d[0] = NSC_VER; d[1] = nscTotal;
+  for (int i = 0; i < 5; i++) { d[2 + i] = nscSc[i]; d[7 + i] = nscRaw[i]; }
+  d[12] = nscMHz;
+  Preferences p;
+  if (!p.begin("nyxscore", false)) return;
+  p.putBytes("r", d, sizeof d);
+  p.putUInt("best", nscBest);
+  p.end();
+}
+
+// baris hasil di daftar About Phone (nilai mentah, buat kalibrasi & pamer)
+static void nscAboutRows() {
+  if (!nscHave) return;
+  char a[ABOUT_VAL_LEN];
+  aboutHead("Nyx Score");
+  snprintf(a, sizeof(a), "%u  (%.1f M it/s)", (unsigned)nscSc[0], nscRaw[0] / 1000.0f); aboutAdd("CPU integer", a);
+  snprintf(a, sizeof(a), "%u  (%.1f M it/s)", (unsigned)nscSc[1], nscRaw[1] / 1000.0f); aboutAdd("CPU float", a);
+  snprintf(a, sizeof(a), "%u  (%.0f MB/s)",   (unsigned)nscSc[2], nscRaw[2] / 1024.0f); aboutAdd("RAM internal", a);
+  snprintf(a, sizeof(a), "%u  (%.1f MB/s)",   (unsigned)nscSc[3], nscRaw[3] / 1024.0f); aboutAdd("PSRAM", a);
+  snprintf(a, sizeof(a), "%u  (%u /s)",       (unsigned)nscSc[4], (unsigned)nscRaw[4]); aboutAdd("Render UI", a);
+  snprintf(a, sizeof(a), "%u MHz", (unsigned)nscMHz); aboutAdd("Clock saat tes", a);
+}
+
 static void aboutRefresh() {
   char a[ABOUT_VAL_LEN];
   aboutRowN = 0;
@@ -227,6 +396,7 @@ static void aboutRefresh() {
   float tC = temperatureRead();
   snprintf(a, sizeof(a), "%.1f C", tC);
   aboutAdd("Suhu chip", a);
+  nscAboutRows();   // NYXSCORE_V1
 
   // ---- Memori ----
   aboutHead("Memori");
@@ -655,7 +825,59 @@ static void eggTouch(int x, int y, bool held, bool isNew) {
 // ---------------------------------------------------------------------
 // siklus app
 // ---------------------------------------------------------------------
+// ---- NYXSCORE_V1: jalannya benchmark (bertahap dari aboutLoopPoll) ----
+static void nscFinish() {
+  uint32_t t = (30UL * nscSc[0] + 15UL * nscSc[1] + 15UL * nscSc[2] + 20UL * nscSc[3] + 20UL * nscSc[4]) / 100UL;
+  nscTotal = t;
+  nscNewBest = (t > nscBest);
+  if (nscNewBest) nscBest = t;
+  nscHave = true; nscRunning = false;
+  nscSave();
+  Serial.printf("[NYX-SCORE] total=%u cpu=%u(%u) fpu=%u(%u) ram=%u(%u) psram=%u(%u) gfx=%u(%u) mhz=%u profil=%s\n",
+    (unsigned)t, (unsigned)nscSc[0], (unsigned)nscRaw[0], (unsigned)nscSc[1], (unsigned)nscRaw[1],
+    (unsigned)nscSc[2], (unsigned)nscRaw[2], (unsigned)nscSc[3], (unsigned)nscRaw[3],
+    (unsigned)nscSc[4], (unsigned)nscRaw[4], (unsigned)nscMHz, rpLibsProfileName());
+  char b[40]; snprintf(b, sizeof b, "Nyx Score: %u", (unsigned)t);
+  showToast(b, 1600);
+  aboutRefresh(); aboutClampScroll();
+  needRedraw = true;
+}
+static void nscStart() {
+  if (nscRunning) return;
+  nscRunning = true; nscPhase = 0; nscNewBest = false; nscHave = false;
+  memset(nscRaw, 0, sizeof nscRaw); memset(nscSc, 0, sizeof nscSc);
+  nscMHz = (uint16_t)ESP.getCpuFreqMHz();
+  nscLastEnd = millis();
+  uiBoostKick();
+  needRedraw = true;
+}
+static void nscCancel() {
+  nscRunning = false;
+  nscLoad();                                   // kembalikan hasil lama dari NVS
+  needRedraw = true;
+}
+static void nscStep() {
+  if ((long)(millis() - nscLastEnd) < 90L) return;   // beri 1 frame untuk menggambar progres
+  uiBoostKick();
+  int ph = nscPhase;
+  uint32_t v = 0;
+  switch (ph) {
+    case 0: v = nscTestCpu(); break;
+    case 1: v = nscTestFpu(); break;
+    case 2: v = nscTestRam(); break;
+    case 3: v = nscTestPsram(); break;
+    default: v = nscTestGfx(); break;
+  }
+  nscRaw[ph] = v;
+  nscSc[ph] = nscScoreOf(v, nscRefOf(ph));
+  nscPhase = (uint8_t)(ph + 1);
+  nscLastEnd = millis();
+  needRedraw = true;
+  if (nscPhase >= NSC_PHASES) nscFinish();
+}
+
 void aboutEnter() {
+  nscLoad(); nscRunning = false; nscNewBest = false; nscTapCand = false;   // NYXSCORE_V1
   aboutEggOpen = false; eggTaps = 0; eggDragging = false;   // EGG_ABOUT_V1
   aboutScroll = 0;
   aboutDragging = false; aboutGlide = false; aboutVel = 0;
@@ -665,12 +887,14 @@ void aboutEnter() {
 }
 
 void aboutExit() {
+  nscRunning = false; nscTapCand = false;   // NYXSCORE_V1
   aboutDragging = false; aboutGlide = false; aboutVel = 0;
 }
 
 // dipanggil dari loop() phone.ino -- momentum scroll + refresh angka live tiap 1 detik
 void aboutLoopPoll() {
   if (aboutEggOpen) { eggTick(); return; }                 // EGG_ABOUT_V1
+  if (nscRunning) { nscStep(); return; }                   // NYXSCORE_V1
   unsigned long now = millis();
 
   if (aboutGlide) {                                        // scroll meluncur setelah jari diangkat
@@ -741,6 +965,68 @@ static void aboutDrawRow(LGFX_Sprite& s, int k, int yy, int px, int pw) {
     int fw = bw * (int)r.pct / 100;
     if (r.pct > 0 && fw < 6) fw = 6;
     if (fw > 0) nyxAaRR(s, xl, by, fw, 6, 3, col);
+  }
+}
+
+// ---- NYXSCORE_V1: kartu skor (ketuk = mulai / berhenti) ----
+static void nscDrawCard(LGFX_Sprite& s, int px, int cy, int pw, int top, int bot) {
+  if (cy + NSC_CARD_H_INT <= top || cy >= bot) return;
+  const uint16_t panel = aboutPanelCol();
+  const uint16_t ac  = (uint16_t)(RP_PERF ? (uint16_t)RP_PERF_COL  : (uint16_t)T().accent);
+  const uint16_t ac2 = (uint16_t)(RP_PERF ? (uint16_t)RP_PERF_COL2 : (uint16_t)T().accent2);
+  const int x0 = px + ABOUT_PAD, iw = pw - 2 * ABOUT_PAD;
+  char t[40];
+  nyxAaRR(s, px, cy, pw, NSC_CARD_H_INT, 10, blend565(panel, ac, 22));
+
+  s.setTextSize(1); s.setTextColor(ac);
+  s.setCursor(x0, cy + 10); s.print("NYX SCORE");
+
+  const char* bl = nscRunning ? RPTR("Henti") : (nscHave ? RPTR("Ulangi") : RPTR("Mulai"));
+  int bw = (int)strlen(bl) * 6 + 22;
+  int bx = px + pw - ABOUT_PAD - bw, by = cy + 6;
+  nyxAaRR(s, bx, by, bw, 16, 8, blend565(panel, ac, nscRunning ? 110 : 70));
+  s.setTextColor(ac); s.setCursor(bx + 11, by + 4); s.print(bl);
+
+  if (nscRunning) {
+    snprintf(t, sizeof t, "%d/%d", (int)nscPhase + 1 > NSC_PHASES ? NSC_PHASES : (int)nscPhase + 1, NSC_PHASES);
+    s.setTextSize(3); s.setTextColor(ac2);
+    s.setCursor(x0, cy + 26); s.print(t);
+  } else if (nscHave) {
+    snprintf(t, sizeof t, "%u", (unsigned)nscTotal);
+    s.setTextSize(3); s.setTextColor(T().text);
+    s.setCursor(x0, cy + 26); s.print(t);
+  } else {
+    s.setTextSize(3); s.setTextColor(T().subtext);
+    s.setCursor(x0, cy + 26); s.print("----");
+  }
+  int x1 = x0 + 4 * 18 + 16;
+  s.setTextSize(1);
+  s.setTextColor(T().subtext);
+  snprintf(t, sizeof t, "%s %u", RPTR("Terbaik"), (unsigned)nscBest);
+  s.setCursor(x1, cy + 32); s.print(t);
+  if (nscNewBest && nscHave && !nscRunning) { s.setTextColor(T().good); s.setCursor(x1, cy + 46); s.print(RPTR("Rekor baru!")); }
+  else if (nscHave && !nscRunning) { snprintf(t, sizeof t, "%u MHz", (unsigned)nscMHz); s.setCursor(x1, cy + 46); s.print(t); }
+
+  static const char* const lab[5] = { "CPU", "FPU", "RAM", "PSRAM", "GFX" };
+  const int gap = 6, cw = (iw - 4 * gap) / 5;
+  for (int i = 0; i < 5; i++) {
+    int cx0 = x0 + i * (cw + gap);
+    bool done = nscHave || (nscRunning && i < (int)nscPhase);
+    bool cur  = nscRunning && i == (int)nscPhase;
+    s.setTextColor(cur ? ac2 : T().subtext);
+    int lw = (int)strlen(lab[i]) * 6;
+    s.setCursor(cx0 + (cw - lw) / 2, cy + 58); s.print(lab[i]);
+    nyxAaRR(s, cx0, cy + 69, cw, 6, 3, blend565(panel, T().text, 36));
+    if (done) {
+      int fw = cw * (int)(nscSc[i] > 2000 ? 2000 : nscSc[i]) / 2000;
+      if (fw < 6) fw = 6;
+      nyxAaRR(s, cx0, cy + 69, fw, 6, 3, ac);
+      snprintf(t, sizeof t, "%u", (unsigned)nscSc[i]);
+      s.setTextColor(T().text);
+      s.setCursor(cx0 + (cw - (int)strlen(t) * 6) / 2, cy + 79); s.print(t);
+    } else if (cur) {
+      nyxAaRR(s, cx0, cy + 69, cw / 3 < 6 ? 6 : cw / 3, 6, 3, ac2);
+    }
   }
 }
 
@@ -827,6 +1113,8 @@ void drawAbout(LGFX_Sprite& s) {
     }
   }
 
+  nscDrawCard(s, px, y0 + ABOUT_HERO_H + ABOUT_TILE_GAP + ABOUT_TILE_H + ABOUT_TILE_GAP, pw, top, bot);   // NYXSCORE_V1
+
   // ---- bagian info: judul kecil + satu panel per bagian ----
   {
     int ry = y0 + aboutRowsStart();
@@ -910,6 +1198,8 @@ void aboutTouch(int x, int y, bool held, bool isNew) {
       eggLastTap = now;
       if (++eggTaps >= 7) { eggOpen(); return; }
     }
+    { int cy0 = top - (int)aboutScroll + ABOUT_HERO_H + ABOUT_TILE_GAP + ABOUT_TILE_H + ABOUT_TILE_GAP;   // NYXSCORE_V1: ketuk kartu = mulai/henti
+      nscTapCand = (y >= top && y <= bot && y >= cy0 && y < cy0 + NSC_CARD_H); nscDownY = y; }
     aboutDragging = (y >= top && y <= bot);
     aboutLastY = y;
     aboutLastMs = now;
@@ -917,6 +1207,10 @@ void aboutTouch(int x, int y, bool held, bool isNew) {
   }
 
   if (!held) {                                             // jari diangkat
+    if (nscTapCand) {                                      // NYXSCORE_V1
+      nscTapCand = false;
+      if (abs(aboutLastY - nscDownY) < 8) { if (nscRunning) nscCancel(); else nscStart(); needRedraw = true; }
+    }
     if (aboutDragging) {
       aboutDragging = false;
       if (now - aboutLastMs < 90UL && fabsf(aboutVel) > 0.05f && aboutMaxScroll > 0) {

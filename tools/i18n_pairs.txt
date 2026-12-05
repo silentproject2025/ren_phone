@@ -1133,3 +1133,7 @@ Dirasakan ::: Felt
 Memuat gempa... ::: Loading earthquakes...
 Tidak ada data gempa ::: No earthquake data
 gempa ::: quakes
+# --- Nyx Score (NYXSCORE_V1) ---
+Ulangi ::: Run again
+Terbaik ::: Best
+Clock saat tes ::: Clock during test

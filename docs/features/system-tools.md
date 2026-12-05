@@ -100,6 +100,11 @@ The file format and crypto are written as pure C++ (`backup_core.h`, `backup_cry
 
 At boot, NyxOS reads the last reset reason. For an abnormal reset (panic, watchdog, brownout), one line is written to `/crashlog.txt` on the SD card: the time, the reason, the screen that was open, the remaining internal RAM (free, minimum, largest block), the uptime and, if flash core dump is enabled in the build, the task + crash address + backtrace (decode with `addr2line` against the ELF file from CI). The latest details appear in **About Phone**. The file is rotated at 32 KB (`/crashlog.old`).
 
+## Nyx Score `BETA`
+A short on-device benchmark in **About Phone**. Tap the *Nyx Score* card (under the Battery / Free RAM / Temperature tiles) to run five tests of about 0.3 s each: integer CPU, float CPU, internal RAM, PSRAM and UI drawing. Progress is shown live; tapping the card again stops the run. Each test gives a sub-score (1000 = reference) and the total is a weighted average. The last result and the best score are saved and survive a reboot; the raw numbers are listed in the *Nyx Score* section below and printed to Serial as `[NYX-SCORE] ...`.
+
+The scores are only comparable between runs of the same build and the same conditions (WiFi on or off, battery saver, temperature). The reference values in `about_renphone.ino` (`NSC_REF_*`) are first estimates; calibrate them so your reference phone scores about 1000.
+
 ## HWmonitor
 
 Live monitoring on the device: per-core load, internal RAM, PSRAM and the *largest free block*. The main tool for diagnosing memory problems.
