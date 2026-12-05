@@ -407,6 +407,8 @@ void drawLockCred(LGFX_Sprite& s) {
   const uint16_t fg2 = lcGate ? (uint16_t)0xDEFB : T().subtext;
   const uint16_t pillBg = lcGate ? blend565(0x0000, 0xFFFF, 50) : T().surface2;
   const uint16_t keyBg  = lcGate ? blend565(0x0000, 0xFFFF, 45) : T().surface2;
+  const uint16_t keyRing = lcGate ? blend565(0x0000, 0xFFFF, 95) : blend565(T().surface2, T().text, 45);   // LC_UI_V3
+  const uint16_t dotBg   = lcGate ? blend565(0x0000, 0xFFFF, 34) : T().surface2;                           // LC_UI_V3
   const bool pin = (lcKind == LCM_PIN);
 
   const char* title = "";
@@ -416,7 +418,7 @@ void drawLockCred(LGFX_Sprite& s) {
     case LCP_NEW1: title = pin ? RPTR("PIN baru (4-6 digit)") : RPTR("Gambar pola baru"); break;
     case LCP_NEW2: title = pin ? RPTR("Ulangi PIN") : RPTR("Ulangi pola"); break;
   }
-  lcPill(s, 8, 8, 60, RPTR("Batal"), pillBg, fg);
+  s.setTextSize(1); s.setTextColor(fg2); s.setCursor(14, 16); s.print(RPTR("Batal"));   // LC_UI_V3: teks polos (area sentuh tetap 8,8,60x24)
   if (lcLanjutShown()) lcPill(s, SCR_W - 68, 8, 60, RPTR("Lanjut"), T().accent, appIconInk(T().accent));
   lcCenter(s, title, 14, fg, 2);
 
@@ -430,17 +432,23 @@ void drawLockCred(LGFX_Sprite& s) {
     unsigned long shT = lcShakeMs ? millis() - lcShakeMs : 9999UL;   // LC_UX_V2
     bool shk = shT < 450UL;
     int shOff = shk ? (int)(sinf(shT * 0.045f) * 9.0f * (1.0f - shT / 450.0f)) : 0;
+    {   // LC_UI_V3: kapsul kaca di belakang titik, memerah kalau PIN salah
+      int pw = n * sp + 24, px0 = SCR_W / 2 - pw / 2;
+      nyxAaRR(s, px0, 46, pw, 20, 10, shk ? blend565(dotBg, T().danger, 90) : dotBg);
+    }
     for (int i = 0; i < n; i++) {
       int pdx = x0 + i * sp + shOff;
       if (shk)            nyxAaCircle(s, pdx, 56, 5, T().danger);
       else if (i < lcLen) nyxAaCircle(s, pdx, 56, 5, fg);
-      else                nyxAaCircleRing(s, pdx, 56, 5, fg2);
+      else                nyxAaCircle(s, pdx, 56, 2, fg2);
     }
     for (int i = 0; i < 12; i++) {
       if (i == 9) continue;
       int cx, cy, r; lcKeyGeom(i, cx, cy, r);
       bool pr = (lcPress == i);
+      if (pr) nyxAaCircleRing(s, cx, cy, r + 3, blend565(keyBg, T().accent, 140));   // LC_UI_V3: halo saat ditekan
       nyxAaCircle(s, cx, cy, r, pr ? T().accent : keyBg);
+      if (!pr) nyxAaCircleRing(s, cx, cy, r, keyRing);                               // LC_UI_V3: cincin tipis
       uint16_t tc = pr ? appIconInk(T().accent) : fg;
       if (i == 11) {   // LC_UX_V2: ikon backspace, redup kalau kosong
         uint16_t ic = (lcLen || pr) ? tc : fg2;
@@ -450,7 +458,13 @@ void drawLockCred(LGFX_Sprite& s) {
         s.drawLine(cx - 1, cy - 4, cx + 7, cy + 4, ic); s.drawLine(cx + 7, cy - 4, cx - 1, cy + 4, ic);
       } else {
         char d[2] = { (char)(i == 10 ? '0' : '1' + i), 0 };
-        s.setTextSize(2); s.setTextColor(tc); s.setCursor(cx - s.textWidth(d) / 2, cy - 8); s.print(d); s.setTextSize(1);
+        static const char* const LC_ABC[10] = { "", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ" };   // LC_UI_V3
+        bool lt = (r >= 22);   // huruf kecil hanya kalau tombolnya cukup besar
+        s.setTextSize(2); s.setTextColor(tc); s.setCursor(cx - s.textWidth(d) / 2, cy - (lt ? 13 : 8)); s.print(d); s.setTextSize(1);
+        if (lt && d[0] >= '2' && d[0] <= '9') {
+          const char* ab = LC_ABC[d[0] - '0'];
+          s.setTextColor(pr ? tc : fg2); s.setCursor(cx - s.textWidth(ab) / 2, cy + 5); s.print(ab);
+        }
       }
     }
   } else {
@@ -470,7 +484,7 @@ void drawLockCred(LGFX_Sprite& s) {
     }
     for (int n = 0; n < 9; n++) {
       if (lcPatHas(n)) { nyxAaCircleRing(s, NX(n), NY(n), 13, T().accent); nyxAaCircle(s, NX(n), NY(n), 7, T().accent); }
-      else             nyxAaCircle(s, NX(n), NY(n), 6, fg2);
+      else             { nyxAaCircleRing(s, NX(n), NY(n), 12, keyRing); nyxAaCircle(s, NX(n), NY(n), 5, fg2); }   // LC_UI_V3
     }
   }
   drawToast(s);
