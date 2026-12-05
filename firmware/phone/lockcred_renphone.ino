@@ -49,6 +49,8 @@ static int      lcPress = -1;
 static unsigned long lcLastMs = 0, lcMsgMs = 0;
 static int      lcFx = 0, lcFy = 0;
 static bool     lcPatDown = false;
+static unsigned long lcShakeMs = 0, lcPressMs = 0;   // LC_UX_V2: awal animasi PIN salah / awal tekan tombol Hapus
+static bool     lcClrDone = false;                   // LC_UX_V2: tahan-Hapus sudah menghapus semua
 
 // ---------------------------------------------------------------- penyimpanan
 static void lcLoad() {
@@ -173,6 +175,7 @@ static void lcWrong() {
     char b[40]; snprintf(b, sizeof(b), "%s (%d/%d)", lcKind == LCM_PIN ? RPTR("PIN salah") : RPTR("Pola salah"), (int)lcFails, LC_MAX_FAILS);
     lcSetMsg(b, true);
   }
+  lcShakeMs = millis(); if (!lcShakeMs) lcShakeMs = 1;   // LC_UX_V2: titik merah + getar
 }
 static void lcUnlock() {
   uint32_t t0 = millis();
@@ -299,6 +302,7 @@ void lockcredInput(bool touched, bool newT, int tx, int ty) {
   }
   if (lcGate) lastLockActivityMs = now;       // jangan masuk AOD selagi papan terbuka
 
+  if (lcShakeMs) { if (now - lcShakeMs >= 450) lcShakeMs = 0; needRedraw = true; }   // LC_UX_V2: animasi PIN salah
   static uint32_t lastSec = 0;                // hitung mundur penguncian: gambar ulang tiap detik
   if (lcLockedNow()) { uint32_t sl = lcLockLeft(); if (sl != lastSec) { lastSec = sl; needRedraw = true; } }
   else if (lastSec) { lastSec = 0; lcMsg[0] = 0; needRedraw = true; }
@@ -339,14 +343,17 @@ void lockcredInput(bool touched, bool newT, int tx, int ty) {
 
   // PIN
   if (!touched) { if (lcPress != -1) { lcPress = -1; needRedraw = true; } return; }
-  if (!newT) return;
+  if (!newT) {   // LC_UX_V2: tahan Hapus ~0,6 dtk = hapus semua
+    if (lcPress == 11 && lcLen && !lcClrDone && now - lcPressMs > 600) { lcLen = 0; lcBuf[0] = 0; lcClrDone = true; vibTap(); needRedraw = true; }
+    return;
+  }
   for (int i = 0; i < 12; i++) {
     if (i == 9) continue;
     int cx, cy, r; lcKeyGeom(i, cx, cy, r);
     int dx = tx - cx, dy = ty - cy;
     if (dx * dx + dy * dy > (r + 6) * (r + 6)) continue;
     lcPress = i; needRedraw = true;
-    if (i == 11) { if (lcLen) { lcBuf[--lcLen] = 0; vibTap(); } }
+    if (i == 11) { lcPressMs = now; lcClrDone = false; if (lcLen) { lcBuf[--lcLen] = 0; vibTap(); } }
     else lcDigit(i == 10 ? '0' : (char)('1' + i));
     return;
   }
@@ -420,9 +427,14 @@ void drawLockCred(LGFX_Sprite& s) {
   if (pin) {
     int n = (lcPurpose == LCP_NEW1) ? LC_PIN_MAX : lcWantLen();
     int sp = 18, x0 = SCR_W / 2 - (n * sp) / 2 + sp / 2;
+    unsigned long shT = lcShakeMs ? millis() - lcShakeMs : 9999UL;   // LC_UX_V2
+    bool shk = shT < 450UL;
+    int shOff = shk ? (int)(sinf(shT * 0.045f) * 9.0f * (1.0f - shT / 450.0f)) : 0;
     for (int i = 0; i < n; i++) {
-      if (i < lcLen) nyxAaCircle(s, x0 + i * sp, 56, 5, fg);
-      else           nyxAaCircleRing(s, x0 + i * sp, 56, 5, fg2);
+      int pdx = x0 + i * sp + shOff;
+      if (shk)            nyxAaCircle(s, pdx, 56, 5, T().danger);
+      else if (i < lcLen) nyxAaCircle(s, pdx, 56, 5, fg);
+      else                nyxAaCircleRing(s, pdx, 56, 5, fg2);
     }
     for (int i = 0; i < 12; i++) {
       if (i == 9) continue;
@@ -430,9 +442,12 @@ void drawLockCred(LGFX_Sprite& s) {
       bool pr = (lcPress == i);
       nyxAaCircle(s, cx, cy, r, pr ? T().accent : keyBg);
       uint16_t tc = pr ? appIconInk(T().accent) : fg;
-      if (i == 11) {
-        const char* t = RPTR("Hapus");
-        s.setTextSize(1); s.setTextColor(tc); s.setCursor(cx - s.textWidth(t) / 2, cy - 4); s.print(t);
+      if (i == 11) {   // LC_UX_V2: ikon backspace, redup kalau kosong
+        uint16_t ic = (lcLen || pr) ? tc : fg2;
+        int ax = cx - 12, bx2 = cx - 4, rx = cx + 12, ty2 = cy - 8, by2 = cy + 8;
+        s.drawLine(ax, cy, bx2, ty2, ic); s.drawLine(bx2, ty2, rx, ty2, ic); s.drawLine(rx, ty2, rx, by2, ic);
+        s.drawLine(rx, by2, bx2, by2, ic); s.drawLine(bx2, by2, ax, cy, ic);
+        s.drawLine(cx - 1, cy - 4, cx + 7, cy + 4, ic); s.drawLine(cx + 7, cy - 4, cx - 1, cy + 4, ic);
       } else {
         char d[2] = { (char)(i == 10 ? '0' : '1' + i), 0 };
         s.setTextSize(2); s.setTextColor(tc); s.setCursor(cx - s.textWidth(d) / 2, cy - 8); s.print(d); s.setTextSize(1);
