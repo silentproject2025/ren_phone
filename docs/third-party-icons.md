@@ -26,4 +26,6 @@ Only the rendered masks are distributed; each library keeps its own licence.
 | Bootstrap Icons | https://github.com/twbs/icons | MIT, (c) The Bootstrap Authors |
 | Heroicons | https://github.com/tailwindlabs/heroicons | MIT, (c) Tailwind Labs |
 | Ionicons | https://github.com/ionic-team/ionicons | MIT, (c) Ionic |
+| Material Design Icons | https://github.com/Templarian/MaterialDesign (through Iconify) | Apache-2.0, (c) Pictogrammers |
+| Remix Icon | https://github.com/Remix-Design/RemixIcon (through Iconify) | Apache-2.0, (c) Remix Design |
 | Phosphor Fill / Thin / Light / Regular | https://phosphoricons.com | MIT, (c) Phosphor Icons |

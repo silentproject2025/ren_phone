@@ -25,7 +25,7 @@
 #define ICP_HDR          8
 #define ICP_MAX_COUNT    160   // UI_ICONS_V1: 96 -> 160 (ikon app + ikon UI)
 #define ICP_MAX_FILE     (ICP_HDR + ICP_MAX_COUNT * ICP_ENTRY_BYTES)
-#define ICP_MAX_PACKS    12
+#define ICP_MAX_PACKS    24   // ICONPACK_MORE2_V1: 12 -> 24 (susunan di PSRAM)
 #define ICP_INDEX_MAX    (16u * 1024u)
 
 // UI_ICONS_V1: ikon UI (status bar, Control Center, Pengaturan, kontrol musik, ...). Simbol 0x80..0xFE, TIDAK bentrok dgn ikon app (ASCII).
