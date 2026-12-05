@@ -35,6 +35,7 @@ bool lcOpen = false;                       // papan/menu kunci sedang tampil (di
 static bool     lcLoaded = false;
 static uint8_t  lcMode = LCM_NONE, lcPlen = LC_PIN_MIN, lcFails = 0, lcLvl = 0;
 static uint8_t  lcSalt[16], lcHash[32];
+static bool lcSubPend = false;   // LOCK_DEFER_V1: submit PIN menunggu satu frame
 static uint32_t lcIter = SEC_PW_ITER;     // putaran yg dipakai hash tersimpan (kunci lama = 2000, baru = LC_ITER)
 static bool     lcBgReady = false;         // latar papan sudah di-cache di transShot
 static uint32_t lcLockUntil = 0;           // millis() sampai kapan terkunci (0 = tidak)
@@ -285,7 +286,7 @@ static void lcDigit(char d) {
   if (lcLockedNow() || lcLen >= LC_PIN_MAX) return;
   lcBuf[lcLen++] = d; lcBuf[lcLen] = 0;
   vibTap();
-  if (lcLen == lcWantLen()) { needRedraw = true; needRedrawNow(); lcSubmit(); }   // gambar titik terakhir dulu (hash ~0,1 dtk)
+  if (lcLen == lcWantLen()) { needRedraw = true; lcSubPend = true; }   // LOCK_DEFER_V1: submit di loop berikutnya, sesudah titik terakhir digambar
   else needRedraw = true;
 }
 
@@ -294,6 +295,11 @@ void lockcredInput(bool touched, bool newT, int tx, int ty) {
   unsigned long now = millis();
   if (touched || newT) lcLastMs = now;
   if (now - lcLastMs > LC_IDLE_MS) { lcClose(); return; }
+  if (lcSubPend) {   // LOCK_DEFER_V1
+    lcSubPend = false;
+    if (lcOpen && lcLen > 0 && lcLen == lcWantLen()) { lcSubmit(); needRedraw = true; }
+    return;
+  }
   if (lcGate) lastLockActivityMs = now;       // jangan masuk AOD selagi papan terbuka
 
   static uint32_t lastSec = 0;                // hitung mundur penguncian: gambar ulang tiap detik
