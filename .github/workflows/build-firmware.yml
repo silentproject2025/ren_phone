@@ -230,10 +230,10 @@ jobs:
             fi
           fi
           # varian layar lain = channel OTA sendiri (HP ILI9341 tidak pernah menarik firmware ST7796)
+          RP_BRANCH="${RP_BRANCH}${LIBS_SFX}"   # LIBS_PROFILE_OTA_V1: akhiran profil DULU, baru akhiran layar
           if [ "$VARIANT" = "st7796" ]; then RP_BRANCH="${RP_BRANCH}-st7796"; fi
           if [ "$VARIANT" = "aether" ]; then RP_BRANCH="${RP_BRANCH}-aether"; fi
           if [ "$VARIANT" = "accretion3" ]; then RP_BRANCH="${RP_BRANCH}-accretion3"; fi
-          RP_BRANCH="${RP_BRANCH}${LIBS_SFX}"   # LIBS_PROFILE_BOTH_V1
           echo "RP_BRANCH=$RP_BRANCH" >> "$GITHUB_ENV"
           echo "RP_BASE_REV=$MY_BASE" >> "$GITHUB_ENV"
 

@@ -112,8 +112,10 @@ static bool   otaNotesShow = false;  // true = layar changelog sedang terbuka di
 // =====================================================================
 // CHANNEL (branch) -- daftar, pilihan, tambah
 // =====================================================================
-static const char* const OTA_BUILTIN[] = { "main", "chat" };
-#define OTA_BUILTIN_N 2
+// LIBS_PROFILE_OTA_V1: main-hemat / main-perf = firmware dgn library kustom profil hemat-ram / high-performance
+// (dibuat Build Firmware dgn libs_profile=both; HP menambah akhiran layar sendiri, mis. -st7796)
+static const char* const OTA_BUILTIN[] = { "main", "chat", "main-hemat", "main-perf" };
+#define OTA_BUILTIN_N 4
 
 static String otaSel = "";             // channel terpilih (sudah bersih)
 static String otaCustom = "";          // daftar branch tambahan, dipisah koma
