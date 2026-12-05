@@ -87,6 +87,11 @@ static bool lcLockedNow() {
   return false;
 }
 static uint32_t lcLockLeft() { return (uint32_t)((lcLockUntil - millis()) / 1000UL) + 1; }
+static void lcFmtLeft(char* o, size_t n, uint32_t sec) {   // LC_LOCKOUT_V1: 59s / 4:59 / 1:00:00
+  if (sec >= 3600) snprintf(o, n, "%u:%02u:%02u", (unsigned)(sec / 3600), (unsigned)(sec / 60 % 60), (unsigned)(sec % 60));
+  else if (sec >= 60) snprintf(o, n, "%u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
+  else snprintf(o, n, "%us", (unsigned)sec);
+}
 
 static size_t lcMaterial(uint8_t kind, const char* b, uint8_t n, char* out) {   // prefiks beda: PIN "1234" != pola "1234"
   out[0] = (kind == LCM_PIN) ? 'P' : 'G';
@@ -352,6 +357,7 @@ void lockcredInput(bool touched, bool newT, int tx, int ty) {
     int cx, cy, r; lcKeyGeom(i, cx, cy, r);
     int dx = tx - cx, dy = ty - cy;
     if (dx * dx + dy * dy > (r + 6) * (r + 6)) continue;
+    if (lcLockedNow()) return;   // LC_LOCKOUT_V1: terkunci = abaikan sentuhan, tanpa efek tekan
     lcPress = i; needRedraw = true;
     if (i == 11) { lcPressMs = now; lcClrDone = false; if (lcLen) { lcBuf[--lcLen] = 0; vibTap(); } }
     else lcDigit(i == 10 ? '0' : (char)('1' + i));
@@ -423,7 +429,7 @@ void drawLockCred(LGFX_Sprite& s) {
   lcCenter(s, title, 14, fg, 2);
 
   char mb[40]; const char* msg = lcMsg; uint16_t mc = lcMsgBad ? T().danger : fg2;
-  if (lcLockedNow()) { snprintf(mb, sizeof(mb), "%s %us", RPTR("Coba lagi dalam"), (unsigned)lcLockLeft()); msg = mb; mc = T().danger; }
+  if (lcLockedNow()) { char tl[16]; lcFmtLeft(tl, sizeof(tl), lcLockLeft()); snprintf(mb, sizeof(mb), "%s %s", RPTR("Coba lagi dalam"), tl); msg = mb; mc = T().danger; }   // LC_LOCKOUT_V1
   if (msg[0]) lcCenter(s, msg, 38, mc, 1);
 
   if (pin) {
@@ -445,11 +451,12 @@ void drawLockCred(LGFX_Sprite& s) {
     for (int i = 0; i < 12; i++) {
       if (i == 9) continue;
       int cx, cy, r; lcKeyGeom(i, cx, cy, r);
-      bool pr = (lcPress == i);
+      bool pr = (lcPress == i) && !lcLockedNow();   // LC_LOCKOUT_V1: terkunci = tidak ada efek tekan
       if (pr) nyxAaCircleRing(s, cx, cy, r + 3, blend565(keyBg, T().accent, 140));   // LC_UI_V3: halo saat ditekan
       nyxAaCircle(s, cx, cy, r, pr ? T().accent : keyBg);
       if (!pr) nyxAaCircleRing(s, cx, cy, r, keyRing);                               // LC_UI_V3: cincin tipis
       uint16_t tc = pr ? appIconInk(T().accent) : fg;
+      if (lcLockedNow()) tc = blend565(keyBg, fg, 90);   // LC_LOCKOUT_V1: angka diredupkan saat terkunci
       if (i == 11) {   // LC_UX_V2: ikon backspace, redup kalau kosong
         uint16_t ic = (lcLen || pr) ? tc : fg2;
         int ax = cx - 12, bx2 = cx - 4, rx = cx + 12, ty2 = cy - 8, by2 = cy + 8;

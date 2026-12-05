@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Improved: PIN lockout screen (LC_LOCKOUT_V1). The countdown reads 4:59 or 1:00:00 instead of raw seconds, and the digit keys are dimmed with no press effect while locked out. Hash and lockout logic unchanged. Not yet compiled or tested on a device. Script: `apply_pin_lockout.py`
 - Improved: Home page dots, calculator and numeric keypad share the glass look of the new PIN pad (GLASS_UI_V1). The active page dot is a pill that stretches and follows the swipe; calculator and keypad buttons are pills with a thin ring. Drawing only, touch areas and logic are unchanged. Not yet compiled or tested on a device. Script: `apply_glass_ui.py`
 - Improved: landscape Home swipe feels like a phone launcher (PAGER_FEEL_V1). A slightly diagonal swipe is now treated as a page swipe (it used to lock to vertical, which does nothing), the release speed also uses the average speed of the whole stroke so short quick swipes flip the page, and the flick threshold is 0.12 px/ms (was 0.16). Not yet tested on a device. Script: `apply_pager_feel.py`
 - Fixed: swiping Home pages in landscape stuttered while the Dynamic Island was active (DI_SWIPE_DEFER_V1). A pulsing, animating or expanded pill forced a redraw every frame and competed with the pager's hardware-scroll frames. While the page is moving the pill redraw is now deferred and drawn once when the motion ends, so the pill freezes for a moment during the swipe. Not yet compiled or tested on a device. Script: `apply_di_swipe_defer.py`
