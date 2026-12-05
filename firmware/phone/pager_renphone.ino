@@ -78,7 +78,7 @@ static inline int hpNearestPage(const int* sc, int n, float v){
 }
 // Halaman tujuan saat jari dilepas. x = posisi sumbu (px), v = px/ms, start = halaman awal drag.
 // FEEL-FIX: kalibrasi ala launcher HP. Dulu harus seret > 50% layar ATAU flick > 0.35 px/ms, jadi terasa 'cuma ngikut jari lalu mental balik'.
-#define HP_FLICK_V    0.16f   // px/ms: flick lebih pelan dari ini dianggap seret biasa (dulu 0.35)
+#define HP_FLICK_V    0.12f   // px/ms: flick lebih pelan dari ini dianggap seret biasa (dulu 0.35)
 #define HP_FLICK_MIN  8.0f    // px: geser minimal supaya flick dihitung (tap/getar jari tidak membalik halaman)
 #define HP_FLIP_FRAC  0.22f   // pecahan lebar layar: seret lebih jauh dari ini = pindah halaman (dulu 0.5)
 #define HP_SPRING_K   0.00070f  // kekakuan pegas (dulu 0.0011): lebih lembut = geser lebih mengalir
@@ -516,7 +516,7 @@ void hpTouchHeld(bool isNew, int tx, int ty){
     const bool horizClear = abs(dx) > HP_SLOP_H && abs(dx) >= abs(dy) * 2;   // SMOOTH_START_V1: geser mendatar jelas -> mulai lebih awal
     if(horizClear || abs(dx) > HOME_DRAG_SLOP || abs(dy) > HOME_DRAG_SLOP){
       isSwiping = true; homePressedIdx = -1; homePressAnimIdx = -1; homePressAnim = 0.0f;
-      hpLock = (abs(dx) >= abs(dy)) ? 1 : 2;
+      hpLock = (abs(dx) * 5 >= abs(dy) * 3) ? 1 : 2;   // PAGER_FEEL_V1: toleran ke mendatar (vertikal tidak melakukan apa-apa)
       hpFxLast = (float)touchStartX; hpFyLast = (float)touchStartY;
       if(hpLock == 1){ hpCatch = hpFxLast - hpFx; hpFxLast = hpFx; }   // SMOOTH_START_V1: jarak ambang dikejar bertahap (bukan loncat 1 frame)
       hpDragging = true;
@@ -548,7 +548,13 @@ void hpRelease(){
   hpDragging = false;
   int tgt = hpStartPage;
   if(hpLock != 0){
-    float v = hpVel; if(v > 2.4f) v = 2.4f; if(v < -2.4f) v = -2.4f;
+    float v = hpVel;
+    {   // PAGER_FEEL_V1: usapan pendek-cepat -> pakai kecepatan rata-rata kalau lebih besar dari kecepatan akhir
+      float dtA = (float)(millis() - swipeStartTime); if(dtA < 40.0f) dtA = 40.0f;
+      const float vAvg = (hpX - (float)(hpStartPage * W)) / dtA;
+      if(fabsf(vAvg) > fabsf(v)) v = vAvg;
+    }
+    if(v > 2.4f) v = 2.4f; if(v < -2.4f) v = -2.4f;
     hpVel = v;
     tgt = hpPickTarget(hpX, v, hpStartPage, hpN, W);
     if(hpLock == 2){   // geser vertikal tidak pindah halaman (petunjuk goyang HP_HINT_V1 sudah dihapus)
@@ -634,7 +640,7 @@ void hpFlickFixup(int lx, int ly){
   if(isSwiping || hpLock != 0) return;
   const int dx = lx - touchStartX, dy = ly - touchStartY;
   if(abs(dx) <= HOME_DRAG_SLOP && abs(dy) <= HOME_DRAG_SLOP){ isSwiping = true; homePressedIdx = -1; return; }   // 9-10 px: bukan ketukan, bukan flick -> abaikan
-  hpLock = (abs(dx) >= abs(dy)) ? 1 : 2;
+  hpLock = (abs(dx) * 5 >= abs(dy) * 3) ? 1 : 2;   // PAGER_FEEL_V1: toleran ke mendatar (vertikal tidak melakukan apa-apa)
   const float raw = (hpLock == 1) ? -(float)dx : -(float)dy * HP_VGAIN;
   float dt = (float)(millis() - swipeStartTime); if(dt < 16.0f) dt = 16.0f;
   hpDragRaw += raw;
