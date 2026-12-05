@@ -753,7 +753,7 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     pick = parse_pick()
     pick_ui, ph_ui = parse_pick_ui()   # UI_ICONS_V1
-    {   # ICONPACK_IONIC_V1: pustaka tambahan
+    if True:   # ICONPACK_IONIC_V1: pustaka tambahan
         uicm = load_uic(); iu = parse_extra(ION_PICK_UI)
         unk = [k for k in iu if k not in uicm]
         if unk: print("PERINGATAN ionicons: ikon UI tak dikenal di iconpack_core.h: " + " ".join(unk))
@@ -764,7 +764,6 @@ def main():
             xu = parse_extra(tu); unk = [k for k in xu if k not in uicm]
             if unk: print("PERINGATAN %s: ikon UI tak dikenal di iconpack_core.h: %s" % (xp, " ".join(unk)))
             pick[xp] = parse_extra(tp); pick_ui[xp] = {uicm[k]: v for k, v in xu.items() if k in uicm}
-    }
     index = []
 
     def emit(pid, label, lic, style, candidates):
