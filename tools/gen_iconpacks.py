@@ -753,6 +753,155 @@ def fetch(key, name, url, offline):
         open(cp, "wb").write(b"")                     # cache 404 hanya jika SEMUA host bilang 404
     return None
 
+# ---- ICONPACK_AUTO_V1: pack otomatis dari koleksi Iconify (tanpa tabel pick manual) ----
+# Nama ikon semua pustaka yg sudah ada di tabel (Phosphor + Tabler + Lucide + ... ) dipakai sbg "kata kunci" per simbol,
+# lalu dicocokkan ke daftar nama koleksi baru (/collection?prefix=...). Hasil kurang sempurna -> timpa lewat
+# tools/iconpacks_overrides.json: {"carbon": {"J": ["time"], "ui:0A": ["wifi"]}}   (kunci "ui:HH" = ikon UI, heksa)
+# id: (nama tampil <=23 huruf, lisensi cadangan, gaya <=11 huruf, token gaya dipilih, token gaya dihindari)
+AUTO = {
+  "carbon":           ("Carbon",           "Apache-2.0", "outline", [],                  ["filled", "solid"]),
+  "fluent":           ("Fluent",           "MIT",        "regular", ["regular", "24"],   ["filled", "color"]),
+  "octicon":          ("Octicons",         "MIT",        "solid",   ["24"],              ["fill"]),
+  "radix-icons":      ("Radix",            "MIT",        "outline", [],                  []),
+  "akar-icons":       ("Akar",             "MIT",        "outline", [],                  ["fill"]),
+  "humbleicons":      ("Humbleicons",      "MIT",        "outline", [],                  []),
+  "teenyicons":       ("Teenyicons",       "MIT",        "outline", ["outline"],         ["solid"]),
+  "pixelarticons":    ("Pixelart",         "MIT",        "pixel",   [],                  []),
+  "simple-line-icons":("Simple Line",      "MIT",        "line",    [],                  []),
+  "mingcute":         ("MingCute",         "Apache-2.0", "line",    ["line"],            ["fill"]),
+  "gravity-ui":       ("Gravity UI",       "MIT",        "outline", [],                  ["fill"]),
+  "mono-icons":       ("Mono Icons",       "MIT",        "line",    [],                  []),
+  "majesticons":      ("Majesticons",      "MIT",        "line",    ["line"],            ["solid"]),
+  "flowbite":         ("Flowbite",         "MIT",        "outline", ["outline"],         ["solid"]),
+  "ic":               ("Google Material",  "Apache-2.0", "outline", ["outline"],         ["baseline", "round", "sharp", "twotone"]),
+  "material-symbols": ("Material Symbols", "Apache-2.0", "outline", ["outline"],         ["rounded", "sharp", "fill"]),
+  "uil":              ("Unicons",          "Apache-2.0", "line",    [],                  []),
+  "ant-design":       ("Ant Design",       "MIT",        "outline", ["outlined"],        ["filled", "twotone"]),
+  "f7":               ("Framework7",       "MIT",        "outline", [],                  ["fill"]),
+  "ep":               ("Element Plus",     "Apache-2.0", "outline", [],                  ["filled"]),
+  "clarity":          ("Clarity",          "MIT",        "line",    ["line"],            ["solid", "badged"]),
+  "tdesign":          ("TDesign",          "MIT",        "outline", [],                  ["filled"]),
+  "mynaui":           ("Myna UI",          "MIT",        "outline", [],                  ["solid"]),
+  "bytesize":         ("Bytesize",         "MIT",        "outline", [],                  []),
+  "icon-park-outline":("IconPark",         "Apache-2.0", "outline", [],                  []),
+  "pajamas":          ("Pajamas",          "MIT",        "outline", [],                  []),
+  "gg":               ("css.gg",           "MIT",        "outline", [],                  []),
+  "oui":              ("Elastic UI",       "Apache-2.0", "outline", [],                  []),
+  "lsicon":           ("Lsicon",           "MIT",        "outline", ["outline"],         ["filled"]),
+  "mage":             ("Mage",             "Apache-2.0", "outline", [],                  ["fill"]),
+}
+AUTO_MIN = 20          # pack otomatis dgn simbol cocok < ini dilewati (terlalu jarang)
+AUTO_THR = 60          # skor minimum kecocokan nama
+OK_LIC = {"mit", "isc", "apache-2.0", "apache-2", "apache", "unlicense", "cc0-1.0", "0bsd", "bsd-3-clause", "bsd-2-clause"}
+STYLE_TOK = set("outline outlined line regular solid fill filled bold light thin duotone twotone rounded round sharp linear "
+                "bulk broken baseline mini micro 12 14 15 16 20 24 28 32 48".split())
+NEG_TOK = set("off slash minus plus add remove cancel alert error disabled cross x xmark question exclamation warning block".split())
+IC_COLL = "/collection?prefix=%s&info=true"
+
+def load_max_packs():
+    try:
+        for ln in open(os.path.join(HERE, "..", "firmware", "phone", "iconpack_core.h"), encoding="utf-8"):
+            m = re.match(r"#define\s+ICP_MAX_PACKS\s+(\d+)", ln)
+            if m: return int(m.group(1))
+    except Exception: pass
+    return 24
+
+def _toks(name): return [t for t in re.split(r"[^a-z0-9]+", name.lower()) if t]
+def core_of(name):
+    t = _toks(name)
+    return frozenset(x for x in t if x not in STYLE_TOK), t
+
+def score_pair(Q, I):
+    if Q == I: return 100
+    if Q < I:                                   # ikon punya kata ekstra
+        ex = I - Q
+        if ex & NEG_TOK: return 0               # mis. wifi -> wifi-off ditolak
+        return 80 - sum(4 if e.isdigit() else 12 for e in ex)
+    if I < Q:                                   # ikon lebih generik dari kata kunci
+        return 50 + 20.0 * len(I) / len(Q)
+    return 0
+
+def auto_match(names, queries, prefer, avoid, top=3, thr=AUTO_THR):
+    cores, inv = {}, {}
+    for n in names:
+        c, t = core_of(n)
+        if not c: continue
+        cores.setdefault(c, []).append((n, t))
+        for x in c: inv.setdefault(x, set()).add(c)
+    qsets = {}                                  # kata kunci -> berapa kali muncul (banyak pustaka sepakat = bobot)
+    for q in queries:
+        c, _ = core_of(q)
+        if c: qsets[c] = qsets.get(c, 0) + 1
+    best = {}
+    for Q, w in qsets.items():
+        seen = set()
+        for x in Q:
+            for c in inv.get(x, ()):
+                if c in seen: continue
+                seen.add(c)
+                s = score_pair(Q, c)
+                if s >= thr:
+                    b = best.get(c)
+                    best[c] = (max(b[0], s) if b else s, (b[1] if b else 0) + w)
+    ranked = []
+    for c, (s, h) in best.items():
+        base = s + min(9, 3 * (h - 1))          # kesepakatan banyak pustaka = lebih yakin
+        for n, t in cores[c]:
+            bonus = sum((4, 2, 1)[min(i, 2)] for i, p in enumerate(prefer) if p in t) - 15 * sum(1 for v in avoid if v in t)
+            ranked.append((base + bonus, -len(n), n))
+    ranked.sort(reverse=True)
+    out = []
+    for _, _, n in ranked:
+        if n not in out: out.append(n)
+        if len(out) >= top: break
+    return out
+
+def auto_queries(pick, pick_ui, ph_ui):
+    q = {}
+    for src in list(pick.values()) + list(pick_ui.values()):
+        for sym, names in src.items(): q.setdefault(sym, []).extend(names)
+    for sym, (_w, names) in gi.MAP.items(): q.setdefault(sym, []).extend(names)
+    for uid, names in ph_ui.items(): q.setdefault(uid, []).extend(names)
+    return q
+
+def iconify_collection(prefix, offline):
+    d = os.path.join(CACHE, prefix); os.makedirs(d, exist_ok=True)
+    cp = os.path.join(d, "_collection.json")
+    data = None
+    if os.path.exists(cp):
+        try: data = json.load(open(cp, encoding="utf-8"))
+        except Exception: data = None
+    if data is None:
+        if offline: return None
+        for m in IC_MIRRORS:
+            try:
+                req = urllib.request.Request(m + IC_COLL % prefix, headers={"User-Agent": UA})
+                with urllib.request.urlopen(req, timeout=30) as r: data = json.loads(r.read().decode("utf-8"))
+                if isinstance(data, dict) and (data.get("uncategorized") or data.get("categories")): break
+                data = None
+            except Exception as e:
+                print("  ! koleksi %s -> %s (%s)" % (prefix, e, m), file=sys.stderr)
+        if data is None: return None
+        with open(cp, "w", encoding="utf-8") as f: json.dump(data, f)
+    names = set(data.get("uncategorized") or [])
+    for v in (data.get("categories") or {}).values(): names.update(v)
+    lic = (data.get("info") or {}).get("license") or {}
+    return sorted(names), (lic.get("spdx") or lic.get("title") or "")
+
+def lic_ok(s): return s.strip().lower().replace(" ", "-").replace("-license", "") in OK_LIC
+
+def skey(s): return s if isinstance(s, str) else "ui:%02X" % s
+def okey(k): return int(k[3:], 16) if k.startswith("ui:") else k
+
+def load_overrides():
+    p = os.path.join(HERE, "iconpacks_overrides.json")
+    if not os.path.exists(p): return {}
+    try:
+        raw = json.load(open(p, encoding="utf-8"))
+        return {pid: {okey(k): v for k, v in m.items()} for pid, m in raw.items()}
+    except Exception as e:
+        print("PERINGATAN: iconpacks_overrides.json tak terbaca: %s" % e); return {}
+
 def pack_bytes(rows):
     n = len(rows)
     out = bytearray(b"NYXI" + bytes([1, SIDE, n & 255, n >> 8]))
@@ -766,6 +915,9 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--out", default=os.path.join("dist", "iconpacks"))
     ap.add_argument("--offline", action="store_true")
+    ap.add_argument("--no-auto", action="store_true", help="jangan bangun pack otomatis Iconify (ICONPACK_AUTO_V1)")
+    ap.add_argument("--explain", action="store_true", help="cetak pemetaan simbol -> nama ikon tiap pack otomatis")
+    ap.add_argument("--max-packs", type=int, default=0, help="batas jumlah pack di katalog (default: ICP_MAX_PACKS dari firmware)")
     a = ap.parse_args()
     want = set(x for x in a.only.split(",") if x)
     os.makedirs(a.out, exist_ok=True)
@@ -794,6 +946,7 @@ def main():
                     try: got = (nm, gi.mask4(svg, SIDE))
                     except SystemExit: raise
                     except Exception: got = None
+                    if got and not any(got[1]): got = None   # render kosong (mis. SVG beranimasi) -> coba kandidat berikut
                     if got: break
             if got: rows.append((sym, got[1]))
             else: miss.append(sym)
@@ -816,6 +969,39 @@ def main():
         cands = [(s, [(nm + "-" + wt, gi.svg_url(nm, wt)) for nm in names]) for s, (_w, names) in gi.MAP.items()]
         cands += [(u, [(nm + "-" + wt, gi.svg_url(nm, wt)) for nm in names]) for u, names in ph_ui.items()]   # UI_ICONS_V1
         emit(pid, label, "MIT", wt, cands)
+
+    if not a.no_auto:   # ICONPACK_AUTO_V1
+        cap = a.max_packs or load_max_packs()
+        if len(index) >= cap:
+            print("PENUH  katalog sudah %d pack (batas firmware ICP_MAX_PACKS=%d) -> pack otomatis dilewati" % (len(index), cap))
+        else:
+            ov = load_overrides(); q = auto_queries(pick, pick_ui, ph_ui); plans = []; amap = {}
+            for pid, (label, lic0, style, prefer, avoid) in AUTO.items():
+                if want and pid not in want: continue
+                col = iconify_collection(pid, a.offline)
+                if not col or not col[0]:
+                    print("LEWAT auto %-17s koleksi tak terbaca (prefix salah / jaringan)" % pid); continue
+                names, spdx = col
+                if spdx and not lic_ok(spdx):
+                    print("LEWAT auto %-17s lisensi %s (perlu atribusi / tak diizinkan)" % (pid, spdx)); continue
+                cands, mp = [], {}
+                for sym, qn in q.items():
+                    m = list(ov.get(pid, {}).get(sym, [])) + auto_match(names, qn, prefer, avoid)
+                    m = [x for i2, x in enumerate(m) if x not in m[:i2]]
+                    if m:
+                        cands.append((sym, [(nm, "https://api.iconify.design/%s/%s.svg" % (pid, nm)) for nm in m])); mp[skey(sym)] = m[0]
+                if len(cands) < AUTO_MIN:
+                    print("LEWAT auto %-17s hanya %d simbol cocok (< %d)" % (pid, len(cands), AUTO_MIN)); continue
+                plans.append((len(cands), pid, label, spdx or lic0, style, cands)); amap[pid] = mp
+            plans.sort(key=lambda p: (-p[0], p[1]))          # cakupan terbaik dulu; sisa kuota katalog diisi berurutan
+            for n, pid, label, lic, style, cands in plans:
+                if len(index) >= cap:
+                    print("PENUH  batas %d pack tercapai; dilewati: %s" % (cap, " ".join(p[1] for p in plans[plans.index((n, pid, label, lic, style, cands)):]))); break
+                emit(pid, label, lic, style, cands)
+                if a.explain: print("       " + " ".join("%s=%s" % kv for kv in sorted(amap[pid].items())))
+            try:
+                with open(os.path.join(HERE, "iconpacks_auto_map.json"), "w", encoding="utf-8") as f: json.dump(amap, f, indent=1, sort_keys=True)
+            except Exception: pass
 
     index.sort(key=lambda p: p["name"].lower())
     with open(os.path.join(a.out, "iconpacks.json"), "w", encoding="utf-8", newline="\n") as f:
