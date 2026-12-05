@@ -28,4 +28,6 @@ Only the rendered masks are distributed; each library keeps its own licence.
 | Ionicons | https://github.com/ionic-team/ionicons | MIT, (c) Ionic |
 | Material Design Icons | https://github.com/Templarian/MaterialDesign (through Iconify) | Apache-2.0, (c) Pictogrammers |
 | Remix Icon | https://github.com/Remix-Design/RemixIcon (through Iconify) | Apache-2.0, (c) Remix Design |
+| Eva Icons | https://github.com/akveo/eva-icons (through Iconify) | MIT, (c) Akveo |
+| Iconoir | https://github.com/iconoir-icons/iconoir (through Iconify) | MIT, (c) Luca Burgio |
 | Phosphor Fill / Thin / Light / Regular | https://phosphoricons.com | MIT, (c) Phosphor Icons |

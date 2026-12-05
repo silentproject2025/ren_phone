@@ -38,6 +38,8 @@ LIBS = {
   "ionicons":  ("Ionicons",  "MIT", "outline", "https://cdn.jsdelivr.net/npm/ionicons@7.1.2/dist/svg/{n}.svg"),   # ICONPACK_IONIC_V1
   "mdi":       ("Material Design", "Apache-2.0", "outline", "https://api.iconify.design/mdi/{n}.svg"),   # ICONPACK_MORE2_V1
   "remix":     ("Remix",     "Apache-2.0", "line",    "https://api.iconify.design/ri/{n}.svg"),   # ICONPACK_MORE2_V1
+  "eva":       ("Eva",       "MIT", "outline", "https://api.iconify.design/eva/{n}.svg"),   # ICONPACK_MORE3_V1
+  "iconoir":   ("Iconoir",   "MIT", "line",    "https://api.iconify.design/iconoir/{n}.svg"),   # ICONPACK_MORE3_V1
 }
 PHOSPHOR = {  # id: (nama tampil, bobot)
   "phosphor-bold": ("Phosphor Bold", "bold"),   # UI_ICONS_V1: gaya bawaan firmware, tapi lengkap dgn ikon UI
@@ -416,6 +418,191 @@ code     | code-line
 power    | shut-down-line
 check    | check-line
 """
+# ---- ICONPACK_MORE3_V1: Eva Icons (eva) dan Iconoir (iconoir), lewat Iconify API ----
+EVA_PICK = """
+J | clock-outline
+3 | cube-outline
+@ | settings-outline
+N | file-text-outline,edit-outline
+C | brush-outline
+A | message-square-outline
+F | folder-outline
+M | film-outline
+U | download-outline
+B | battery-outline
+S | bug-outline
+Q | question-mark-circle-outline
+O | globe-2-outline
+E | globe-outline
+G | image-outline
+P | bulb-outline
+R | flash-outline
+# | grid-outline
+H | hard-drive-outline
+* | star-outline
+y | tv-outline
+T | award-outline
+w | activity-outline
+m | music-outline
+v | mic-outline
+g | image-outline
+k | camera-outline
+u | wifi-outline
+s | radio-outline
+e | activity-outline
+a | paper-plane-outline
+x | sun-outline
+b | book-open-outline,book-outline
+p | phone-outline
+c | message-circle-outline
+z | cloud-upload-outline
+n | archive-outline
+d | code-outline
+i | info-outline
+o | person-outline
+"""
+EVA_PICK_UI = """
+wifi_hi  | wifi-outline
+wifi_off | wifi-off-outline
+airplane | paper-plane-outline
+moon     | moon-outline
+palette  | color-palette-outline
+rotate   | refresh-outline
+shake    | smartphone-outline
+lock     | lock-outline
+bulb     | bulb-outline
+bell     | bell-outline
+bell_off | bell-off-outline
+bt       | bluetooth-outline
+capture  | expand-outline
+batsave  | battery-outline
+bat_0    | battery-outline
+note     | music-outline
+search   | search-outline
+close    | close-outline
+chev_l   | chevron-left-outline
+prev     | skip-back-outline
+next     | skip-forward-outline
+play     | play-circle-outline
+pause    | pause-circle-outline
+shuffle  | shuffle-2-outline
+repeat   | repeat-outline
+heart    | heart-outline
+vol_off  | volume-off-outline
+vol_lo   | volume-down-outline
+vol_hi   | volume-up-outline
+sun      | sun-outline
+text     | text-outline
+globe    | globe-outline
+grid     | grid-outline
+image    | image-outline
+bolt     | flash-outline
+cloud_up | cloud-upload-outline
+arrows_ud| swap-outline
+chart    | bar-chart-outline
+info     | info-outline
+trash    | trash-2-outline
+code     | code-outline
+power    | power-outline
+check    | checkmark-outline
+"""
+ICO_PICK = """
+J | clock
++ | calculator
+3 | box-iso
+@ | settings
+N | notes
+C | design-pencil
+A | chat-bubble
+F | folder
+M | media-video
+U | download
+B | battery-full
+S | bug
+Q | help-circle
+O | planet
+E | globe
+G | media-image-list
+P | light-bulb
+R | fire-flame
+# | view-grid
+H | cpu
+* | star
+D | gamepad
+y | tv
+T | trophy
+w | sound-high
+m | music-note
+t | timer
+v | microphone
+g | media-image
+k | camera
+h | sparks
+u | wifi
+s | antenna
+e | activity
+a | airplane
+x | cloud
+b | book
+p | phone
+c | chat-bubble
+z | cloud-upload
+n | package
+d | code
+i | info-circle
+o | user
+j | skull
+l | hourglass
+"""
+ICO_PICK_UI = """
+wifi_hi  | wifi
+wifi_off | wifi-off
+airplane | airplane
+moon     | half-moon
+palette  | palette
+rotate   | refresh
+lock     | lock
+bulb     | light-bulb
+bell     | bell
+bell_off | bell-off
+bt       | bluetooth
+capture  | scan-qr-code,frame-select
+bat_0    | battery-empty
+bat_1    | battery-25
+bat_2    | battery-50
+bat_3    | battery-75
+bat_chg  | battery-charging
+note     | music-note
+search   | search
+close    | xmark
+chev_l   | nav-arrow-left
+prev     | skip-prev
+next     | skip-next
+play     | play
+pause    | pause
+shuffle  | shuffle
+repeat   | repeat
+heart    | heart
+vol_off  | sound-off
+vol_lo   | sound-low
+vol_hi   | sound-high
+sun      | sun-light
+text     | text
+globe    | globe
+grid     | view-grid
+image    | media-image
+bolt     | flash
+crosshair| target
+cloud_up | cloud-upload
+keyboard | keyboard
+arrows_ud| data-transfer-both
+chart    | stats-report
+info     | info-circle
+trash    | trash
+code     | code
+power    | system-shut
+check    | check
+"""
 def parse_extra(txt):
     r = {}
     for ln in txt.strip().splitlines():
@@ -572,7 +759,8 @@ def main():
         if unk: print("PERINGATAN ionicons: ikon UI tak dikenal di iconpack_core.h: " + " ".join(unk))
         pick["ionicons"] = parse_extra(ION_PICK)
         pick_ui["ionicons"] = {uicm[k]: v for k, v in iu.items() if k in uicm}
-        for xp, (tp, tu) in {"mdi": (MDI_PICK, MDI_PICK_UI), "remix": (RI_PICK, RI_PICK_UI)}.items():   # ICONPACK_MORE2_V1
+        for xp, (tp, tu) in {"mdi": (MDI_PICK, MDI_PICK_UI), "remix": (RI_PICK, RI_PICK_UI),
+                                  "eva": (EVA_PICK, EVA_PICK_UI), "iconoir": (ICO_PICK, ICO_PICK_UI)}.items():   # ICONPACK_MORE2_V1, ICONPACK_MORE3_V1
             xu = parse_extra(tu); unk = [k for k in xu if k not in uicm]
             if unk: print("PERINGATAN %s: ikon UI tak dikenal di iconpack_core.h: %s" % (xp, " ".join(unk)))
             pick[xp] = parse_extra(tp); pick_ui[xp] = {uicm[k]: v for k, v in xu.items() if k in uicm}
