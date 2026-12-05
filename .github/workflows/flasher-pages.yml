@@ -1,5 +1,6 @@
 name: Web Flasher (GitHub Pages)
 
+# FLASHER_VARIANTS_V1: varian profil library (perf/hemat) + Accretion v3 ikut tampil.
 # Dipanggil otomatis dari workflow build S3 & CAM setelah Release dibuat.
 # Bisa juga dijalankan manual (Run workflow) untuk membangun ulang halamannya.
 # Halaman membedakan firmware STABIL (dari main/master) dan UJI COBA (dari branch lain),
@@ -43,6 +44,16 @@ jobs:
                "title": "Accretion v2", "sub": "ESP32-S3 &middot; ST7796 3,5 inci + sentuh FT6236", "short": "Accretion v2"},
               {"key": "s3_aether", "prefix": "aether-", "asset": "ren_phone_s3_aether_merged.bin", "chip": "ESP32-S3", "esp": "esp32s3",
                "title": "Ren Phone (Aether Board)", "sub": "ESP32-S3 &middot; ST7796 + sentuh FT6336U &middot; SD via SPI", "short": "Aether Board"},
+              {"key": "s3_accretion3", "prefix": "accretion3-", "asset": "ren_phone_s3_accretion3_merged.bin", "sfx": "", "chip": "ESP32-S3", "esp": "esp32s3",
+               "title": "Accretion v3", "sub": "ESP32-S3 &middot; ST7796 + Luckfox Pico Mini B &middot; eksperimental", "short": "Accretion v3"},
+              {"key": "s3_perf", "prefix": "build-", "asset": "ren_phone_s3_perf_merged.bin", "sfx": "-perf", "chip": "ESP32-S3", "esp": "esp32s3",
+               "title": "Accretion v1 &middot; High Performance", "sub": "ESP32-S3 &middot; ILI9341 + sentuh XPT2046 &middot; profil High Performance", "short": "v1 Perf"},
+              {"key": "s3_st7796_perf", "prefix": "st7796-", "asset": "ren_phone_s3_st7796_perf_merged.bin", "sfx": "-perf", "chip": "ESP32-S3", "esp": "esp32s3",
+               "title": "Accretion v2 &middot; High Performance", "sub": "ESP32-S3 &middot; ST7796 3,5 inci + sentuh FT6236 &middot; profil High Performance", "short": "v2 Perf"},
+              {"key": "s3_aether_perf", "prefix": "aether-", "asset": "ren_phone_s3_aether_perf_merged.bin", "sfx": "-perf", "chip": "ESP32-S3", "esp": "esp32s3",
+               "title": "Aether Board &middot; High Performance", "sub": "ESP32-S3 &middot; ST7796 + sentuh FT6336U &middot; profil High Performance", "short": "Aether Perf"},
+              {"key": "s3_accretion3_perf", "prefix": "accretion3-", "asset": "ren_phone_s3_accretion3_perf_merged.bin", "sfx": "-perf", "chip": "ESP32-S3", "esp": "esp32s3",
+               "title": "Accretion v3 &middot; High Performance", "sub": "ESP32-S3 &middot; ST7796 + Luckfox Pico Mini B (eksperimental) &middot; profil High Performance", "short": "v3 Perf"},
               {"key": "cam", "prefix": "cam-", "asset": "cam_merged.bin", "chip": "ESP32", "esp": "esp32",
                "title": "Co-prosesor Bluetooth", "sub": "ESP32-CAM &middot; board kamera", "short": "Co-prosesor BT"},
               {"key": "cam_wroom", "prefix": "cam-", "asset": "bt_wroom_merged.bin", "chip": "ESP32", "esp": "esp32",
@@ -116,6 +127,11 @@ jobs:
               for r in rels:
                   tag = r["tagName"]
                   if not tag.startswith(dev["prefix"]):
+                      continue
+                  sfx = dev.get("sfx", "")   # FLASHER_VARIANTS_V1: pisahkan profil library lewat akhiran tag
+                  if sfx and not tag.endswith(sfx):
+                      continue
+                  if not sfx and (tag.endswith("-perf") or tag.endswith("-hemat")):
                       continue
                   if len(found) == 2 or checked >= 30:
                       break
@@ -288,8 +304,8 @@ jobs:
           .icon svg{display:block}.ghi{flex:none}
           footer a.gh-f{display:inline-flex;gap:7px;align-items:center}
           .hint{display:block;margin-top:12px;text-align:center;font-size:.72rem;color:var(--mut)}
-          .tabs{display:flex;gap:0;margin:34px 0 0;border-bottom:1px solid var(--line)}
-          [role=tab]{appearance:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);padding:10px 18px 12px;font-size:.85rem;cursor:pointer;margin-bottom:-1px}
+          .tabs{display:flex;gap:0;margin:34px 0 0;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+          [role=tab]{flex:none;white-space:nowrap;appearance:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);padding:10px 18px 12px;font-size:.85rem;cursor:pointer;margin-bottom:-1px}
           [role=tab]:hover{color:var(--ink)}[role=tab][aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
           .note-serial{margin:18px 0 0;padding:10px 14px;border:1px solid var(--warn);color:var(--warn);font-size:.86rem}
           .panel{padding:26px 0 8px}
@@ -341,7 +357,7 @@ jobs:
           .hero>div:first-child>*:nth-child(3){animation-delay:.2s}.hero>div:first-child>*:nth-child(4){animation-delay:.28s}
           .hero>div:last-child{animation:up .8s cubic-bezier(.2,.7,.2,1) .25s both}
           .tabs{position:relative}
-          .ind{position:absolute;left:0;bottom:-1px;height:2px;width:0;background:var(--acc);transition:transform .38s cubic-bezier(.65,0,.25,1),width .38s cubic-bezier(.65,0,.25,1)}
+          .ind{position:absolute;left:0;bottom:0;height:2px;width:0;background:var(--acc);transition:transform .38s cubic-bezier(.65,0,.25,1),width .38s cubic-bezier(.65,0,.25,1)}
           .js [role=tab][aria-selected=true]{border-bottom-color:transparent}
           [role=tab]{transition:color .25s}
           .seg button{transition:background-color .25s,color .25s}
