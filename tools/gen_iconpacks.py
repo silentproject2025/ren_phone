@@ -18,7 +18,7 @@
 # (laporan "LEWAT" di akhir tiap pack).
 #
 # Format .icp & katalog: firmware/phone/iconpack_core.h.
-import os, re, sys, json, hashlib, argparse, importlib.util, urllib.request
+import os, re, sys, json, hashlib, argparse, importlib.util, urllib.request, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("gen_icons", os.path.join(HERE, "gen_icons.py"))
@@ -721,19 +721,37 @@ def parse_pick():
             if names: t[c][sym] = names
     return t
 
+IC_MIRRORS = ["https://api.iconify.design", "https://api.simplesvg.com", "https://api.unisvg.com"]   # cadangan bila satu host menolak
+UA = "Mozilla/5.0 (ren_phone iconpack builder)"   # UA bawaan urllib sering ditolak (403)
+
 def fetch(key, name, url, offline):
     d = os.path.join(CACHE, key); os.makedirs(d, exist_ok=True)
     cp = os.path.join(d, name + ".svg")
     if os.path.exists(cp):
         b = open(cp, "rb").read()
-        return b or None                              # berkas kosong = pernah 404
+        return b or None                              # berkas kosong = pernah 404 asli
     if offline: return None
-    try:
-        with urllib.request.urlopen(url, timeout=20) as r: b = r.read()
-        open(cp, "wb").write(b); return b
-    except Exception:
-        open(cp, "wb").write(b"")                     # ingat 404 supaya tak diulang
-        return None
+    urls = [url]
+    if url.startswith(IC_MIRRORS[0]):
+        urls += [m + url[len(IC_MIRRORS[0]):] for m in IC_MIRRORS[1:]]
+    all404 = True
+    for u in urls:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=20) as r: b = r.read()
+            if b and b.lstrip()[:1] == b"<" and b"<svg" in b[:2000]:
+                open(cp, "wb").write(b); return b
+            all404 = False
+            print("  ! %s %s -> isi bukan SVG (%s)" % (key, name, u), file=sys.stderr)
+        except urllib.error.HTTPError as e:
+            if e.code != 404: all404 = False
+            print("  ! %s %s -> HTTP %d (%s)" % (key, name, e.code, u), file=sys.stderr)
+        except Exception as e:
+            all404 = False
+            print("  ! %s %s -> %s (%s)" % (key, name, e, u), file=sys.stderr)
+    if all404:
+        open(cp, "wb").write(b"")                     # cache 404 hanya jika SEMUA host bilang 404
+    return None
 
 def pack_bytes(rows):
     n = len(rows)
