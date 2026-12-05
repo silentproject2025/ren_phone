@@ -12,9 +12,9 @@ on:
         type: boolean
         default: true
       libs_profile:
-        description: "LIBS_PROFILE_V1: library kustom mana yang dipasang (dibuat oleh Build Arduino Libs). custom = arduino-libs-custom (bawaan, seperti dulu); hemat-ram = arduino-libs-hemat; high-performance = arduino-libs-perf. Rilisnya harus sudah dibangun; kalau belum ada, build memakai library bawaan core. Tidak berlaku bila use_custom_libs = false (standar)"
+        description: "LIBS_PROFILE_V1: library kustom mana yang dipasang (dibuat oleh Build Arduino Libs). custom = arduino-libs-custom (bawaan, seperti dulu); hemat-ram = arduino-libs-hemat; high-performance = arduino-libs-perf. both = bangun firmware dgn hemat-ram DAN high-performance sekaligus (nama rilis/berkas/channel diberi akhiran -hemat / -perf; LIBS_PROFILE_BOTH_V1). Rilisnya harus sudah dibangun; kalau belum ada, build memakai library bawaan core. Tidak berlaku bila use_custom_libs = false (standar)"
         type: choice
-        options: [ "custom", "hemat-ram", "high-performance" ]
+        options: [ "custom", "hemat-ram", "high-performance", "both" ]
         default: "custom"
       loop_core:
         description: "Core tempat loop()/UI berjalan (untuk tes A/B performa game). default = bawaan core Arduino"
@@ -52,15 +52,17 @@ jobs:
     #   st7796  = layar 3,5" ST7796 480x320 + FT6236 (-DRP_DISPLAY_ST7796)
     #   aether  = Aether Board: ST7796 + FT6336U + SD lewat SPI berbagi bus (-DRP_BOARD_AETHER)
     #   accretion3 = Accretion v3: turunan v2 + coprocessor Luckfox lewat SPI, SD di Luckfox (-DRP_BOARD_ACCRETION_V3)
-    name: Build (${{ matrix.variant }})
+    name: Build (${{ matrix.variant }}, ${{ matrix.libsp }})   # LIBS_PROFILE_BOTH_V1
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         variant: [ ili9341, st7796, aether, accretion3 ]
+        libsp: ${{ fromJSON(inputs.libs_profile == 'both' && '["hemat-ram","high-performance"]' || format('["{0}"]', inputs.libs_profile || 'custom')) }}
     env:
       VARIANT: ${{ matrix.variant }}
-      LIBS_TAG: ${{ inputs.libs_profile == 'hemat-ram' && 'arduino-libs-hemat' || inputs.libs_profile == 'high-performance' && 'arduino-libs-perf' || 'arduino-libs-custom' }}   # LIBS_PROFILE_V1
+      LIBS_TAG: ${{ matrix.libsp == 'hemat-ram' && 'arduino-libs-hemat' || matrix.libsp == 'high-performance' && 'arduino-libs-perf' || 'arduino-libs-custom' }}   # LIBS_PROFILE_V1
+      LIBS_SFX: ${{ inputs.libs_profile == 'both' && (matrix.libsp == 'hemat-ram' && '-hemat' || '-perf') || '' }}   # LIBS_PROFILE_BOTH_V1: kosong = nama lama persis
 
     steps:
       - name: Checkout repository
@@ -231,6 +233,7 @@ jobs:
           if [ "$VARIANT" = "st7796" ]; then RP_BRANCH="${RP_BRANCH}-st7796"; fi
           if [ "$VARIANT" = "aether" ]; then RP_BRANCH="${RP_BRANCH}-aether"; fi
           if [ "$VARIANT" = "accretion3" ]; then RP_BRANCH="${RP_BRANCH}-accretion3"; fi
+          RP_BRANCH="${RP_BRANCH}${LIBS_SFX}"   # LIBS_PROFILE_BOTH_V1
           echo "RP_BRANCH=$RP_BRANCH" >> "$GITHUB_ENV"
           echo "RP_BASE_REV=$MY_BASE" >> "$GITHUB_ENV"
 
@@ -495,7 +498,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: ram-report-${{ matrix.variant }}
+          name: ram-report-${{ matrix.variant }}${{ env.LIBS_SFX }}
           path: ram_report.md
           if-no-files-found: ignore
 
@@ -558,13 +561,13 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: diagnostik-prototipe-${{ matrix.variant }}
+          name: diagnostik-prototipe-${{ matrix.variant }}${{ env.LIBS_SFX }}
           path: diag/
 
       - name: Upload Binary Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: esp32-firmware-binaries-${{ matrix.variant }}
+          name: esp32-firmware-binaries-${{ matrix.variant }}${{ env.LIBS_SFX }}
           path: build/*.bin
 
       - name: Siapkan firmware.bin untuk OTA
@@ -579,6 +582,7 @@ jobs:
           [ "$VARIANT" = "st7796" ] && MERGED=ren_phone_s3_st7796_merged.bin
           [ "$VARIANT" = "aether" ] && MERGED=ren_phone_s3_aether_merged.bin
           [ "$VARIANT" = "accretion3" ] && MERGED=ren_phone_s3_accretion3_merged.bin
+          MERGED="${MERGED%_merged.bin}${LIBS_SFX//-/_}_merged.bin"   # LIBS_PROFILE_BOTH_V1
           cp build/build_sketch.ino.merged.bin "$MERGED"
           echo "MERGED=$MERGED" >> "$GITHUB_ENV"
           VER=dev; [ -f VERSION ] && VER="$(tr -d ' \r\n' < VERSION)"; [ -n "$VER" ] || VER=dev
@@ -657,6 +661,12 @@ jobs:
             PRE="--prerelease"
             cp firmware.bin firmware-accretion3.bin
             FILES="firmware-accretion3.bin $MERGED"
+          fi
+          # LIBS_PROFILE_BOTH_V1: mode both -> tag/berkas diberi akhiran, selalu prerelease (tidak menimpa rilis biasa)
+          if [ -n "$LIBS_SFX" ]; then
+            TAG="${TAG}${LIBS_SFX}"; PRE="--prerelease"; TITLE="${TITLE} [${LIBS_SFX#-}]"
+            cp firmware.bin "firmware${LIBS_SFX}.bin"
+            FILES="firmware${LIBS_SFX}.bin $MERGED"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" $FILES --clobber

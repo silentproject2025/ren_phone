@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: "LIBS_PROFILE_V1: custom = pakai pilihan manual di bawah (tag arduino-libs-custom, seperti dulu). hemat-ram = RAM internal selapang mungkin (tag arduino-libs-hemat). high-performance = secepat mungkin, RAM internal lebih boros (tag arduino-libs-perf). Dua profil terakhir MENGABAIKAN 8 pilihan tuning di bawah (cache, buffer WiFi/lwIP, IRAM, window TCP); elf_loader dan wifi_csi tetap ikut pilihan masing-masing"
+        description: "LIBS_PROFILE_V1: custom = pakai pilihan manual di bawah (tag arduino-libs-custom, seperti dulu). hemat-ram = RAM internal selapang mungkin (tag arduino-libs-hemat). high-performance = secepat mungkin, RAM internal lebih boros (tag arduino-libs-perf). both = bangun hemat-ram DAN high-performance sekaligus (2 job paralel, 2 rilis; LIBS_PROFILE_BOTH_V1). Profil hemat/perf MENGABAIKAN 8 pilihan tuning di bawah (cache, buffer WiFi/lwIP, IRAM, window TCP); elf_loader dan wifi_csi tetap ikut pilihan masing-masing"
         type: choice
-        options: [ "custom", "hemat-ram", "high-performance" ]
+        options: [ "custom", "hemat-ram", "high-performance", "both" ]
         default: "custom"
       lib_builder_branch:
         description: "Branch esp32-arduino-lib-builder (samakan dgn IDF core, mis. release/v5.5)"
@@ -74,15 +74,20 @@ permissions:
 
 jobs:
   libs:
+    name: Libs (${{ matrix.profile }})   # LIBS_PROFILE_BOTH_V1
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(inputs.profile == 'both' && '["hemat-ram","high-performance"]' || format('["{0}"]', inputs.profile || 'custom')) }}
 
     steps:
       # LIBS_PROFILE_V1: satu tempat yang menentukan 8 nilai tuning. Langkah-langkah berikutnya membaca env.EFF_*
       # (bukan inputs.* langsung), jadi profil dan pilihan manual memakai jalur build yang sama persis.
       - name: Tentukan profil (custom / hemat-ram / high-performance)
         run: |
-          case "${{ inputs.profile }}" in
+          case "${{ matrix.profile }}" in
             hemat-ram)
               # RAM internal selapang mungkin: cache kecil (bawaan IDF), buffer WiFi/lwIP + malloc kecil ke PSRAM,
               # kode WiFi/lwIP/FreeRTOS di flash, buffer WiFi lebih sedikit. Harga: CPU/WiFi sedikit lebih lambat.
@@ -104,7 +109,7 @@ jobs:
             echo "EFF_SPIRAM_AI=$AI"; echo "EFF_TCP_WND=$TCP"; echo "EFF_IRAM2FLASH=$I2F"; echo "EFF_WIFI_DYN=$DYN"
             echo "EFF_TAG=$TAG"; echo "EFF_TITLE=$TITLE"
           } >> "$GITHUB_ENV"
-          echo "Profil: ${{ inputs.profile }} -> tag $TAG"
+          echo "Profil: ${{ matrix.profile }} -> tag $TAG"
           echo "cache64=$C64 dcache=$DC icache=$IC wifi_lwip_psram=$LWIP spiram_ai=$AI tcp=$TCP iram_to_flash=$I2F wifi_dyn=$DYN"
 
       - name: Bebaskan ruang disk
