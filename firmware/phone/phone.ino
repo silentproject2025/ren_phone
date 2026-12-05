@@ -1779,6 +1779,7 @@ void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
+void nscCloudTick();   // NYXSCORE_CLOUD_V1 (nyxscore_cloud_renphone.ino)
 void devRegTick(); const char* devRegId(); const char* devRegName(); bool devRegNameSynced();   // DEVREG_V1 (devreg_renphone.ino)
 void creatorNetTick(); bool creatorNameIs(const char* nm); void creatorDrawBadge(LGFX_Sprite& s, int cx, int cy, int r);   // CREATOR_NET_V1 (creators_renphone.ino)
 static bool uiIconDraw(LGFX_Sprite& s, int sym, int cx, int cy, int r, uint16_t ink);   // UI_ICONS_V1 (definisi dekat nyxIconDraw)
@@ -24471,6 +24472,7 @@ void loop(){
   hwsLoopGuard();   // HW_SCROLL_V1
   briTick();        // BRI_NVS_V1
   hpLoopGuard();    // HOME_PAGER_V1
+  nscCloudTick();   // NYXSCORE_CLOUD_V1: kirim skor Nyx Score yang menunggu (no-op kalau tak ada)
   devRegTick();     // DEVREG_V1: daftar perangkat anonim sekali (no-op kalau sudah / tak dikonfigurasi)
   creatorNetTick(); // CREATOR_NET_V1: daftar kreator dari server (no-op kalau tak dikonfigurasi)
   avatarTick();     // AVATAR_NET_V1: sinkron foto profil ke database + foto orang lain (no-op kalau tak dikonfigurasi)

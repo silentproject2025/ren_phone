@@ -386,6 +386,7 @@ jobs:
           cp firmware/phone/creator_core.h     build_sketch/
           cp firmware/phone/creators_renphone.ino     build_sketch/
           cp firmware/phone/devreg_renphone.ino build_sketch/
+          cp firmware/phone/nyxscore_cloud_renphone.ino build_sketch/   # NYXSCORE_CLOUD_V1: kirim skor benchmark ke Supabase
           cp firmware/phone/brokercfg_renphone.ino build_sketch/   # BROKERCFG_V1: kredensial broker Chat/Catur dari Supabase
           cp firmware/phone/factory_renphone.ino build_sketch/     # FACTORY_RESET_V1: Reset Pabrik
           cp firmware/phone/weather_renphone.ino build_sketch/   # WEATHER_APP_V1: app Cuaca

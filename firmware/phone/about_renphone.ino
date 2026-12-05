@@ -826,6 +826,7 @@ static void eggTouch(int x, int y, bool held, bool isNew) {
 // siklus app
 // ---------------------------------------------------------------------
 // ---- NYXSCORE_V1: jalannya benchmark (bertahap dari aboutLoopPoll) ----
+void nscCloudQueue(uint32_t, const uint32_t*, const uint32_t*, uint16_t, const char*);   // NYXSCORE_CLOUD_V1 (nyxscore_cloud_renphone.ino)
 static void nscFinish() {
   uint32_t t = (30UL * nscSc[0] + 15UL * nscSc[1] + 15UL * nscSc[2] + 20UL * nscSc[3] + 20UL * nscSc[4]) / 100UL;
   nscTotal = t;
@@ -837,6 +838,7 @@ static void nscFinish() {
     (unsigned)t, (unsigned)nscSc[0], (unsigned)nscRaw[0], (unsigned)nscSc[1], (unsigned)nscRaw[1],
     (unsigned)nscSc[2], (unsigned)nscRaw[2], (unsigned)nscSc[3], (unsigned)nscRaw[3],
     (unsigned)nscSc[4], (unsigned)nscRaw[4], (unsigned)nscMHz, rpLibsProfileName());
+  nscCloudQueue(t, nscSc, nscRaw, nscMHz, rpLibsProfileName());   // NYXSCORE_CLOUD_V1: kirim ke Supabase (no-op kalau tak dikonfigurasi)
   char b[40]; snprintf(b, sizeof b, "Nyx Score: %u", (unsigned)t);
   showToast(b, 1600);
   aboutRefresh(); aboutClampScroll();
