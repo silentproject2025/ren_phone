@@ -11,6 +11,11 @@ on:
         description: "Pasang library kustom (mbedTLS di PSRAM)? false = pakai bawaan (untuk tes A/B)"
         type: boolean
         default: true
+      libs_profile:
+        description: "LIBS_PROFILE_V1: library kustom mana yang dipasang (dibuat oleh Build Arduino Libs). custom = arduino-libs-custom (bawaan, seperti dulu); hemat-ram = arduino-libs-hemat; high-performance = arduino-libs-perf. Rilisnya harus sudah dibangun; kalau belum ada, build memakai library bawaan core. Tidak berlaku bila use_custom_libs = false (standar)"
+        type: choice
+        options: [ "custom", "hemat-ram", "high-performance" ]
+        default: "custom"
       loop_core:
         description: "Core tempat loop()/UI berjalan (untuk tes A/B performa game). default = bawaan core Arduino"
         type: choice
@@ -55,6 +60,7 @@ jobs:
         variant: [ ili9341, st7796, aether, accretion3 ]
     env:
       VARIANT: ${{ matrix.variant }}
+      LIBS_TAG: ${{ inputs.libs_profile == 'hemat-ram' && 'arduino-libs-hemat' || inputs.libs_profile == 'high-performance' && 'arduino-libs-perf' || 'arduino-libs-custom' }}   # LIBS_PROFILE_V1
 
     steps:
       - name: Checkout repository
@@ -90,7 +96,7 @@ jobs:
           # (core 4.x merusak build). Cadangan: 3.3.6.
           CORE_PIN=3.3.6
           if [ "${{ inputs.use_custom_libs }}" != "false" ] && \
-             gh release download arduino-libs-custom --repo "$GITHUB_REPOSITORY" -p core-version.txt --dir /tmp/cv --clobber >/dev/null 2>&1; then
+             gh release download "$LIBS_TAG" --repo "$GITHUB_REPOSITORY" -p core-version.txt --dir /tmp/cv --clobber >/dev/null 2>&1; then
             V=$(tr -d ' \r\n' < /tmp/cv/core-version.txt)
             case "$V" in
               3.[0-9]*.[0-9]*) CORE_PIN="$V"; echo "Core dipin ke $V (sama dgn library kustom)";;
@@ -126,7 +132,7 @@ jobs:
         run: |
           # Aman: kalau rilis belum ada / versi core beda / unduhan gagal -> lewati
           # dan pakai library bawaan core (build tetap jalan seperti biasa).
-          TAG=arduino-libs-custom
+          TAG="$LIBS_TAG"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             echo "::notice::Rilis $TAG belum ada -> pakai library core bawaan"; exit 0
           fi
@@ -187,7 +193,7 @@ jobs:
           CORE_NOW=$(arduino-cli core list | awk '$1=="esp32:esp32"{print $2}')
           LIBS_ID=none
           if [ "${{ inputs.use_custom_libs }}" != "false" ]; then
-            LIBS_ID=$(gh release view arduino-libs-custom --repo "$GITHUB_REPOSITORY" \
+            LIBS_ID=$(gh release view "$LIBS_TAG" --repo "$GITHUB_REPOSITORY" \
               --json assets -q '.assets[] | select(.name=="esp32s3-libs.tar.gz") | "\(.size)-\(.updatedAt)"' 2>/dev/null | tr -c 'A-Za-z0-9._-' '_' || true)
             [ -n "$LIBS_ID" ] || LIBS_ID=none
           fi

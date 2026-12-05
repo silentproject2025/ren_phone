@@ -3,13 +3,18 @@ name: Build Arduino Libs (mbedTLS di PSRAM)
 # Dijalankan MANUAL (Actions -> pilih workflow ini -> Run workflow).
 # Membangun ulang library ESP-IDF milik core Arduino-ESP32 (target esp32s3)
 # dgn CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y, lalu menyimpannya di GitHub Release
-# bertag "arduino-libs-custom" (prerelease, supaya TIDAK jadi "latest" yg
+# bertag "arduino-libs-custom" (profil custom; hemat-ram -> "arduino-libs-hemat", high-performance -> "arduino-libs-perf"; prerelease, supaya TIDAK jadi "latest" yg
 # dibaca fitur Update OTA). build-firmware.yml otomatis memakainya.
 # Proses ini LAMA (bisa berjam-jam) -- cukup dijalankan sekali per versi core.
 
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: "LIBS_PROFILE_V1: custom = pakai pilihan manual di bawah (tag arduino-libs-custom, seperti dulu). hemat-ram = RAM internal selapang mungkin (tag arduino-libs-hemat). high-performance = secepat mungkin, RAM internal lebih boros (tag arduino-libs-perf). Dua profil terakhir MENGABAIKAN 8 pilihan tuning di bawah (cache, buffer WiFi/lwIP, IRAM, window TCP); elf_loader dan wifi_csi tetap ikut pilihan masing-masing"
+        type: choice
+        options: [ "custom", "hemat-ram", "high-performance" ]
+        default: "custom"
       lib_builder_branch:
         description: "Branch esp32-arduino-lib-builder (samakan dgn IDF core, mis. release/v5.5)"
         default: "auto"
@@ -73,6 +78,35 @@ jobs:
     timeout-minutes: 355
 
     steps:
+      # LIBS_PROFILE_V1: satu tempat yang menentukan 8 nilai tuning. Langkah-langkah berikutnya membaca env.EFF_*
+      # (bukan inputs.* langsung), jadi profil dan pilihan manual memakai jalur build yang sama persis.
+      - name: Tentukan profil (custom / hemat-ram / high-performance)
+        run: |
+          case "${{ inputs.profile }}" in
+            hemat-ram)
+              # RAM internal selapang mungkin: cache kecil (bawaan IDF), buffer WiFi/lwIP + malloc kecil ke PSRAM,
+              # kode WiFi/lwIP/FreeRTOS di flash, buffer WiFi lebih sedikit. Harga: CPU/WiFi sedikit lebih lambat.
+              C64=false; DC=32; IC=16; LWIP=true;  AI=2048;    TCP=default; I2F=true;  DYN=12;      TAG=arduino-libs-hemat
+              TITLE="Library core kustom - profil HEMAT RAM" ;;
+            high-performance)
+              # Secepat mungkin: cache maksimum chip, buffer WiFi/lwIP di RAM internal, kode WiFi/lwIP tetap di IRAM,
+              # malloc <= 16 KB tetap internal, window TCP 16 KB. cache line 64B sengaja mati (eksperimen, curiga crash boot).
+              C64=false; DC=64; IC=32; LWIP=false; AI=default; TCP=16;      I2F=false; DYN=default; TAG=arduino-libs-perf
+              TITLE="Library core kustom - profil HIGH PERFORMANCE" ;;
+            *)
+              C64="${{ inputs.psram_cache_line_64b }}"; DC="${{ inputs.dcache_kb }}"; IC="${{ inputs.icache_kb }}"
+              LWIP="${{ inputs.wifi_lwip_psram }}"; AI="${{ inputs.spiram_always_internal }}"; TCP="${{ inputs.tcp_window_kb }}"
+              I2F="${{ inputs.iram_to_flash }}"; DYN="${{ inputs.wifi_dyn_buf }}"; TAG=arduino-libs-custom
+              TITLE="Library core kustom (mbedTLS di PSRAM)" ;;
+          esac
+          {
+            echo "EFF_CACHE64=$C64"; echo "EFF_DCACHE=$DC"; echo "EFF_ICACHE=$IC"; echo "EFF_LWIP_PSRAM=$LWIP"
+            echo "EFF_SPIRAM_AI=$AI"; echo "EFF_TCP_WND=$TCP"; echo "EFF_IRAM2FLASH=$I2F"; echo "EFF_WIFI_DYN=$DYN"
+            echo "EFF_TAG=$TAG"; echo "EFF_TITLE=$TITLE"
+          } >> "$GITHUB_ENV"
+          echo "Profil: ${{ inputs.profile }} -> tag $TAG"
+          echo "cache64=$C64 dcache=$DC icache=$IC wifi_lwip_psram=$LWIP spiram_ai=$AI tcp=$TCP iram_to_flash=$I2F wifi_dyn=$DYN"
+
       - name: Bebaskan ruang disk
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
@@ -191,8 +225,8 @@ jobs:
           #    dgn stack di PSRAM (dipakai createTaskPsramStack, DOOM, NES, Musik, Telepon).
           #  - SPIRAM_TRY_ALLOCATE_WIFI_LWIP: buffer WiFi/lwIP diutamakan di PSRAM (RAM
           #    internal lebih lega). Bisa dimatikan lewat input wifi_lwip_psram=false.
-          case "${{ inputs.spiram_always_internal }}" in
-            2048|4096) AI="${{ inputs.spiram_always_internal }}" ;;
+          case "${{ env.EFF_SPIRAM_AI }}" in
+            2048|4096) AI="${{ env.EFF_SPIRAM_AI }}" ;;
             *) AI="" ;;
           esac
           {
@@ -202,41 +236,41 @@ jobs:
             echo 'CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y'   # PSRAM_BSS_V1
             if [ "${{ inputs.wifi_csi }}" = "true" ]; then echo 'CONFIG_ESP_WIFI_CSI_ENABLED=y'; fi   # WSENSE_CSI_INPUT
             if [ -n "$AI" ]; then echo "CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=$AI"; fi
-            if [ "${{ inputs.psram_cache_line_64b }}" = "true" ]; then
+            if [ "${{ env.EFF_CACHE64 }}" = "true" ]; then
               echo 'CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y'
             fi
             # NYX-MAX: cache CPU sebesar mungkin (batas hardware ESP32-S3). Asosiatif 8-way = lebih sedikit tabrakan
             # (dua core catur berebut cache yg sama). Harga: RAM internal berkurang (dcache 64 KB = -32 KB, icache 32 KB = -16 KB).
-            if [ "${{ inputs.dcache_kb }}" = "64" ]; then
+            if [ "${{ env.EFF_DCACHE }}" = "64" ]; then
               echo 'CONFIG_ESP32S3_DATA_CACHE_64KB=y'
             fi
             echo 'CONFIG_ESP32S3_DATA_CACHE_8WAYS=y'
-            if [ "${{ inputs.icache_kb }}" = "32" ]; then
+            if [ "${{ env.EFF_ICACHE }}" = "32" ]; then
               echo 'CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y'
             fi
             echo 'CONFIG_ESP32S3_INSTRUCTION_CACHE_8WAYS=y'
-            if [ "${{ inputs.wifi_lwip_psram }}" = "true" ]; then
+            if [ "${{ env.EFF_LWIP_PSRAM }}" = "true" ]; then
               echo 'CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y'
             fi
             # Window TCP: throughput 1 koneksi <= window / RTT. Window bawaan kecil -> lambat di RTT tinggi.
             # RECVMBOX harus >= window / MSS (~1440 B): 16KB=12, 32KB=23, 64KB=45 segmen.
-            case "${{ inputs.tcp_window_kb }}" in
+            case "${{ env.EFF_TCP_WND }}" in
               16) W=16384; MB=16 ;;
               32) W=32768; MB=32 ;;
               64) W=65535; MB=48 ;;
               *)  W=0; MB=0 ;;
             esac
             # LIBS_RAM_V1
-            if [ "${{ inputs.iram_to_flash }}" = "true" ]; then
+            if [ "${{ env.EFF_IRAM2FLASH }}" = "true" ]; then
               echo 'CONFIG_ESP_WIFI_IRAM_OPT=n'
               echo 'CONFIG_ESP_WIFI_RX_IRAM_OPT=n'
               echo 'CONFIG_LWIP_IRAM_OPTIMIZATION=n'
               echo 'CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y'
             fi
-            case "${{ inputs.wifi_dyn_buf }}" in
+            case "${{ env.EFF_WIFI_DYN }}" in
               24|16|12)
-                echo "CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=${{ inputs.wifi_dyn_buf }}"
-                echo "CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=${{ inputs.wifi_dyn_buf }}" ;;
+                echo "CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=${{ env.EFF_WIFI_DYN }}"
+                echo "CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=${{ env.EFF_WIFI_DYN }}" ;;
             esac
             # NYX-ELF
             if [ "${{ inputs.elf_loader }}" = "true" ]; then
@@ -302,20 +336,20 @@ jobs:
             if grep -q "^$OPT=y" "$OUT/sdkconfig"; then echo "OK   $OPT=y"; else echo "::warning::$OPT tidak aktif di sdkconfig hasil build (dependensi Kconfig tidak terpenuhi atau dimatikan lewat input)"; fi
           done
           echo "=== cache CPU di sdkconfig hasil (NYX-MAX) ==="
-          if [ "${{ inputs.psram_cache_line_64b }}" = "true" ]; then
+          if [ "${{ env.EFF_CACHE64 }}" = "true" ]; then
             grep -q '^CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y' "$OUT/sdkconfig" && echo "OK   CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y" || echo "::warning::DATA_CACHE_LINE_64B tidak aktif di sdkconfig hasil build"
           fi
           for OPT in CONFIG_ESP32S3_DATA_CACHE_8WAYS CONFIG_ESP32S3_INSTRUCTION_CACHE_8WAYS; do
             if grep -q "^$OPT=y" "$OUT/sdkconfig"; then echo "OK   $OPT=y"; else echo "::warning::$OPT tidak aktif di sdkconfig hasil build"; fi
           done
-          if [ "${{ inputs.dcache_kb }}" = "64" ]; then
+          if [ "${{ env.EFF_DCACHE }}" = "64" ]; then
             grep -q '^CONFIG_ESP32S3_DATA_CACHE_64KB=y' "$OUT/sdkconfig" && echo "OK   DATA_CACHE_64KB" || echo "::warning::DATA_CACHE_64KB tidak masuk sdkconfig hasil"
           fi
-          if [ "${{ inputs.icache_kb }}" = "32" ]; then
+          if [ "${{ env.EFF_ICACHE }}" = "32" ]; then
             grep -q '^CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y' "$OUT/sdkconfig" && echo "OK   INSTRUCTION_CACHE_32KB" || echo "::warning::INSTRUCTION_CACHE_32KB tidak masuk sdkconfig hasil"
           fi
           echo "=== LIBS_RAM_V1: opsi hemat IRAM/buffer di sdkconfig hasil ==="
-          if [ "${{ inputs.iram_to_flash }}" = "true" ]; then
+          if [ "${{ env.EFF_IRAM2FLASH }}" = "true" ]; then
             for OPT in CONFIG_ESP_WIFI_IRAM_OPT CONFIG_ESP_WIFI_RX_IRAM_OPT CONFIG_LWIP_IRAM_OPTIMIZATION; do
               if grep -q "^$OPT=y" "$OUT/sdkconfig"; then echo "::warning::$OPT masih y (tidak berhasil dimatikan)"; else echo "OK   $OPT mati"; fi
             done
@@ -386,10 +420,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=arduino-libs-custom
+          TAG="${{ env.EFF_TAG }}"      # LIBS_PROFILE_V1: custom / hemat / perf punya tag sendiri, jadi bisa ada bersamaan
           REPO=${{ github.repository }}
           gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || \
             gh release create "$TAG" --repo "$REPO" --prerelease --target "${{ github.sha }}" \
-              --title "Library core kustom (mbedTLS di PSRAM)" \
+              --title "${{ env.EFF_TITLE }}" \
               --notes "Dibangun oleh workflow Build Arduino Libs. Bukan firmware -- jangan dipakai utk OTA."
           gh release upload "$TAG" "$HOME/pkg/esp32s3-libs.tar.gz" "$HOME/pkg/core-version.txt" --repo "$REPO" --clobber
