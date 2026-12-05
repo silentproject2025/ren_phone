@@ -40,6 +40,8 @@ PHOSPHOR = {  # id: (nama tampil, bobot)
   "phosphor-bold": ("Phosphor Bold", "bold"),   # UI_ICONS_V1: gaya bawaan firmware, tapi lengkap dgn ikon UI
   "phosphor-fill": ("Phosphor Fill", "fill"),
   "phosphor-thin": ("Phosphor Thin", "thin"),
+  "phosphor-light": ("Phosphor Light", "light"),     # ICONPACK_MORE_V1
+  "phosphor-regular": ("Phosphor Regular", "regular"),   # ICONPACK_MORE_V1 (berkas tanpa akhiran bobot, ditangani gi.svg_url)
 }
 
 # sym | tabler | lucide | feather | bootstrap | heroicons   (kosong = tak ada padanan; kandidat dipisah koma)

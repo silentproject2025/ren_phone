@@ -25,4 +25,4 @@ Only the rendered masks are distributed; each library keeps its own licence.
 | Feather | https://github.com/feathericons/feather | MIT, (c) Cole Bemis |
 | Bootstrap Icons | https://github.com/twbs/icons | MIT, (c) The Bootstrap Authors |
 | Heroicons | https://github.com/tailwindlabs/heroicons | MIT, (c) Tailwind Labs |
-| Phosphor Fill / Thin | https://phosphoricons.com | MIT, (c) Phosphor Icons |
+| Phosphor Fill / Thin / Light / Regular | https://phosphoricons.com | MIT, (c) Phosphor Icons |
