@@ -212,11 +212,11 @@ static bool creatorIsMe() {
 #define NSC_BUDGET_US   280000UL
 #define NSC_VER         1
 #define NSC_CARD_H_INT  92
-#define NSC_REF_CPU     27000UL      // kilo-iterasi/dtk   (perkiraan S3 240 MHz)
-#define NSC_REF_FPU     30000UL      // kilo-iterasi/dtk
-#define NSC_REF_RAM     250000UL     // KB/dtk
-#define NSC_REF_PSRAM   30000UL      // KB/dtk
-#define NSC_REF_GFX     1500UL       // bentuk/dtk
+#define NSC_REF_CPU     25600UL      // kilo-iterasi/dtk   (perkiraan S3 240 MHz)
+#define NSC_REF_FPU     19300UL      // kilo-iterasi/dtk
+#define NSC_REF_RAM     360000UL     // KB/dtk
+#define NSC_REF_PSRAM   29800UL      // KB/dtk
+#define NSC_REF_GFX     2160UL       // bentuk/dtk
 
 static volatile uint32_t nscSink = 0;
 static bool          nscRunning = false;
