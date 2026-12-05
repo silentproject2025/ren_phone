@@ -384,15 +384,17 @@ void drawLockCred(LGFX_Sprite& s) {
     int px, py, pw, ph, bh, gap; lcMenuLayout(px, py, pw, ph, bh, gap);
     drawGlassPanel(s, 0, 0, SCR_W, SCR_H, 0, 0x0000, 150);
     drawGlassPanel(s, px, py, pw, ph, 18, T().surface, 235);
+    nyxAaRRRing(s, px, py, pw, ph, 18, blend565(T().surface, T().text, 40));   // LC_MENU_V1: cincin tipis
     lcCenter(s, RPTR("Kunci Layar"), py + 13, T().text, 1);
     const char* lbl[4] = { RPTR("Tanpa Kunci"), "PIN", RPTR("Pola"), RPTR("Batal") };
     for (int i = 0; i < 4; i++) {
       int bx = px + 12, by = py + 34 + i * (bh + gap), bw = pw - 24;
       bool cur = (i < 3 && i == lcMode);
       uint16_t c = cur ? T().accent : T().surface2;
-      nyxAaRR(s, bx, by, bw, bh, 12, c);
+      if (i < 3) nyxAaRR(s, bx, by, bw, bh, bh / 2, c);                            // LC_MENU_V1: pil; Batal = tombol hantu
+      nyxAaRRRing(s, bx, by, bw, bh, bh / 2, blend565(c, cur ? (uint16_t)0xFFFF : T().text, 50));
       char b[32]; snprintf(b, sizeof(b), cur ? "%s  (%s)" : "%s", lbl[i], RPTR("aktif"));
-      s.setTextColor(cur ? appIconInk(T().accent) : T().text);
+      s.setTextColor(cur ? appIconInk(T().accent) : (i == 3 ? T().subtext : T().text));   // LC_MENU_V1
       s.setCursor(bx + bw / 2 - s.textWidth(b) / 2, by + bh / 2 - 4); s.print(b);
     }
     drawToast(s);

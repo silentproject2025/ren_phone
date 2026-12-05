@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Improved: the lock-type menu (None / PIN / Pattern / Cancel) matches the new PIN pad look (LC_MENU_V1): glass panel with a thin ring, pill buttons with rings, and Cancel as a ghost button. Positions and touch areas unchanged. Not yet compiled or tested on a device. Script: `apply_lock_menu.py`
 - Improved: PIN lockout screen (LC_LOCKOUT_V1). The countdown reads 4:59 or 1:00:00 instead of raw seconds, and the digit keys are dimmed with no press effect while locked out. Hash and lockout logic unchanged. Not yet compiled or tested on a device. Script: `apply_pin_lockout.py`
 - Improved: Home page dots, calculator and numeric keypad share the glass look of the new PIN pad (GLASS_UI_V1). The active page dot is a pill that stretches and follows the swipe; calculator and keypad buttons are pills with a thin ring. Drawing only, touch areas and logic are unchanged. Not yet compiled or tested on a device. Script: `apply_glass_ui.py`
 - Improved: landscape Home swipe feels like a phone launcher (PAGER_FEEL_V1). A slightly diagonal swipe is now treated as a page swipe (it used to lock to vertical, which does nothing), the release speed also uses the average speed of the whole stroke so short quick swipes flip the page, and the flick threshold is 0.12 px/ms (was 0.16). Not yet tested on a device. Script: `apply_pager_feel.py`
