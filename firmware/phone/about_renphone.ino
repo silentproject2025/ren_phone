@@ -210,7 +210,7 @@ static bool creatorIsMe() {
 // =====================================================================
 #define NSC_PHASES      5
 #define NSC_BUDGET_US   280000UL
-#define NSC_VER         1
+#define NSC_VER         2
 #define NSC_CARD_H_INT  92
 #define NSC_REF_CPU     25600UL      // kilo-iterasi/dtk   (perkiraan S3 240 MHz)
 #define NSC_REF_FPU     19300UL      // kilo-iterasi/dtk
@@ -319,14 +319,14 @@ static uint32_t nscTestGfx() {
   return (uint32_t)(((uint64_t)n * 1000000ULL) / el);
 }
 
-// ---- NVS: namespace "nyxscore", blob "r" = {ver,total,sc[5],raw[5],mhz}, uint "best" ----
+// ---- NVS: namespace "nyxscore", blob "r" = {ver,total,sc[5],raw[5],mhz}, uint "bestv2" ----
 static void nscLoad() {
   nscHave = false;
   Preferences p;
   if (!p.begin("nyxscore", true)) return;
   uint32_t d[13]; memset(d, 0, sizeof d);
   size_t n = p.getBytes("r", d, sizeof d);
-  nscBest = p.getUInt("best", 0);
+  nscBest = p.getUInt("bestv2", 0);
   p.end();
   if (n == sizeof d && d[0] == NSC_VER) {
     nscTotal = d[1];
@@ -343,7 +343,7 @@ static void nscSave() {
   Preferences p;
   if (!p.begin("nyxscore", false)) return;
   p.putBytes("r", d, sizeof d);
-  p.putUInt("best", nscBest);
+  p.putUInt("bestv2", nscBest);
   p.end();
 }
 
