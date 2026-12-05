@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fixed: with the icon style set to black or white background, the open/close zoom block still used the app's own colour (ICONZOOM_V1). It now follows the icon style, using the same rule as the icon drawing. Not yet compiled or tested on a device. Script: `apply_zoom_iconstyle.py`
 - Improved: the lock-type menu (None / PIN / Pattern / Cancel) matches the new PIN pad look (LC_MENU_V1): glass panel with a thin ring, pill buttons with rings, and Cancel as a ghost button. Positions and touch areas unchanged. Not yet compiled or tested on a device. Script: `apply_lock_menu.py`
 - Improved: PIN lockout screen (LC_LOCKOUT_V1). The countdown reads 4:59 or 1:00:00 instead of raw seconds, and the digit keys are dimmed with no press effect while locked out. Hash and lockout logic unchanged. Not yet compiled or tested on a device. Script: `apply_pin_lockout.py`
 - Improved: Home page dots, calculator and numeric keypad share the glass look of the new PIN pad (GLASS_UI_V1). The active page dot is a pill that stretches and follows the swipe; calculator and keypad buttons are pills with a thin ring. Drawing only, touch areas and logic are unchanged. Not yet compiled or tested on a device. Script: `apply_glass_ui.py`

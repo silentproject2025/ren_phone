@@ -4161,7 +4161,8 @@ unsigned long navZoomArmMs=0;
 int navZoomCloseApp=-1;     // v118: index app utk tujuan animasi TUTUP (-1 = pakai asal buka). Diisi utk buka dari Switcher / jalur lain
 bool homeIconGeom(int idx,float sc,int& ox,int& oy,int& ow,int& oh,int& orad); // definisi dekat homeArmZoom()
 void navZoomAppOrigin(int ai,int& ox,int& oy,int& ow,int& oh,int& orad);         // v120: asal/tujuan zoom mengikuti kolom ikon app
-void navZoomFallbackArm(Screen s);                                              // definisi dekat homeArmZoom()
+void navZoomFallbackArm(Screen s);
+uint16_t zoomIconCol(int ai);   // ICONZOOM_V1: warna balok zoom = warna latar ikon (ikut Gaya Ikon)                                              // definisi dekat homeArmZoom()
 void homeWarmMarkReady();                                                       // WARMUP-V1: definisi tepat sebelum loop()
 extern float homeScrollY;
 int navZoomX=0,navZoomY=0,navZoomW=0,navZoomH=0,navZoomR=0;
@@ -9168,7 +9169,7 @@ void switcherTouch(bool touched, bool newT, int tx, int ty){
       int idx=switcherDragIdx, ai=switcherIdx[idx];
       int cbx=swCardX(idx), cby=swCardTop();
       closeAppSwitcherNow(); // v107: HARUS instan -- navPush() langsung render layar app & transisinya sendiri
-      navZoomArm(cbx,cby,swCardW(),swCardH(),14,apps[ai].color);   // v118: kartu yg diketuk membesar jadi layar app
+      navZoomArm(cbx,cby,swCardW(),swCardH(),14,zoomIconCol(ai));   // v118: kartu yg diketuk membesar jadi layar app
       navZoomCloseApp=ai;
       navPush(apps[ai].screen);
     } else if(switcherN>0 && sty<SWITCHER_TITLE_H-2 && stx>SCR_W-104){
@@ -9961,9 +9962,16 @@ void navZoomAppOrigin(int ai,int& ox,int& oy,int& ow,int& oh,int& orad){
   if(oy+oh>SCR_H) oy=SCR_H-oh-8;
   if(oy<STATUS_H) oy=(oy+oh<=STATUS_H) ? SCR_H-oh-8 : STATUS_H+2;   // hilang total di atas -> bawah; separuh kelihatan -> tepi atas
 }
+uint16_t zoomIconCol(int ai){   // ICONZOOM_V1: sama dgn aturan di drawAppIcon()
+  if(ai < 0) return T().surface2;
+  uint16_t c = apps[ai].color;
+  int st = iconStyleGet();
+  if(st != 0 && nyxIconHas(apps[ai].sym)) c = (st == 1) ? (uint16_t)0x1082 : (uint16_t)0xF7BE;
+  return c;
+}
 void navZoomFallbackArm(Screen s){
   int ai=appIndexForScreen(s);
-  uint16_t col = (ai>=0) ? apps[ai].color : T().surface2;
+  uint16_t col = (ai>=0) ? zoomIconCol(ai) : T().surface2;
   int ox,oy,ow,oh,orad;
   navZoomAppOrigin(ai,ox,oy,ow,oh,orad);
   navZoomArm(ox,oy,ow,oh,orad,col);
@@ -9974,14 +9982,14 @@ void homeArmZoom(int idx,int tx,int ty,float sc){
   int dockY=homeDockY(), dockH=38;
   if(idx>=0){
     int ox,oy,ow,oh,orad;
-    if(homeIconGeom(idx,sc,ox,oy,ow,oh,orad)) navZoomArm(ox,oy,ow,oh,orad,apps[idx].color);
+    if(homeIconGeom(idx,sc,ox,oy,ow,oh,orad)) navZoomArm(ox,oy,ow,oh,orad,zoomIconCol(idx));
     return;
   }
   if(!RP_NO_DOCK && ty>=dockY && ty<=dockY+dockH){
     int dockIdx[4]={0,4,6,7}; int dw=(SCR_W-12)/4;
     for(int i=0;i<4;i++){
       int cx=6+i*dw+dw/2;
-      if(abs(tx-cx)<dw/2){ int r=14; navZoomArm(cx-r,dockY+dockH/2-r,r*2,r*2,(r*11)/20,apps[dockIdx[i]].color); return; }
+      if(abs(tx-cx)<dw/2){ int r=14; navZoomArm(cx-r,dockY+dockH/2-r,r*2,r*2,(r*11)/20,zoomIconCol(dockIdx[i])); return; }
     }
     return;
   }
