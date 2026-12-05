@@ -11283,6 +11283,7 @@ void drawCalc(LGFX_Sprite& s){
       uint16_t fg = (isOp||isEq)?appIconInk(T().accent):T().text;
       if(r==calcPressR && c==calcPressC && millis()-calcPressMs<140) bg=blend565(bg,0xFFFF,70);
       nyxAaRR(s, x,y,w,h,h/2,bg); // iOS: tombol pil/bulat penuh
+      nyxAaRRRing(s, x,y,w,h,h/2, blend565(bg, (isOp||isEq) ? (uint16_t)0xFFFF : T().text, 50));   // GLASS_UI_V1: cincin tipis
       s.setTextColor(fg);s.setTextSize(isSci?1:2);
       int cwPx = isSci?6:12;
       int lw=strlen(l)*cwPx;
@@ -20586,7 +20587,11 @@ void drawNumPad(LGFX_Sprite& s){
       const char* label=numPadLayout[idx];
       int x=4+c*(kw+4), y=y0+r*(kh+4);
       bool special = !strcmp(label,"Hapus") || !strcmp(label,"Selesai");
-      iosRR(s,x,y,kw,kh,6, special? T().accent2 : T().surface2);
+      {   // GLASS_UI_V1: pil + cincin tipis
+        uint16_t kc = special ? T().accent2 : T().surface2;
+        nyxAaRR(s,x,y,kw,kh,kh/2,kc);
+        nyxAaRRRing(s,x,y,kw,kh,kh/2, blend565(kc, special ? (uint16_t)0xFFFF : T().text, 50));
+      }
       s.setTextColor(special? T().bg : T().text); s.setTextSize(1);
       int tw=s.textWidth(label);
       s.setCursor(x+kw/2-tw/2,y+kh/2-4); s.print(label);

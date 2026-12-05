@@ -595,12 +595,21 @@ void hpStep(float dtMs){
 void hpDrawDots(LGFX_Sprite& s){
   if(!hpWasOn || hpN < 2) return;
   const int cur = hpNearestPage(hpSc, hpN, homeScrollY);
-  const int gap = 11, total = (hpN - 1) * gap;
   const int cy = RP_NO_DOCK ? (homeDockY() + 6) : (homeDockY() - 2);   // NO-DOCK: titik di strip bawah, tidak nabrak label baris terakhir
-  int x = SCR_W / 2 - total / 2;
-  for(int i = 0; i < hpN; i++, x += gap){
-    if(i == cur) s.fillCircle(x, cy, 3, T().accent);
-    else s.fillCircle(x, cy, 2, T().subtext);
+  // GLASS_UI_V1: titik aktif = pil yang memanjang, mengikuti geseran halaman (diam = tepat di halaman sekarang)
+  float pos = (float)cur;
+  if(hpMotionNow()){ const int Wd = hpW(); if(Wd > 0) pos = hpX / (float)Wd; }
+  if(pos < 0.0f) pos = 0.0f;
+  if(pos > (float)(hpN - 1)) pos = (float)(hpN - 1);
+  int wd[HP_MAXP]; float cls[HP_MAXP]; int total = 0;
+  for(int i = 0; i < hpN && i < HP_MAXP; i++){
+    float cl = 1.0f - fabsf((float)i - pos); if(cl < 0.0f) cl = 0.0f;
+    cls[i] = cl; wd[i] = 6 + (int)(8.0f * cl); total += wd[i] + 6;
+  }
+  int x = SCR_W / 2 - (total - 6) / 2;
+  for(int i = 0; i < hpN && i < HP_MAXP; i++){
+    nyxAaRR(s, x, cy - 3, wd[i], 6, 3, lerpColor565(blend565(T().subtext, T().bg, 110), T().accent, cls[i]));
+    x += wd[i] + 6;
   }
 }
 
