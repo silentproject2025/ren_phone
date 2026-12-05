@@ -88,6 +88,20 @@ When a charger is plugged in, the lock screen shows a small black hole with an a
 
 Note: the Notification Shade panel now adapts its height when its content changes, and the scroll limit is computed from the real panel height. Previously, in landscape, the bottom two rows could not be reached. The notification age label ("N hours ago") was also fixed; the old format was invalid.
 
+## PIN pad and glass look `OK`
+
+A round of UI polish for the lock PIN pad and a few screens that share its look. All of it only changes how things are drawn (or how a gesture is read); button positions, touch areas and the PIN hash/lockout logic are unchanged.
+
+| Feature | Marker | What it does |
+|---|---|---|
+| **PIN pad** | `LC_UI_V3` | Keys are translucent glass circles with a thin ring; a pressed key fills with the accent colour and gets a soft halo. Small letters (ABC, DEF, ...) appear under the digits when the keys are big enough (portrait). The PIN dots sit in a glass capsule (empty = small dot, entered = big dot) that turns red on a wrong PIN. *Batal* is plain text. Pattern nodes get a faint ring. |
+| **Lockout screen** | `LC_LOCKOUT_V1` | The countdown reads `4:59` or `1:00:00` instead of raw seconds. While locked out the digit keys are dimmed and show no press effect. |
+| **Lock-type menu** | `LC_MENU_V1` | The *Kunci Layar* menu (None / PIN / Pattern / Cancel) uses the same glass panel with a ring and pill buttons; *Cancel* is a ghost button. |
+| **Calculator, numeric keypad, Home page dots** | `GLASS_UI_V1` | Calculator and keypad buttons are pills with a thin ring. The active Home page dot is a pill that stretches and follows the swipe. |
+| **Landscape page swipe** | `PAGER_FEEL_V1` | A slightly diagonal swipe counts as a page swipe (vertical drags do nothing in landscape), the release speed also uses the average speed of the whole stroke so short quick swipes flip the page, and the flick threshold is 0.12 px/ms. |
+| **Swipe and Dynamic Island** | `DI_SWIPE_DEFER_V1` | While a Home page is moving, the island's redraw requests are deferred and drawn once when the motion ends, so a pulsing or expanded island no longer makes the swipe stutter. The island freezes for a moment during the swipe. |
+| **Zoom block and icon style** | `ICONZOOM_V1` | With *Icon style* set to black or white background, the open/close zoom block uses the same colour as the icon (same rule as `drawAppIcon()`) instead of the app's own colour. |
+
 ## Status bar icons, Control Center music card and Battery saver (SYSUI) `BETA`
 
 Not yet compiled on the real build or tested on a device. Each change has its own marker in the code (`SYSUI_*_V1`).

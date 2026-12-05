@@ -48,7 +48,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 >
 > - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is `EXP`: the build profile and its CI job exist, and the SPI link has a standalone test (`firmware/spi_link/`), but there is no file RPC yet, so the phone behaves like a v2 without an SD card. See [Hardware](./docs/hardware.md#accretion-v3-variant).
 >
-> - **Newest additions** (see the *Unreleased* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on FFat. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
+> - **Newest additions** (see the *Unreleased* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, the PIN pad and glass look, the landscape page swipe feel, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on FFat. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
 > - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit.
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
@@ -93,6 +93,9 @@ Status markers used throughout the documentation:
 | | New gestures (pull-to-refresh, edge swipe-back, finger-following panels) | `OK` |
 | | Grouped notifications, swipe-to-dismiss, quick actions, App Switcher previews | `OK` |
 | | App Switcher carousel closes faster without a lingering card — [details](./docs/features/system-ui.md) | `OK` |
+| | PIN pad and lock-type menu in a glass look: round glass keys with a thin ring, dots in a capsule that turns red and shakes on a wrong PIN, backspace icon, readable lockout countdown (for example `4:59`) — [details](./docs/features/system-ui.md#pin-pad-and-glass-look-ok) | `OK` |
+| | Landscape Home swipe tuned like a phone launcher (slightly diagonal swipes and short quick flicks turn the page), page dots that stretch with the swipe, and the Dynamic Island no longer competes with the swipe | `OK` |
+| | Calculator and numeric keypad in the same glass look; the app open/close zoom block follows the *Icon style* (black or white background) | `OK` |
 | | The portrait weather card shows the bold description and humidity inside its box | `BETA` (not yet tested on a device) |
 | | [Developer options](./docs/features/system-tools.md#developer-options-ok): change pins without rebuilding (tried first, then confirmed), live ADC calculation or INA219 readings, found in *Settings > System*; unlock by tapping the *Firmware version* row in *About Phone* 7 times | `OK` |
 | | Control Center restyle with volume slider, music card and Battery saver tile, music pill in the Dynamic Island — [details](./docs/features/system-ui.md) | `OK` |
@@ -279,7 +282,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── patches/              Idempotent patch scripts for phone.ino; the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history
 │   ├── ci/                   Helper scripts used by the CI workflows
 │   └── legacy-patches/       Archived one-shot patch scripts, including elf_loader.patch (see its README)
-├── apply_*.py, *.patch       Recent idempotent patch scripts for the firmware (music glass, liquid glass, sleeve, spectrum and playlist, search UX, perf, App Switcher, weather, icons and icon style, voice picker, AI actions and File Explorer on FFat); all of them are already applied in `firmware/phone/` (`--check` reports "sudah terpasang"); older ones are in tools/patches/
+├── apply_*.py, *.patch       Recent idempotent patch scripts for the firmware (music glass, liquid glass, sleeve, spectrum and playlist, search UX, perf, App Switcher, weather, icons and icon style, PIN pad and glass look, page swipe feel, voice picker, AI actions and File Explorer on FFat); all of them are already applied in `firmware/phone/` (`--check` reports "sudah terpasang"); older ones are in tools/patches/
 ├── CHANGELOG.md              Release notes; the matching section is shown on the phone during an OTA update
 ├── CONTRIBUTING.md
 ├── LICENSE                   AGPL-3.0
