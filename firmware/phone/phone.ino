@@ -17116,7 +17116,7 @@ void bootToLockReveal(){
     {   // BOOT_LOGO_ISLAND: wordmark diam & memudar; titik (api di build perf) melayang ke atas jadi "pulau" tempat lock screen membuka
       const BootLogo* LG=bootLogoPick(SCR_W);
       const int my0=cy-2; int fx,fy; bootLogoDotPos(LG,cx,my0,fx,fy);
-      float wa=1.0f-e*1.35f; if(wa<0.0f) wa=0.0f;
+      float wa=1.0f-e*1.08f; if(wa<0.0f) wa=0.0f;   // BOOT_LOGO_ISLAND3: dulu 1.35 -> ada jeda gelap sebelum jendela membuka
       bootDrawLogoMark(transShot,cx,my0,SCR_W,wa);
       int px=fx+(int)((float)(cx-fx)*e), py=fy+(int)((float)(yEnd-fy)*e);
       float gl=sinf(3.14159f*u);
@@ -17161,7 +17161,7 @@ void bootToLockReveal(){
   display.startWrite();
   for(;;){
     float u=(float)(millis()-t0)/P2; if(u>1.0f) u=1.0f;
-    float inv=1.0f-u; float ez=1.0f-inv*inv*inv;
+    float inv=1.0f-u; float ez=1.0f-inv*inv;   // BOOT_LOGO_ISLAND3: ease-out kuadrat (dulu kubik: 'pop' di awal)
     int x0=(int)lroundf(ox*(1.0f-ez)), y0=(int)lroundf(oy*(1.0f-ez));
     int x1=(int)lroundf((ox+ow)*(1.0f-ez)+SCR_W*ez), y1=(int)lroundf((oy+oh)*(1.0f-ez)+SCR_H*ez);
     if(x0<0) x0=0; if(y0<0) y0=0; if(x1>SCR_W) x1=SCR_W; if(y1>SCR_H) y1=SCR_H;
