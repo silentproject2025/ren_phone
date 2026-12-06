@@ -3389,7 +3389,7 @@ void clearAiMemory(){   // loop utama saja (tombol Baru)
 TaskHandle_t geminiTaskHandle = NULL;
 WiFiClientSecure* aiClientPtr = nullptr;
 volatile unsigned long aiRequestStartMillis = 0;
-const unsigned long AI_SOFT_TIMEOUT_MS = 15000; // 15s -> paksa putus socket
+const unsigned long AI_SOFT_TIMEOUT_MS = 22000; // 22s -> paksa putus socket (AI_SEARCH_V1: dulu 15s; jawaban dengan pencarian lebih lama)
 
 // v37 EXPERIMENTAL: stack task Gemini/AI Live dipindah ke PSRAM -- lihat
 // catatan PANJANG di triggerGeminiAI() sblm titik pemakaiannya soal
@@ -3494,7 +3494,19 @@ void aiModelCommitEdit(){
   aiModelEdit="";
 }
 
+// =====================================================================
+//  AI_SEARCH_V1 -- AI Chat mencari di internet (Grounding with Google Search) sebelum menjawab.
+//  aiSearchOn      : saklar (true = nyala). Hanya AI Chat; catur (gemModelOverride) tidak memakainya.
+//  aiSearchOffUntil: kalau API menolak payload ber-tools (429/400/403), pencarian dimatikan 10 menit dan
+//                    percobaan berikutnya memakai payload biasa, jadi AI Chat tetap menjawab tanpa pencarian.
+//  BELUM DICOMPILE / DITES DI BOARD.
+// =====================================================================
+static bool aiSearchOn = true;
+static unsigned long aiSearchOffUntil = 0;           // 0 = tidak diblokir
+static bool aiSearchBlocked() { return aiSearchOffUntil != 0 && (int32_t)(millis() - aiSearchOffUntil) < 0; }
+
 bool doGeminiHttpRequest(const String& promptText, String& outResponse) {
+  const bool useSearch = aiSearchOn && !(gemModelOverride && gemModelOverride[0]) && !aiSearchBlocked();   // AI_SEARCH_V1
   bool ok = false;
   WiFiClientSecure client;
   client.setInsecure();
@@ -3612,10 +3624,10 @@ bool doGeminiHttpRequest(const String& promptText, String& outResponse) {
   }
 
   String jsonPayload;
-  jsonPayload.reserve(escapedPrompt.length() + 40);
+  jsonPayload.reserve(escapedPrompt.length() + 80);
   jsonPayload = "{\"contents\":[{\"parts\":[{\"text\":\"";
   jsonPayload += escapedPrompt;
-  jsonPayload += "\"}]}]}";
+  jsonPayload += useSearch ? "\"}]}],\"tools\":[{\"google_search\":{}}]}" : "\"}]}]}";   // AI_SEARCH_V1
 
   int httpCode = http.POST(jsonPayload);
   Serial.printf("[Gemini] httpCode=%d err=%s\n", httpCode, http.errorToString(httpCode).c_str());
@@ -3654,6 +3666,10 @@ bool doGeminiHttpRequest(const String& promptText, String& outResponse) {
     } else {
       String errBody = rpHttpBody(http);
       outResponse = "HTTP Error " + String(httpCode) + ": " + errBody.substring(0, 150);
+      if (useSearch && (httpCode == 429 || httpCode == 400 || httpCode == 403)) {   // AI_SEARCH_V1: tools ditolak -> retry tanpa pencarian
+        aiSearchOffUntil = millis() + 600000UL; if (aiSearchOffUntil == 0) aiSearchOffUntil = 1;
+        Serial.printf("[Gemini] pencarian ditolak (HTTP %d), dimatikan 10 menit\n", httpCode);
+      }
     }
   } else if (httpCode == -1) {
     outResponse = "HTTP Error -1: TLS/koneksi gagal (RAM internal kurang atau DNS sesaat). Sudah dicoba beberapa kali; coba lagi sebentar atau tutup app lain.";
