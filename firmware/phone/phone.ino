@@ -17100,7 +17100,7 @@ void runBootSequence(){
 void bootToLockReveal(){
   const int cx=SCR_W/2, cy=SCR_H/2-16;
   const int yEnd=STATUS_H+12;
-  const unsigned long P1=bootSkipReq?170UL:300UL, P2=bootSkipReq?280UL:420UL; // v125: dilewati -> transisi ke lock screen dipercepat
+  const unsigned long P1=bootSkipReq?220UL:380UL, P2=bootSkipReq?280UL:420UL;   // BOOT_LOGO_ISLAND2: P1 dilonggarkan // v125: dilewati -> transisi ke lock screen dipercepat
   const char* nm="NyxOS"; const char* tag="Beyond the Event Horizon";
   const int twTag=(int)strlen(tag)*6;
   display.setBrightness(255);
@@ -17141,6 +17141,17 @@ void bootToLockReveal(){
   }
   const int ox=cx-14, oy=yEnd-7, ow=28, oh=14;   // BOOT_LOGO_ISLAND: jendela mulai dari pil kecil di posisi titik
   int lx0=-1,ly0=-1,lx1=-1,ly1=-1;
+
+  // BOOT_LOGO_ISLAND2: sprite kecil utk titik/api yg diserap jendela (disalin dari canvas supaya antialias menyatu)
+  const int DS=26;
+#if RP_LIBS_PROFILE == 2
+  const int PR0=6;
+#else
+  const int PR0=4;
+#endif
+  LGFX_Sprite dotSpr(&display);
+  dotSpr.setColorDepth(canvas.getColorDepth());
+  const bool dotOk=(dotSpr.createSprite(DS,DS)!=nullptr);
 #if RP_LIBS_PROFILE == 2
   const uint16_t GACC=RP_PERF_COL;   // BOOT_V2: bingkai cahaya tepi jendela
 #else
@@ -17159,11 +17170,46 @@ void bootToLockReveal(){
       display.setClipRect(x0,y0,x1-x0,y1-y0);
       canvas.pushSprite(0,0);
       display.clearClipRect();
-      {   // BOOT_V2: bingkai cahaya tipis di tepi jendela; frame berikutnya menimpanya (jendela terus tumbuh)
+      {   // BOOT_LOGO_ISLAND2: titik/api diserap jendela + sudut bulat (pil -> persegi) + bingkai cahaya bulat
+        const int ww=x1-x0, wh=y1-y0;
+        // (a) titik/api: gambar ulang di pusat pulau di atas frame awal, mengecil sampai ~45% gerak jendela.
+        //     Dilakukan SEBELUM sudut dihitamkan supaya sprite tidak menimpa potongan sudut.
+        if(dotOk){
+          const float ds=ez/0.45f;
+          int pr=(int)((float)PR0*(1.0f-ds)+0.5f);
+          if(ds<1.0f && pr>=1){
+            const int sx=cx-DS/2, sy=yEnd-DS/2;
+            canvas.pushSprite(&dotSpr,-sx,-sy);                  // salin latar lock screen di area titik
+#if RP_LIBS_PROFILE == 2
+            bootDrawFlame(dotSpr,DS/2,DS/2,pr,1.0f,1.0f,0.0f);
+#else
+            bootDrawDot(dotSpr,DS/2,DS/2,pr,1.0f,0.0f);
+#endif
+            display.setClipRect(x0,y0,ww,wh);                    // jangan bocor keluar jendela
+            dotSpr.pushSprite(sx,sy);
+            display.clearClipRect();
+          }
+        }
+        // (b) sudut bulat: pil (7) -> 16 di sepertiga awal -> 0 menjelang penuh
+        int rr=7+(int)(9.0f*((ez*3.0f>1.0f)?1.0f:ez*3.0f)+0.5f);
+        if(ez>0.75f) rr=(int)((float)rr*(1.0f-(ez-0.75f)/0.25f)+0.5f);
+        if(rr>ww/2) rr=ww/2;
+        if(rr>wh/2) rr=wh/2;
+        if(rr>=2){
+          for(int i=0;i<rr;i++){
+            const float dy=(float)rr-((float)i+0.5f);
+            const int dx=rr-(int)(sqrtf((float)rr*(float)rr-dy*dy)+0.5f);
+            if(dx>0){
+              display.fillRect(x0,y0+i,dx,1,0x0000);       display.fillRect(x1-dx,y0+i,dx,1,0x0000);
+              display.fillRect(x0,y1-1-i,dx,1,0x0000);     display.fillRect(x1-dx,y1-1-i,dx,1,0x0000);
+            }
+          }
+        }
+        // (c) BOOT_V2: bingkai cahaya tipis di tepi jendela (kini mengikuti sudut bulat)
         float ga=1.0f-ez; ga=ga*ga*0.9f;
-        if(ga>0.03f && x1-x0>4 && y1-y0>4){
-          display.drawRect(x0,y0,x1-x0,y1-y0,lerpColor565(0x0000,GACC,ga));
-          display.drawRect(x0+1,y0+1,x1-x0-2,y1-y0-2,lerpColor565(0x0000,GACC,ga*0.4f));
+        if(ga>0.03f && ww>4 && wh>4){
+          display.drawRoundRect(x0,y0,ww,wh,rr,lerpColor565(0x0000,GACC,ga));
+          display.drawRoundRect(x0+1,y0+1,ww-2,wh-2,(rr>1)?rr-1:0,lerpColor565(0x0000,GACC,ga*0.4f));
         }
       }
     }
