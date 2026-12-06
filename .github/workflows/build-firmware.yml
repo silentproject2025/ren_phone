@@ -331,6 +331,7 @@ jobs:
           cp firmware/phone/iconpack_core.h build_sketch/        # ICONPACK_V1: logika murni pack (di-include theme + iconpack)
           cp firmware/phone/wallpaper_core.h build_sketch/       # WALL_UNSPLASH_V1: URL, JSON Unsplash, skala cover, encoder JPEG (di-include theme_renphone.ino)
           cp firmware/phone/wpblur_core.h build_sketch/          # WP_BLUR_V1: blur wallpaper utk kaca widget Home (di-include phone.ino lewat rp_types.h)
+          cp firmware/phone/accent_color.h build_sketch/         # ACCENT_WP_V1: warna aksen dari wallpaper (di-include phone.ino)
           cp firmware/phone/nyxhost.h build_sketch/
           cp firmware/phone/nyx_app.h build_sketch/
           cp firmware/phone/nyxmem.h build_sketch/

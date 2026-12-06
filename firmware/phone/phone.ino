@@ -3061,6 +3061,16 @@ bool wifiConnected=false, ntpSynced=false;
 // status WiFi & jam nyusul update sendiri di background begitu beres.
 bool wifiConnecting=false, ntpSyncing=false, wifiAnnounceResult=false;
 unsigned long wifiConnectStartMs=0, ntpSyncStartMs=0;
+// WIFI_RETRY_V1: konek WiFi dicoba ulang otomatis sebelum dianggap gagal (boot sering telat >6 dtk: radio baru nyala + scan semua kanal)
+uint8_t wifiRetryLeft=0;
+#define WIFI_TRY_MS     10000UL   // batas waktu tiap percobaan
+#define WIFI_BOOT_RETRY 2         // percobaan ulang tambahan sesudah yg pertama
+volatile uint8_t wifiLastReason=0;   // WIFI_RETRY_V1: kode alasan putus terakhir (201=AP tak ketemu, 202=sandi/auth, 15=handshake timeout, 205=gagal konek)
+bool wifiEvtReg=false;
+static void wifiEvtCb(WiFiEvent_t ev, WiFiEventInfo_t info){   // jalan di task WiFi: cukup simpan angka
+  if(ev==ARDUINO_EVENT_WIFI_STA_DISCONNECTED) wifiLastReason=info.wifi_sta_disconnected.reason;
+  else if(ev==ARDUINO_EVENT_WIFI_STA_GOT_IP) wifiLastReason=0;
+}
 bool airplaneMode=false;
 
 bool wifiScanning = false;
@@ -3115,8 +3125,13 @@ void disconnectWifi(); void toggleAirplaneMode(); void saveTheme(); void saveSha
 void connectWifi(bool announceResult=false){
   if(airplaneMode || !strlen(WIFI_SSID)) return;
   smHoldRelease(); // SYSMEM: beri ruang kontigu utk init radio WiFi (no-op kalau cadangan belum dipegang)
+  if(!wifiEvtReg){ WiFi.onEvent(wifiEvtCb); wifiEvtReg=true; }   // WIFI_RETRY_V1
+  WiFi.persistent(false);        // WIFI_RETRY_V1: kredensial sudah disimpan sendiri (NVS "wifi"); jangan tulis flash lagi tiap boot -> aman dari cabut daya
+  WiFi.setAutoReconnect(true);   // WIFI_RETRY_V1
+  wifiLastReason=0;
   WiFi.begin(WIFI_SSID,WIFI_PASSWORD);
   WiFi.setSleep(false);
+  wifiRetryLeft=WIFI_BOOT_RETRY;   // WIFI_RETRY_V1
   wifiConnecting=true;
   wifiConnectStartMs=millis();
   wifiAnnounceResult=announceResult; // true kalau ini dipicu manual (mis. tombol Connect di Setting) -> kasih toast hasilnya nanti
@@ -3147,11 +3162,21 @@ void wifiConnectStep(){
       startWebServer();
       if(wifiAnnounceResult) showToast(RPTR("WiFi Terhubung!"));
       diNotify('I', RPTR("WiFi tersambung"), T().good, 1500, false); // v95: event DI baru -- status WiFi skrg selalu kelihatan di pil, bukan cuma toast pas manual
-    } else if(millis()-wifiConnectStartMs>6000){ // budget sama kaya versi lama (20*300ms)
+    } else if(millis()-wifiConnectStartMs>WIFI_TRY_MS){ // WIFI_RETRY_V1: 10 dtk per percobaan (dulu 6 dtk, sekali saja)
+      if(wifiRetryLeft>0 && !airplaneMode && strlen(WIFI_SSID)){   // coba lagi dulu, notif gagal ditahan
+        wifiRetryLeft--;
+        WiFi.disconnect(false,false);   // lepas tanpa mematikan radio -> begin ulang = scan semua kanal lagi
+        WiFi.begin(WIFI_SSID,WIFI_PASSWORD);
+        WiFi.setSleep(false);
+        wifiConnectStartMs=millis();
+        return;
+      }
       wifiConnecting=false;
       wifiConnected=false;
       if(wifiAnnounceResult) showToast(RPTR("Gagal Connect"));
-      diNotify('I', RPTR("WiFi gagal konek"), T().danger, 1700, false); // v95: event DI baru
+      char wfb[48]; snprintf(wfb,sizeof(wfb),"%s (%u)",(const char*)RPTR("WiFi gagal konek"),(unsigned)wifiLastReason);   // WIFI_RETRY_V1: tampilkan kode alasan
+      Serial.printf("[wifi] menyerah, reason=%u\n",(unsigned)wifiLastReason);
+      diNotify('I', String(wfb), T().danger, 1700, false); // v95: event DI baru
     }
   }
   if(ntpSyncing){
