@@ -16129,6 +16129,8 @@ void glitchTextRGB(int cx,int y,const char* text,int size){
 // Fungsi lama yg masih dipakai di luar blok ini (lerpColor565, navEase,
 // push(), bootFade) TIDAK diubah.
 // =================================================================
+// BOOT_V2: bintang tercabik di lubang hitam, lencana HIGH PERFORMANCE tanpa meter (kilau + garis panas + bara),
+// kilau tagline, bingkai cahaya di transisi ke lock screen. Tahap Reveal (huruf NyxOS) tidak diubah.
 uint16_t lerpColor565(uint16_t c1, uint16_t c2, float t){
   if(t<0)t=0; if(t>1)t=1;
   int r1=(c1>>11)&0x1F, g1=(c1>>5)&0x3F, b1=c1&0x1F;
@@ -16284,6 +16286,33 @@ void bootStageHorizonPause(int w,int h){
 // ---- Tahap 2: singularitas -> lubang hitam + piringan -> runtuh ----
 // SATU loop waktu-kontinu (posisi tiap partikel dihitung dari waktu asli
 // tiap frame, bukan dibekukan), jadi gerakannya gak pernah putus.
+// BOOT_V2: "bintang tercabik" (tidal disruption). Bintang kecil jatuh spiral dari pinggir layar ke lubang
+// hitam; makin dekat, ekornya makin ditarik panjang (spaghettifikasi). Tumbukannya = flare piringan.
+static void bootStarPos(float s,int cx,int cy,float R,float rS0,float a0,int& x,int& y){
+  float rem=1.0f-s; if(rem<0.0f) rem=0.0f;
+  float r=R*1.05f+(rS0-R*1.05f)*powf(rem,1.6f);
+  float a=a0+0.9f*s+3.4f*s*s;                  // makin dekat, makin cepat berputar
+  x=cx+(int)(cosf(a)*r); y=cy+(int)(sinf(a)*r*0.5f);
+}
+static void bootDrawStarEvent(int cx,int cy,float R,float rS0,float a0,float s,float vis){
+  if(s<=0.0f || s>=1.0f || vis<=0.02f) return;
+  const uint16_t HEADC=bootRGB(214,228,255), TAILC=bootRGB(255,120,40);
+  const int TR=16;
+  for(int k=TR;k>=1;k--){
+    float sk=s-(float)k*(0.014f+0.05f*s*s);   // ekor memanjang saat mendekati lubang
+    if(sk<=0.0f) continue;
+    int x,y; bootStarPos(sk,cx,cy,R,rS0,a0,x,y);
+    float f=1.0f-(float)k/(float)(TR+1); f=f*f*vis;
+    uint16_t tc=lerpColor565(0x0000,lerpColor565(HEADC,TAILC,(float)k/(float)TR),f);
+    bootDot(x,y,1,tc);
+    if(k<=6) nyxAaCircle(canvas,x,y,1,lerpColor565(0x0000,tc,0.55f));   // bagian dekat kepala lebih tebal
+  }
+  int hx,hy; bootStarPos(s,cx,cy,R,rS0,a0,hx,hy);
+  nyxAaCircle(canvas,hx,hy,(int)(5.0f+4.0f*(1.0f-s)),lerpColor565(0x0000,HEADC,0.16f*vis));
+  nyxAaCircle(canvas,hx,hy,(int)(3.0f+2.0f*(1.0f-s)),lerpColor565(0x0000,HEADC,0.38f*vis));
+  nyxAaCircle(canvas,hx,hy,(s<0.7f)?2:1,lerpColor565(0x0000,0xFFFF,vis));
+}
+
 void bootStageEventHorizon(int w,int h){
   if(bootSkipReq) return; // v125
   const int   cx=w/2, cy=h/2-16;
@@ -16296,6 +16325,9 @@ void bootStageEventHorizon(int w,int h){
 
   const unsigned long SEED=350, IGN=1000, ORB=1100, COL=650;
   const unsigned long TOTAL=SEED+IGN+ORB+COL;
+  // BOOT_V2: jadwal bintang tercabik di dalam fase orbit; tumbukan -> flare piringan 450 ms
+  const unsigned long STS=SEED+IGN+(unsigned long)(ORB*0.04f), STD=(unsigned long)(ORB*0.80f);
+  const float rS0=rOut*0.98f, a0S=-2.4f;
   unsigned long t0=millis();
   for(;;){
     unsigned long el=millis()-t0; if(el>TOTAL) el=TOTAL;
@@ -16314,6 +16346,9 @@ void bootStageEventHorizon(int w,int h){
     float curR=R*holeP*scale;
     float spin=colP*colP*6.0f;
     float pulse=0.88f+0.12f*sinf(tSec*5.0f);
+    float starS=(el>STS)?(float)(el-STS)/(float)STD:0.0f;   // BOOT_V2
+    float flare=0.0f;
+    if(el>=STS+STD && el<STS+STD+450UL){ float fq=1.0f-(float)(el-STS-STD)/450.0f; flare=fq*fq*(1.0f-colP); }
 
     canvas.fillSprite(0x0000);
 
@@ -16326,7 +16361,7 @@ void bootStageEventHorizon(int w,int h){
       nyxAaCircle(canvas, cx,cy,2,                 lerpColor565(0x0000,0xFFFF,pointA));
     }
 
-    bootDrawAmbientGlow(cx,cy,(int)(curR*2.7f+6.0f),holeP*scale*pulse);
+    bootDrawAmbientGlow(cx,cy,(int)(curR*2.7f+6.0f),holeP*scale*(pulse+0.5f*flare));   // BOOT_V2
 
     // gelombang kejut tipis pas piringan "menyala"
     unsigned long swStart=SEED+(unsigned long)(IGN*0.85f);
@@ -16362,7 +16397,7 @@ void bootStageEventHorizon(int w,int h){
 
         float dop=0.68f-0.32f*c;          // sisi kiri lebih terang (Doppler)
         float k=pp*dop;
-        uint16_t base=lerpColor565(bootDiskColor(p.u),0xFFFF,colP*0.85f);
+        uint16_t base=lerpColor565(bootDiskColor(p.u),0xFFFF,colP*0.85f+flare*0.5f);   // BOOT_V2: flare
 
         if(pass==0 && p.u<0.55f && curR>3.0f){
           float rl,kl;
@@ -16379,6 +16414,13 @@ void bootStageEventHorizon(int w,int h){
       }
     }
 
+    // BOOT_V2: bintang tercabik + cincin kejut tumbukan
+    { float sv=starS/0.12f; if(sv>1.0f) sv=1.0f; bootDrawStarEvent(cx,cy,R,rS0,a0S,starS,sv*(1.0f-colP)); }
+    if(flare>0.02f){
+      int ix,iy; bootStarPos(1.0f,cx,cy,R,rS0,a0S,ix,iy);
+      nyxAaCircleRing(canvas,ix,iy,(int)(2.0f+22.0f*(1.0f-flare)),lerpColor565(0x0000,bootRGB(255,214,170),0.85f*flare));
+      nyxAaCircle(canvas,ix,iy,3,lerpColor565(0x0000,0xFFFF,flare));
+    }
     // titik terang di akhir runtuh (jadi sumber garis cahaya tahap berikutnya)
     if(colP>0.0f){
       nyxAaCircle(canvas, cx,cy,(int)(3+colP*5),lerpColor565(0x0000,bootRGB(255,238,214),0.40f*colP));
@@ -16492,20 +16534,40 @@ void bootStageHorizonReveal(int w,int h,unsigned long DUR){
 // ---- Tahap 4: tagline fade-in halus, terakhir. ----
 // LIBS_PERF_UI_V1: lencana "HIGH PERFORMANCE" di boot (hanya build dgn library profil high-performance)
 #if RP_LIBS_PROFILE == 2
-void bootDrawPerfBadge(int cx,int cy,float p){   // p 0..1 = terang label + jumlah segmen menyala
+void bootDrawPerfBadge(int cx,int cy,float p){   // BOOT_V2: ikon api + label berkilau + garis panas + bara (tanpa meter)
   if(p<0.0f) p=0.0f; if(p>1.0f) p=1.0f;
   const int by=cy+46;
-  const char* lb="HIGH PERFORMANCE"; const int tw=(int)strlen(lb)*6;
+  const char* lb="HIGH PERFORMANCE"; const int n=16, tw=n*6, lx=cx-tw/2+4;
   const uint16_t C1=RP_PERF_COL, C2=RP_PERF_COL2;
-  nyxIconDraw(canvas,RP_PERF_SYM,cx-tw/2-6,by+4,(int)(4+4*p),lerpColor565(0x0000,C2,p));   // ikon api dari icon pack
+  float lit=p*1.8f; if(lit>1.0f) lit=1.0f;
+  nyxIconDraw(canvas,RP_PERF_SYM,cx-tw/2-6,by+4,(int)(4+4*lit),lerpColor565(0x0000,C2,lit));   // ikon api dari icon pack
+  // kilau: pita terang menyapu label sekali (kiri -> kanan); p=1 -> kembali polos, sama dgn frame statis
+  const float sx=(float)lx+(-0.3f+1.6f*p)*(float)tw;
   canvas.setTextSize(1);
-  canvas.setTextColor(lerpColor565(0x0000,C1,p));
-  canvas.setCursor(cx-tw/2+4,by); canvas.print(lb);
-  const int N=12, sw=8, gp=2, tot=N*(sw+gp)-gp; const int x0=cx-tot/2;   // meter segmen ala rev counter
-  const int lit=(int)(p*N+0.5f);
-  for(int i=0;i<N;i++){
-    uint16_t c=(i<lit)? lerpColor565(C2,0xF800,(float)i/(float)(N-1)) : bootRGB(30,30,34);
-    canvas.fillRect(x0+i*(sw+gp),by+16,sw,4,c);
+  for(int i=0;i<n;i++){
+    int x=lx+i*6;
+    float b=1.0f-fabsf((float)x-sx)/22.0f; if(b<0.0f) b=0.0f;
+    canvas.setTextColor(lerpColor565(lerpColor565(0x0000,C1,lit),0xFFFF,b*0.85f*lit));
+    char ch[2]={lb[i],0};
+    canvas.setCursor(x,by); canvas.print(ch);
+  }
+  // garis panas: melebar dari tengah, amber di pusat -> oranye di ujung
+  int hw=(int)((float)tw*0.5f*navEase(p));
+  for(int dx=-hw; dx<hw; dx+=2){
+    float f=1.0f-fabsf((float)dx)/(float)(hw>0?hw:1);
+    uint16_t c=lerpColor565(0x0000,lerpColor565(C1,C2,f),0.25f+0.75f*f);
+    canvas.fillRect(cx+dx,by+13,2,1,c);
+    canvas.fillRect(cx+dx,by+14,2,1,lerpColor565(0x0000,c,0.25f));
+  }
+  // percikan bara naik dari garis panas (hanya saat p<1; frame statis = tanpa bara)
+  for(int i=0;i<14;i++){
+    float u=(p-0.03f*(float)i)/0.34f; if(u<=0.0f || u>=1.0f) continue;
+    float hx=fmodf((float)i*0.61803f+0.13f,1.0f);
+    int ex=lx+(int)(hx*(float)tw)+(int)(sinf((float)i*2.1f+u*6.0f)*3.0f);
+    int ey=by+12-(int)(u*(16.0f+6.0f*hx));
+    float a=1.0f-u; a=a*a;
+    int es=(u<0.6f)?2:1;
+    canvas.fillRect(ex,ey,es,es,lerpColor565(0x0000,lerpColor565(0xFFFF,C1,u),a));
   }
 }
 void bootStagePerf(int w,int h,unsigned long DUR){
@@ -16541,8 +16603,16 @@ void bootStageHorizonTagline(int w,int h,unsigned long DUR,unsigned long holdMs)
     bootDrawNyxText(cx,cy,0,1.0f);   // v122: garis putih di bawah teks dihapus
 
     canvas.setTextSize(1);
-    canvas.setTextColor(lerpColor565(0x0000,bootRGB(150,150,165),p));
-    canvas.setCursor(cx-twTag/2,cy+26); canvas.print(tag);
+    {   // BOOT_V2: kilau menyapu tagline saat fade-in; p=1 -> persis sama dgn frame statis
+      const int tx0=cx-twTag/2; const float shx=(float)tx0+(-0.25f+1.5f*p)*(float)twTag;
+      float fa=p*1.6f; if(fa>1.0f) fa=1.0f;
+      for(int ci=0;ci<(int)strlen(tag);ci++){
+        int gx=tx0+ci*6; float b=1.0f-fabsf((float)gx-shx)/20.0f; if(b<0.0f) b=0.0f;
+        canvas.setTextColor(lerpColor565(lerpColor565(0x0000,bootRGB(150,150,165),fa),0xFFFF,b*0.8f*fa));
+        char ch[2]={tag[ci],0};
+        canvas.setCursor(gx,cy+26); canvas.print(ch);
+      }
+    }
 #if RP_LIBS_PROFILE == 2
     bootDrawPerfBadge(cx,cy,1.0f);   // LIBS_PERF_UI_V1
 #endif
@@ -16675,6 +16745,11 @@ void bootToLockReveal(){
   }
   const int ox=cx-27, oy=yEnd-9, ow=54, oh=18;
   int lx0=-1,ly0=-1,lx1=-1,ly1=-1;
+#if RP_LIBS_PROFILE == 2
+  const uint16_t GACC=RP_PERF_COL;   // BOOT_V2: bingkai cahaya tepi jendela
+#else
+  const uint16_t GACC=bootRGB(190,195,220);
+#endif
   t0=millis();
   display.startWrite();
   for(;;){
@@ -16688,6 +16763,13 @@ void bootToLockReveal(){
       display.setClipRect(x0,y0,x1-x0,y1-y0);
       canvas.pushSprite(0,0);
       display.clearClipRect();
+      {   // BOOT_V2: bingkai cahaya tipis di tepi jendela; frame berikutnya menimpanya (jendela terus tumbuh)
+        float ga=1.0f-ez; ga=ga*ga*0.9f;
+        if(ga>0.03f && x1-x0>4 && y1-y0>4){
+          display.drawRect(x0,y0,x1-x0,y1-y0,lerpColor565(0x0000,GACC,ga));
+          display.drawRect(x0+1,y0+1,x1-x0-2,y1-y0-2,lerpColor565(0x0000,GACC,ga*0.4f));
+        }
+      }
     }
     int b=255+(int)((float)(brightness-255)*ez); if(b<0) b=0; if(b>255) b=255;
     display.setBrightness((uint8_t)b);
