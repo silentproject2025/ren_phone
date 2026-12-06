@@ -133,6 +133,17 @@ If the touch panel sends false touches, the system rejects points in dead boxes,
 - **About Phone.** Device and system information. A scrolling page with an identity card (logo or owner photo, name, NyxOS version, board), three quick tiles (battery, free RAM, chip temperature) and sections for Devices, Software, Processor, Memory, Power, Network and System. Firmware, RAM, PSRAM, SD card and battery show a usage bar (orange from 75 %, red from 90 %; the battery bar turns orange at 30 % and red at 15 %). A value that does not fit next to its label drops to a second line. Drag to scroll (it glides after you lift your finger); tap the title to jump to the top.
 - **Backup & Restore.** Save and restore all settings to the SD card, opened from Settings → About. See [System tools](./system-tools.md#settings-backup-and-restore-ok).
 
+## Accent color from the wallpaper (ACCENT_WP_V1) `BETA`
+
+*Settings > Display > Accent color* has two choices: **Theme** (default, the accent colors of the chosen theme) and **Wallpaper**. In *Wallpaper* mode the accent color of the whole UI (buttons, sliders, selected segments, highlights, the first two app icons) is taken from the wallpaper that is on screen.
+
+- **How the color is chosen.** About 560 evenly spread points of the wallpaper are read. Almost gray and almost black pixels are ignored; the others vote for one of 12 hue buckets (30° each) with a weight of saturation × brightness, and the winning bucket (with its two neighbours) gives the hue. *Accent* uses that hue; *accent 2* uses the hue plus 40°.
+- **Dark and light themes.** The accent is built per theme: bright and soft on dark themes (brightness is lowered when the color would be too light for white text), deeper on the light themes (*Light*, *Pastel*). The *good* (green) and *danger* (red) colors never change.
+- **When it is recalculated.** Every time the wallpaper is loaded: a new wallpaper from the Wallpaper app or the Web File Manager, a deleted wallpaper, or a rotation (each orientation has its own wallpaper, so the accent can change when you rotate the phone).
+- **Fallback.** No wallpaper, or a wallpaper that is almost gray or black and white: the accent of the theme is used. Switching back to *Theme* restores the original colors at once.
+- **Settings.** NVS key `ui` / `accwp` (0 = Theme, 1 = Wallpaper). The row is found by searching for *accent*, *aksen* or *wallpaper*.
+- **Tests.** The color math lives in `firmware/phone/accent_color.h` and is tested on a PC with `bash tests/accent/run.sh` (HSV and RGB565 round trip, dominant hue on synthetic wallpapers, gray and black or white wallpapers, the 360°/0° wrap-around, brightness limits). The Settings row and the live recoloring have not been tested on a device yet.
+
 ## Emoji `OK`
 
 Emoji appear throughout NyxOS text (keyboard, Notepad, Chat, AI Chat/Gemini and more) as colored 10, 16 or 24 px sprites, following the line height. LovyanGFX's built-in fonts only accept 16-bit character codes, so emoji are stored in the firmware as private-use code points (PUA, `U+E000` + sprite number) and every `setFont()` is wrapped by `emjF()`. The boundary between the firmware and the outside world is guarded by `emjNormalize()` (when reading) and `emjToWire()` (when writing or sending), so `.txt` files on the SD card and Chat messages remain standard UTF-8 that can be opened on an ordinary phone or PC.

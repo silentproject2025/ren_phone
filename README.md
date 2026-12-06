@@ -8,7 +8,7 @@
 [![Build CAM](https://github.com/silentproject2025/ren_phone/actions/workflows/build-cam-coprocessor.yml/badge.svg)](https://github.com/silentproject2025/ren_phone/actions/workflows/build-cam-coprocessor.yml)
 [![Build Nyx Apps](https://github.com/silentproject2025/ren_phone/actions/workflows/build-nyxapps.yml/badge.svg)](https://github.com/silentproject2025/ren_phone/actions/workflows/build-nyxapps.yml)
 [![Nyx Apps tests](https://github.com/silentproject2025/ren_phone/actions/workflows/nyxapp-tests.yml/badge.svg)](https://github.com/silentproject2025/ren_phone/actions/workflows/nyxapp-tests.yml)
-![Version](https://img.shields.io/badge/version-1.0.6-green)
+![Version](https://img.shields.io/badge/version-1.0.7-green)
 ![MCU](https://img.shields.io/badge/MCU-ESP32--S3-red)
 ![Framework](https://img.shields.io/badge/framework-Arduino-00979D)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](./LICENSE)
@@ -21,9 +21,9 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
 | **Built-in apps** | 50 entries in the app table (53 when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`). Two of them (Home Layout and Developer options) are hidden from the Home grid and opened from Settings, so the default Home grid shows 48 icons (Theme and Backup & Restore are visible by default; you can hide them in *Home Layout*) |
-| **Code size** | 86,382 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware (counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h` and `boot_logo.h`, excluded) |
+| **Code size** | 86,573 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware (counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h` and `boot_logo.h`, excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
-| **Version** | 1.0.6 (see [`VERSION`](./VERSION)) |
+| **Version** | 1.0.7 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
 
 > **A note on testing status.** Most features were tested by the maintainer on physical hardware. Please be aware of these exceptions up front:
@@ -49,7 +49,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 > - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is `EXP`: the build profile and its CI job exist, and the SPI link has a standalone test (`firmware/spi_link/`), but there is no file RPC yet, so the phone behaves like a v2 without an SD card. See [Hardware](./docs/hardware.md#accretion-v3-variant).
 >
 > - **Newest additions** (see the *1.0.5* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, the PIN pad and glass look, the landscape page swipe feel, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on FFat. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
-> - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit. Also `BETA` and new in 1.0.6: the Dynamic Island strip redraw (`DI_STRIP_V1`) and web search in AI Chat and *Suara AI* (Live), none of them tested on a device yet. The new *accretion* boot logo and its transition to the lock screen (dot, island, fade) are `OK`: tested on a device by the maintainer. Also `BETA` and new in 1.0.5: the anonymous **Nyx Score** upload, the extra icon packs (Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons, Iconoir), the server-checked creator badge, Chess matchmaking and 2-player mode, the library profiles, the lock screen, Control Center and landscape Home pager fixes, and the `PSRAM_BSS_V4` RAM move (not built on a device yet).
+> - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit. Also `BETA` and new in 1.0.7: the **accent color from the wallpaper** option (*Settings > Display*), default off (*Theme*). Also `BETA` and new in 1.0.6: the Dynamic Island strip redraw (`DI_STRIP_V1`) and web search in AI Chat and *Suara AI* (Live), none of them tested on a device yet. The new *accretion* boot logo and its transition to the lock screen (dot, island, fade) are `OK`: tested on a device by the maintainer. Also `BETA` and new in 1.0.5: the anonymous **Nyx Score** upload, the extra icon packs (Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons, Iconoir), the server-checked creator badge, Chess matchmaking and 2-player mode, the library profiles, the lock screen, Control Center and landscape Home pager fixes, and the `PSRAM_BSS_V4` RAM move (not built on a device yet).
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
 
@@ -95,6 +95,7 @@ Status markers used throughout the documentation:
 | | App Switcher carousel closes faster without a lingering card — [details](./docs/features/system-ui.md) | `OK` |
 | | PIN pad and lock-type menu in a glass look: round glass keys with a thin ring, dots in a capsule that turns red and shakes on a wrong PIN, backspace icon, readable lockout countdown (for example `4:59`) — [details](./docs/features/system-ui.md#pin-pad-and-glass-look-ok) | `OK` |
 | | Landscape Home swipe tuned like a phone launcher (slightly diagonal swipes and short quick flicks turn the page), page dots that stretch with the swipe, and the Dynamic Island no longer competes with the swipe | `OK` |
+| | **Accent color from the wallpaper**: *Settings > Display > Accent color* (*Theme* or *Wallpaper*). In *Wallpaper* mode the accent of buttons, sliders and highlights follows the dominant color of the current wallpaper — [details](./docs/features/system-ui.md#accent-color-from-the-wallpaper-accent_wp_v1-beta) | `BETA` (color math tested on a PC; not yet tested on a device) |
 | | Calculator and numeric keypad in the same glass look; the app open/close zoom block follows the *Icon style* (black or white background) | `OK` |
 | | The portrait weather card shows the bold description and humidity inside its box | `BETA` (not yet tested on a device) |
 | | [Developer options](./docs/features/system-tools.md#developer-options-ok): change pins without rebuilding (tried first, then confirmed), live ADC calculation or INA219 readings, found in *Settings > System*; unlock by tapping the *Firmware version* row in *About Phone* 7 times | `OK` |
@@ -283,7 +284,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 ├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql), profile photos (avatar.sql), the creator badge list (creator.sql), Nyx Score uploads (nyx_scores.sql) and the Chat/Chess broker login (broker_config.sql), plus the `gempa` Edge Function (functions/gempa/index.ts, the BMKG proxy for the Earthquake app)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
 ├── yt_server/                Optional server for a planned Tube app (FastAPI + yt-dlp + ffmpeg, Dockerfile for Render); not part of the firmware build
-├── tests/                    Host-side (PC) tests: avatar, backup, camera, chess, creator, devpins, dictionary, ebook, flight, gempa, gutenberg, iconpack, nyxapp, sat, security, splink, sysmem, tcbpool, wallpaper, wificsi
+├── tests/                    Host-side (PC) tests: accent, avatar, backup, camera, chess, creator, devpins, dictionary, ebook, flight, gempa, gutenberg, iconpack, nyxapp, sat, security, splink, sysmem, tcbpool, wallpaper, wificsi
 ├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, icons and icon packs, RAM report, Nyx App packaging)
 │   ├── count_loc.sh          Count the firmware lines exactly as the *Code size* row above does
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}

@@ -9580,7 +9580,7 @@ int wallpaperJpegDrawCallback(JPEGDRAW* pDraw){
   return 1;
 }
 
-bool loadWallpaper(){
+static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di bawah
   wallpaperReady=false;
   wpBlurFree(); // WP_BLUR_V1: salinan buram lama tak berlaku lagi
   wallpaperImg.deleteSprite(); // lepas punya lama dulu (kalau ada) -- jaga2 dipanggil ulang pas ganti orientasi/upload baru
@@ -9621,6 +9621,69 @@ bool loadWallpaper(){
   wallpaperReady=true;
   needRedrawNow();
   return true;
+}
+
+// ACCENT_WP_V1: warna aksen dari wallpaper. NVS "ui"/"accwp": 0 = ikut tema (bawaan), 1 = dari wallpaper.
+// themes[] ditimpa di tempat (T().accent dipakai ~150 tempat, jadi semuanya ikut); nilai asli disimpan di accBase.
+#include "accent_color.h"
+static int accModeV=-1;
+int accentModeGet(){
+  if(accModeV<0){
+    Preferences p; p.begin("ui", true);
+    int v=p.getInt("accwp", 0);
+    p.end();
+    accModeV=(v==1)?1:0;
+  }
+  return accModeV;
+}
+bool accentModeSet(int v){
+  if(v<0 || v>1) return false;
+  Preferences p;
+  if(!p.begin("ui", false)) return false;
+  size_t w=p.putInt("accwp", v);
+  int back=p.getInt("accwp", -1);
+  p.end();
+  bool ok=(w>0 && back==v);
+  if(ok) accModeV=v;
+  return ok;
+}
+static uint16_t accBase[THEME_COUNT][2];
+static bool accBaseOk=false;
+static bool accActive=false;   // true selama themes[] sedang ditimpa aksen wallpaper
+// ~560 titik merata di wallpaper (28 x 20); false kalau wallpaper tidak ada / hampir abu-abu
+static bool accWallpaperHue(float& hue){
+  if(!wallpaperReady) return false;
+  int ww=wallpaperImg.width(), hh=wallpaperImg.height();
+  if(ww<8 || hh<8) return false;
+  AccHue a; accHueInit(a);
+  const int NX=28, NY=20;
+  for(int j=0;j<NY;j++) for(int i=0;i<NX;i++)
+    accHueAdd(a,(uint16_t)wallpaperImg.readPixel((i*2+1)*ww/(NX*2),(j*2+1)*hh/(NY*2)));
+  return accHueDominant(a,hue);
+}
+void accentRefresh(){
+  if(!accBaseOk){
+    for(int i=0;i<THEME_COUNT;i++){ accBase[i][0]=themes[i].accent; accBase[i][1]=themes[i].accent2; }
+    accBaseOk=true;
+  }
+  float hue=0;
+  bool use=(accentModeGet()==1) && accWallpaperHue(hue);
+  if(!use && !accActive) return;   // tidak ada yang berubah: jangan gambar ulang cache apa pun
+  accActive=use;
+  for(int i=0;i<THEME_COUNT;i++){
+    if(!use){ themes[i].accent=accBase[i][0]; themes[i].accent2=accBase[i][1]; continue; }
+    bool light=(accLuma565(themes[i].bg)>150);
+    themes[i].accent=accMake(hue,light,false);
+    themes[i].accent2=accMake(hue,light,true);
+  }
+  initAppColors();
+  homeCacheValid=false; homeBandReady=false; ccCacheValid=false; ccBgValid=false;
+  needRedraw=true;
+}
+bool loadWallpaper(){
+  bool ok=loadWallpaperImpl();
+  accentRefresh();
+  return ok;
 }
 
 // HOME-ICON-BULAT: label di bawah ikon bulat, dipotong pakai '.' kalau lebih lebar dari sel
@@ -11636,8 +11699,8 @@ void devoptSetOn(bool on){
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */,
-       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */ };
-#define SETT_MAXROWS 44
+       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */ };
+#define SETT_MAXROWS 48   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
 int settRT[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRG[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRY[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRH[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRA[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 const char* settRL[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 int settRowN=0, settTotalH=0;
@@ -11700,6 +11763,7 @@ const char* settKeys(int t){
     case SR_HOMEEDIT: return "home layar atur edit";
     case SR_WALL:     return "wallpaper latar belakang tema theme picsum unsplash foto gambar";   // THEME_BUILTIN_V1
     case SR_ICST:     return "gaya ikon icon style warna hitam putih color black white latar aplikasi";   // ICONSTYLE_V1
+    case SR_ACCENT:   return "aksen accent warna color wallpaper latar dominan tema theme";   // ACCENT_WP_V1
     case SR_SPI:      return "spi overclock kecepatan speed";
     case SR_HWS:      return "scroll hardware gulir";
     case SR_HEAPLOG:  return "heaplog ram log";
@@ -11767,7 +11831,7 @@ void settBuildLayout(){
     int firstRow=settRowN;
 
     if(sq || pg==1){   // TAMPILAN
-      SADD(SR_BRIGHT,34); SADD(SR_THEME,52); SADD(SR_FONT,34); SADD(SR_LANG,34); SADD(SR_ROT,34); SADD(SR_HOMEEDIT,34); SADD(SR_WALL,34); SADD(SR_ICST,38);   /* ICONSTYLE_V1 */
+      SADD(SR_BRIGHT,34); SADD(SR_THEME,52); SADD(SR_ACCENT,38); /* ACCENT_WP_V1 */ SADD(SR_FONT,34); SADD(SR_LANG,34); SADD(SR_ROT,34); SADD(SR_HOMEEDIT,34); SADD(SR_WALL,34); SADD(SR_ICST,38);   /* ICONSTYLE_V1 */
       SGRP();
     }
     if(sq || pg==2){   // KINERJA
@@ -11847,7 +11911,7 @@ bool settPressable(int t){
 }
 bool settHasChip(int t){
   switch(t){
-    case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST:
+    case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_ACCENT:
     case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FACTORY: case SR_KBTAP: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR:
       return true;
   }
@@ -11864,6 +11928,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_HOMEEDIT: col=CHIP_PURPLE; break;
     case SR_WALL:     col=CHIP_PINK;   break;   // THEME_BUILTIN_V1
     case SR_ICST:     col=CHIP_ORANGE; break;   // ICONSTYLE_V1
+    case SR_ACCENT:   col=CHIP_PURPLE; break;   // ACCENT_WP_V1
     case SR_SPI:      col=CHIP_ORANGE; break;
     case SR_SCAN:     col=CHIP_BLUE;   break;
     case SR_SSID:     col=CHIP_TEAL;   break;
@@ -11926,6 +11991,9 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       break;
     case SR_ICST:      // ICONSTYLE_V1: squircle setengah isi
       nyxAaRRRing(s, cx-7,cy-7,14,14,4,W); s.fillRect(cx,cy-6,6,12,W);
+      break;
+    case SR_ACCENT:    // ACCENT_WP_V1: palet (cincin + tiga titik warna)
+      nyxAaCircleRing(s, cx,cy,8,W); nyxAaCircle(s, cx-3,cy-2,2,W); nyxAaCircle(s, cx+3,cy-2,2,W); nyxAaCircle(s, cx,cy+3,2,W);
       break;
     case SR_WALL:      // THEME_BUILTIN_V1: bingkai foto + gunung + matahari
       nyxAaRRRing(s, cx-8,cy-6,16,12,2,W); s.fillTriangle(cx-6,cy+4,cx-1,cy-2,cx+4,cy+4,W); nyxAaCircle(s, cx+4,cy-2,2,W);
@@ -12169,6 +12237,19 @@ void drawSettings(LGFX_Sprite& s){
           s.setCursor(sx+k*segW+segW/2-s.textWidth(il[k])/2,sy+7); s.print(il[k]);
         }
         } break;
+      case SR_ACCENT: {   // ACCENT_WP_V1: pil 2 pilihan Tema / Wallpaper
+        int m=accentModeGet();
+        settPrintFit(s,xl,ty-4,RPTR("Warna Aksen"),xr-150-8-xl,T().text);
+        settPrintFit(s,xl,ty+6,m==1?RPTR("Dari wallpaper"):RPTR("Ikut tema"),xr-150-8-xl,T().subtext);
+        int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/2;
+        nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
+        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        const char* al[2]={RPTR("Tema"),"Wallpaper"};
+        for(int k=0;k<2;k++){
+          s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
+          s.setCursor(sx+k*segW+segW/2-s.textWidth(al[k])/2,sy+7); s.print(al[k]);
+        }
+        } break;
       case SR_WALL:   // THEME_BUILTIN_V1
         s.setTextColor(T().text); s.setCursor(xl,ty); s.print("Wallpaper");
         settChevron(s,xr-4,ry+rh/2,T().subtext);
@@ -12391,6 +12472,20 @@ void settTap(int x,int y){
           if(iconStyleSet(m)){
             homeCacheValid=false; homeBandReady=false; ccCacheValid=false; ccBgValid=false;   // gambar ulang semua ikon
             char tb[40]; snprintf(tb,sizeof(tb),"Gaya ikon: %s",iconStyleText(m)); showToast(tb);
+          } else showToast(RPTR("Gagal simpan"));
+          needRedraw=true;
+        }
+      }
+      } break;
+    case SR_ACCENT: {   // ACCENT_WP_V1
+      int sw=150, sx=xr-sw;
+      if(x>=sx && x<=sx+sw){
+        int m=(x-sx)*2/sw; if(m<0) m=0; if(m>1) m=1;
+        if(m!=accentModeGet()){
+          if(accentModeSet(m)){
+            accentRefresh();
+            if(m==1) showToast(wallpaperReady?RPTR("Aksen: dari wallpaper"):RPTR("Belum ada wallpaper, aksen ikut tema"));
+            else showToast(RPTR("Aksen: ikut tema"));
           } else showToast(RPTR("Gagal simpan"));
           needRedraw=true;
         }

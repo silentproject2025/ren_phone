@@ -1137,3 +1137,10 @@ gempa ::: quakes
 Ulangi ::: Run again
 Terbaik ::: Best
 Clock saat tes ::: Clock during test
+# --- Warna aksen dari wallpaper (ACCENT_WP_V1) ---
+Warna Aksen ::: Accent color
+Dari wallpaper ::: From wallpaper
+Ikut tema ::: Follows theme
+Aksen: dari wallpaper ::: Accent: from wallpaper
+Aksen: ikut tema ::: Accent: follows theme
+Belum ada wallpaper, aksen ikut tema ::: No wallpaper yet, accent follows the theme

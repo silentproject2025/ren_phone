@@ -5,6 +5,7 @@ These tests run on a PC (or in Termux) with `g++` and Python 3; no ESP32 is need
 | Suite | Folder | What it checks |
 |---|---|---|
 | Backup | `tests/backup/` | The `.nbk` format, CRC32, SHA-256, PBKDF2, AES-256-CTR (compared with Python `hashlib`/`cryptography`), cloud backup key derivation, base64 and JSON, and the backup screen against mocks |
+| Accent | `tests/accent/` | `accent_color.h`: HSV and RGB565 conversion, dominant hue of a wallpaper (synthetic images, gray and black or white, hue wrap-around), accent brightness limits |
 | Avatar | `tests/avatar/` | `avatar_core.h`: CRC32, base64 size and header, JSON requests, reply parser (with fuzzing), username validation, LRU photo cache index, fetch queue |
 | Camera | `tests/camera/` | RPLink camera protocol, header dedup, flow control, AVI writer |
 | Chess | `tests/chess/` | Rules and *perft*, AI levels, style-model serialisation, Gemini match logic, second core |
