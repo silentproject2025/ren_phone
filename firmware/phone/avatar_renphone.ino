@@ -7,7 +7,7 @@
 //               rahasia chip (get_my_avatar). Sekali per boot. Berhasil -> dipasang & disimpan seperti biasa.
 //   3. HAPUS    Hapus foto di Profil -> hapus juga di database (delete_avatar), tertunda sampai ada WiFi.
 //   4. ORANG LAIN  Chat memakai nama pengirim, Telepon memakai header SIP "X-Ren-User" (username). Foto diambil dari
-//               get_avatar(username), disimpan di RAM (12 slot PSRAM) + FFat (/avc/<nama>.bin, maks 48 berkas).
+//               get_avatar(username), disimpan di RAM (12 slot PSRAM) + LittleFS (/avc/<nama>.bin, maks 48 berkas).
 //               Pengecekan ulang tiap 10 menit (balasan "same" sangat kecil). Tak ada foto -> kembali ke avatar huruf.
 //
 // KEAMANAN : foto TIDAK dienkripsi (memang utk dilihat orang). Publik hanya bila perangkat punya username.
@@ -174,22 +174,22 @@ static void avPath(const char* key, char* out, size_t n) { snprintf(out, n, AV_D
 static bool avLoadFile(const char* key, uint16_t* px, char* rev9) {
   if (!ffatReady) return false;
   char path[48]; avPath(key, path, sizeof(path));
-  File f = FFat.open(path, FILE_READ);
+  File f = LittleFS.open(path, FILE_READ);
   if (!f) return false;
   uint8_t h[4];
   bool ok = ((size_t)f.size() == (size_t)AV_FILE_BYTES) && f.read(h, 4) == 4 && avHeaderOk(h)
             && f.read((uint8_t*)px, AV_PX_BYTES) == (int)AV_PX_BYTES;
   f.close();
-  if (!ok) { FFat.remove(path); return false; }
+  if (!ok) { LittleFS.remove(path); return false; }
   uint32_t c = avCrcUpd(0xFFFFFFFFu, h, 4); c = ~avCrcUpd(c, (const uint8_t*)px, AV_PX_BYTES);
   avRevStr(c, rev9);
   return true;
 }
 static void avSaveFile(const char* key, const uint8_t* file) {
   if (!ffatReady) return;
-  if (!FFat.exists(AV_DIR)) FFat.mkdir(AV_DIR);
+  if (!LittleFS.exists(AV_DIR)) LittleFS.mkdir(AV_DIR);
   char path[48]; avPath(key, path, sizeof(path));
-  File f = FFat.open(path, FILE_WRITE);
+  File f = LittleFS.open(path, FILE_WRITE);
   if (!f) return;
   f.write(file, AV_FILE_BYTES);
   f.close();
@@ -197,12 +197,12 @@ static void avSaveFile(const char* key, const uint8_t* file) {
 static void avDropFile(const char* key) {
   if (!ffatReady) return;
   char path[48]; avPath(key, path, sizeof(path));
-  if (FFat.exists(path)) FFat.remove(path);
+  if (LittleFS.exists(path)) LittleFS.remove(path);
 }
 // Buang satu berkas yg tak ada di RAM bila jumlahnya > AV_FILES_MAX.
 static void avPrune() {
   if (!ffatReady) return;
-  File d = FFat.open(AV_DIR);
+  File d = LittleFS.open(AV_DIR);
   if (!d) return;
   int cnt = 0; char victim[48] = "";
   for (File e = d.openNextFile(); e; e = d.openNextFile()) {
@@ -217,7 +217,7 @@ static void avPrune() {
     e.close();
   }
   d.close();
-  if (cnt > AV_FILES_MAX && victim[0]) FFat.remove(victim);
+  if (cnt > AV_FILES_MAX && victim[0]) LittleFS.remove(victim);
 }
 
 // Slot utk nama (membuat bila belum ada). created = true bila slot baru (isi masih kosong).
@@ -244,7 +244,7 @@ bool avatarPeerDraw(LGFX_Sprite& s, const char* name, int cx, int cy, int r) {
   if (!avCacheAlloc()) return false;
   bool created;
   int i = avSlotFor(name, true, &created);
-  if (created) {                                          // slot baru: coba muat dari FFat (sekali)
+  if (created) {                                          // slot baru: coba muat dari LittleFS (sekali)
     char key[AV_USER_MAX + 1], rev[9]; avNameKey(name, key);
     if (avLoadFile(key, avPx[i], rev)) {
       taskENTER_CRITICAL(&avMux);

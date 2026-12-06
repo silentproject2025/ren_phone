@@ -239,7 +239,7 @@ Rekam kata kunci dulu ::: Record the keyword first
 Kata kunci tersimpan ::: Keyword saved
 Gagal mulai wake word ::: Failed to start wake word
 Ucapkan kata kunci-mu, tunggu getar: HP buka ::: Say your keyword, wait for the buzz: phone opens
-Tanpa SD/FFat, kata kunci hilang pas restart ::: Without SD/FFat, keyword is lost on restart
+Tanpa SD/LittleFS, kata kunci hilang pas restart ::: Without SD/LittleFS, keyword is lost on restart
 Keraguan: terang = belum yakin ::: Uncertainty: bright = not sure yet
 Lagu: x = energi, y = kecerahan ::: Song: x = energy, y = brightness
 Mic sedang dipakai fitur lain ::: Mic is in use by another feature
@@ -843,7 +843,7 @@ Mengunduh manifest... ::: Downloading manifest...
 Mengunduh app... ::: Downloading app...
 Menulis ke penyimpanan... ::: Writing to storage...
 Membatalkan... ::: Cancelling...
-Tidak ada SD maupun FFat ::: No SD card or FFat
+Tidak ada SD maupun LittleFS ::: No SD card or LittleFS
 Ruang penyimpanan kurang ::: Not enough storage space
 SHA-256 tidak cocok. Berkas ditolak ::: SHA-256 mismatch. File rejected
 Penyimpanan penuh / gagal menulis ::: Storage full / write failed

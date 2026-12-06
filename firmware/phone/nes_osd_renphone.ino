@@ -2,7 +2,7 @@
 // nes_osd_renphone.ino
 // Fungsi-fungsi "wajib ada" yang diminta core nofrendo (osd.h), yang
 // nilainya sepele/gak butuh hardware khusus Ren Phone -- termasuk juga
-// loader ROM dari SD_MMC / FFat sbg fallback (karena fork nofrendo ini baca ROM lewat SATU
+// loader ROM dari SD_MMC / LittleFS sbg fallback (karena fork nofrendo ini baca ROM lewat SATU
 // pointer buffer penuh, bukan fopen/fread per-bank, lihat komentar di
 // osd_getromdata() di bawah).
 //
@@ -101,10 +101,10 @@ static const char *nesLoadRomFile() {
   // name di sini sebenarnya path yg sama dgn nesRomPath (diteruskan
   // apa adanya oleh rom_load), tapi kita pakai nesRomPath langsung
   // biar konsisten sama yg di-set nesEnter().
-  // Storage aktif (SD atau FFat) sudah dipilih di nesEnter() lewat
+  // Storage aktif (SD atau LittleFS) sudah dipilih di nesEnter() lewat
   // nesPickStorage(); cek lagi di sini buat jaga2.
   if (!sdReady && !ffatReady) {
-    Serial.println("[NES] osd_getromdata: SD & FFat belum siap");
+    Serial.println("[NES] osd_getromdata: SD & LittleFS belum siap");
     return nullptr;
   }
 
@@ -158,7 +158,7 @@ static const char *nesLoadRomFile() {
 }
 
 // FIX crash "assert failed: spi_flash_disable_interrupts_caches_and_other_cpu ...
-// esp_task_stack_is_sane_cache_disabled()": FFat itu partisi FLASH internal, jadi tiap baca/tulis
+// esp_task_stack_is_sane_cache_disabled()": LittleFS itu partisi FLASH internal, jadi tiap baca/tulis
 // mematikan cache flash dulu. Task emulator stack-nya di PSRAM (lihat NES_TASK_STACK_BYTES di
 // nes_app) -> stack PSRAM tidak bisa diakses saat cache mati -> assert -> reboot. SD card gak
 // kena krn bukan lewat flash internal. Solusi: ROM dibaca SEKALI di task UI (stack internal)

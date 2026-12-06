@@ -1,15 +1,15 @@
 #pragma once
 // =====================================================================
-//  musfs.h  (SPK_FFAT_V1) -- musik dari FFat + pengukur RAM internal pemutar speaker
+//  musfs.h  (SPK_FFAT_V1) -- musik dari LittleFS + pengukur RAM internal pemutar speaker
 //
 //  MASALAH: task musik (musTask) dan spkTask ber-STACK PSRAM. Task ber-stack PSRAM DILARANG menyentuh
-//  flash (FFat) -> assert "esp_task_stack_is_sane_cache_disabled" lalu restart (kasus yg sama dgn DOOM,
+//  flash (LittleFS) -> assert "esp_task_stack_is_sane_cache_disabled" lalu restart (kasus yg sama dgn DOOM,
 //  lihat docs/troubleshooting.md). SD_MMC tidak kena karena bukan flash.
 //
-//  SOLUSI: semua akses FFat dikerjakan "worker" kecil ber-stack RAM INTERNAL (mffio). Worker dibuat
+//  SOLUSI: semua akses LittleFS dikerjakan "worker" kecil ber-stack RAM INTERNAL (mffio). Worker dibuat
 //  hanya saat ada permintaan dan menghapus dirinya sendiri setelah MFF_IDLE_MS tanpa permintaan, jadi
-//  saat tidak memutar dari FFat ia tidak menahan RAM sama sekali.
-//  Biaya RAM internal HANYA saat memutar dari FFat: stack 6 KB + buffer 2 KB + buffer sektor FatFS
+//  saat tidak memutar dari LittleFS ia tidak menahan RAM sama sekali.
+//  Biaya RAM internal HANYA saat memutar dari LittleFS: stack 6 KB + buffer 2 KB + buffer sektor FatFS
 //  file yg terbuka (~4 KB). Memutar dari SD tidak memakai ini.
 //
 //  Buffer tujuan di PSRAM tidak dibaca langsung dari flash: data lewat buffer pantul internal (mffBuf)
@@ -19,7 +19,7 @@
 // =====================================================================
 #include <Arduino.h>
 #include <FS.h>
-#include <FFat.h>
+#include <LittleFS.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -30,7 +30,7 @@
 #define MFF_BUF      2048
 #define MFF_IDLE_MS  3000
 
-// true = daftar lagu & lagu dibaca dari FFat (diputuskan musScanPlaylist: SD dulu, FFat kalau SD tak ada / tak ada MP3)
+// true = daftar lagu & lagu dibaca dari LittleFS (diputuskan musScanPlaylist: SD dulu, LittleFS kalau SD tak ada / tak ada MP3)
 static volatile bool musUseFfat = false;
 
 typedef void (*MusFfFn)(void*);
@@ -69,7 +69,7 @@ static void mffWorker(void*) {
   }
 }
 
-// jalankan fn(arg) di worker (stack internal) dan tunggu selesai. false = worker gagal dibuat / FFat macet.
+// jalankan fn(arg) di worker (stack internal) dan tunggu selesai. false = worker gagal dibuat / LittleFS macet.
 static bool mffRun(MusFfFn fn, void* arg) {
   if (!mffMtx || !mffReq || !mffDone) return false;
   if (xSemaphoreTake(mffMtx, pdMS_TO_TICKS(3000)) != pdTRUE) return false;

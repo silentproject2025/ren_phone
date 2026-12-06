@@ -14,7 +14,7 @@
 //   Jadi selama layar bermasalah cukup cabut daya sekali, konfigurasi lama kembali sendiri.
 //
 // File ini hanya berisi logika murni (bisa dites di PC: tests/devpins) + glue penyimpanan di bawah #ifdef ARDUINO.
-// DEVPINS_FFAT_V1: disimpan di FFat (/devpins.kv, flash internal), bukan NVS & bukan SD (pin SD sendiri harus sudah
+// DEVPINS_FFAT_V1: disimpan di LittleFS (/devpins.kv, flash internal), bukan NVS & bukan SD (pin SD sendiri harus sudah
 // diketahui sebelum SD bisa dibaca, dan HP tanpa SD tetap jalan).
 // =====================================================================
 #include <stdint.h>
@@ -266,12 +266,12 @@ static inline DpBootPlan dpBootPlan(bool hasCur, bool hasNew, uint8_t tries) {
 // glue NVS (hanya di firmware)
 // ---------------------------------------------------------------------
 #if defined(ARDUINO)
-#include <FFat.h>
+#include <LittleFS.h>
 // ---------------------------------------------------------------------
-// DEVPINS_FFAT_V1: penyimpanan di FFat (/devpins.kv), BUKAN NVS. API-nya sama bentuknya dgn nvs_* (prefix dpkv_)
+// DEVPINS_FFAT_V1: penyimpanan di LittleFS (/devpins.kv), BUKAN NVS. API-nya sama bentuknya dgn nvs_* (prefix dpkv_)
 // supaya logika di bawah tidak berubah. Seluruh isi (<=8 kunci) dimuat ke RAM saat dpkv_open(), ditulis ulang
 // ke berkas saat dpkv_commit() (tulis ke .tmp lalu rename = tahan mati listrik). Berkas rusak/crc salah = dianggap kosong
-// (pin kembali ke bawaan, tidak brick). FFat.begin(true) aman dipanggil dua kali (kalau sudah ter-mount cuma balikin true).
+// (pin kembali ke bawaan, tidak brick). LittleFS.begin(true) aman dipanggil dua kali (kalau sudah ter-mount cuma balikin true).
 // ---------------------------------------------------------------------
 #define DPKV_FILE "/devpins.kv"
 #define DPKV_TMP  "/devpins.tmp"
@@ -309,9 +309,9 @@ static DpKvEnt* dpkvSlot(const char* k) {
 static int dpkv_open(const char*, int, dpkv_handle_t* h) {
   *h = 1;
   memset(&g_dpkv, 0, sizeof(g_dpkv));
-  if (!g_dpkvMounted) g_dpkvMounted = FFat.begin(true);
+  if (!g_dpkvMounted) g_dpkvMounted = LittleFS.begin(true);
   if (!g_dpkvMounted) return DPKV_FAIL;
-  File f = FFat.open(DPKV_FILE, FILE_READ);
+  File f = LittleFS.open(DPKV_FILE, FILE_READ);
   if (f) {
     DpKvFile tmp; memset(&tmp, 0, sizeof(tmp));
     bool ok = (f.size() == (int)sizeof(tmp)) && (f.read((uint8_t*)&tmp, sizeof(tmp)) == (int)sizeof(tmp))
@@ -325,13 +325,13 @@ static void dpkv_close(dpkv_handle_t) {}
 static int dpkv_commit(dpkv_handle_t) {
   if (!g_dpkvMounted) return DPKV_FAIL;
   g_dpkv.magic = DPKV_MAGIC; g_dpkv.crc = dpkvCrc(g_dpkv);
-  File w = FFat.open(DPKV_TMP, FILE_WRITE);
+  File w = LittleFS.open(DPKV_TMP, FILE_WRITE);
   if (!w) return DPKV_FAIL;
   size_t n = w.write((const uint8_t*)&g_dpkv, sizeof(g_dpkv));
   w.close();
-  if (n != sizeof(g_dpkv)) { FFat.remove(DPKV_TMP); return DPKV_FAIL; }
-  FFat.remove(DPKV_FILE);
-  return FFat.rename(DPKV_TMP, DPKV_FILE) ? DPKV_OK : DPKV_FAIL;
+  if (n != sizeof(g_dpkv)) { LittleFS.remove(DPKV_TMP); return DPKV_FAIL; }
+  LittleFS.remove(DPKV_FILE);
+  return LittleFS.rename(DPKV_TMP, DPKV_FILE) ? DPKV_OK : DPKV_FAIL;
 }
 static int dpkv_set_blob(dpkv_handle_t, const char* k, const void* v, size_t n) {
   if (n > DPKV_VMAX) return DPKV_FAIL;

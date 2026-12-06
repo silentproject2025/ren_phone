@@ -134,8 +134,8 @@ static void nyxCrashBoot() {
   nyxLogPending = nyxRstAbnormal;
 }
 
-// CRASHLOG_FFAT_V1: log crash diutamakan di FFat (flash internal), fallback SD.
-static fs::FS& nyxFs() { if (ffatReady) return FFat; return SD_MMC; }
+// CRASHLOG_FFAT_V1: log crash diutamakan di LittleFS (flash internal), fallback SD.
+static fs::FS& nyxFs() { if (ffatReady) return LittleFS; return SD_MMC; }
 
 static void nyxCountLogLines() {
   nyxLogCount = 0;

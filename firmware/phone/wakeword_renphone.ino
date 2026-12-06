@@ -434,7 +434,7 @@ static void wakeTaskFunc(void* param){
 // Penyimpanan
 // ---------------------------------------------------------------------
 static fs::FS* wwFs(){
-  if(ffatReady) return &FFat;
+  if(ffatReady) return &LittleFS;
   if(sdReady) return &SD_MMC;
   return nullptr;
 }
@@ -583,7 +583,7 @@ void wakeLoopPoll(){
   if(wkSavePending){
     wkSavePending=false;
     wakeSaveTemplates(); wakePrefsSave();
-    if(!wwFs()) showToast("Tanpa SD/FFat, kata kunci hilang pas restart");
+    if(!wwFs()) showToast("Tanpa SD/LittleFS, kata kunci hilang pas restart");
     else showToast(RPTR("Kata kunci tersimpan"));
     vibSuccess();
   }

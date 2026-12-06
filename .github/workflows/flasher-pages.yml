@@ -260,7 +260,7 @@ jobs:
                            % (esc(repo), esc(acommit), esc(acommit[:7]), esc(aidx.get("idf", "?")), esc(aidx.get("elf_loader", "?")))) if acommit else ""
                   ahow = ('<details class="manual"><summary>Cara memasang di HP</summary>'
                           '<p><b>Dengan SD:</b> ekstrak .zip, salin folder <code>apps/</code> ke akar kartu SD, lalu buka <b>Nyx Apps</b> di HP.</p>'
-                          '<p><b>Tanpa SD:</b> di Web File Manager HP pilih <b>Flash internal (FFat)</b>, isi <b>Target folder</b> '
+                          '<p><b>Tanpa SD:</b> di Web File Manager HP pilih <b>Flash internal (LittleFS)</b>, isi <b>Target folder</b> '
                           '<code>/apps/&lt;id&gt;</code>, lalu upload <code>manifest.txt</code> dan <code>app.elf</code> satu per satu.</p>'
                           '<p>Firmware harus memuat <b>espressif/elf_loader</b>. Fitur ini <b>belum diuji di HP</b>.</p></details>')
                   panels.append('<section class="panel" id="p-apps"><header class="panel-head"><div><h2>Nyx Apps</h2>'

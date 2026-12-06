@@ -24,7 +24,7 @@
 #include <SD_MMC.h>
 #include <ESP_I2S.h>
 #include <esp_heap_caps.h>
-#include "musfs.h"      // SPK_FFAT_V1: worker FFat + musRamLog
+#include "musfs.h"      // SPK_FFAT_V1: worker LittleFS + musRamLog
 #include "MP3DecoderHelix.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -109,7 +109,7 @@ static volatile uint32_t spkCmdSeq    = 0;
 static char              spkCmdPath[128] EXT_RAM_BSS_ATTR;
 static volatile bool     spkCmdWav    = false;
 static volatile uint32_t spkCmdOff    = 0;
-static volatile bool     spkCmdFfat   = false;   // SPK_FFAT_V1: sesi ini membaca dari FFat
+static volatile bool     spkCmdFfat   = false;   // SPK_FFAT_V1: sesi ini membaca dari LittleFS
 static char              spkCmdUrl[256] EXT_RAM_BSS_ATTR;         // JAM_STREAM_V1: URL MP3 (http/https)
 static volatile bool     spkCmdNet    = false;   // JAM_STREAM_V1: sesi ini membaca dari jaringan
 
@@ -206,14 +206,14 @@ static void spkDecDestroy() {
   spkDec = nullptr;
 }
 
-// ---- SPK_FFAT_V1: akses file lagu. SD langsung; FFat lewat worker ber-stack internal (musfs.h) ----
+// ---- SPK_FFAT_V1: akses file lagu. SD langsung; LittleFS lewat worker ber-stack internal (musfs.h) ----
 static File spkF;                                  // file SD (spkTask pemilik tunggal)
 struct SpkIo { int op; const char* path; uint8_t* dst; size_t n; uint32_t pos; long ret; };
 static void spkIoFn(void* p) {                     // jalan di worker
   SpkIo* o = (SpkIo*)p;
   o->ret = 0;
   switch (o->op) {
-    case 0:  mffPlayF = FFat.open(o->path, FILE_READ); o->ret = mffPlayF ? 1 : 0; break;
+    case 0:  mffPlayF = LittleFS.open(o->path, FILE_READ); o->ret = mffPlayF ? 1 : 0; break;
     case 1:  o->ret = mffPlayF ? (long)mffReadI(mffPlayF, o->dst, o->n) : -1; break;
     case 2:  o->ret = (mffPlayF && mffPlayF.seek(o->pos)) ? 1 : 0; break;
     default: if (mffPlayF) mffPlayF.close(); o->ret = 1; break;
@@ -342,7 +342,7 @@ static void spkTaskFn(void* arg) {
     if (!ramLogged && spkRate && spkFrames > spkRate * 2u) { ramLogged = true; musRamLog("main-2d"); }
 
     int n = spkReadFile(ffat, buf, SPK_IN_CHUNK);
-    if (n <= 0) {                                    // file habis (atau FFat macet kalau n < 0)
+    if (n <= 0) {                                    // file habis (atau LittleFS macet kalau n < 0)
       spkSilence();
       if (fileOpen) { spkCloseFile(ffat); fileOpen = false; }
       spkDecDestroy();

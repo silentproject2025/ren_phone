@@ -5,7 +5,7 @@
 //                (2) Pengaturan > TENTANG > Daya
 //
 //  MATIKAN = deep sleep ESP32-S3 (arus ~ puluhan uA di chip-nya):
-//    - simpan data baterai (INA219) & tutup SD/FFat
+//    - simpan data baterai (INA219) & tutup SD/LittleFS
 //    - Neopixel mati, WiFi mati, layar tidur, backlight/motor/neopixel
 //      DITAHAN LOW (gpio_hold) supaya tidak menyala sendiri
 //    - ESP32-CAM (modul BT) disuruh deep sleep juga (perintah RP_POWEROFF)
@@ -92,7 +92,7 @@ static void pwrScreenMsg(const char* m) {
 static void pwrSaveAll() {
   inaSaveCounters(true);
   if (sdReady) SD_MMC.end();
-  if (ffatReady) FFat.end();
+  if (ffatReady) LittleFS.end();
 }
 
 void bootPowerOffAnim(bool restart);   // phone.ino (v124)

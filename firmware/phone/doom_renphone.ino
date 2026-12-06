@@ -170,7 +170,7 @@ static fs::FS* doomWadFs = nullptr;   // FFAT_UPLOAD_V1: filesystem tempat WAD d
 static const char* doomFindWad(){
   const size_t n = sizeof(DOOM_WAD_CANDIDATES)/sizeof(DOOM_WAD_CANDIDATES[0]);
   if(sdReady)   for(size_t i=0;i<n;i++) if(SD_MMC.exists(DOOM_WAD_CANDIDATES[i])){ doomWadFs=&SD_MMC; return DOOM_WAD_CANDIDATES[i]; }
-  if(ffatReady) for(size_t i=0;i<n;i++) if(FFat.exists(DOOM_WAD_CANDIDATES[i])){  doomWadFs=&FFat;   return DOOM_WAD_CANDIDATES[i]; }
+  if(ffatReady) for(size_t i=0;i<n;i++) if(LittleFS.exists(DOOM_WAD_CANDIDATES[i])){  doomWadFs=&LittleFS;   return DOOM_WAD_CANDIDATES[i]; }
   return nullptr;
 }
 
@@ -330,12 +330,12 @@ void doomEnter(){
     return;
   }
   if(!sdReady && !ffatReady){   // FFAT_UPLOAD_V1
-    doomErrorMsg = "Kartu SD tidak terpasang\ndan FFat tidak tersedia.\nDOOM butuh WAD.";
+    doomErrorMsg = "Kartu SD tidak terpasang\ndan LittleFS tidak tersedia.\nDOOM butuh WAD.";
     return;
   }
   doomWadSel = doomFindWad();   // DOOM_MULTIWAD_V1
   if(!doomWadSel){
-    doomErrorMsg = String("WAD tidak ditemukan di SD/FFat.\nTaruh di root: doom2.wad, doom1.wad,\nfreedoom2.wad, plutonia.wad atau tnt.wad\n(nama persis; FFat via web upload).");
+    doomErrorMsg = String("WAD tidak ditemukan di SD/LittleFS.\nTaruh di root: doom2.wad, doom1.wad,\nfreedoom2.wad, plutonia.wad atau tnt.wad\n(nama persis; LittleFS via web upload).");
     return;
   }
   // Lib ESP-DOOM butuh blok PSRAM kontigu besar (zona internal DOOM,
@@ -371,13 +371,13 @@ void doomEnter(){
     return;
   }
 
-  // DOOM_FFAT_PRELOAD_V1: task DOOM ber-stack PSRAM -> akses FFat (flash internal) dari situ
-  // memicu assert esp_task_stack_is_sane_cache_disabled() & reboot. WAD dari FFat dimuat UTUH ke
+  // DOOM_FFAT_PRELOAD_V1: task DOOM ber-stack PSRAM -> akses LittleFS (flash internal) dari situ
+  // memicu assert esp_task_stack_is_sane_cache_disabled() & reboot. WAD dari LittleFS dimuat UTUH ke
   // PSRAM di sini (task pemanggil ber-stack internal = aman), lalu engine baca dari memori.
   // WAD dari SD tidak perlu (SDMMC tidak mematikan cache).
   if(doomWadFs != (fs::FS*)&SD_MMC){
     if(!DG_WadPreload(doomWadFs, doomWadSel)){
-      doomErrorMsg = "WAD di FFat gagal dimuat ke PSRAM\n(PSRAM kurang / WAD terlalu besar).\nPakai kartu SD utk WAD besar.";
+      doomErrorMsg = "WAD di LittleFS gagal dimuat ke PSRAM\n(PSRAM kurang / WAD terlalu besar).\nPakai kartu SD utk WAD besar.";
       return;
     }
   }

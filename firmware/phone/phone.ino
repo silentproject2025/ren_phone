@@ -465,7 +465,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <time.h>
 #include "FS.h"
 #include "SD_MMC.h"
-#include <FFat.h> // v47: fallback penyimpanan wallpaper (flash internal) pas SD Card gak kedetek
+#include <LittleFS.h> // v47: fallback penyimpanan wallpaper (flash internal) pas SD Card gak kedetek
 #include "esp_heap_caps.h"
 #include "sysmem_fw.h"   // SYSMEM_V1: API manajer memori firmware (tipe sysmem:: harus terbaca sebelum prototipe otomatis)
 #include "tcbpool.h"    // TCB_DYN_V1: TCB task dialokasi saat task dibuat (bukan static permanen)
@@ -814,20 +814,20 @@ class SdPrefs {
   }
   static bool sdOkW(){ if(!sdOk()) return false; maybe()=true; return true; }
   void path(char* o,size_t n,const char* k) const { snprintf(o,n,"/prefs/%s/%s",_ns,k); }
-  // PREFS_FFAT_V1: berkas luapan disimpan di FFat (flash internal, selalu ada) dulu; SD hanya cadangan/warisan.
-  // Baca: FFat didahulukan, lalu SD (berkas lama dari versi sebelumnya tetap terbaca).
+  // PREFS_FFAT_V1: berkas luapan disimpan di LittleFS (flash internal, selalu ada) dulu; SD hanya cadangan/warisan.
+  // Baca: LittleFS didahulukan, lalu SD (berkas lama dari versi sebelumnya tetap terbaca).
   static bool& ffTried(){ static bool t=false; return t; }
-  static bool& ffMaybe(){ static bool m=true; return m; }   // true = belum tahu ada /prefs di FFat
+  static bool& ffMaybe(){ static bool m=true; return m; }   // true = belum tahu ada /prefs di LittleFS
   static bool ffOk(){
-    if(!ffatReady && !ffTried()){ ffTried()=true; ffatReady=FFat.begin(true); }   // dipanggil lebih awal dari initFfat()
+    if(!ffatReady && !ffTried()){ ffTried()=true; ffatReady=LittleFS.begin(true); }   // dipanggil lebih awal dari initFfat()
     if(!ffatReady) return false;
-    if(ffMaybe()) ffMaybe()=FFat.exists("/prefs");
+    if(ffMaybe()) ffMaybe()=LittleFS.exists("/prefs");
     return true;
   }
   static bool ffOkW(){ if(!ffOk()) return false; ffMaybe()=true; return true; }
   fs::FS* ovFs(const char* k){   // FS yang menyimpan berkas luapan kunci ini (nullptr = tidak ada)
     char f[64]; path(f,sizeof f,k);
-    if(ffOk() && ffMaybe() && FFat.exists(f)) return &FFat;
+    if(ffOk() && ffMaybe() && LittleFS.exists(f)) return &LittleFS;
     if(sdOk() && maybe() && SD_MMC.exists(f)) return &SD_MMC;
     return nullptr;
   }
@@ -855,10 +855,10 @@ class SdPrefs {
   }
   size_t ovWrite(const char* k,const void* b,size_t n){
     if(_ro) return 0;
-    if(ffOkW()){                                    // FFat dulu
-      size_t r=ovWriteTo(FFat,k,b,n);
+    if(ffOkW()){                                    // LittleFS dulu
+      size_t r=ovWriteTo(LittleFS,k,b,n);
       if(r){ if(sdOk()&&maybe()){ char f[64]; path(f,sizeof f,k); if(SD_MMC.exists(f)) SD_MMC.remove(f); }   // buang berkas SD lama
-             Serial.printf("[prefs] NVS penuh -> %s/%s disimpan di FFat (%u B)\n",_ns,k,(unsigned)n); return r; }
+             Serial.printf("[prefs] NVS penuh -> %s/%s disimpan di LittleFS (%u B)\n",_ns,k,(unsigned)n); return r; }
     }
     if(!sdOkW()) return 0;                          // cadangan: SD
     size_t r=ovWriteTo(SD_MMC,k,b,n);
@@ -867,7 +867,7 @@ class SdPrefs {
   }
   bool ovDrop(const char* k){
     bool r=false; char f[64]; path(f,sizeof f,k);
-    if(ffOk() && ffMaybe() && FFat.exists(f)) r=FFat.remove(f)||r;
+    if(ffOk() && ffMaybe() && LittleFS.exists(f)) r=LittleFS.remove(f)||r;
     if(sdOk() && maybe() && SD_MMC.exists(f)) r=SD_MMC.remove(f)||r;
     return r;
   }
@@ -877,7 +877,7 @@ public:
     end(); strncpy(_ns,ns,sizeof(_ns)-1); _ns[sizeof(_ns)-1]=0; _ro=ro;
     _nvs=_p.begin(ns,ro,part);
     if(_nvs) _open=true;
-    else if(ro){ char d[48]; snprintf(d,sizeof d,"/prefs/%s",_ns); _open=(ffOk()&&ffMaybe()&&FFat.exists(d))||(sdOk()&&maybe()&&SD_MMC.exists(d)); }
+    else if(ro){ char d[48]; snprintf(d,sizeof d,"/prefs/%s",_ns); _open=(ffOk()&&ffMaybe()&&LittleFS.exists(d))||(sdOk()&&maybe()&&SD_MMC.exists(d)); }
     else _open=ffOk()||sdOk();
     return _open;
   }
@@ -889,7 +889,7 @@ public:
     bool a=(_nvs&&!_ro)?_p.clear():false;
     if(!_ro){
       char d[48]; snprintf(d,sizeof d,"/prefs/%s",_ns);
-      fs::FS* st[2]={ (ffOk()&&ffMaybe())?(fs::FS*)&FFat:nullptr, (sdOk()&&maybe())?(fs::FS*)&SD_MMC:nullptr };
+      fs::FS* st[2]={ (ffOk()&&ffMaybe())?(fs::FS*)&LittleFS:nullptr, (sdOk()&&maybe())?(fs::FS*)&SD_MMC:nullptr };
       for(int s=0;s<2;s++){ if(!st[s]) continue;
         File r=st[s]->open(d);
         if(r){ String names[24]; int n=0; File e=r.openNextFile(); while(e&&n<24){ names[n++]=String(e.name()); e=r.openNextFile(); } r.close();
@@ -2078,8 +2078,8 @@ void initSD(){
   if(sdReady) return; // PREFS_SD_V1: bisa dipanggil lebih awal oleh SdPrefs; jangan mount dua kali
 #if RP_SD_REMOTE
   // ACCRETION V3: kartu SD ada di slot TF Luckfox. RPC file ke Luckfox belum ada -> jangan menyentuh pin S3 apa pun
-  // (38/39/40 dipakai link SPI). sdReady tetap false: semua fitur memakai fallback FFat / NVS seperti HP tanpa SD.
-  Serial.println("[sd] remote (Luckfox): RPC file belum tersedia -> tanpa SD, pakai FFat");
+  // (38/39/40 dipakai link SPI). sdReady tetap false: semua fitur memakai fallback LittleFS / NVS seperti HP tanpa SD.
+  Serial.println("[sd] remote (Luckfox): RPC file belum tersedia -> tanpa SD, pakai LittleFS");
 #elif RP_SD_SPI
   // Pastikan CS layar & CS SD sama-sama HIGH sebelum bus dipakai (initSD bisa jalan sebelum display.init()).
   pinMode(rpPinV[DP_TFT_CS],OUTPUT); digitalWrite(rpPinV[DP_TFT_CS],HIGH);
@@ -2093,19 +2093,19 @@ void initSD(){
 #endif
 }
 
-// v47: FFat dipakai HANYA sbg fallback wallpaper pas SD Card gak
+// v47: LittleFS dipakai HANYA sbg fallback wallpaper pas SD Card gak
 // kedetek (sama polanya dgn Gemini key yg fallback ke NVS) -- bedanya
 // wallpaper butuh ruang jauh lebih besar drpd NVS (~20KB doang, kepake
-// bareng byk setting lain), jadi yg dipakai FFat (partisi flash
+// bareng byk setting lain), jadi yg dipakai LittleFS (partisi flash
 // terpisah, bisa ratusan KB - beberapa MB tergantung Partition Scheme
-// yg dipilih di Arduino IDE). `true` di FFat.begin() = auto-format
+// yg dipilih di Arduino IDE). `true` di LittleFS.begin() = auto-format
 // kalau partisinya blm pernah diformat (aman, cuma kejadian sekali di
 // boot pertama). Kalau Partition Scheme yg dipilih gak nyisain ruang
-// FFat sama sekali, ini bakal balikin false & fitur fallback-nya
+// LittleFS sama sekali, ini bakal balikin false & fitur fallback-nya
 // otomatis gak aktif -- gak bikin device crash, cuma wallpaper gak akan
 // ada isinya kalau SD jg gak ada.
 void initFfat(){
-  ffatReady = FFat.begin(true);
+  ffatReady = LittleFS.begin(true);
 }
 String noteText="";
 void loadNote(){
@@ -2593,7 +2593,7 @@ void handleWebRoot() {
   html += "<div class='card'><h3>Upload File ke ESP32</h3>";   // FFAT_UPLOAD_V1 / WEBFM_UPLOAD_UX_V1
   html += "<select id='fsT' style='margin-bottom:10px;padding:8px;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;'>";
   if (sdReady) html += String("<option value='sd'") + (" selected") + ">SD Card</option>";
-  if (ffatReady) html += String("<option value='ffat'") + ((!sdReady ? " selected" : "")) + ">Flash internal (FFat) &mdash; sisa " + String((unsigned long)(FFat.totalBytes()-FFat.usedBytes())/1024) + " KB</option>";
+  if (ffatReady) html += String("<option value='ffat'") + ((!sdReady ? " selected" : "")) + ">Flash internal (LittleFS) &mdash; sisa " + String((unsigned long)(LittleFS.totalBytes()-LittleFS.usedBytes())/1024) + " KB</option>";
   html += "</select><br>";
   html += "<input id='dirT' type='text' value='" + String("") + "' placeholder='Folder tujuan (opsional), mis. /apps/hello' style='margin-bottom:10px;padding:8px;width:90%;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;'>";   // NYXFS_DUAL_V1
   html += "<div id='dz'><b>Tarik &amp; lepas</b> file atau folder ke sini<br><span style='font-size:12px'>atau ketuk area ini untuk memilih file</span></div>";
@@ -2614,7 +2614,7 @@ void handleWebRoot() {
   // upload terpisah -- manfaatin form Upload yg SUDAH ADA di atas: user
   // tinggal upload file JPG dgn nama file PERSIS "wallpaper.jpg", nanti
   // otomatis ke-reload live (lihat hook di handleUploadStream), gak perlu
-  // restart ESP32. Kalau SD Card gak kedetek, otomatis fallback ke FFat
+  // restart ESP32. Kalau SD Card gak kedetek, otomatis fallback ke LittleFS
   // (flash internal) -- lihat initFfat()/loadWallpaper().
   // WALLPAPER_2WAY_V1: dua slot (horizontal / vertikal) + cadangan umum. Aktif = yang cocok dgn orientasi layar sekarang.
   html += "<div class='card'><h3>Wallpaper Home Screen</h3>";
@@ -2633,7 +2633,7 @@ void handleWebRoot() {
   html += "<p style='color:#aaa;font-size:13px;'>Upload JPG lewat form Upload di atas dgn nama file PERSIS <b>wallpaper1.jpg</b> (vertikal) dan/atau <b>wallpaper2.jpg</b> (horizontal). Wallpaper otomatis ikut orientasi layar. Kalau salah satunya kosong, dipakai <b>wallpaper.jpg</b> (kalau ada). Gaya \"cover\": tepinya dipotong biar nutup penuh layar. Ukuran pas untuk layar ini: ";
   { int lo = SCR_W < SCR_H ? SCR_W : SCR_H, hi = SCR_W < SCR_H ? SCR_H : SCR_W;
     html += String(hi) + "x" + String(lo) + " (horizontal), " + String(lo) + "x" + String(hi) + " (vertikal). "; }
-  html += sdReady ? "Akan disimpan ke SD Card." : (ffatReady ? "SD Card tidak terdeteksi -- akan disimpan ke flash internal (FFat) sbg fallback." : "SD Card & FFat sama2 tidak tersedia -- upload wallpaper belum bisa dipakai.");
+  html += sdReady ? "Akan disimpan ke SD Card." : (ffatReady ? "SD Card tidak terdeteksi -- akan disimpan ke flash internal (LittleFS) sbg fallback." : "SD Card & LittleFS sama2 tidak tersedia -- upload wallpaper belum bisa dipakai.");
   html += "</p>";
   html += "</div>\n\n";
 
@@ -2669,12 +2669,12 @@ void handleWebRoot() {
   }
   html += "</table></div>";
 
-  // FFAT_UPLOAD_V1: daftar file di flash internal (FFat)
+  // FFAT_UPLOAD_V1: daftar file di flash internal (LittleFS)
   if (ffatReady) {
-    html += "<div class='card'><h3>Daftar File Flash (FFat)</h3>";
-    html += "<p style='color:#aaa;font-size:13px;'>Terpakai " + String((unsigned long)FFat.usedBytes()/1024) + " KB dari " + String((unsigned long)FFat.totalBytes()/1024) + " KB</p>";
+    html += "<div class='card'><h3>Daftar File Flash (LittleFS)</h3>";
+    html += "<p style='color:#aaa;font-size:13px;'>Terpakai " + String((unsigned long)LittleFS.usedBytes()/1024) + " KB dari " + String((unsigned long)LittleFS.totalBytes()/1024) + " KB</p>";
     html += "<table><tr><th>Nama File</th><th>Ukuran</th><th>Aksi</th></tr>";
-    File rootF = FFat.open("/");
+    File rootF = LittleFS.open("/");
     File ff = rootF.openNextFile();
     int cntF = 0;
     while (ff) {
@@ -2689,7 +2689,7 @@ void handleWebRoot() {
       }
       ff = rootF.openNextFile();
     }
-    if (cntF == 0) html += "<tr><td colspan='3'>FFat kosong</td></tr>";
+    if (cntF == 0) html += "<tr><td colspan='3'>LittleFS kosong</td></tr>";
     html += "</table></div>";
   }
   html += "</body></html>";
@@ -2875,7 +2875,7 @@ void handleUploadStream() {
       filename = upDir + "/" + bn;
     }
     // v47: kalau yg diupload PERSIS wallpaper.jpg DAN SD Card gak kedetek,
-    // tulis ke FFat (flash internal) sbg fallback -- selain itu (semua
+    // tulis ke LittleFS (flash internal) sbg fallback -- selain itu (semua
     // file lain, atau wallpaper.jpg pas SD ADA) tetap ke SD_MMC spt biasa.
     ffatUpFail = false;
     ffatUpName = filename;
@@ -2883,11 +2883,11 @@ void handleUploadStream() {
     if (filename.lastIndexOf('/') > 0) {   // NYXFS_DUAL_V1: buat folder induk (mkdir -p)
       String dp = filename.substring(0, filename.lastIndexOf('/'));
       for (int i = 1; i <= (int)dp.length(); i++) {
-        if (i == (int)dp.length() || dp[i] == '/') { String sub = dp.substring(0, i); if (ffatUpToFfat) FFat.mkdir(sub); else if (sdReady) SD_MMC.mkdir(sub); }
+        if (i == (int)dp.length() || dp[i] == '/') { String sub = dp.substring(0, i); if (ffatUpToFfat) LittleFS.mkdir(sub); else if (sdReady) SD_MMC.mkdir(sub); }
       }
     }
     if (ffatUpToFfat) {
-      uploadFile = FFat.open(filename, FILE_WRITE);
+      uploadFile = LittleFS.open(filename, FILE_WRITE);
     } else {
       uploadFile = SD_MMC.open(filename, FILE_WRITE);
     }
@@ -2895,12 +2895,12 @@ void handleUploadStream() {
   } else if (upload.status == UPLOAD_FILE_WRITE) {
     if (uploadFile && !ffatUpFail) {
       size_t w = uploadFile.write(upload.buf, upload.currentSize);
-      if (ffatUpToFfat && w != upload.currentSize) ffatUpFail = true;   // FFat penuh -> file dibuang di akhir
-      if (w != upload.currentSize) webUpOk = false;   // WEBFM_UPLOAD_UX_V1 (SD/FFat penuh)
+      if (ffatUpToFfat && w != upload.currentSize) ffatUpFail = true;   // LittleFS penuh -> file dibuang di akhir
+      if (w != upload.currentSize) webUpOk = false;   // WEBFM_UPLOAD_UX_V1 (SD/LittleFS penuh)
     }
   } else if (upload.status == UPLOAD_FILE_END) {
     if (uploadFile) uploadFile.close();
-    if (ffatUpToFfat && ffatUpFail) { FFat.remove(ffatUpName); ffatUpFail = false; webUpOk = false; needRedrawNow(); return; }
+    if (ffatUpToFfat && ffatUpFail) { LittleFS.remove(ffatUpName); ffatUpFail = false; webUpOk = false; needRedrawNow(); return; }
     // v47: kalau yg baru selesai diupload PERSIS wallpaper.jpg, langsung
     // reload wallpaper skrg jg (live, gak perlu restart ESP32)
     String fn = upload.filename; if (!fn.startsWith("/")) fn = "/" + fn;
@@ -2913,8 +2913,8 @@ void handleWebDelete() {
   if (!webGuard(true)) return;    // WEBAUTH_V1
   if (webServer.hasArg("file")) {
     String path = webServer.arg("file");
-    if (webServer.arg("fs") == "ffat" && ffatReady && FFat.exists(path)) {   // FFAT_UPLOAD_V1
-      FFat.remove(path);
+    if (webServer.arg("fs") == "ffat" && ffatReady && LittleFS.exists(path)) {   // FFAT_UPLOAD_V1
+      LittleFS.remove(path);
       if (isWallpaperPath(path)) loadWallpaper();
       needRedrawNow();
       webServer.sendHeader("Location", "/");
@@ -2925,9 +2925,9 @@ void handleWebDelete() {
       SD_MMC.remove(path);
       if (isWallpaperPath(path)) loadWallpaper(); // v47: wallpaper dihapus -> balik ke warna solid tema, live
       needRedrawNow();
-    } else if (ffatReady && FFat.exists(path)) {
-      // v47: file wallpaper fallback yg tersimpan di FFat (bukan SD)
-      FFat.remove(path);
+    } else if (ffatReady && LittleFS.exists(path)) {
+      // v47: file wallpaper fallback yg tersimpan di LittleFS (bukan SD)
+      LittleFS.remove(path);
       if (isWallpaperPath(path)) loadWallpaper();
       needRedrawNow();
     }
@@ -2940,8 +2940,8 @@ void handleWebDownload() {
   if (!webGuard(false)) return;   // WEBAUTH_V1
   if (webServer.hasArg("file")) {
     String path = webServer.arg("file");
-    if (webServer.arg("fs") == "ffat" && ffatReady && FFat.exists(path)) {   // FFAT_UPLOAD_V1
-      File ffd = FFat.open(path, FILE_READ);
+    if (webServer.arg("fs") == "ffat" && ffatReady && LittleFS.exists(path)) {   // FFAT_UPLOAD_V1
+      File ffd = LittleFS.open(path, FILE_READ);
       webServer.streamFile(ffd, "application/octet-stream");
       ffd.close();
       return;
@@ -3245,11 +3245,11 @@ const char* AI_MEMORY_INSTRUCTION =
   "pertanyaan baru itu seperti biasa. Jangan menyebutkan kata 'memory' atau 'riwayat' "
   "secara eksplisit di jawabanmu kecuali user memang bertanya soal itu.\n\n";
 
-// AI_MEM_FFAT_V1: SD tidak ada -> riwayat dijaga di RAM (aiMemRam) dan disalin ke flash internal (FFat).
+// AI_MEM_FFAT_V1: SD tidak ada -> riwayat dijaga di RAM (aiMemRam) dan disalin ke flash internal (LittleFS).
 // ATURAN: task Gemini ber-stack PSRAM DILARANG menyentuh flash (assert cache). Task hanya membaca/menulis
-// String di RAM; baca FFat (aiMemFfLoadOnce) dan tulis FFat (aiMemFfPoll) HANYA dari loop utama.
+// String di RAM; baca LittleFS (aiMemFfLoadOnce) dan tulis LittleFS (aiMemFfPoll) HANYA dari loop utama.
 #define AI_MEMORY_FF_TMP  "/ai_memory.tmp"
-#define AI_MEMORY_RAM_CAP 6144   // batas total riwayat di RAM/FFat (byte)
+#define AI_MEMORY_RAM_CAP 6144   // batas total riwayat di RAM/LittleFS (byte)
 #define AI_MEMORY_ANS_CAP 1200   // satu jawaban disimpan maksimal segini (hemat flash & RAM)
 void nyxSnapRefresh();           // NYX_AI_ACT_V1 (nyxextras_renphone.ino)
 static String aiMemRam;
@@ -3297,32 +3297,32 @@ void aiMemFfLoadOnce(){
   if(aiMemFfLoaded) return;
   aiMemFfLoaded = true;
   if(sdReady || !ffatReady) return;
-  const char* src = FFat.exists(AI_MEMORY_PATH) ? AI_MEMORY_PATH : (FFat.exists(AI_MEMORY_FF_TMP) ? AI_MEMORY_FF_TMP : nullptr);
+  const char* src = LittleFS.exists(AI_MEMORY_PATH) ? AI_MEMORY_PATH : (LittleFS.exists(AI_MEMORY_FF_TMP) ? AI_MEMORY_FF_TMP : nullptr);
   if(!src) return;
-  File f = FFat.open(src, FILE_READ);
+  File f = LittleFS.open(src, FILE_READ);
   if(!f || f.isDirectory()){ if(f) f.close(); return; }
   if(f.size() > 3 * AI_MEMORY_RAM_CAP){ f.close(); return; }   // berkas aneh -> abaikan
   String c = f.readString(); f.close();
   if(c.length() && !c.startsWith("User: ")) c = "";
   aiMemRam = c; aiMemRamTrim();
 }
-// loop utama saja (dipanggil nyxExtrasLoopPoll): salin RAM -> FFat lewat berkas sementara + rename
+// loop utama saja (dipanggil nyxExtrasLoopPoll): salin RAM -> LittleFS lewat berkas sementara + rename
 void aiMemFfPoll(){
   if(!aiMemFfDirty || aiLoading) return;
   if((long)(millis() - aiMemFfDirtyMs) < 800L) return;
   aiMemFfDirty = false;
   if(sdReady || !ffatReady) return;
-  File w = FFat.open(AI_MEMORY_FF_TMP, FILE_WRITE);
+  File w = LittleFS.open(AI_MEMORY_FF_TMP, FILE_WRITE);
   if(!w){ aiMemFfDirty = true; aiMemFfDirtyMs = millis() + 10000UL; return; }
   size_t n = w.print(aiMemRam);
   w.close();
   if(n != (size_t)aiMemRam.length()){
-    FFat.remove(AI_MEMORY_FF_TMP);
-    aiMemFfDirty = true; aiMemFfDirtyMs = millis() + 10000UL;   // FFat penuh/gagal -> coba lagi 10 dtk kemudian
+    LittleFS.remove(AI_MEMORY_FF_TMP);
+    aiMemFfDirty = true; aiMemFfDirtyMs = millis() + 10000UL;   // LittleFS penuh/gagal -> coba lagi 10 dtk kemudian
     return;
   }
-  if(FFat.exists(AI_MEMORY_PATH)) FFat.remove(AI_MEMORY_PATH);
-  FFat.rename(AI_MEMORY_FF_TMP, AI_MEMORY_PATH);
+  if(LittleFS.exists(AI_MEMORY_PATH)) LittleFS.remove(AI_MEMORY_PATH);
+  LittleFS.rename(AI_MEMORY_FF_TMP, AI_MEMORY_PATH);
 }
 
 String loadAiMemory(){
@@ -3380,8 +3380,8 @@ void appendAiMemory(const String& q, const String& a){
 void clearAiMemory(){   // loop utama saja (tombol Baru)
   aiMemRam = ""; aiMemFfDirty = false; aiMemFfLoaded = true;   // AI_MEM_FFAT_V1
   if(ffatReady){
-    if(FFat.exists(AI_MEMORY_PATH))   FFat.remove(AI_MEMORY_PATH);
-    if(FFat.exists(AI_MEMORY_FF_TMP)) FFat.remove(AI_MEMORY_FF_TMP);
+    if(LittleFS.exists(AI_MEMORY_PATH))   LittleFS.remove(AI_MEMORY_PATH);
+    if(LittleFS.exists(AI_MEMORY_FF_TMP)) LittleFS.remove(AI_MEMORY_FF_TMP);
   }
   if(sdReady) SD_MMC.remove(AI_MEMORY_PATH);
 }
@@ -3805,7 +3805,7 @@ void triggerGeminiAI() {
   aiHistPushPrev();   // CHAT_UI_V2: giliran sebelumnya masuk riwayat tampilan
   aiLastPrompt = aiPrompt;
   aiPrompt = "";
-  aiMemFfLoadOnce();   // AI_MEM_FFAT_V1: baca riwayat dari FFat (sekali) di loop utama, bukan di task Gemini
+  aiMemFfLoadOnce();   // AI_MEM_FFAT_V1: baca riwayat dari LittleFS (sekali) di loop utama, bukan di task Gemini
   nyxSnapRefresh();    // NYX_AI_ACT_V1: foto isi catatan/notifikasi/daftar lagu utk STATUS HP
 
   size_t freeInternal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
@@ -8289,7 +8289,7 @@ void devoptLoopPoll(); void devoptUnlock(); void pwrReleaseHold();
 bool devoptIsOn(); void devoptSetOn(bool);   // DEVOPT_IN_SETTINGS_V1
 // ---- theme_renphone.ino: Wallpaper acak (Picsum)  // THEME_BUILTIN_V1 ----
 void thEnter(); void thExit(); void drawTheme(LGFX_Sprite&); void themeTouch(int,int,bool,bool); void thLoopTick();
-// ---- iconpack_renphone.ino: Icon Pack (FFat, tanpa NVS)  // ICONPACK_V1 ----
+// ---- iconpack_renphone.ino: Icon Pack (LittleFS, tanpa NVS)  // ICONPACK_V1 ----
 bool icpHasPack(const char* id); bool icpIsActive(const char* id); bool icpUse(const char* id); bool icpRemovePack(const char* id);
 int icpInstall(const char* id, const uint8_t* data, size_t len, const char* shaHex); int icpPreview(const char* id, uint8_t* out);
 void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,int,bool,bool);   // WEATHER_APP_V1
@@ -9527,7 +9527,7 @@ const char* WALLPAPER_FILE_P = "/wallpaper1.jpg";    // vertikal (portrait)
 bool isWallpaperPath(const String& p){ return p==WALLPAPER_FILE || p==WALLPAPER_FILE_L || p==WALLPAPER_FILE_P; }
 bool wallpaperFileExists(const char* path){
   if(sdReady) return SD_MMC.exists(path);
-  return ffatReady && FFat.exists(path);
+  return ffatReady && LittleFS.exists(path);
 }
 static const char* wallpaperResolve(){
   // THEME_V1: wallpaper dari app Theme (folder data app) menang atas file di root
@@ -9552,16 +9552,16 @@ bool loadWallpaper(){
   wpBlurFree(); // WP_BLUR_V1: salinan buram lama tak berlaku lagi
   wallpaperImg.deleteSprite(); // lepas punya lama dulu (kalau ada) -- jaga2 dipanggil ulang pas ganti orientasi/upload baru
 
-  // v47: SD Card diprioritaskan (sama kaya Gemini key) -- FFat cuma
+  // v47: SD Card diprioritaskan (sama kaya Gemini key) -- LittleFS cuma
   // dipakai kalau SD Card beneran gak kedetek. Sengaja PAKAI SATU objek
   // File generik (fs::File) spy sisa kode decode di bawah gak perlu tau
-  // dari filesystem mana isinya berasal -- SD_MMC.open() & FFat.open()
+  // dari filesystem mana isinya berasal -- SD_MMC.open() & LittleFS.open()
   // sama2 balikin tipe File yg kompatibel.
   File f;
   const char* wpPath = wallpaperResolve();   // WALLPAPER_2WAY_V1: file sesuai orientasi, cadangan /wallpaper.jpg
   if(!wpPath) return false;                  // gak ada sumber valid -> Home Screen balik ke warna solid tema, WAJAR bukan error
   if(sdReady) f = SD_MMC.open(wpPath,FILE_READ);
-  else        f = FFat.open(wpPath,FILE_READ);
+  else        f = LittleFS.open(wpPath,FILE_READ);
   if(!f) return false;
 
   wallpaperImg.setPsram(true);
@@ -13299,13 +13299,13 @@ int  expDelArmIdx = -1;
 unsigned long expDelArmUntil = 0;
 String expViewContent = "";
 String expViewFileName = "";
-// FM_FFAT_V1: File Explorer bisa memilih penyimpanan: SD Card (default) atau flash internal (FFat).
+// FM_FFAT_V1: File Explorer bisa memilih penyimpanan: SD Card (default) atau flash internal (LittleFS).
 bool expUseFfat = false;
-static fs::FS& expFs(){ return expUseFfat ? (fs::FS&)FFat : (fs::FS&)SD_MMC; }
+static fs::FS& expFs(){ return expUseFfat ? (fs::FS&)LittleFS : (fs::FS&)SD_MMC; }
 static bool expAvail(){ return expUseFfat ? ffatReady : sdReady; }
 bool rpPngDims(const uint8_t* d, size_t len, int* w, int* h);
 float rpPngFitScale(int iw,int ih,int boxW,int boxH);
-bool expViewIsImg = false;             // true = expViewFileName berisi gambar FFat yg ada di sprite expImg
+bool expViewIsImg = false;             // true = expViewFileName berisi gambar LittleFS yg ada di sprite expImg
 LGFX_Sprite EXT_RAM_BSS_ATTR expImg(&display);
 static PsramJpeg expJpeg;
 static int expJpegCb(JPEGDRAW* d){
@@ -13319,7 +13319,7 @@ static int expImgBoxH(){ return (backY() - 6 - 4 - 12) - (44 + 24); }   // di an
 // FIX_EXPVIEW_FWD: variabel scroll viewer didefinisikan di bawah; forward-declare agar expOpenImageFfat bisa memakainya
 extern float expViewScrollY;
 extern float expViewScrollVel;
-// Buka gambar dari FFat: baca ke PSRAM, decode ke sprite expImg (contain, di tengah, tidak diperbesar).
+// Buka gambar dari LittleFS: baca ke PSRAM, decode ke sprite expImg (contain, di tengah, tidak diperbesar).
 static void expOpenImageFfat(const String& path){
   File f = expFs().open(path.c_str(), FILE_READ);
   if(!f){ showToast(RPTR("Gagal membaca file")); vibError(); return; }
@@ -13718,8 +13718,8 @@ void fileExpEnter(){
   if(!expKeepCwdOnce){ expCwd = "/"; expScrollItem = 0; }
   expKeepCwdOnce = false;
   expImgFree();                                                       // FM_FFAT_V1
-  if(expUseFfat && !ffatReady) expUseFfat = false;                    // FFat tidak ada -> SD
-  if(!expUseFfat && !sdReady && ffatReady) expUseFfat = true;         // SD tidak ada tapi FFat ada -> langsung FFat
+  if(expUseFfat && !ffatReady) expUseFfat = false;                    // LittleFS tidak ada -> SD
+  if(!expUseFfat && !sdReady && ffatReady) expUseFfat = true;         // SD tidak ada tapi LittleFS ada -> langsung LittleFS
   expViewScrollY = 0;    // v12
   expViewScrollVel = 0;  // v12
   expDelArmIdx = -1;
@@ -13843,7 +13843,7 @@ void drawFileExplorer(LGFX_Sprite& s){
   bool atRoot = (expCwd == "/");
 
   if(atRoot){
-    s.setTextColor(0x3ADF);s.setCursor(8,26);s.print(expUseFfat ? "Files [FFat]" : "Files [SD]");   // FM_FFAT_V1: ketuk = ganti penyimpanan
+    s.setTextColor(0x3ADF);s.setCursor(8,26);s.print(expUseFfat ? "Files [LFS]" : "Files [SD]");   // FM_FFAT_V1: ketuk = ganti penyimpanan
     if(wifiConnected && webServerRunning){
       s.setTextColor(T().good);s.setCursor(110,26);
       String ipStr = "Web: " + WiFi.localIP().toString();
@@ -13875,7 +13875,7 @@ void drawFileExplorer(LGFX_Sprite& s){
     s.setTextColor(T().text);s.print(vn.c_str());
     s.drawFastHLine(10,viewTop+20,SCR_W-20,T().divider);
 
-    if(expViewIsImg){   // FM_FFAT_V1: pratinjau gambar dari FFat
+    if(expViewIsImg){   // FM_FFAT_V1: pratinjau gambar dari LittleFS
       if(expImg.width() > 0) expImg.pushSprite(&s, 8, viewTop + 24);
       s.setTextColor(T().subtext); s.setCursor(10, viewBot - 14); s.print(expViewContent.c_str());
       drawBack(s);drawToast(s);
@@ -13923,7 +13923,7 @@ void drawFileExplorer(LGFX_Sprite& s){
 
   if(!expAvail()){   // FM_FFAT_V1
     s.setTextColor(T().danger);s.setTextSize(2);s.setCursor(20,80);
-    if(expUseFfat) s.print("FFat Tdk Siap"); else s.print(RPTR("SD Card Tdk Siap"));
+    if(expUseFfat) s.print("LittleFS Tdk Siap"); else s.print(RPTR("SD Card Tdk Siap"));
     drawBack(s);drawToast(s);
     return;
   }
@@ -13936,7 +13936,7 @@ void drawFileExplorer(LGFX_Sprite& s){
 
   if(total == 0){
     s.setTextColor(T().subtext);s.setTextSize(1);s.setCursor(20,80);
-    if(expUseFfat) s.print("FFat kosong / belum ada file."); else s.print(RPTR("SD Card Kosong / Belum ada file."));   // FM_FFAT_V1
+    if(expUseFfat) s.print("LittleFS kosong / belum ada file."); else s.print(RPTR("SD Card Kosong / Belum ada file."));   // FM_FFAT_V1
   }
   for(int r = 0; r < per; r++){
     int vi = expScrollItem + r;
@@ -14026,9 +14026,9 @@ void fileExpTouch(int x,int y,bool held,bool isNew){
       return;
     }
 
-    if(expCwd == "/" && y >= 18 && y < 31 && x < 100){   // FM_FFAT_V1: ketuk judul = ganti SD <-> FFat
+    if(expCwd == "/" && y >= 18 && y < 31 && x < 100){   // FM_FFAT_V1: ketuk judul = ganti SD <-> LittleFS
       bool want = !expUseFfat;
-      if(want && !ffatReady){ showToast(RPTR("FFat tidak tersedia")); vibWarn(); return; }
+      if(want && !ffatReady){ showToast(RPTR("LittleFS tidak tersedia")); vibWarn(); return; }
       if(!want && !sdReady){ showToast(RPTR("SD Card Tdk Siap")); vibWarn(); return; }
       expUseFfat = want; expScrollItem = 0; expDelArmIdx = -1;
       scanSdFiles(); expClampScroll(); needRedraw = true; return;

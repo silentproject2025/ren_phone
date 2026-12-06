@@ -1,7 +1,7 @@
 // =====================================================================
 // avatar_core.h -- inti FOTO PROFIL di database + foto orang lain (Chat / Telepon).
 // C++ murni tanpa Arduino/ESP-IDF supaya bisa diuji di PC (tests/avatar/test_avatar.cpp).
-// Glue jaringan, FFat, dan UI ada di avatar_renphone.ino. Skema server: supabase/avatar.sql.
+// Glue jaringan, LittleFS, dan UI ada di avatar_renphone.ino. Skema server: supabase/avatar.sql.
 //
 // FORMAT FOTO (sama dgn /owner_avatar.bin di owner_renphone.ino):
 //   4 byte header  'N' 'A' 0x01 0x48(=72)   +   72*72 piksel RGB565 big-endian (10.368 byte)  = 10.372 byte
@@ -24,7 +24,7 @@
 #define AV_REV_LEN    8
 
 // ---------------------------------------------------------------- CRC32 (IEEE, sama dgn zlib)
-// Bertahap (utk membaca file dari FFat tanpa buffer sementara): c = 0xFFFFFFFF -> avCrcUpd... -> ~c
+// Bertahap (utk membaca file dari LittleFS tanpa buffer sementara): c = 0xFFFFFFFF -> avCrcUpd... -> ~c
 static inline uint32_t avCrcUpd(uint32_t c, const uint8_t* d, size_t n) {
   for (size_t i = 0; i < n; i++) {
     c ^= d[i];
@@ -50,7 +50,7 @@ static inline char avLow(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32
 static inline bool avNameEq(const char* a, const char* b) {
   for (;; a++, b++) { if (avLow(*a) != avLow(*b)) return false; if (!*a) return true; }
 }
-// Nama file cache: huruf kecil, aman utk FFat. out >= 17.
+// Nama file cache: huruf kecil, aman utk LittleFS. out >= 17.
 static inline void avNameKey(const char* n, char* out) {
   size_t i = 0; for (; n[i] && i < AV_USER_MAX; i++) out[i] = avLow(n[i]);
   out[i] = 0;

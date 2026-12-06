@@ -2,17 +2,17 @@
 //
 // ICONPACK_V1: tab "Icons" mengunduh pack ikon (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor lain) dari rilis GitHub
 // "iconpacks" (dibuat tools/gen_iconpacks.py + .github/workflows/build-iconpacks.yml). Unduhan memakai worker + thBuf yg SAMA dgn
-// wallpaper (satu pekerjaan jaringan dalam satu waktu). Berkas pack + pilihan aktif disimpan di FFat (BUKAN NVS) -- lihat
+// wallpaper (satu pekerjaan jaringan dalam satu waktu). Berkas pack + pilihan aktif disimpan di LittleFS (BUKAN NVS) -- lihat
 // iconpack_renphone.ino. UI tab Icons sengaja berbeda dari Nyx Store: kartu dgn pratinjau 4 ikon langsung di baris.
 //
 // Pengganti app ELF "Theme". Alur: New / Search -> task FreeRTOS mengunduh JPG (sesuai ukuran layar) ke buffer PSRAM dan
 // mendekodenya ke sprite PRATINJAU (thPrev) -> layar menampilkan pratinjau + tombol Apply / Next / Discard -> Apply
-// menulis /wallpaper1.jpg (potret) atau /wallpaper2.jpg (lanskap) di SD (FFat bila tidak ada SD) lewat loop() dan memanggil
+// menulis /wallpaper1.jpg (potret) atau /wallpaper2.jpg (lanskap) di SD (LittleFS bila tidak ada SD) lewat loop() dan memanggil
 // loadWallpaper(). Sumber: Picsum (acak, tanpa kunci) dan Unsplash (cari kata kunci / acak, butuh Access Key di
 // /unsplash_key.txt). JPEG progresif (sering dikirim Picsum / Unsplash) didekode lewat stb_image (lihat musicbt_renphone.ino)
 // lalu disimpan sbg JPEG baseline supaya JPEGDEC (pemuat wallpaper) bisa membacanya. Logika murni: wallpaper_core.h.
 //
-// ATURAN PENTING: task ber-stack PSRAM DILARANG menyentuh flash (FFat/NVS) -> assert esp_task_stack_is_sane_cache_disabled
+// ATURAN PENTING: task ber-stack PSRAM DILARANG menyentuh flash (LittleFS/NVS) -> assert esp_task_stack_is_sane_cache_disabled
 // (lihat musfs.h). Karena itu task HANYA mengunduh + mendekode di RAM; baca kunci, tulis file + loadWallpaper() dikerjakan
 // di konteks loop(). Tidak ada tipe buatan sendiri di signature fungsi (prototipe otomatis arduino-cli).
 
@@ -87,7 +87,7 @@ static bool              icpDiscard = false;   // app ditutup saat unduhan jalan
 static bool              icpHaveIndex = false;
 static iconpack::Pack    icpList[ICP_MAX_PACKS] EXT_RAM_BSS_ATTR;
 static int               icpN = 0;
-static bool              icpHave[ICP_MAX_PACKS];      // pack sudah ada di FFat (di-cache; jangan FFat.exists tiap frame)
+static bool              icpHave[ICP_MAX_PACKS];      // pack sudah ada di LittleFS (di-cache; jangan LittleFS.exists tiap frame)
 static uint8_t           icpPrevMask[ICP_MAX_PACKS];  // bit i = pratinjau simbol i tersedia
 static uint8_t*          icpPrevBuf = nullptr;        // ICP_MAX_PACKS x 2048 (PSRAM)
 static int               icpPrevPos = 0;              // pratinjau dimuat satu pack per putaran loop()
@@ -146,7 +146,7 @@ class ThSink : public Stream {
   void flush() override {}
 };
 
-// ---- unduh (jalan di task ber-stack PSRAM: JANGAN sentuh SD/FFat di sini) ----
+// ---- unduh (jalan di task ber-stack PSRAM: JANGAN sentuh SD/LittleFS di sini) ----
 // Isi thBuf (diakhiri NUL). Mengembalikan 200 bila lengkap; kode HTTP lain; -100 koneksi gagal; -101 terlalu besar; -102 tak lengkap.
 static int thHttpGet(const char* url, size_t* outLen){
   WiFiClientSecure sc; HTTPClient http;
@@ -247,7 +247,7 @@ static bool thDecodePreview(int kind, size_t n){
 #endif
 }
 
-// ---- ICONPACK_V1: pekerjaan worker utk tab Icons. TIDAK menyentuh FFat (task ber-stack PSRAM dilarang) ----
+// ---- ICONPACK_V1: pekerjaan worker utk tab Icons. TIDAK menyentuh LittleFS (task ber-stack PSRAM dilarang) ----
 static void icpFail(const char* m){
   strncpy(icpMsg, m, sizeof(icpMsg) - 1); icpMsg[sizeof(icpMsg) - 1] = 0;
   icpJobSt = 3;                                  // langkah terakhir
@@ -278,7 +278,7 @@ static void thRunIcons(){
     if(cnt < 0){ icpFail("Bad catalog"); return; }
     if(cnt == 0){ icpFail("Catalog is empty"); return; }
     icpN = cnt;
-  } else thLen = (uint32_t)n;                    // SHA + tulis FFat dikerjakan loop() (icpFinish)
+  } else thLen = (uint32_t)n;                    // SHA + tulis LittleFS dikerjakan loop() (icpFinish)
   icpJobSt = 2;                                  // langkah terakhir
 }
 static void thRun(){
@@ -351,14 +351,14 @@ static bool thKick(){
   return true;
 }
 
-// ---- kunci Unsplash (konteks loop()): /unsplash_key.txt di SD (FFat bila tak ada SD); dienkripsi di tempat seperti nasa_key.txt ----
-static bool thFsExists(const char* p){ return sdReady ? SD_MMC.exists(p) : (ffatReady ? FFat.exists(p) : false); }
+// ---- kunci Unsplash (konteks loop()): /unsplash_key.txt di SD (LittleFS bila tak ada SD); dienkripsi di tempat seperti nasa_key.txt ----
+static bool thFsExists(const char* p){ return sdReady ? SD_MMC.exists(p) : (ffatReady ? LittleFS.exists(p) : false); }
 static bool thLoadKey(){
   thKey[0] = 0;
   if(!sdReady && !ffatReady) return false;
   File f;
   if(!thFsExists(TH_KEY_FILE)){                  // buat contoh berkas, lalu minta pengguna mengisinya
-    if(sdReady) f = SD_MMC.open(TH_KEY_FILE, FILE_WRITE); else f = FFat.open(TH_KEY_FILE, FILE_WRITE);
+    if(sdReady) f = SD_MMC.open(TH_KEY_FILE, FILE_WRITE); else f = LittleFS.open(TH_KEY_FILE, FILE_WRITE);
     if(f){
       f.print("# Unsplash Access Key for the Wallpaper app.\r\n");
       f.print("# Get a free one at https://unsplash.com/developers (New Application).\r\n");
@@ -367,7 +367,7 @@ static bool thLoadKey(){
     }
     return false;
   }
-  if(sdReady) f = SD_MMC.open(TH_KEY_FILE, FILE_READ); else f = FFat.open(TH_KEY_FILE, FILE_READ);
+  if(sdReady) f = SD_MMC.open(TH_KEY_FILE, FILE_READ); else f = LittleFS.open(TH_KEY_FILE, FILE_READ);
   if(!f) return false;
   String key = ""; bool migrate = false;
   while(f.available()){
@@ -383,7 +383,7 @@ static bool thLoadKey(){
   if(key.length() < 16 || (size_t)key.length() >= sizeof(thKey) || key.indexOf(' ') >= 0) return false;
   if(migrate){
     File w;
-    if(sdReady) w = SD_MMC.open(TH_KEY_FILE, FILE_WRITE); else w = FFat.open(TH_KEY_FILE, FILE_WRITE);
+    if(sdReady) w = SD_MMC.open(TH_KEY_FILE, FILE_WRITE); else w = LittleFS.open(TH_KEY_FILE, FILE_WRITE);
     if(w){
       w.print("# Unsplash Access Key, stored encrypted (enc1:...) and readable only on this device.\r\n");
       w.print("# To change it: delete the line below and paste a new key (plain text); it is encrypted again.\r\n");
@@ -397,7 +397,7 @@ static bool thLoadKey(){
 // ---- simpan + terapkan (konteks loop()) ----
 static void thRm(const char* p){
   if(sdReady) SD_MMC.remove(p);
-  else if(ffatReady) FFat.remove(p);
+  else if(ffatReady) LittleFS.remove(p);
 }
 // buang pratinjau + buffer (konteks loop(), tidak ada task yg jalan)
 static void thRelease(){
@@ -406,13 +406,13 @@ static void thRelease(){
   if(thItems){ heap_caps_free(thItems); thItems = nullptr; }
   thLen = 0; thCount = 0; thPos = 0; thPage = 0; thTotalPages = -1; thFresh = true;
 }
-// WALL_STABLE_V1: tulis lewat berkas sementara + potongan 4 KB, lalu rename. Satu f.write() besar ke FFat (SD tak terdeteksi)
+// WALL_STABLE_V1: tulis lewat berkas sementara + potongan 4 KB, lalu rename. Satu f.write() besar ke LittleFS (SD tak terdeteksi)
 // menahan loop() lama dgn cache flash mati berulang (WiFi core 0 ikut terhenti); potongan + yield menjaga UI/WiFi tetap hidup,
 // dan listrik putus di tengah jalan tidak lagi meninggalkan wallpaper terpotong.
 static bool thSaveFile(const char* dst, const uint8_t* data, size_t len){
   const char* tmp = "/wallpaper.tmp";
   File f;
-  if(sdReady) f = SD_MMC.open(tmp, FILE_WRITE); else f = FFat.open(tmp, FILE_WRITE);
+  if(sdReady) f = SD_MMC.open(tmp, FILE_WRITE); else f = LittleFS.open(tmp, FILE_WRITE);
   if(!f) return false;
   size_t off = 0; bool ok = true;
   while(off < len){
@@ -424,7 +424,7 @@ static bool thSaveFile(const char* dst, const uint8_t* data, size_t len){
   f.close();
   if(!ok){ thRm(tmp); return false; }
   if(thFsExists(dst)) thRm(dst);
-  bool rn = sdReady ? SD_MMC.rename(tmp, dst) : FFat.rename(tmp, dst);
+  bool rn = sdReady ? SD_MMC.rename(tmp, dst) : LittleFS.rename(tmp, dst);
   if(!rn){ thRm(tmp); return false; }
   return true;
 }
@@ -460,7 +460,7 @@ static void thReset(){
   showToast("Wallpaper removed"); needRedraw = true;
 }
 
-// ---- ICONPACK_V1: logika tab Icons di konteks loop() (FFat BOLEH disentuh di sini) ----
+// ---- ICONPACK_V1: logika tab Icons di konteks loop() (LittleFS BOLEH disentuh di sini) ----
 static void icpRefreshStates(){
   for(int i = 0; i < icpN; i++) icpHave[i] = icpHasPack(icpList[i].id);
   icpPrevPos = 0;                                // pratinjau dimuat ulang, satu pack per putaran loop()
@@ -469,7 +469,7 @@ static void icpRefreshStates(){
 static void icpFreeBuf(){
   if(thBuf && thState != TH_PREVIEW){ heap_caps_free(thBuf); thBuf = nullptr; }
 }
-// hasil worker -> pasang ke FFat (SHA-256 + format dicek di icpInstall)
+// hasil worker -> pasang ke LittleFS (SHA-256 + format dicek di icpInstall)
 static void icpFinish(){
   uint8_t st = icpJobSt, kind = icpJobKind;
   icpJobSt = 0; icpJobKind = 0;

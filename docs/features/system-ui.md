@@ -232,4 +232,4 @@ The former Wallpaper app is now **Theme** with two tabs.
 - **Wallpaper**: unchanged (Picsum / Unsplash, preview, Apply). The search box moved to its own row under the tabs.
 - **Icons**: a catalogue of icon packs downloaded from the `iconpacks` GitHub release (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor Fill/Thin). Each row previews four icons. **Get** downloads and verifies the pack (SHA-256), **Use** applies it to the Home screen, Control Center and app switcher, **x** deletes it. The built-in Phosphor set is always available.
 
-Storage: packs live in `/iconpacks/<id>.icp` and the active choice in `/iconpack.cfg`, both on internal FFat (no NVS). A pack only overrides the symbols it has; anything missing falls back to built-in Phosphor. Needs WiFi for the catalogue and downloads. BETA: not yet tested on hardware.
+Storage: packs live in `/iconpacks/<id>.icp` and the active choice in `/iconpack.cfg`, both on internal LittleFS (no NVS). A pack only overrides the symbols it has; anything missing falls back to built-in Phosphor. Needs WiFi for the catalogue and downloads. BETA: not yet tested on hardware.

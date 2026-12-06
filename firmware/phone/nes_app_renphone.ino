@@ -36,8 +36,8 @@ static bool   nesShowingPicker = true;
 static const int NES_ITEMS_PER_PAGE = 5;
 
 // FALLBACK STORAGE: ROM dibaca dari SD card kalau kedetek (sdReady), kalau
-// nggak ya dari flash internal (FFat, ffatReady) -- file ROM .nes di-upload
-// ke root FFat lewat web uploader (pilih "Flash internal (FFat)").
+// nggak ya dari flash internal (LittleFS, ffatReady) -- file ROM .nes di-upload
+// ke root LittleFS lewat web uploader (pilih "Flash internal (LittleFS)").
 // nesUseFfat dipakai juga oleh osd_getromdata() di nes_osd_renphone.ino
 // (satu translation unit, jadi gak perlu extern).
 bool nesUseFfat = false;
@@ -49,9 +49,9 @@ static bool nesPickStorage(){
   return false;
 }
 
-// Referensi ke filesystem aktif (SD_MMC atau FFat -- dua2nya turunan fs::FS).
+// Referensi ke filesystem aktif (SD_MMC atau LittleFS -- dua2nya turunan fs::FS).
 fs::FS& nesFS(){
-  if (nesUseFfat) return FFat;
+  if (nesUseFfat) return LittleFS;
   return SD_MMC;
 }
 
@@ -97,7 +97,7 @@ static void nesScanRoms(){
 static void nesTaskFn(void *param) {
   nesTaskRunning = true;
   Serial.printf("[NES] task mulai: rom=%s fs=%s free=%u largest=%u psram=%u\n", nesRomPath,
-                nesUseFfat ? "FFat" : "SD", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                nesUseFfat ? "LittleFS" : "SD", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
   nofrendo_main(0, nullptr);  // blocking sampai game keluar
@@ -122,7 +122,7 @@ static StaticTask_t* nesTaskTCB = nullptr;
 bool nesPreloadRom();   // nes_osd_renphone.ino
 
 static void nesStartGame(){
-  // FIX crash FFat: baca ROM di sini (task UI, stack internal), BUKAN di dalam task emulator
+  // FIX crash LittleFS: baca ROM di sini (task UI, stack internal), BUKAN di dalam task emulator
   // (stack di PSRAM -> assert cache_utils.c saat akses flash). Lihat nesPreloadRom().
   if (!nesPreloadRom()) {
     nesRomError = true;
@@ -184,7 +184,7 @@ void nesEnter() {
   if (!nesPickStorage()) {
     nesRomError = true;
     nesShowingPicker = false;
-    nesRomErrorMsg = "SD card gak kedetek dan flash internal (FFat) juga gak tersedia.";
+    nesRomErrorMsg = "SD card gak kedetek dan flash internal (LittleFS) juga gak tersedia.";
     return;
   }
 
@@ -193,8 +193,8 @@ void nesEnter() {
     nesRomError = true;
     nesShowingPicker = false;
     if (nesUseFfat) {
-      nesRomErrorMsg = "SD card gak kedetek, dan gak ada file .nes di flash internal (FFat).\n\n"
-                        "Upload ROM .nes ke root FFat lewat web uploader "
+      nesRomErrorMsg = "SD card gak kedetek, dan gak ada file .nes di flash internal (LittleFS).\n\n"
+                        "Upload ROM .nes ke root LittleFS lewat web uploader "
                         "(pilih Flash internal), atau pasang SD card, terus "
                         "buka lagi app NES ini.";
     } else {
@@ -268,7 +268,7 @@ void drawNes(LGFX_Sprite& s) {
   if (nesShowingPicker) {
     s.setTextColor(T().accent); s.setTextSize(1);
     s.setCursor(8, 26); s.print(RPTR("Pilih ROM NES"));
-    if (nesUseFfat) { s.setTextColor(TFT_YELLOW); s.setCursor(SCR_W - 70, 26); s.print("[FFat]"); s.setTextColor(T().accent); }
+    if (nesUseFfat) { s.setTextColor(TFT_YELLOW); s.setCursor(SCR_W - 70, 26); s.print("[LFS]"); s.setTextColor(T().accent); }
 
     int listY = 44, itemH = 26;
     int startIdx = nesListPage * NES_ITEMS_PER_PAGE;

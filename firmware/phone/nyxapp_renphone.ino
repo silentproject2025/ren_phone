@@ -1,5 +1,5 @@
 // =====================================================================
-// nyxapp_renphone.ino -- "Nyx Apps": jalankan app NATIVE (ELF) dari SD atau FFat
+// nyxapp_renphone.ino -- "Nyx Apps": jalankan app NATIVE (ELF) dari SD atau LittleFS
 // =====================================================================
 // Setiap app = folder  /apps/<id>/  di SD berisi:
 //     manifest.txt   (nama, ikon, izin, quota memori)  -> lihat nyxhost.h
@@ -79,11 +79,11 @@ static bool nyxTouchDown = false, nyxTouchNew = false, nyxTouchRel = false; stat
 
 static volatile bool nyxInSd = false;
 
-// ---------------- NYXFS_DUAL_V1: penyimpanan app = SD ATAU FFat ----------------
-// Pilihan dibuat di nyxScan(): SD bila ada & berisi /apps; kalau tidak, FFat (flash internal)
-// bila berisi /apps; kalau dua-duanya kosong, SD bila terbaca, selain itu FFat.
-// CATATAN: task app berstack PSRAM, sedangkan akses FFat mematikan cache flash -> assert
-// esp_task_stack_is_sane_cache_disabled. Jadi operasi file app di FFat dijalankan oleh
+// ---------------- NYXFS_DUAL_V1: penyimpanan app = SD ATAU LittleFS ----------------
+// Pilihan dibuat di nyxScan(): SD bila ada & berisi /apps; kalau tidak, LittleFS (flash internal)
+// bila berisi /apps; kalau dua-duanya kosong, SD bila terbaca, selain itu LittleFS.
+// CATATAN: task app berstack PSRAM, sedangkan akses LittleFS mematikan cache flash -> assert
+// esp_task_stack_is_sane_cache_disabled. Jadi operasi file app di LittleFS dijalankan oleh
 // WORKER ber-stack RAM internal (nyxFsWorker); jalur SD tetap langsung seperti semula.
 static fs::FS* nyxAppFs = nullptr;
 static bool    nyxFsFlash = false;
@@ -97,9 +97,9 @@ static File nyxFiles[8];
 
 static void nyxPickFs() {
   if (sdReady && SD_MMC.exists("/apps"))        { nyxAppFs = &SD_MMC; nyxFsFlash = false; return; }
-  if (ffatReady && FFat.exists("/apps"))        { nyxAppFs = &FFat;   nyxFsFlash = true;  return; }
+  if (ffatReady && LittleFS.exists("/apps"))        { nyxAppFs = &LittleFS;   nyxFsFlash = true;  return; }
   if (sdReady)                                  { nyxAppFs = &SD_MMC; nyxFsFlash = false; return; }
-  if (ffatReady)                                { nyxAppFs = &FFat;   nyxFsFlash = true;  return; }
+  if (ffatReady)                                { nyxAppFs = &LittleFS;   nyxFsFlash = true;  return; }
   nyxAppFs = nullptr; nyxFsFlash = false;
 }
 
@@ -193,7 +193,7 @@ static uint32_t nyxB_rand(void*) { return (uint32_t)esp_random(); }
 static void nyxB_log(void*, const char* str) { Serial.printf("[app:%s] %s\n", nyxMf.name, str); }
 static void nyxB_toast(void*, const char* str) { showToast(str, 1800); }
 
-// ----------------------- backend: file (SD atau FFat) -----------------
+// ----------------------- backend: file (SD atau LittleFS) -----------------
 static int nyxB_fopen(void*, const char* path, int mode) { return nyxFsDo(NYXF_OPEN, 0, path, mode, nullptr, 0); }
 static int nyxB_fread(void*, int h, void* buf, int n)  { return nyxFsDo(NYXF_READ, h, nullptr, 0, buf, n); }
 static int nyxB_fwrite(void*, int h, const void* buf, int n) { return nyxFsDo(NYXF_WRITE, h, nullptr, 0, (void*)buf, n); }
@@ -408,7 +408,7 @@ static void nyxLaunch(int idx) {
   nyxFail("Build firmware ini belum menyertakan ELF loader (lihat docs/features/native-apps.md)");
   return;
 #else
-  if (!nyxAppFs) { nyxFail("Tidak ada SD maupun FFat"); return; }
+  if (!nyxAppFs) { nyxFail("Tidak ada SD maupun LittleFS"); return; }
   if (!nyxReadManifest(nyxIds[idx])) { nyxFail("manifest.txt tidak valid"); return; }
   if (!nyxMMInit) { nyxInitBackends(); nyxMM.init(nyxMemBE); nyxMM.addReclaim(nyxReclaimCb, nullptr, 50); nyxMMInit = true; }
   nyxCurIdx = idx;
@@ -514,11 +514,11 @@ static void nyxDrawList(LGFX_Sprite& s) {
   s.setTextColor(T().subtext); s.setCursor(16, top + 18); s.print("Lihat docs/features/native-apps.md");
   top += 36;
 #endif
-  if (!nyxAppFs) { s.setTextColor(T().subtext); s.setCursor(12, top + 10); s.print("SD & FFat tidak terbaca."); return; }
+  if (!nyxAppFs) { s.setTextColor(T().subtext); s.setCursor(12, top + 10); s.print("SD & LittleFS tidak terbaca."); return; }
   if (nyxN == 0) {
     s.setTextColor(T().subtext); s.setTextSize(1);
     s.setCursor(12, top + 10); s.print("Belum ada app.");
-    s.setCursor(12, top + 24); s.print(nyxFsFlash ? "Taruh di FFat: /apps/<id>/" : "Taruh di SD:  /apps/<id>/");
+    s.setCursor(12, top + 24); s.print(nyxFsFlash ? "Taruh di LittleFS: /apps/<id>/" : "Taruh di SD:  /apps/<id>/");
     s.setCursor(12, top + 36); s.print("  manifest.txt  +  app.elf");
     s.setCursor(12, top + 52); s.print(RPTR("Atau pasang lewat Store (kanan atas)."));   // NYXSTORE_V1
     return;

@@ -20,7 +20,7 @@ Once, by the project owner: in the Supabase SQL Editor run `supabase/setup.sql`,
 - **Delete.** *Hapus foto* also calls `delete_avatar` (queued until WiFi is available) and the photo is not restored again.
 - **Chat.** Other people's messages show their photo (18 px) next to the last bubble of a run; the sender name is looked up as a username. The default Chat name is now your username (then the owner name), so your photo matches. A name that is not a registered username, or has no photo, shows a coloured initial.
 - **Calls.** Phones send `X-Ren-User: <username>` in INVITE, 180 and 200. The other NyxOS phone reads it and shows your photo in the call screen and in the incoming-call banner. Other SIP clients ignore the unknown header; a caller without it keeps the letter avatar.
-- **Cache.** 12 photos in PSRAM (about 124 KB, allocated the first time Chat or a call needs one) and up to 48 files in `/avc/` on FFat. Re-checked every 10 minutes (the server answers `same` with a tiny reply when nothing changed); "no photo" is re-checked every 30 minutes. One network task at a time, and none while a call is active.
+- **Cache.** 12 photos in PSRAM (about 124 KB, allocated the first time Chat or a call needs one) and up to 48 files in `/avc/` on LittleFS. Re-checked every 10 minutes (the server answers `same` with a tiny reply when nothing changed); "no photo" is re-checked every 30 minutes. One network task at a time, and none while a call is active.
 
 ## Privacy
 

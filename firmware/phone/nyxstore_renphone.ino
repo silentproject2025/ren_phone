@@ -6,14 +6,14 @@
 //   1. unduh indeks  <rilis nyxapps>/nyxapps.json            (dibuat tools/nyxapps_release.py)
 //   2. ketuk app -> kartu rincian (ukuran, memori, izin, status) -> Pasang / Perbarui / Hapus
 //   3. pasang: unduh <id>.manifest.txt -> unduh <id>.elf -> cek SHA-256 dengan indeks
-//              -> tulis ke  /apps/<id>/  (SD atau FFat, sesuai pilihan Nyx Apps) -> catat store.txt
+//              -> tulis ke  /apps/<id>/  (SD atau LittleFS, sesuai pilihan Nyx Apps) -> catat store.txt
 //
 // ARSITEKTUR (kebijakan murni ada di nyxstore_core.h, diuji di PC; file ini LEM):
 //   * Jaringan + SHA-256 dikerjakan task sendiri (stack PSRAM, core 0) -> UI tidak macet.
-//     Task ini TIDAK menyentuh SD/FFat (akses FFat dari stack PSRAM = crash, lihat catatan
+//     Task ini TIDAK menyentuh SD/LittleFS (akses LittleFS dari stack PSRAM = crash, lihat catatan
 //     NYXFS_DUAL_V1 di nyxapp_renphone.ino).
 //   * Penulisan berkas dilakukan loopTask, per-frame dalam potongan kecil (batas waktu ~20 ms),
-//     jadi bilah kemajuan tetap bergerak walau FFat lambat.
+//     jadi bilah kemajuan tetap bergerak walau LittleFS lambat.
 //   * ELF ditulis dulu ke app.elf.tmp lalu di-rename; manifest.txt ditulis TERAKHIR -> app setengah
 //     jadi tidak pernah muncul di daftar Nyx Apps (nyxScan() hanya menerima manifest yang sah).
 //
@@ -74,7 +74,7 @@ static void nsSetErr(const char* m) { strncpy(nsErr, m, sizeof(nsErr) - 1); nsEr
 
 static uint64_t nsFreeBytes() {
   if (!nyxAppFs) return 0;
-  if (nyxFsFlash) return (uint64_t)FFat.totalBytes() - (uint64_t)FFat.usedBytes();
+  if (nyxFsFlash) return (uint64_t)LittleFS.totalBytes() - (uint64_t)LittleFS.usedBytes();
   return (uint64_t)SD_MMC.totalBytes() - (uint64_t)SD_MMC.usedBytes();
 }
 
@@ -215,7 +215,7 @@ static void nsStartFetch() {
   nsN = 0; nsScroll = 0; nsSel = -1; nsLeaveAfter = false;
   nyxPickFs();
   if (WiFi.status() != WL_CONNECTED) { nsSetErr(RPTR("Sambungkan WiFi dulu di Setting")); return; }
-  if (!nyxAppFs) { nsSetErr(RPTR("Tidak ada SD maupun FFat")); return; }
+  if (!nyxAppFs) { nsSetErr(RPTR("Tidak ada SD maupun LittleFS")); return; }
   nsSub = NS_FETCH;
   if (!nsStartJob(NSJ_INDEX, NYXSTORE_INDEX, 0, NYXSTORE_INDEX_MAX, false)) { if (nsSub == NS_FETCH) nsSetErr("Tidak bisa memulai unduhan"); }
 }
@@ -236,7 +236,7 @@ void nyxStoreReset() {
 
 static void nsBeginInstall(int idx) {
   nsSel = idx; nyxPickFs();
-  if (!nyxAppFs) { nsSetErr(RPTR("Tidak ada SD maupun FFat")); return; }
+  if (!nyxAppFs) { nsSetErr(RPTR("Tidak ada SD maupun LittleFS")); return; }
   if (WiFi.status() != WL_CONNECTED) { nsSetErr(RPTR("Sambungkan WiFi dulu di Setting")); return; }
   const nyxstore::Entry& e = nsApps[idx];
   if (nsFreeBytes() < (uint64_t)e.elfSize + NYXSTORE_MARGIN) { nsSetErr(RPTR("Ruang penyimpanan kurang")); return; }

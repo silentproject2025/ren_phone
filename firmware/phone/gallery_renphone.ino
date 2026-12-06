@@ -483,7 +483,7 @@ static bool galGenerate(const char* path, uint8_t kind, uint16_t* out) {
   return galGenJpeg(path, out);
 }
 
-// AVATAR_FFAT_V1: sama dgn galGenerate(), tapi sumbernya buffer RAM (file FFat yang sudah dibaca utuh ke PSRAM).
+// AVATAR_FFAT_V1: sama dgn galGenerate(), tapi sumbernya buffer RAM (file LittleFS yang sudah dibaca utuh ke PSRAM).
 // Potong tengah + perkecil ke GAL_THUMB x GAL_THUMB, RGB565 byte-tertukar. b tidak di-free di sini.
 static bool galGenFromBuf(const uint8_t* b, size_t len, uint16_t* out) {
   memset(out, 0, GAL_THUMB_BYTES);

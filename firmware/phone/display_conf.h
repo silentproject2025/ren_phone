@@ -69,7 +69,7 @@
 // (diambil dari blok default di bawah). Tambahan: coprocessor Luckfox Pico Mini B lewat SPI
 // (S3 = SPI slave di SPI3, Luckfox = master; lihat firmware/spi_link/).
 // Kartu SD pindah ke slot TF Luckfox -> pin SD bekas (38/39/40) dipakai jalur SPI link.
-// RP_SD_REMOTE=1: S3 TIDAK me-mount SD sendiri (RPC file ke Luckfox menyusul; sementara fallback FFat).
+// RP_SD_REMOTE=1: S3 TIDAK me-mount SD sendiri (RPC file ke Luckfox menyusul; sementara fallback LittleFS).
 // Varian lain (v1, v2, Aether) tidak berubah sama sekali: semua blok ini hanya aktif dgn flag di atas.
 // =====================================================================
 #if defined(RP_BOARD_ACCRETION_V3)

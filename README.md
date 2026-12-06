@@ -48,7 +48,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 >
 > - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is `EXP`: the build profile and its CI job exist, and the SPI link has a standalone test (`firmware/spi_link/`), but there is no file RPC yet, so the phone behaves like a v2 without an SD card. See [Hardware](./docs/hardware.md#accretion-v3-variant).
 >
-> - **Newest additions** (see the *1.0.5* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, the PIN pad and glass look, the landscape page swipe feel, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on FFat. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
+> - **Newest additions** (see the *1.0.5* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, the PIN pad and glass look, the landscape page swipe feel, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on LittleFS. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
 > - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit. Also `BETA` and new in 1.0.5: the anonymous **Nyx Score** upload, the extra icon packs (Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons, Iconoir), the server-checked creator badge, Chess matchmaking and 2-player mode, the library profiles, the lock screen, Control Center and landscape Home pager fixes, and the `PSRAM_BSS_V4` RAM move (not built on a device yet).
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
@@ -122,10 +122,10 @@ Status markers used throughout the documentation:
 | | **Theme** app (the old Wallpaper app): *Wallpaper* tab (Picsum, Unsplash) and *Icons* tab with downloadable icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor Fill/Thin); *Icon style* in Settings (Color, Black, White) | `OK` |
 | | More icon packs in the *Icons* tab: Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons and Iconoir (up to 24 packs; an icon whose name is not found falls back to the built-in Phosphor icon) | `BETA` |
 | **Voice and AI** | [Wake word "Hei Nyx", Gemini AI Chat, *Suara AI* (Gemini Live voice conversation), voice memo](./docs/features/voice-and-ai.md) | `OK` |
-| | *Suara AI* voice and model picker (30 Gemini voices, Live model) and AI Chat actions: play a song by name, write to Notepad, control Pomodoro, clear notifications; AI Chat history goes to FFat when there is no SD card | `OK` |
+| | *Suara AI* voice and model picker (30 Gemini voices, Live model) and AI Chat actions: play a song by name, write to Notepad, control Pomodoro, clear notifications; AI Chat history goes to LittleFS when there is no SD card | `OK` |
 | **System** | [Battery (INA219), per-channel OTA with release notes, HWmonitor, crash log](./docs/features/system-tools.md) | `OK` |
 | | [Settings Backup & Restore](./docs/features/system-tools.md#settings-backup-and-restore-ok) | `OK` (Cloud and SD Card) |
-| | File Explorer on the phone screen switches between the SD card and the internal flash (FFat): browse, read text, delete, open JPG/PNG/BMP images | `OK` |
+| | File Explorer on the phone screen switches between the SD card and the internal flash (LittleFS): browse, read text, delete, open JPG/PNG/BMP images | `OK` |
 | | [Device registry](./docs/security.md) (anonymous id, optional public username, public dashboard) | `OK` |
 | | [Nyx Score](./docs/features/system-tools.md#nyx-score-ok): a five-test benchmark in *About Phone* (integer CPU, float CPU, RAM, PSRAM, graphics); the last and best score are saved, and a finished run is sent anonymously to Supabase when the build has a registry URL | `OK` (benchmark) / `BETA` (upload) |
 | | [Nyx Apps](./docs/features/native-apps.md): native ELF apps loaded from the SD card, or from internal flash when no SD card is inserted. Example apps are compiled by CI and downloadable from the web flasher, or installable on the phone itself through the **Nyx Store**. The loader and the `hello` example are confirmed on a device; the Store and the rest are not | `PARTIAL` (Store `BETA`) |
@@ -186,13 +186,13 @@ Connecting to WiFi costs about 8 KB of internal RAM and 66 KB of PSRAM. HWmonito
 | Brain | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
 | Display | ILI9341 320×240 (SPI), the 3.5″ ST7796 480×320 variant with FT6236 capacitive touch (also used by Accretion v3), or the Aether Board (ST7796 480×320 with FT6336U touch) |
 | Touch | XPT2046 (ILI9341), FT6236 (ST7796, Accretion v3) or FT6336U (Aether Board) |
-| Storage | microSD (SDIO 1-bit; on the Aether Board over SPI, sharing the display bus; on Accretion v3 the slot moves to the Luckfox and is not usable yet); internal FFat (about 9 MB) as fallback for wallpaper, DOOM WADs, crash log and Nyx Apps |
+| Storage | microSD (SDIO 1-bit; on the Aether Board over SPI, sharing the display bus; on Accretion v3 the slot moves to the Luckfox and is not usable yet); internal LittleFS (about 9 MB) as fallback for wallpaper, DOOM WADs, crash log and Nyx Apps |
 | Sensors | Motion: MPU6050 (default) or LSM6DS3 (default on Aether Board), selectable in Developer options (tilt, shake, auto-rotation); INA219 (voltage, current, power) |
 | Microphone | INMP441 (I2S) |
 | Audio output | **Bluetooth (A2DP)** via the ESP32-CAM coprocessor (default). Optional: a MAX98357A I2S amplifier and speaker for Music, calls and the speaker test |
 | Camera | OV2640 on an ESP32-CAM module (OV3660, OV5640 and GC2145 auto-detected; GC2145 modules such as the RHYX M21-45 are limited to 800×600) |
 | Extras | Vibration motor, Neopixel |
-| Partition scheme | `app3M_fat9M_16MB` |
+| Partition scheme | `app3M_fat9M_16MB` for the size layout; `firmware/phone/partitions.csv` overrides it and makes the 9 MB data partition LittleFS |
 
 The ILI9341 build is named **Accretion v1** and the 3.5″ ST7796 build **Accretion v2**. **Accretion v3** is v2 plus a Luckfox Pico Mini B as a second coprocessor (SPI link, `-DRP_BOARD_ACCRETION_V3`); the Aether Board keeps its own name. *About Phone* shows the board it is running on. Pin maps, assembly notes and the ST7796 and Aether Board variants are in [docs/hardware.md](./docs/hardware.md).
 
@@ -262,7 +262,7 @@ python3 ../../../tools/pack_app.py --id hello --elf build/nyxapp.app.elf \
         --manifest ../hello/manifest.txt --sd /media/SDCARD
 ```
 
-Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web File Manager (*Flash internal (FFat)*, target folder `/apps/<id>`). The app only runs on firmware built with the ELF loader (custom core libraries with `elf_loader`); otherwise the Nyx Apps screen says the loader is missing. Details, limits and the trust model are in [docs/features/native-apps.md](./docs/features/native-apps.md).
+Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web File Manager (*Flash internal (LittleFS)*, target folder `/apps/<id>`). The app only runs on firmware built with the ELF loader (custom core libraries with `elf_loader`); otherwise the Nyx Apps screen says the loader is missing. Details, limits and the trust model are in [docs/features/native-apps.md](./docs/features/native-apps.md).
 
 ## Repository layout
 
@@ -292,7 +292,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── patches/              Idempotent patch scripts for phone.ino; the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history
 │   ├── ci/                   Helper scripts used by the CI workflows
 │   └── legacy-patches/       Archived one-shot patch scripts, including elf_loader.patch (see its README)
-├── apply_*.py, *.patch       Recent idempotent patch scripts for the firmware (music glass, liquid glass, sleeve, spectrum and playlist, search UX, perf, App Switcher, weather, icons and icon style, PIN pad and glass look, page swipe feel, voice picker, AI actions and File Explorer on FFat); all of them are already applied in `firmware/phone/` (`--check` reports "sudah terpasang"); older ones are in tools/patches/
+├── apply_*.py, *.patch       Recent idempotent patch scripts for the firmware (music glass, liquid glass, sleeve, spectrum and playlist, search UX, perf, App Switcher, weather, icons and icon style, PIN pad and glass look, page swipe feel, voice picker, AI actions and File Explorer on LittleFS); all of them are already applied in `firmware/phone/` (`--check` reports "sudah terpasang"); older ones are in tools/patches/
 ├── CHANGELOG.md              Release notes; the matching section is shown on the phone during an OTA update
 ├── CONTRIBUTING.md
 ├── LICENSE                   AGPL-3.0
@@ -364,14 +364,14 @@ A short list; the full list is in [docs/limitations.md](./docs/limitations.md).
 
 - Internal RAM is tight. `HTTP -1` errors usually indicate memory fragmentation rather than a network problem. Gemini, Trivia and the NASA apps now try even when the largest free block is below 12 KB and retry a failed connection up to 3 times, but they cannot work when almost no internal RAM is left.
 - Audio goes through Bluetooth by default. Without the ESP32-CAM and earbuds, sound needs the optional MAX98357A speaker (Music, online music and calls only, `BETA`); AVI video sound and everything else stay silent. Online music and AVI video share one PSRAM ring, so opening a video stops an online track. DOOM has no sound at all.
-- DOOM needs a contiguous block of about 6.25 MB of PSRAM for its full 6 MiB zone; with less it runs with a 5 or 4 MiB zone and big levels may fail. A WAD on FFat is streamed by a helper task and no longer has to fit in PSRAM (see [Games](./docs/features/games.md#doom-wad-files)).
+- DOOM needs a contiguous block of about 6.25 MB of PSRAM for its full 6 MiB zone; with less it runs with a 5 or 4 MiB zone and big levels may fail. A WAD on LittleFS is streamed by a helper task and no longer has to fit in PSRAM (see [Games](./docs/features/games.md#doom-wad-files)).
 - Hardware scroll and row-diff push exist only on ST7796-based builds (Accretion v2 and v3, Aether Board). Vertical scrolling in landscape cannot use hardware scroll, because the panel can only scroll along its long (480-pixel) axis; landscape Home uses swipeable pages instead. Hardware scroll also steps aside while someone views Remote Control, in game mode, while an overlay is open and, on portrait Home, when a wallpaper is set (see [System UI](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796)).
 - The Earthquake app cannot call BMKG directly: its server refuses the ESP32 TLS handshake (fatal alert `-0x7780`). Data goes through the `gempa` Supabase function, which you must deploy yourself on a fork (`supabase functions deploy gempa --no-verify-jwt`); without it the app shows the failure reason (TLS error, DNS, free internal block) instead of data.
 - Real audio spectrum in Music with *Output: BT* needs a new ESP32-CAM firmware; with an old one the bars still follow the loudness but show no per-frequency detail.
 - Phone calls: partially tested; no ICE; TURN over UDP only; no PSTN numbers through free services.
 - WiFi CSI reports only "motion" and "someone still is breathing" (no pose, no seeing through walls). Breathing needs the phone to be still, the person within about 1-3 m and a router that is not too far away.
 - TLS certificates are not verified (see the security notice). The Web File Manager uses HTTP Basic authentication over plain HTTP, so use it only on networks you trust.
-- Nyx Apps need the ELF loader, which is only in custom core libraries built with `elf_loader` enabled. The loader and the `hello` example run on a device; the Nyx Store, the storage choice and the other examples are not yet confirmed. App files on internal flash share the roughly 9 MB FFat partition. See [Nyx Apps](./docs/features/native-apps.md).
+- Nyx Apps need the ELF loader, which is only in custom core libraries built with `elf_loader` enabled. The loader and the `hello` example run on a device; the Nyx Store, the storage choice and the other examples are not yet confirmed. App files on internal flash share the roughly 9 MB LittleFS partition. See [Nyx Apps](./docs/features/native-apps.md).
 - There is no memory compaction: native apps use real pointers, so blocks are never moved. Fragmentation is limited (per-app arenas, block merging, the TLS gate), not removed.
 - Most CI steps do not pin tool versions, so upstream updates can break a build without any change in this repository. The Nyx Apps build pins its ESP-IDF image and `elf_loader` (2.0.0); the custom libraries pin the core version (3.3.x).
 - A green push build does not prove the custom libraries were used: if the package is missing or does not match the core version, the build falls back to the stock libraries without failing.
