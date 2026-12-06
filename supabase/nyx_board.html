@@ -1,0 +1,25 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nyx Score - ren_phone</title>
+<style>
+:root{--bg:#fff;--fg:#111;--mut:#666;--line:#ddd}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mut:#999;--line:#333}}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif;max-width:720px;margin:auto}
+h1{font-size:20px}h2{font-size:16px;margin-top:24px}.m{color:var(--mut)}
+.w{overflow-x:auto}table{border-collapse:collapse;width:100%}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+</style></head><body>
+<h1>Nyx Score</h1><p class="m" id="s">Memuat...</p>
+<h2>Skor terbaik per perangkat</h2>
+<div class="w"><table><thead><tr><th>#</th><th>Total</th><th>CPU</th><th>FPU</th><th>RAM</th><th>PSRAM</th><th>GFX</th><th>MHz</th><th>Profil</th></tr></thead><tbody id="t"></tbody></table></div>
+<script>
+var URL_="https://ywhyfkxkihyxhrehoqya.supabase.co",KEY="sb_publishable_qB00w154m7mc4f6YmtPnRw_Y1ZZ-oWs";
+function e(x){return x==null?"-":String(x).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+fetch(URL_+"/rest/v1/rpc/public_nyx_board",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"},body:"{}"})
+.then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
+ document.getElementById("s").textContent=d.devices+" perangkat, "+d.runs+" kali uji";
+ document.getElementById("t").innerHTML=d.top.map(function(r,i){
+  return "<tr><td>"+(i+1)+"</td><td><b>"+e(r.total)+"</b></td><td>"+e(r.cpu)+"</td><td>"+e(r.fpu)+"</td><td>"+e(r.ram)+"</td><td>"+e(r.psram)+"</td><td>"+e(r.gfx)+"</td><td>"+e(r.mhz)+"</td><td>"+e(r.profil)+"</td></tr>"}).join("");
+}).catch(function(){document.getElementById("s").textContent="Gagal memuat data."});
+</script></body></html>
