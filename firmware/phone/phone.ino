@@ -16882,25 +16882,11 @@ void bootStageLogo(int w,int h,unsigned long DUR,unsigned long holdMs){
     canvas.fillSprite(0x0000);
 
     float dotA=bootSeg(lp,0.00f,0.14f);
-    // 2) garis putih tipis memanjang dari titik, memudar saat jendela membuka
-    if(lp<0.78f){
-      float lineP=bootExpoOut(bootSeg(lp,0.12f,0.40f));
-      float lineA=(1.0f-bootSeg(lp,0.50f,0.72f))*dotA;
-      int half=2+(int)((float)(L->tw/2)*lineP);
-      uint16_t c=lerpColor565(0x0000,0xFFFF,0.85f*lineA);
-      uint16_t c2=lerpColor565(0x0000,0xFFFF,0.20f*lineA);
-      canvas.drawFastHLine(cx-half,my,2*half+1,c);
-      canvas.drawFastHLine(cx-half/2,my-1,half+1,c2);
-      canvas.drawFastHLine(cx-half/2,my+1,half+1,c2);
-    }
-
-    // 3) jendela membuka dari garis, wordmark fade-in di dalamnya
-    float openP=bootExpoOut(bootSeg(lp,0.34f,0.80f));
-    if(openP>0.01f){
-      int hw=1+(int)((float)hh*openP);
-      canvas.setClipRect(0,my-hw,w,hw*2);
-      bootDrawLogoMark(canvas,cx,my,w,bootSeg(lp,0.34f,0.62f));
-      canvas.clearClipRect();
+    // BOOT_LOGO_NOLINE: garis dihapus. Wordmark fade-in sambil naik halus (6 px) di tempatnya.
+    (void)hh;
+    {
+      float wp=bootExpoOut(bootSeg(lp,0.30f,0.72f));
+      if(wp>0.01f) bootDrawLogoMark(canvas,cx,my+(int)((1.0f-wp)*6.0f+0.5f),w,wp);
     }
 
     // 1+4) titik oranye: diam di tengah, lalu meluncur ke posisi akhir (mantul sedikit)
