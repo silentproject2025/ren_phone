@@ -17113,8 +17113,22 @@ void bootToLockReveal(){
     int yc=(cy-2)+(int)((float)(yEnd-(cy-2))*e);
     float a=1.0f-0.55f*e;
     transShot.fillSprite(0x0000);
-    bootDrawLogoFinal(transShot,cx,yc,SCR_W,1.0f-0.85f*e);   // BOOT_LOGO / BOOT_LOGO_PERF
-    (void)sz; (void)a; (void)nm;
+    {   // BOOT_LOGO_ISLAND: wordmark diam & memudar; titik (api di build perf) melayang ke atas jadi "pulau" tempat lock screen membuka
+      const BootLogo* LG=bootLogoPick(SCR_W);
+      const int my0=cy-2; int fx,fy; bootLogoDotPos(LG,cx,my0,fx,fy);
+      float wa=1.0f-e*1.35f; if(wa<0.0f) wa=0.0f;
+      bootDrawLogoMark(transShot,cx,my0,SCR_W,wa);
+      int px=fx+(int)((float)(cx-fx)*e), py=fy+(int)((float)(yEnd-fy)*e);
+      float gl=sinf(3.14159f*u);
+#if RP_LIBS_PROFILE == 2
+      int pr=(LG->dr+3)-(int)((float)(LG->dr+3-6)*e+0.5f);   // ikon api mengecil ke 6
+      bootDrawFlame(transShot,px,py,pr,1.0f,1.0f,gl);
+#else
+      int pr=LG->dr-(int)((float)(LG->dr-4)*e+0.5f);          // titik mengecil ke 4
+      bootDrawDot(transShot,px,py,pr,1.0f,gl);
+#endif
+    }
+    (void)sz; (void)a; (void)nm; (void)yc;
     float ta=1.0f-u*3.0f;
     if(BOOT_TAG_ON && ta>0.02f){   // BOOT_FLAGSHIP
       transShot.setTextSize(1);
@@ -17125,7 +17139,7 @@ void bootToLockReveal(){
     if(u>=1.0f) break;
     delay(1); yield();
   }
-  const int ox=cx-27, oy=yEnd-9, ow=54, oh=18;
+  const int ox=cx-14, oy=yEnd-7, ow=28, oh=14;   // BOOT_LOGO_ISLAND: jendela mulai dari pil kecil di posisi titik
   int lx0=-1,ly0=-1,lx1=-1,ly1=-1;
 #if RP_LIBS_PROFILE == 2
   const uint16_t GACC=RP_PERF_COL;   // BOOT_V2: bingkai cahaya tepi jendela
