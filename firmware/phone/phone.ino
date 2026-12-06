@@ -5703,6 +5703,7 @@ void diHandleTap(){
 #ifndef DI_STRIP_V1_ON
 #define DI_STRIP_V1_ON 1
 #endif
+unsigned long dbgSN=0, dbgSUs=0, dbgFN=0, dbgFUs=0, dbgDeny=0, dbgOth=0; int diStripWhy=0, dbgWhy=0;   // DI_STRIP_DBG
 bool diStripReq = false;   // DI_STRIP_V1: ada permintaan frame-strip pil yg belum dilayani loop()
 bool diStripPossible();    // DI_STRIP_V1
 // Dipanggil TIAP loop() (murah): urus auto-collapse expanded->compact/idle
@@ -5728,9 +5729,17 @@ void diUpdate(){
       if(diWant && diStripPossible()){
         static unsigned long diStripLastMs = 0; const unsigned long nowS = millis();
         if(nowS - diStripLastMs >= 14UL){ diStripLastMs = nowS; diStripReq = true; }   // batas ~70 fps, loop tak berputar sia2
-      } else needRedraw = true;
+      } else { needRedraw = true; if(diWant){ dbgDeny++; dbgWhy = diStripWhy; } }   // DI_STRIP_DBG
       diDeferred = false;
     }
+  }
+  if(diState==DI_IDLE && diTargetState==DI_IDLE && !midAnim && (dbgSN+dbgFN+dbgDeny+dbgOth)>0){   // DI_STRIP_DBG: laporan
+    char dbgB[64];
+    snprintf(dbgB, sizeof(dbgB), "DI S%lu/%lu F%lu/%lu X%lu(%d) L%lu",
+             dbgSN, dbgSN?dbgSUs/dbgSN:0UL, dbgFN, dbgFN?dbgFUs/dbgFN:0UL, dbgDeny, dbgWhy, dbgOth);
+    Serial.printf("[di-strip] %s\n", dbgB);
+    showToast(dbgB, 4000);
+    dbgSN=dbgSUs=dbgFN=dbgFUs=dbgDeny=dbgOth=0;
   }
 }
 
@@ -15879,13 +15888,14 @@ static void diSnapCapture(){
 // true = frame animasi pil BOLEH cuma menggambar strip (canvas = Home polos lengkap + snapshot sah).
 bool diStripPossible(){
 #if DI_STRIP_V1_ON
-  if(!diSnapValid || !homeBandReady) return false;
-  if(curScreen()!=SCR_HOME) return false;
-  if(locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || panelPullActive || ccAnimating) return false;
-  if(homeAodActive || diMenuOpen || powerMenuOpen || lcOpen || callOverlayActive() || callBannerActive() || nyxShotThumbActive()) return false;
-  if(kbVisible || homeSearchActive() || homeSearchBar.open || homeSearchBar.animating || homeJiggle || homeGoneIdx>=0) return false;
-  if(toastVisibleNow() || hpMotionNow()) return false;
-  if(!diSnap.getBuffer() || !canvas.getBuffer() || canvas.getColorDepth()!=16 || diSnap.width()!=canvas.width()) return false;
+  if(!diSnapValid){ diStripWhy=1; return false; }
+  if(!homeBandReady){ diStripWhy=2; return false; }
+  if(curScreen()!=SCR_HOME){ diStripWhy=3; return false; }
+  if(locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || panelPullActive || ccAnimating){ diStripWhy=4; return false; }
+  if(homeAodActive || diMenuOpen || powerMenuOpen || lcOpen || callOverlayActive() || callBannerActive() || nyxShotThumbActive()){ diStripWhy=5; return false; }
+  if(kbVisible || homeSearchActive() || homeSearchBar.open || homeSearchBar.animating || homeJiggle || homeGoneIdx>=0){ diStripWhy=6; return false; }
+  if(toastVisibleNow() || hpMotionNow()){ diStripWhy=7; return false; }
+  if(!diSnap.getBuffer() || !canvas.getBuffer() || canvas.getColorDepth()!=16 || diSnap.width()!=canvas.width()){ diStripWhy=8; return false; }
   return true;
 #else
   return false;
@@ -25642,8 +25652,8 @@ void loop(){
     if(sbChanged) needRedraw=true;
     if(diStripReq){   // DI_STRIP_V1: animasi pil murni -> cuma strip atas
       diStripReq=false;
-      if(needRedraw){ redrawBefore=true; }                                   // ada alasan redraw lain -> frame penuh (pil ikut tergambar)
-      else if(diStripPossible() && !hpMotionNow()){ diStripRender(); homeWarmMarkReady(); }
+      if(needRedraw){ redrawBefore=true; dbgOth++; }   // DI_STRIP_DBG                                   // ada alasan redraw lain -> frame penuh (pil ikut tergambar)
+      else if(diStripPossible() && !hpMotionNow()){ unsigned long dbgT0=micros(); diStripRender(); homeWarmMarkReady(); dbgSN++; dbgSUs+=micros()-dbgT0; }   // DI_STRIP_DBG
       else needRedraw=true;                                                  // snapshot/kondisi tak sah -> frame penuh spt dulu
     }
     if(needRedraw && hpFrame()){   // HOME_PAGER_V1: frame geser halaman (HW scroll / susun canvas)
@@ -25660,7 +25670,8 @@ void loop(){
         diSnapValid=false;   // DI_STRIP_V1: pita menimpa baris di bawah status bar -> snapshot strip basi
         renderHomeBandFrame();
       } else {
-        renderCurrentFrame(); push();
+        { unsigned long dbgT0=micros(); renderCurrentFrame(); push();   // DI_STRIP_DBG
+          if(diState!=DI_IDLE || diTargetState!=DI_IDLE){ dbgFN++; dbgFUs+=micros()-dbgT0; } }
         homeCacheValid=false;   // HOME_CACHE_V1: frame penuh = ada yg berubah -> cache dibangun ulang saat scroll berikutnya
         homeBandReady = plainNow; // frame penuh Home polos barusan = dasar sah utk pita berikutnya
       }
