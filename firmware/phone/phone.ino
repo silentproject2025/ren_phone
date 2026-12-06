@@ -15869,6 +15869,7 @@ static void ccBgCapture(){
 #define DI_STRIP_H 44
 LGFX_Sprite diSnap(&display);
 bool diSnapValid = false;
+bool diStripOk = false;   // DI_STRIP_READY_V1: frame penuh Home polos (pil boleh menjorok ke pita, asal di dalam strip)
 bool toastVisibleNow();   // definisi di bawah
 static void diSnapCapture(){
 #if DI_STRIP_V1_ON
@@ -15890,7 +15891,7 @@ static void diSnapCapture(){
 bool diStripPossible(){
 #if DI_STRIP_V1_ON
   if(!diSnapValid){ diStripWhy=1; return false; }
-  if(!homeBandReady){ diStripWhy=2; return false; }
+  if(!homeBandReady && !diStripOk){ diStripWhy=2; return false; }   // DI_STRIP_READY_V1
   if(curScreen()!=SCR_HOME){ diStripWhy=3; return false; }
   if(locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || panelPullActive || ccAnimating){ diStripWhy=4; return false; }
   if(homeAodActive || diMenuOpen || powerMenuOpen || lcOpen || callOverlayActive() || callBannerActive() || nyxShotThumbActive()){ diStripWhy=5; return false; }
@@ -25108,7 +25109,7 @@ void loop(){
   // v106: pita Home cuma sah kalau layar SEKARANG Home polos. Begitu Home
   // ketutup/ditinggal (app lain, lock, CC, shade, AOD, menu DI), tandai
   // "belum ada frame penuh" -> frame Home berikutnya DIPAKSA penuh dulu.
-  if(curScreen()!=SCR_HOME || locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || homeAodActive || diMenuOpen) homeBandReady=false;
+  if(curScreen()!=SCR_HOME || locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || homeAodActive || diMenuOpen){ homeBandReady=false; diStripOk=false; }   // DI_STRIP_READY_V1
   hwsLoopGuard();   // HW_SCROLL_V1
   briTick();        // BRI_NVS_V1
   hpLoopGuard();    // HOME_PAGER_V1
@@ -25676,6 +25677,9 @@ void loop(){
           if(diState!=DI_IDLE || diTargetState!=DI_IDLE){ dbgFN++; dbgFUs+=micros()-dbgT0; } }
         homeCacheValid=false;   // HOME_CACHE_V1: frame penuh = ada yg berubah -> cache dibangun ulang saat scroll berikutnya
         homeBandReady = plainNow; // frame penuh Home polos barusan = dasar sah utk pita berikutnya
+        diStripOk = !locked && !appSwitcherOpen && !controlCenterOpen && !notifShadeOpen && !homeAodActive && !diMenuOpen
+                    && !kbVisible && !searching && !toastVisibleNow() && !homeSearchBar.open && !homeSearchBar.animating
+                    && curScreen()==SCR_HOME && ((int)(diCurY+diCurH) <= DI_STRIP_H);   // DI_STRIP_READY_V1
       }
       needRedraw=false;
     }
