@@ -5699,6 +5699,12 @@ void diHandleTap(){
   }
 }
 
+// DI_STRIP_V1: frame animasi pil cukup menggambar ulang strip atas (lihat diStripRender di dekat renderCurrentFrame).
+#ifndef DI_STRIP_V1_ON
+#define DI_STRIP_V1_ON 1
+#endif
+bool diStripReq = false;   // DI_STRIP_V1: ada permintaan frame-strip pil yg belum dilayani loop()
+bool diStripPossible();    // DI_STRIP_V1
 // Dipanggil TIAP loop() (murah): urus auto-collapse expanded->compact/idle
 // & pastikan needRedraw menyala selama masih ada animasi/denyut berjalan.
 void diUpdate(){
@@ -5718,7 +5724,13 @@ void diUpdate(){
     static bool diDeferred = false;
     const bool diWant = midAnim || (diState==DI_COMPACT && diPulse) || diTargetState==DI_EXPANDED;
     if(diWant && hpMotionNow()) diDeferred = true;
-    else if(diWant || diDeferred){ needRedraw = true; diDeferred = false; }
+    else if(diWant || diDeferred){   // DI_STRIP_V1
+      if(diWant && diStripPossible()){
+        static unsigned long diStripLastMs = 0; const unsigned long nowS = millis();
+        if(nowS - diStripLastMs >= 14UL){ diStripLastMs = nowS; diStripReq = true; }   // batas ~70 fps, loop tak berputar sia2
+      } else needRedraw = true;
+      diDeferred = false;
+    }
   }
 }
 
@@ -15838,8 +15850,63 @@ static void ccBgCapture(){
   ccBgValid=true;
 #endif
 }
+// =====================================================================
+// DI_STRIP_V1 -- frame animasi Dynamic Island cuma menggambar ulang strip atas.
+// diSnap = salinan DI_STRIP_H baris teratas canvas dari frame penuh Home TERAKHIR, diambil tepat SEBELUM pil digambar
+// (jadi bersih dari pil + bayangannya). 44 = HP_TOPBAND_H (pager_renphone.ino); pil terbesar berakhir di y=28 + bayangan.
+// diSnapValid = nol-kan di awal tiap renderCurrentFrame() & tiap frame pita/pager Home (canvas strip berubah tanpa snapshot).
+// =====================================================================
+#define DI_STRIP_H 44
+LGFX_Sprite diSnap(&display);
+bool diSnapValid = false;
+bool toastVisibleNow();   // definisi di bawah
+static void diSnapCapture(){
+#if DI_STRIP_V1_ON
+  const int W = canvas.width();
+  if(canvas.getColorDepth()!=16 || !canvas.getBuffer() || canvas.height()<=DI_STRIP_H || W<=0){ diSnapValid=false; return; }
+  if(diSnap.getBuffer() && (diSnap.width()!=W || diSnap.height()!=DI_STRIP_H)) diSnap.deleteSprite();   // rotasi berubah
+  if(!diSnap.getBuffer()){
+    if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < (size_t)W*DI_STRIP_H*2 + 1500000UL){ diSnapValid=false; return; }   // sisakan utk Doom/NES/dll
+    diSnap.setColorDepth(16); diSnap.setPsram(true);
+    if(!diSnap.createSprite(W, DI_STRIP_H)){ diSnapValid=false; return; }
+  }
+  memcpy(diSnap.getBuffer(), canvas.getBuffer(), (size_t)W*DI_STRIP_H*2);
+  diSnapValid = true;
+#else
+  diSnapValid = false;
+#endif
+}
+// true = frame animasi pil BOLEH cuma menggambar strip (canvas = Home polos lengkap + snapshot sah).
+bool diStripPossible(){
+#if DI_STRIP_V1_ON
+  if(!diSnapValid || !homeBandReady) return false;
+  if(curScreen()!=SCR_HOME) return false;
+  if(locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || panelPullActive || ccAnimating) return false;
+  if(homeAodActive || diMenuOpen || powerMenuOpen || lcOpen || callOverlayActive() || callBannerActive() || nyxShotThumbActive()) return false;
+  if(kbVisible || homeSearchActive() || homeSearchBar.open || homeSearchBar.animating || homeJiggle || homeGoneIdx>=0) return false;
+  if(toastVisibleNow() || hpMotionNow()) return false;
+  if(!diSnap.getBuffer() || !canvas.getBuffer() || canvas.getColorDepth()!=16 || diSnap.width()!=canvas.width()) return false;
+  return true;
+#else
+  return false;
+#endif
+}
+// Salin snapshot -> gambar pil -> push() (bukan push langsung: diff-push + pager tetap konsisten).
+static void diStripRender(){
+  const int W = canvas.width();
+  memcpy(canvas.getBuffer(), diSnap.getBuffer(), (size_t)W*DI_STRIP_H*2);
+  canvas.setFont(emjF(&lgfx::fonts::Font0));   // sama dgn awal renderCurrentFrame(): status font tak boleh bocor dari frame sebelumnya
+  canvas.setTextWrap(false);
+  canvas.setTextSize(1);
+  canvas.setClipRect(0, 0, W, DI_STRIP_H);
+  drawDynamicIsland(canvas);
+  canvas.clearClipRect();
+  push();
+}
+
 void renderCurrentFrame(){
   if(nyxThFreezeFrame()) return;   // NYX_TH_V4
+  diSnapValid=false; diStripReq=false;   // DI_STRIP_V1: frame penuh/layar lain -> snapshot lama tak sah (dibuat lagi saat pil digambar di Home)
   // v68 FIX: font custom (Mono/Sans/Tebal/Serif) ternyata KETINGGIAN buat
   // kotak2 UI yg didesain pas-pasan buat teks 8px (tombol, status bar, grid
   // home, dst) -- laporan user: "hurufnya keluar-keluar". Lebar teks emang
@@ -15882,7 +15949,10 @@ void renderCurrentFrame(){
   } else if(!locked && !appSwitcherOpen && !homeAodActive){
     // v106: mode pita -- pil DI ada di luar pita (syarat di loop(): dasar pil < homeGridClipTop())
     // & gak berubah, jadi gak perlu digambar ulang tiap frame scroll.
-    if(!homeBandMode) drawDynamicIsland(canvas); // v14: overlay di atas semua layar (kecuali lock/CC/shade/App Switcher)
+    if(!homeBandMode){
+      if(curScreen()==SCR_HOME) diSnapCapture();   // DI_STRIP_V1: latar strip tanpa pil
+      drawDynamicIsland(canvas); // v14: overlay di atas semua layar (kecuali lock/CC/shade/App Switcher)
+    }
     if(diMenuOpen) drawDiMenu(canvas); // v90: context menu ketuk-lama, ditumpuk di atas pil DI
   }
   if(!locked){ if(nyxShotThumbActive()) drawShotThumb(canvas); if(callBannerActive()) drawCallBanner(canvas); } // NYX-EXTRAS-V1
@@ -25570,8 +25640,14 @@ void loop(){
     // searchBarStep APOD/NeoWs/dll di bawah, cuma buat Home).
     bool sbChanged = searchBarStep(homeSearchBar, homeSearchRightX());
     if(sbChanged) needRedraw=true;
+    if(diStripReq){   // DI_STRIP_V1: animasi pil murni -> cuma strip atas
+      diStripReq=false;
+      if(needRedraw){ redrawBefore=true; }                                   // ada alasan redraw lain -> frame penuh (pil ikut tergambar)
+      else if(diStripPossible() && !hpMotionNow()){ diStripRender(); homeWarmMarkReady(); }
+      else needRedraw=true;                                                  // snapshot/kondisi tak sah -> frame penuh spt dulu
+    }
     if(needRedraw && hpFrame()){   // HOME_PAGER_V1: frame geser halaman (HW scroll / susun canvas)
-      needRedraw=false;
+      needRedraw=false; diSnapValid=false;   // DI_STRIP_V1
     } else if(needRedraw){
       // v106: PITA -- kalau redraw ini murni scroll/tekan ikon, & layar+canvas
       // sudah berisi frame Home polos lengkap, gambar & push cuma pita grid
@@ -25581,6 +25657,7 @@ void loop(){
                       && !kbVisible && !searching && !toastVisibleNow() && !homeSearchBar.open && !homeSearchBar.animating
                       && ((int)(diCurY+diCurH) < homeGridClipTop());
       if(bandCand && !redrawBefore && !sbChanged && homeBandReady && plainNow && !nyxShotThumbAnimating()){
+        diSnapValid=false;   // DI_STRIP_V1: pita menimpa baris di bawah status bar -> snapshot strip basi
         renderHomeBandFrame();
       } else {
         renderCurrentFrame(); push();
