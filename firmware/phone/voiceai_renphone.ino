@@ -92,6 +92,7 @@ static char vaTtsModelId[40]  = VA_TTS_MODEL;
 static bool    vaPrefsLoaded = false;
 static bool    vaPick = false;                         // layar pilih suara terbuka
 static uint8_t vaPickTab = 0, vaPickPage = 0;          // tab 0 Wanita, 1 Pria, 2 Model
+static bool    vaSearchOn = false;                     // VA_SEARCH_V1: Live memakai Google Search (bawaan mati; disimpan di /voiceai.cfg baris search=)
 
 static bool vaTtsIs38() { return strncmp(vaTtsModelId, "gemini-3.8", 10) == 0; }
 
@@ -109,7 +110,7 @@ static String vaCfgLast;                                // isi terakhir yang sam
 
 static void vaPrefsSave() {
   if (!ffatReady) return;
-  String cur = String("voice=") + vaVoiceName + "\nlmodel=" + vaLiveModelId + "\ntmodel=" + vaTtsModelId + "\n";
+  String cur = String("voice=") + vaVoiceName + "\nlmodel=" + vaLiveModelId + "\ntmodel=" + vaTtsModelId + "\nsearch=" + (vaSearchOn ? "1" : "0") + "\n";   // VA_SEARCH_V1
   if (cur == vaCfgLast) return;
   File f = FFat.open(VA_CFG_TMP, FILE_WRITE);
   if (!f) return;
@@ -134,12 +135,12 @@ static String vaCfgGet(const String& txt, const char* key) {
 static void vaPrefsLoad() {
   if (vaPrefsLoaded) return;
   vaPrefsLoaded = true;
-  String v, lm, tm;
+  String v, lm, tm, se;
   bool fromFile = false;
   if (ffatReady && FFat.exists(VA_CFG_FILE)) {
     File f = FFat.open(VA_CFG_FILE, FILE_READ);
     if (f) {
-      if (f.size() > 0 && f.size() < 512) { String t = f.readString(); v = vaCfgGet(t, "voice"); lm = vaCfgGet(t, "lmodel"); tm = vaCfgGet(t, "tmodel"); fromFile = true; vaCfgLast = t; }
+      if (f.size() > 0 && f.size() < 512) { String t = f.readString(); v = vaCfgGet(t, "voice"); lm = vaCfgGet(t, "lmodel"); tm = vaCfgGet(t, "tmodel"); se = vaCfgGet(t, "search"); fromFile = true; vaCfgLast = t; }
       f.close();
     }
   }
@@ -153,6 +154,7 @@ static void vaPrefsLoad() {
   if ((i = vaTableFind(VA_VOICES, VA_VOICE_N, v.c_str())) >= 0) strcpy(vaVoiceName, VA_VOICES[i]);
   if ((i = vaTableFind(VA_LM_ID, VA_LM_N, lm.c_str())) >= 0) strcpy(vaLiveModelId, VA_LM_ID[i]);
   if ((i = vaTableFind(VA_TM_ID, VA_TM_N, tm.c_str())) >= 0) strcpy(vaTtsModelId, VA_TM_ID[i]);
+  vaSearchOn = (se == "1");                              // VA_SEARCH_V1
   if (!fromFile) vaPrefsSave();                          // pindahkan ke FFat (vaPrefsBoot dari setup = loop utama)
 }
 
@@ -653,6 +655,7 @@ static int vaWsPoll() {
           char rs[40]; size_t rn = n > 2 ? n - 2 : 0; if (rn > sizeof(rs) - 1) rn = sizeof(rs) - 1;
           memcpy(rs, cb + 2, rn); rs[rn] = 0;
           char m[64]; snprintf(m, sizeof(m), "Ditutup server (%d) %s", code, rs);
+          if (vaSearchOn && code == 1011) { vaSearchOn = false; snprintf(m, sizeof(m), "Pencarian ditolak server (kuota?), dimatikan"); }   // VA_SEARCH_V1: tidak disimpan; ketuk lagi = tanpa pencarian
           vaSetErr(m);
         }
         return -1;
@@ -935,7 +938,8 @@ static bool vaWsConnect() {
     "\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":"
     "{\"prebuiltVoiceConfig\":{\"voiceName\":\"%s\"}}}},"
     "\"systemInstruction\":{\"parts\":[{\"text\":\"" VA_LIVE_PROMPT "\"}]},"
-    "\"inputAudioTranscription\":{},\"outputAudioTranscription\":{}}}", vaLiveModelId, vaVoiceName);
+    "\"inputAudioTranscription\":{},\"outputAudioTranscription\":{}%s}}", vaLiveModelId, vaVoiceName,
+    vaSearchOn ? ",\"tools\":[{\"googleSearch\":{}}]" : "");   // VA_SEARCH_V1
   if (!vaWsSend(1, (const uint8_t*)vaWsJs, (size_t)n)) { vaSetErr("Gagal kirim setup"); return false; }
 
   vaWsReady = false;
@@ -1211,6 +1215,10 @@ static void vaPkLmRect(int i, int* x, int* y, int* w, int* h) {
 static void vaPkTmRect(int i, int* x, int* y, int* w, int* h) {
   int cw = (SCR_W - 16 - 12) / 3; *w = cw; *h = 22; *x = 8 + i * (cw + 6); *y = vaPkTop() + 12 + 54 + 18;
 }
+static void vaPkSeRect(int* x, int* y, int* w, int* h) {   // VA_SEARCH_V1: chip saklar pencarian, di bawah catatan model
+  int tx, ty, tw, th; vaPkTmRect(0, &tx, &ty, &tw, &th);
+  *x = 8; *y = ty + th + 32; *w = SCR_W - 16; *h = 22;
+}
 static bool vaPkHit(int x, int y, int rx, int ry, int rw, int rh) { return x >= rx && x < rx + rw && y >= ry - 2 && y < ry + rh + 2; }
 
 static void vaPkOpen() {
@@ -1289,6 +1297,10 @@ static void vaPkDraw(LGFX_Sprite& s) {
     vaPkNote(s, y + h + 8, vaLiveModelId);
     s.setTextColor(T().subtext);
     vaPkNote(s, y + h + 18, RPTR("Dipakai di sambungan Live berikutnya"));
+    vaPkSeRect(&x, &y, &w, &h);                          // VA_SEARCH_V1
+    vaChip(s, x, y, w, h, vaSearchOn ? RPTR("Pencarian internet: Nyala") : RPTR("Pencarian internet: Mati"), vaSearchOn);
+    s.setTextColor(T().subtext);
+    vaPkNote(s, y + h + 8, RPTR("Free tier: kuota bisa 0, sambungan putus"));
   }
   drawBack(s);
   drawToast(s);
@@ -1338,6 +1350,8 @@ static void vaPkTouch(int x, int y) {
         return;
       }
     }
+    vaPkSeRect(&rx, &ry, &rw, &rh);                      // VA_SEARCH_V1
+    if (vaPkHit(x, y, rx, ry, rw, rh)) { vaSearchOn = !vaSearchOn; vaPkChanged(); return; }
   }
 }
 
