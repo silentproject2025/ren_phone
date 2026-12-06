@@ -16647,6 +16647,103 @@ void bootQuickDotIn(int w,int h){
   }
 }
 
+// =================================================================
+// BOOT_V3: boot sequence gaya HP modern (menggantikan "Event Horizon" + bintang tercabik).
+//   1) Logo "NyxOS" muncul halus: jarak antar huruf merapat + fade-in + pendar lembut yg padam.
+//   2) Progress bar tipis mengisi dgn easing halus, tagline fade-in pelan di tengah proses.
+//   3) Bar memudar; di build high-performance lencana HIGH PERFORMANCE menyala menggantikannya.
+// Frame akhir = "NyxOS" + tagline (+ lencana) persis seperti sebelumnya, jadi bootToLockReveal() tdk berubah.
+// =================================================================
+static void bootDrawBar(int cx,int by,float p,float a){
+  if(a<=0.01f) return;
+  const int bw=96, bx=cx-bw/2;
+  canvas.fillRoundRect(bx,by,bw,3,1,lerpColor565(0x0000,bootRGB(38,38,48),a));      // jalur
+  int fw=(int)((float)bw*p);
+  for(int i=0;i<fw;i++){                                                              // isi: abu kebiruan -> putih di ujung
+    float g=(float)i/(float)bw;
+    canvas.fillRect(bx+i,by,1,3,lerpColor565(0x0000,lerpColor565(bootRGB(86,92,118),0xFFFF,g),a));
+  }
+  if(fw>2 && p<1.0f){                                                                 // pendar kecil di ujung isi
+    nyxAaCircle(canvas,bx+fw,by+1,5,lerpColor565(0x0000,bootRGB(190,196,230),0.10f*a));
+    nyxAaCircle(canvas,bx+fw,by+1,2,lerpColor565(0x0000,0xFFFF,0.55f*a));
+  }
+}
+static void bootDrawTag(int cx,int cy,float a){
+  if(a<=0.01f) return;
+  const char* tag="Beyond the Event Horizon"; int twTag=(int)strlen(tag)*6;
+  canvas.setTextSize(1);
+  canvas.setTextColor(lerpColor565(0x0000,bootRGB(150,150,165),a));
+  canvas.setCursor(cx-twTag/2,cy+26); canvas.print(tag);
+}
+void bootStageModernIn(int w,int h,unsigned long DUR){
+  if(bootSkipReq) return;
+  const int cx=w/2, cy=h/2-16;
+  unsigned long t0=millis();
+  for(;;){
+    float lp=(float)(millis()-t0)/(float)DUR; if(lp>1.0f) lp=1.0f;
+    float e=navEase(lp);
+    canvas.fillSprite(0x0000);
+    float gl=sinf(lp*3.14159f);                                  // pendar naik lalu padam (0 di frame akhir)
+    if(gl>0.03f){
+      int gr=(int)(26.0f+34.0f*e); uint16_t gc=bootRGB(120,125,150);
+      nyxAaCircle(canvas,cx,cy,gr,             lerpColor565(0x0000,gc,0.05f*gl));
+      nyxAaCircle(canvas,cx,cy,(int)(gr*0.70f),lerpColor565(0x0000,gc,0.08f*gl));
+      nyxAaCircle(canvas,cx,cy,(int)(gr*0.42f),lerpColor565(0x0000,gc,0.11f*gl));
+    }
+    bootDrawNyxText(cx,cy,(int)(10.0f*(1.0f-e)),e);
+    push();
+    if(lp>=1.0f) break;
+    if(bootSkipPoll()) return;
+    delay(1);
+    if(wifiConnected && webServerRunning) webServer.handleClient();
+    yield();
+  }
+}
+void bootStageModernProgress(int w,int h,unsigned long DUR){
+  if(bootSkipReq) return;
+  const int cx=w/2, cy=h/2-16, by=cy+54;
+  unsigned long t0=millis();
+  for(;;){
+    float lp=(float)(millis()-t0)/(float)DUR; if(lp>1.0f) lp=1.0f;
+    float p=navEase(lp);
+    float ta=(lp-0.40f)/0.40f; if(ta<0.0f) ta=0.0f; if(ta>1.0f) ta=1.0f; ta=navEase(ta);
+    canvas.fillSprite(0x0000);
+    bootDrawNyxText(cx,cy,0,1.0f);
+    bootDrawTag(cx,cy,ta);
+    bootDrawBar(cx,by,p,1.0f);
+    push();
+    if(lp>=1.0f) break;
+    if(bootSkipPoll()) return;
+    delay(1);
+    if(wifiConnected && webServerRunning) webServer.handleClient();
+    yield();
+  }
+}
+void bootStageModernDone(int w,int h,unsigned long DUR,unsigned long holdMs){
+  if(bootSkipReq) return;
+  const int cx=w/2, cy=h/2-16, by=cy+54;
+  unsigned long t0=millis();
+  for(;;){
+    float lp=(float)(millis()-t0)/(float)DUR; if(lp>1.0f) lp=1.0f;
+    float ba=1.0f-lp*2.0f; if(ba<0.0f) ba=0.0f;                  // bar memudar di separuh pertama
+    canvas.fillSprite(0x0000);
+    bootDrawNyxText(cx,cy,0,1.0f);
+    bootDrawTag(cx,cy,1.0f);
+    bootDrawBar(cx,by,1.0f,ba);
+#if RP_LIBS_PROFILE == 2
+    { float bp=(lp-0.35f)/0.65f; if(bp<0.0f) bp=0.0f; if(bp>1.0f) bp=1.0f;
+      bootDrawPerfBadge(cx,cy,navEase(bp)); }                    // LIBS_PERF_UI_V1
+#endif
+    push();
+    if(lp>=1.0f) break;
+    if(bootSkipPoll()) return;
+    delay(1);
+    if(wifiConnected && webServerRunning) webServer.handleClient();
+    yield();
+  }
+  { unsigned long th0=millis(); while(millis()-th0<holdMs){ if(bootSkipPoll()) break; delay(5); } }
+}
+
 void runBootSequence(){
   int w=display.width(), h=display.height();
   display.setBrightness(0);
@@ -16660,22 +16757,28 @@ void runBootSequence(){
 
   if(bootQuickMode){
     bootFade(0,255,4,4);                     // fade masuk singkat
-    bootQuickDotIn(w,h);                     // titik hangat (lanjutan animasi mati)
-    bootStageHorizonReveal(w,h,1000);        // titik meledak -> huruf "NyxOS" terlempar (lebih cepat)
+    bootStageModernIn(w,h,380);              // BOOT_V3: logo muncul (singkat)
+    bootStageModernProgress(w,h,520);        // bar progress singkat + tagline
+    bootStageModernDone(w,h,
 #if RP_LIBS_PROFILE == 2
-    bootStagePerf(w,h,350);                   // LIBS_PERF_UI_V1
+      450,
+#else
+      200,
 #endif
-    bootStageHorizonTagline(w,h,320,140);    // tagline singkat
+      100);
   } else {
     bootFade(0,255,8,6); // fade masuk gelap->terang (reuse persis fungsi lama)
 
-    bootStageHorizonPause(w,h);              // 1) jeda hitam
-    bootStageEventHorizon(w,h);              // 2) singularitas -> lubang hitam + piringan akresi -> runtuh
-    bootStageHorizonReveal(w,h,1500);        // 3) garis cahaya -> "NyxOS" muncul
+    { unsigned long tp0=millis(); while(millis()-tp0<200UL){ if(bootSkipPoll()) break; delay(5); } }   // BOOT_V3: jeda hitam singkat
+    bootStageModernIn(w,h,700);              // 1) logo NyxOS muncul halus
+    bootStageModernProgress(w,h,1500);       // 2) progress bar + tagline fade-in
+    bootStageModernDone(w,h,
 #if RP_LIBS_PROFILE == 2
-    bootStagePerf(w,h,900);                   // LIBS_PERF_UI_V1
+      800,                                    // 3) bar memudar, lencana high-performance menyala
+#else
+      300,                                    // 3) bar memudar
 #endif
-    bootStageHorizonTagline(w,h,550,380);    // 4) tagline fade-in
+      300);
   }
   if(bootSkipReq){                           // v125: dilewati dgn ketuk -> frame akhir (NyxOS + tagline), lalu langsung ke lock screen
     const int cx=w/2, cy=h/2-16;
