@@ -62,3 +62,24 @@ These scripts used to sit in the repository root. They still run from the **root
 | `remove_relay.py` | History |
 
 `.patch` files (`git apply` format) are in `tools/patches/diffs/`; apply them from the root with `git apply tools/patches/diffs/<name>.patch`.
+
+## Subfolders (newer patches)
+
+The scripts below used to sit in the repository root. They are grouped by area. They are all already applied to the sources; a re-run prints "sudah terpasang" and changes nothing. They open `firmware/...` and `.github/...` relative to the current directory, so run them **from the repository root**:
+
+```bash
+python3 tools/patches/boot/apply_boot_v2_patch.py
+```
+
+| Folder | Contents |
+|---|---|
+| `boot/` | Boot sequence and the *accretion* boot logo (`apply_boot_logo*.py` call `apply_boot_logo.py` and `apply_boot_flagship.py` next to them, so keep the folder together) |
+| `lock-and-control-center/` | PIN pad, pattern lock, lock menu, lockout, faster unlock, Control Center tile deferral and NVS write deferral |
+| `dynamic-island-and-pager/` | Dynamic Island card and strip redraw (including the debug and ready variants), swipe deferral, landscape page swipe feel |
+| `music/` | Liquid glass cover, sleeve and record, spectrum, playlist, glass player |
+| `icons/` | Nyx icons, icon style, icon pack lists (Phosphor, Ionicons, Material Design Icons, Remix, Eva, Iconoir) and the zoom block that follows the icon style |
+| `ai-voice/` | AI Chat actions on FFat, web search in AI Chat and *Suara AI*, voice and model picker |
+| `build-and-libs/` | Library profiles (`hemat-ram`, `high-performance`), the performance theme, small PSRAM moves |
+| `debug/` | Temporary timing patches (`apply_debug_timing.py` and its `_off` pair) |
+| `ui-and-misc/` | Glass look, toast and weather fixes, App Switcher, Chat name follow, creator badge, File Manager on FFat, docs polish |
+| `diffs/` | Plain `.patch` files (`git apply` them from the repository root) |

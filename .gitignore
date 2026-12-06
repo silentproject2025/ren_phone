@@ -35,3 +35,7 @@ tools/icons_cache/
 # ICONPACK_V1
 tools/iconpacks_cache/
 dist/
+
+# Python
+__pycache__/
+*.pyc
