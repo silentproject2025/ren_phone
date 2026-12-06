@@ -9671,6 +9671,7 @@ void homeCatSelect(int c){
   needRedraw=true;
 }
 
+static bool homeToastLate = false;   // TOAST_HOME_FIX_V1
 void drawHome(LGFX_Sprite& s,float sc){
   // UI-OVERHAUL home "Aurora Glass": widget dulu (jam, kartu musik, baterai), grid app di bawahnya.
   // Widget + grid scroll BARENG sbg satu konten (pakai mesin scroll v105 yg sudah ada). Cuma status bar
@@ -9804,7 +9805,7 @@ void drawHome(LGFX_Sprite& s,float sc){
     }
   }
   if(!band && kbVisible && kbTarget==&homeSearchInput) drawKb(s);
-  drawToast(s);
+  if(!homeToastLate) drawToast(s);   // TOAST_HOME_FIX_V1: frame penuh Home menggambarnya setelah hpHomeCover
   // mode pita: clip pita SENGAJA dibiarkan aktif sampai renderHomeBandFrame() selesai
 }
 
@@ -15941,7 +15942,8 @@ void renderCurrentFrame(){
   } else if(locked){
     drawLockScreen(canvas);
   } else if(curScreen()==SCR_HOME){
-    if(homeAodActive) drawHomeAod(canvas); else { drawHome(canvas,homeScrollY); hpHomeCover(canvas); hpDrawDots(canvas); } // HOME_PAGER_V1: titik halaman. v99: AOD Home gantiin drawHome() biasa selagi aktif
+    if(homeAodActive) drawHomeAod(canvas); else { homeToastLate=true; drawHome(canvas,homeScrollY); homeToastLate=false; hpHomeCover(canvas); hpDrawDots(canvas); drawToast(canvas); }   // TOAST_HOME_FIX_V1
+    // HOME_PAGER_V1: titik halaman. v99: AOD Home gantiin drawHome() biasa selagi aktif
   } else {
     int idx=appIndexForScreen(curScreen());
     if(idx>=0) apps[idx].draw(canvas);
