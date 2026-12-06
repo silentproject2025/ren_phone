@@ -36,32 +36,6 @@ if not os.path.isfile(PH):
 with open(PH, "r", encoding="utf-8", newline="") as f:
     src = f.read()
 
-if MARK in src:
-    print("Sudah terpasang (BOOT_LOGO). Tidak ada perubahan.")
-    sys.exit(0)
-
-if "BOOT_FLAGSHIP" not in src:
-    fl = os.path.join(HERE, "apply_boot_flagship.py")
-    if not os.path.isfile(fl):
-        sys.exit("BOOT_FLAGSHIP belum terpasang dan apply_boot_flagship.py tidak ada di folder script ini. Taruh keduanya di folder yg sama.")
-    print("BOOT_FLAGSHIP belum ada -> memasangnya dulu...")
-    r = subprocess.run([sys.executable, fl, ROOT])
-    if r.returncode != 0:
-        sys.exit("apply_boot_flagship.py gagal; patch dihentikan.")
-    with open(PH, "r", encoding="utf-8", newline="") as f:
-        src = f.read()
-
-nl = "\r\n" if "\r\n" in src else "\n"
-s = src.replace("\r\n", "\n")
-
-
-def once(text, old, new, what):
-    n = text.count(old)
-    if n != 1:
-        sys.exit("GAGAL: anchor '%s' ditemukan %d kali (harus 1). phone.ino sudah beda dari versi yg dipakai patch ini." % (what, n))
-    return text.replace(old, new, 1)
-
-
 HEADER = r'''#pragma once
 // BOOT_LOGO: logo "accretion" (mask alpha 4-bit + posisi titik oranye). Dibuat otomatis oleh apply_boot_logo.py.
 // Piksel: 2 per byte (nibble atas dulu), 0 = transparan, 15 = putih penuh. Titik oranye digambar lewat kode (bisa dianimasikan).
@@ -707,14 +681,83 @@ static const uint8_t BOOT_LOGO_L_PX[] = {
   0x44,0x44,0x44,0x30,0x00,0x00,0x00,0x00,0x00,0x00,0x44,0x44,0x44,0x44,0x42,
 };
 static const BootLogo BOOT_LOGO_L = { 286,49,300,293,7,7, BOOT_LOGO_L_PX };
+// Fungsi yg memakai BootLogo di signature HARUS di header ini: Arduino menaruh prototype fungsi .ino di atas file,
+// sebelum struct ini terlihat.
+static inline const BootLogo* bootLogoPick(int sw){ return (sw>=400)?&BOOT_LOGO_L:&BOOT_LOGO_S; }
+// pusat titik di posisi akhir; (cx,cy) = pusat vertikal wordmark, komposisi (wordmark+titik) dipusatkan horizontal
+static inline void bootLogoDotPos(const BootLogo* L,int cx,int cy,int& x,int& y){ x=cx-L->tw/2+L->dx; y=cy-L->h/2+L->dy; }
 '''
+
+WF = os.path.join(ROOT, ".github", "workflows", "build-firmware.yml")
+
+
+def fix_workflow():
+    """Workflow build menyalin header satu per satu ke build_sketch/; boot_logo.h harus ikut disalin."""
+    if not os.path.isfile(WF):
+        print("Peringatan: %s tidak ada; tambahkan sendiri: cp firmware/phone/boot_logo.h build_sketch/" % WF)
+        return
+    with open(WF, "r", encoding="utf-8", newline="") as f:
+        y = f.read()
+    if "boot_logo.h" in y:
+        return
+    m = re.search(r"^([ \t]*)cp firmware/phone/perf_conf\.h[^\r\n]*(\r?\n)", y, re.M)
+    if not m:
+        print("Peringatan: baris 'cp firmware/phone/perf_conf.h' tidak ketemu di workflow; tambahkan sendiri: cp firmware/phone/boot_logo.h build_sketch/")
+        return
+    line = m.group(1) + "cp firmware/phone/boot_logo.h   build_sketch/   # BOOT_LOGO: bitmap logo boot" + m.group(2)
+    y = y[:m.end()] + line + y[m.end():]
+    with open(WF, "w", encoding="utf-8", newline="") as f:
+        f.write(y)
+    print("Workflow build-firmware.yml: boot_logo.h ditambahkan ke daftar salinan.")
+
+fix_workflow()   # selalu dicek, juga bila patch phone.ino sudah terpasang
+
+if MARK in src:
+    # migrasi layout lama: 2 fungsi ber-signature BootLogo dulu ada di phone.ino, sekarang harus di boot_logo.h
+    # (prototype otomatis Arduino ditaruh di atas file, sebelum struct BootLogo terlihat -> "BootLogo does not name a type")
+    nl0 = "\r\n" if "\r\n" in src else "\n"
+    s0 = src.replace("\r\n", "\n")
+    old1 = "static const BootLogo* bootLogoPick(int sw){ return (sw>=400)?&BOOT_LOGO_L:&BOOT_LOGO_S; }\n"
+    old2 = "static void bootLogoDotPos(const BootLogo* L,int cx,int cy,int& x,int& y){ x=cx-L->tw/2+L->dx; y=cy-L->h/2+L->dy; }\n"
+    moved = False
+    for o in (old1, old2):
+        if o in s0:
+            s0 = s0.replace(o, ""); moved = True
+    if moved:
+        with open(PH, "w", encoding="utf-8", newline="") as f:
+            f.write(s0.replace("\n", nl0))
+        print("phone.ino: bootLogoPick/bootLogoDotPos dipindah ke boot_logo.h.")
+    with open(HD, "w", encoding="utf-8", newline="\n") as f:
+        f.write(HEADER)
+    print("boot_logo.h diperbarui. phone.ino sudah terpasang (BOOT_LOGO).")
+    sys.exit(0)
+
+if "BOOT_FLAGSHIP" not in src:
+    fl = os.path.join(HERE, "apply_boot_flagship.py")
+    if not os.path.isfile(fl):
+        sys.exit("BOOT_FLAGSHIP belum terpasang dan apply_boot_flagship.py tidak ada di folder script ini. Taruh keduanya di folder yg sama.")
+    print("BOOT_FLAGSHIP belum ada -> memasangnya dulu...")
+    r = subprocess.run([sys.executable, fl, ROOT])
+    if r.returncode != 0:
+        sys.exit("apply_boot_flagship.py gagal; patch dihentikan.")
+    with open(PH, "r", encoding="utf-8", newline="") as f:
+        src = f.read()
+
+nl = "\r\n" if "\r\n" in src else "\n"
+s = src.replace("\r\n", "\n")
+
+
+def once(text, old, new, what):
+    n = text.count(old)
+    if n != 1:
+        sys.exit("GAGAL: anchor '%s' ditemukan %d kali (harus 1). phone.ino sudah beda dari versi yg dipakai patch ini." % (what, n))
+    return text.replace(old, new, 1)
+
+
 
 FUNCS = r'''// BOOT_LOGO: logo "accretion" (wordmark putih dari bitmap alpha + titik oranye digambar lewat kode).
 #include "boot_logo.h"
-static const BootLogo* bootLogoPick(int sw){ return (sw>=400)?&BOOT_LOGO_L:&BOOT_LOGO_S; }
 static uint16_t bootDotCol(void){ return bootRGB(250,62,4); }
-// pusat titik di posisi akhir; (cx,cy) = pusat vertikal wordmark, komposisi (wordmark+titik) dipusatkan horizontal
-static void bootLogoDotPos(const BootLogo* L,int cx,int cy,int& x,int& y){ x=cx-L->tw/2+L->dx; y=cy-L->h/2+L->dy; }
 static void bootDrawLogoMark(lgfx::LGFXBase& g,int cx,int cy,int sw,float a){
   if(a<=0.01f) return;
   const BootLogo* L=bootLogoPick(sw);

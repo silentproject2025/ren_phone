@@ -16833,10 +16833,8 @@ void bootStageFlagship(int w,int h,unsigned long DUR,unsigned long holdMs){
 
 // BOOT_LOGO: logo "accretion" (wordmark putih dari bitmap alpha + titik oranye digambar lewat kode).
 #include "boot_logo.h"
-static const BootLogo* bootLogoPick(int sw){ return (sw>=400)?&BOOT_LOGO_L:&BOOT_LOGO_S; }
 static uint16_t bootDotCol(void){ return bootRGB(250,62,4); }
 // pusat titik di posisi akhir; (cx,cy) = pusat vertikal wordmark, komposisi (wordmark+titik) dipusatkan horizontal
-static void bootLogoDotPos(const BootLogo* L,int cx,int cy,int& x,int& y){ x=cx-L->tw/2+L->dx; y=cy-L->h/2+L->dy; }
 static void bootDrawLogoMark(lgfx::LGFXBase& g,int cx,int cy,int sw,float a){
   if(a<=0.01f) return;
   const BootLogo* L=bootLogoPick(sw);

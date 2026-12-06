@@ -643,3 +643,8 @@ static const uint8_t BOOT_LOGO_L_PX[] = {
   0x44,0x44,0x44,0x30,0x00,0x00,0x00,0x00,0x00,0x00,0x44,0x44,0x44,0x44,0x42,
 };
 static const BootLogo BOOT_LOGO_L = { 286,49,300,293,7,7, BOOT_LOGO_L_PX };
+// Fungsi yg memakai BootLogo di signature HARUS di header ini: Arduino menaruh prototype fungsi .ino di atas file,
+// sebelum struct ini terlihat.
+static inline const BootLogo* bootLogoPick(int sw){ return (sw>=400)?&BOOT_LOGO_L:&BOOT_LOGO_S; }
+// pusat titik di posisi akhir; (cx,cy) = pusat vertikal wordmark, komposisi (wordmark+titik) dipusatkan horizontal
+static inline void bootLogoDotPos(const BootLogo* L,int cx,int cy,int& x,int& y){ x=cx-L->tw/2+L->dx; y=cy-L->h/2+L->dy; }
