@@ -16534,25 +16534,42 @@ void bootStageHorizonReveal(int w,int h,unsigned long DUR){
 // ---- Tahap 4: tagline fade-in halus, terakhir. ----
 // LIBS_PERF_UI_V1: lencana "HIGH PERFORMANCE" di boot (hanya build dgn library profil high-performance)
 #if RP_LIBS_PROFILE == 2
-void bootDrawPerfBadge(int cx,int cy,float p){   // BOOT_V3: kapsul bersih -- melebar dari tengah, lalu ikon api + label muncul
+void bootDrawPerfBadge(int cx,int cy,float p){   // BOOT_V3 gaming: baris "ikon api + HIGH PERFORMANCE" bergaya HUD (garis miring, tanpa kapsul)
   if(p<0.0f) p=0.0f; if(p>1.0f) p=1.0f;
   if(p<=0.0f) return;
-  const char* lb="HIGH PERFORMANCE"; const int n=16;
-  const int PW=124, PH=17, py=cy+44;
+  const int iy=cy+54, ix=cx-51, tx=cx-37;               // ikon + teks 16 huruf (96px) dipusatkan sbg satu baris
   const uint16_t C1=RP_PERF_COL, C2=RP_PERF_COL2;
-  float e=navEase(p);
-  int cwid=(int)((float)PW*e); if(cwid<PH) cwid=PH;
-  int px=cx-cwid/2;
-  canvas.fillRoundRect(px,py,cwid,PH,PH/2,lerpColor565(0x0000,C1,0.14f*e));          // isi kapsul: oranye sangat redup
-  canvas.drawRoundRect(px,py,cwid,PH,PH/2,lerpColor565(0x0000,C1,0.95f*e));          // garis tepi
-  canvas.drawRoundRect(px-1,py-1,cwid+2,PH+2,PH/2+1,lerpColor565(0x0000,C1,0.22f*e)); // halo tipis
-  float tc=(p-0.45f)/0.55f; if(tc<0.0f) tc=0.0f; if(tc>1.0f) tc=1.0f; tc=navEase(tc);
-  if(tc>0.0f){
-    const int tx=cx-PW/2+24;
-    nyxIconDraw(canvas,RP_PERF_SYM,cx-PW/2+12,py+PH/2,6,lerpColor565(0x0000,C2,tc));  // ikon api
-    canvas.setTextSize(1);
-    canvas.setTextColor(lerpColor565(0x0000,lerpColor565(C2,0xFFFF,0.55f),tc));
-    for(int i=0;i<n;i++){ char ch[2]={lb[i],0}; canvas.setCursor(tx+i*6,py+PH/2-4); canvas.print(ch); }
+  const char* lb="HIGH PERFORMANCE"; const int n=16;
+  // ikon api (Icon Pack aktif) -- membesar mantul
+  float sp=p/0.30f; if(sp>1.0f) sp=1.0f;
+  int r=(int)(9.0f*bootOutBack(sp)); if(r<1) r=1;
+  nyxAaCircle(canvas,ix,iy,13,lerpColor565(0x0000,C1,0.10f*navEase(sp)));
+  nyxIconDraw(canvas,RP_PERF_SYM,ix,iy,r,lerpColor565(C1,lerpColor565(C2,0xFFFF,0.20f),navEase(sp)));
+  // garis dasar tumbuh dari tengah, ujungnya dipotong miring
+  float ug=(p-0.15f)/0.45f; if(ug<0.0f) ug=0.0f; if(ug>1.0f) ug=1.0f; ug=navEase(ug);
+  int half=(int)(62.0f*ug);
+  if(half>1){
+    uint16_t lc=lerpColor565(0x0000,C1,0.85f);
+    canvas.drawFastHLine(cx-half,iy+12,2*half,lc);
+    canvas.drawLine(cx-half,iy+12,cx-half-4,iy+8,lc);
+    canvas.drawLine(cx+half,iy+12,cx+half+4,iy+8,lc);
+  }
+  // teks "diketik" cepat, huruf terbaru paling terang
+  float tt=(p-0.30f)/0.45f; if(tt<0.0f) tt=0.0f; if(tt>1.0f) tt=1.0f;
+  int vis=(int)(tt*(float)n+0.5f);
+  canvas.setTextSize(1);
+  for(int i=0;i<vis;i++){
+    uint16_t tc=(i==vis-1 && vis<n)?0xFFFF:lerpColor565(C2,0xFFFF,0.55f);
+    char ch[2]={lb[i],0};
+    canvas.setTextColor(tc); canvas.setCursor(tx+i*6,iy-4); canvas.print(ch);
+  }
+  // tanda "//" di kedua sisi (muncul bersama garis dasar)
+  if(ug>0.2f){
+    uint16_t mc=lerpColor565(0x0000,C1,0.9f*ug);
+    for(int k=0;k<2;k++){
+      canvas.drawLine(cx-70+k*4,iy+4,cx-66+k*4,iy-4,mc);
+      canvas.drawLine(cx+62+k*4,iy+4,cx+66+k*4,iy-4,mc);
+    }
   }
 }
 void bootStagePerf(int w,int h,unsigned long DUR){
@@ -16634,31 +16651,11 @@ void bootQuickDotIn(int w,int h){
 
 // =================================================================
 // BOOT_V3: boot sequence gaya HP modern (menggantikan "Event Horizon" + bintang tercabik). Tanpa progress bar.
-//   1) Huruf "NyxOS" naik satu per satu (stagger) sambil fade-in, di atas aurora lembut yg melayang pelan.
+//   1) Huruf "NyxOS" naik satu per satu (stagger) sambil fade-in di layar hitam bersih.
 //   2) Kilau sekali menyapu logo; tagline naik & fade-in.
-//   3) Aurora memudar. Build high-performance: kapsul "HIGH PERFORMANCE" (ikon api) melebar dari tengah.
-// Frame akhir = "NyxOS" + tagline (+ kapsul) -- sama dgn frame skip, jadi bootToLockReveal() tdk berubah.
+//   3) Build high-performance: ikon api (dari Icon Pack) membesar mantul + cincin riak di bawah tagline.
+// Frame akhir = "NyxOS" + tagline (+ ikon api) -- sama dgn frame skip, jadi bootToLockReveal() tdk berubah.
 // =================================================================
-#if RP_LIBS_PROFILE == 2
-  #define BOOT_AUR_A  bootRGB(235,110,30)     // aurora hangat (build high-performance)
-  #define BOOT_AUR_B  bootRGB(255,170,60)
-#else
-  #define BOOT_AUR_A  bootRGB(60,95,230)      // aurora biru-ungu
-  #define BOOT_AUR_B  bootRGB(135,80,225)
-#endif
-// aurora: dua pendar besar berlapis yg melayang pelan di belakang logo; a = 0..1 (intensitas keseluruhan)
-static void bootDrawAurora(int cx,int cy,float a,float tSec){
-  if(a<=0.01f) return;
-  for(int k=0;k<2;k++){
-    float ph=tSec*(k?0.9f:1.2f)+(float)k*2.4f;
-    int ox=cx+(int)(sinf(ph)*(k?-18.0f:18.0f)), oy=cy+(int)(cosf(ph*0.8f)*6.0f);
-    uint16_t c=k?BOOT_AUR_B:BOOT_AUR_A;
-    for(int L=0;L<5;L++){                                           // 5 lapis, dari besar-redup ke kecil-terang
-      float f=1.0f-(float)L/5.0f;
-      nyxAaCircle(canvas,ox,oy,(int)(78.0f*f+10.0f),lerpColor565(0x0000,c,(0.020f+0.030f*(float)L)*a));
-    }
-  }
-}
 // logo "NyxOS" dgn kilau (sweepX = posisi pusat kilau; -1000 = tanpa kilau). Tanpa kilau = putih murni.
 static void bootDrawNyxTint(int cx,int cy,float sweepX){
   const int n=5, cw=18, x0=cx-(n*cw)/2, ty=cy-14;
@@ -16687,7 +16684,7 @@ static void bootDrawTag(int cx,int cy,float a,int yoff){
   canvas.setTextColor(lerpColor565(0x0000,bootRGB(150,150,165),a));
   canvas.setCursor(cx-twTag/2,cy+26+yoff); canvas.print(tag);
 }
-// tahap 1: huruf naik satu per satu di atas aurora yg menyala pelan
+// tahap 1: huruf naik satu per satu
 void bootStageModernIn(int w,int h,unsigned long DUR){
   if(bootSkipReq) return;
   const int cx=w/2, cy=h/2-16, cw=18, x0=cx-(5*cw)/2, ty=cy-14;
@@ -16695,7 +16692,6 @@ void bootStageModernIn(int w,int h,unsigned long DUR){
   for(;;){
     float lp=(float)(millis()-t0)/(float)DUR; if(lp>1.0f) lp=1.0f;
     canvas.fillSprite(0x0000);
-    bootDrawAurora(cx,cy,navEase(lp),(float)millis()*0.001f);
     for(int i=0;i<5;i++){
       float t=(lp-0.07f*(float)i)/0.52f; if(t<0.0f) t=0.0f; if(t>1.0f) t=1.0f;
       float e=navEase(t);
@@ -16710,7 +16706,7 @@ void bootStageModernIn(int w,int h,unsigned long DUR){
     yield();
   }
 }
-// tahap 2: aurora bernapas, kilau menyapu logo sekali, tagline naik & fade-in
+// tahap 2: kilau menyapu logo sekali, tagline naik & fade-in
 void bootStageModernProgress(int w,int h,unsigned long DUR){
   if(bootSkipReq) return;
   const int cx=w/2, cy=h/2-16;
@@ -16722,7 +16718,6 @@ void bootStageModernProgress(int w,int h,unsigned long DUR){
     float sw=(lp-0.08f)/0.55f; float sx=-1000.0f;
     if(sw>0.0f && sw<1.0f) sx=lx0-30.0f+(90.0f+60.0f)*navEase(sw);
     canvas.fillSprite(0x0000);
-    bootDrawAurora(cx,cy,1.0f,(float)millis()*0.001f);
     bootDrawNyxTint(cx,cy,sx);
     bootDrawTag(cx,cy,ta,(int)(5.0f*(1.0f-ta)));
     push();
@@ -16733,16 +16728,14 @@ void bootStageModernProgress(int w,int h,unsigned long DUR){
     yield();
   }
 }
-// tahap 3: aurora memudar; build high-performance: kapsul HIGH PERFORMANCE melebar dari tengah
+// tahap 3: build high-performance: ikon api membesar mantul
 void bootStageModernDone(int w,int h,unsigned long DUR,unsigned long holdMs){
   if(bootSkipReq) return;
   const int cx=w/2, cy=h/2-16;
   unsigned long t0=millis();
   for(;;){
     float lp=(float)(millis()-t0)/(float)DUR; if(lp>1.0f) lp=1.0f;
-    float aa=lp/0.8f; if(aa>1.0f) aa=1.0f; aa=1.0f-navEase(aa);
     canvas.fillSprite(0x0000);
-    bootDrawAurora(cx,cy,aa,(float)millis()*0.001f);
     bootDrawNyxText(cx,cy,0,1.0f);
     bootDrawTag(cx,cy,1.0f,0);
 #if RP_LIBS_PROFILE == 2
@@ -16759,6 +16752,96 @@ void bootStageModernDone(int w,int h,unsigned long DUR,unsigned long holdMs){
   { unsigned long th0=millis(); while(millis()-th0<holdMs){ if(bootSkipPoll()) break; delay(5); } }
 }
 
+#if RP_LIBS_PROFILE == 2
+// BOOT_V3 gaming: boot ala HP gaming flagship (khusus build high-performance) -- garis kecepatan, braket HUD,
+// huruf glitch RGB-split, garis pindai, lalu baris "ikon api + HIGH PERFORMANCE". Frame akhir = logo + tagline + baris perf.
+static void bootGameLetter(int i,int px,int ty,uint16_t col){
+  char one[2]={"NyxOS"[i],0};
+  canvas.setTextSize(3); canvas.setTextColor(col); canvas.setCursor(px,ty); canvas.print(one);
+}
+void bootStageGame(int w,int h,unsigned long DUR,unsigned long holdMs){
+  if(bootSkipReq) return;
+  const int cx=w/2, cy=h/2-16, cw=18, x0=cx-(5*cw)/2, ty=cy-14;
+  const uint16_t C1=RP_PERF_COL, C2=RP_PERF_COL2;
+  const uint16_t RED=bootRGB(255,40,70), CYA=bootRGB(40,220,255);
+  unsigned long t0=millis(); uint32_t fr=0;
+  for(;;){
+    float lp=(float)(millis()-t0)/(float)DUR; if(lp>1.0f) lp=1.0f;
+    fr++;
+    canvas.fillSprite(0x0000);
+    // 1) garis kecepatan melesat kiri -> kanan di awal
+    float sa=lp/0.45f;
+    if(sa<1.0f){
+      for(int i=0;i<9;i++){
+        float u=sa*1.35f-(float)i*0.06f; if(u<=0.0f||u>=1.0f) continue;
+        int y=cy-44+((i*37)%11)*8, L=26+(i%3)*16;
+        int hx=-10+(int)((float)(w+L+20)*navEase(u));
+        float fa=1.0f-sa; if(fa<0.0f) fa=0.0f;
+        uint16_t c=(i&1)?C2:0xFFFF;
+        canvas.drawFastHLine(hx-L,   y,L/3, lerpColor565(0x0000,c,0.15f*fa));
+        canvas.drawFastHLine(hx-L+L/3,y,L/3,lerpColor565(0x0000,c,0.40f*fa));
+        canvas.drawFastHLine(hx-L+2*(L/3),y,L/3+1,lerpColor565(0x0000,c,0.85f*fa));
+      }
+    }
+    // 2) logo: huruf glitch RGB-split satu per satu, lalu putih murni
+    if(lp>=0.46f){
+      bootDrawNyxText(cx,cy,0,1.0f);
+    } else {
+      for(int i=0;i<5;i++){
+        float t=(lp-0.10f-0.035f*(float)i)/0.20f; if(t<=0.0f) continue; if(t>1.0f) t=1.0f;
+        float e=navEase(t);
+        int px=x0+i*cw;
+        int jx=(t<0.85f)?(int)((fr*7u+(uint32_t)i*13u)%5u)-2:0;      // jitter horizontal sesaat
+        int off=(int)(5.0f*(1.0f-e));
+        if(off>0 || jx!=0){
+          bootGameLetter(i,px-off+jx,ty,lerpColor565(0x0000,RED,e));
+          bootGameLetter(i,px+off+jx,ty,lerpColor565(0x0000,CYA,e));
+        }
+        bootGameLetter(i,px+jx,ty,lerpColor565(0x0000,0xFFFF,e));
+      }
+    }
+    // 3) braket HUD di sudut kotak logo: mengembang dari tengah, memudar di akhir
+    {
+      float bp=(lp-0.04f)/0.30f; if(bp<0.0f) bp=0.0f; if(bp>1.0f) bp=1.0f;
+      float ba=1.0f-(lp-0.80f)/0.16f; if(ba<0.0f) ba=0.0f; if(ba>1.0f) ba=1.0f;
+      if(bp>0.0f && ba>0.0f){
+        float e=navEase(bp);
+        int hw=(int)(12.0f+56.0f*e), hh=(int)(6.0f+26.0f*e), A=9;
+        uint16_t bc=lerpColor565(0x0000,C1,ba*(0.35f+0.65f*e));
+        for(int sx=-1;sx<=1;sx+=2) for(int sy=-1;sy<=1;sy+=2){
+          int bx=cx+sx*hw, by=cy+sy*hh;
+          canvas.drawFastHLine(sx>0?bx-A:bx, by,   A+1,bc);
+          canvas.drawFastHLine(sx>0?bx-A:bx, by+sy,A+1,bc);
+          canvas.drawFastVLine(bx,   sy>0?by-A:by, A+1,bc);
+          canvas.drawFastVLine(bx+sx,sy>0?by-A:by, A+1,bc);
+        }
+      }
+    }
+    // 4) garis pindai horizontal menyapu logo dari atas ke bawah
+    {
+      float sl=(lp-0.40f)/0.20f;
+      if(sl>0.0f && sl<1.0f){
+        int y=cy-22+(int)(46.0f*navEase(sl));
+        canvas.drawFastHLine(cx-74,y,  148,lerpColor565(0x0000,C2,0.95f));
+        canvas.drawFastHLine(cx-74,y-1,148,lerpColor565(0x0000,C1,0.45f));
+        canvas.drawFastHLine(cx-74,y-3,148,lerpColor565(0x0000,C1,0.18f));
+      }
+    }
+    // 5) tagline, 6) baris ikon api + HIGH PERFORMANCE
+    { float ta=(lp-0.52f)/0.20f; if(ta<0.0f) ta=0.0f; if(ta>1.0f) ta=1.0f; ta=navEase(ta);
+      bootDrawTag(cx,cy,ta,(int)(4.0f*(1.0f-ta))); }
+    { float pp=(lp-0.62f)/0.38f; if(pp>0.0f) bootDrawPerfBadge(cx,cy,pp); }
+    push();
+    if(lp>=1.0f) break;
+    if(bootSkipPoll()) return;
+    delay(1);
+    if(wifiConnected && webServerRunning) webServer.handleClient();
+    yield();
+  }
+  { unsigned long th0=millis(); while(millis()-th0<holdMs){ if(bootSkipPoll()) break; delay(5); } }
+}
+#endif
+
 void runBootSequence(){
   int w=display.width(), h=display.height();
   display.setBrightness(0);
@@ -16772,28 +16855,24 @@ void runBootSequence(){
 
   if(bootQuickMode){
     bootFade(0,255,4,4);                     // fade masuk singkat
+#if RP_LIBS_PROFILE == 2
+    bootStageGame(w,h,1400,100);             // BOOT_V3 gaming (singkat)
+#else
     bootStageModernIn(w,h,500);              // BOOT_V3: logo muncul (singkat)
     bootStageModernProgress(w,h,650);        // kilau + tagline
-    bootStageModernDone(w,h,
-#if RP_LIBS_PROFILE == 2
-      700,
-#else
-      300,
+    bootStageModernDone(w,h,300,100);
 #endif
-      100);
   } else {
     bootFade(0,255,8,6); // fade masuk gelap->terang (reuse persis fungsi lama)
 
     { unsigned long tp0=millis(); while(millis()-tp0<200UL){ if(bootSkipPoll()) break; delay(5); } }   // BOOT_V3: jeda hitam singkat
-    bootStageModernIn(w,h,1000);             // 1) huruf NyxOS naik satu per satu di atas aurora
-    bootStageModernProgress(w,h,1500);       // 2) kilau logo + tagline naik
-    bootStageModernDone(w,h,
 #if RP_LIBS_PROFILE == 2
-      1100,                                   // 3) aurora memudar, kapsul high-performance melebar
+    bootStageGame(w,h,2800,450);             // BOOT_V3 gaming: garis kecepatan, braket HUD, glitch RGB, pindai, HIGH PERFORMANCE
 #else
-      450,                                    // 3) aurora memudar
+    bootStageModernIn(w,h,1000);             // 1) huruf NyxOS naik satu per satu
+    bootStageModernProgress(w,h,1500);       // 2) kilau logo + tagline naik
+    bootStageModernDone(w,h,450,350);        // 3) jeda singkat
 #endif
-      350);
   }
   if(bootSkipReq){                           // v125: dilewati dgn ketuk -> frame akhir (NyxOS + tagline), lalu langsung ke lock screen
     const int cx=w/2, cy=h/2-16;
