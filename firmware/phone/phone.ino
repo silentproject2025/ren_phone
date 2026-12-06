@@ -16752,6 +16752,85 @@ void bootStageModernDone(int w,int h,unsigned long DUR,unsigned long holdMs){
   { unsigned long th0=millis(); while(millis()-th0<holdMs){ if(bootSkipPoll()) break; delay(5); } }
 }
 
+// BOOT_FLAGSHIP: boot gaya flagship, teks saja. Titik -> garis tipis -> garis membuka jadi jendela yg menampilkan
+// "NyxOS" (jarak huruf merapat) -> satu kilau tipis di bawah logo. Frame akhir = NyxOS size 3 (sama dgn frame skip).
+// Tagline hanya bila BOOT_FS_TAG=1 (build high-performance selalu pakai tagline karena alur gaming-nya tidak berubah).
+#ifndef BOOT_FS_TAG
+#define BOOT_FS_TAG 0
+#endif
+#if RP_LIBS_PROFILE == 2
+#define BOOT_TAG_ON 1
+#else
+#define BOOT_TAG_ON BOOT_FS_TAG
+#endif
+static float bootExpoOut(float t){
+  if(t<=0.0f) return 0.0f; if(t>=1.0f) return 1.0f;
+  return 1.0f-powf(2.0f,-10.0f*t);
+}
+static float bootSeg(float lp,float a,float b){
+  float t=(lp-a)/(b-a); if(t<0.0f) t=0.0f; if(t>1.0f) t=1.0f; return t;
+}
+void bootStageFlagship(int w,int h,unsigned long DUR,unsigned long holdMs){
+  if(bootSkipReq) return;
+  const int cx=w/2, cy=h/2-16;
+  const int my=cy-2;                 // tengah vertikal teks size 3 (tinggi 24)
+  const int hh=14;                   // setengah tinggi jendela saat terbuka penuh
+  const int tx0=cx-45, tx1=cx+45;    // lebar logo (5 huruf x 18 px)
+  unsigned long t0=millis();
+  for(;;){
+    float lp=(float)(millis()-t0)/(float)DUR; if(lp>1.0f) lp=1.0f;
+    canvas.fillSprite(0x0000);
+
+    // 1-2) titik -> garis tipis, memudar saat jendela membuka
+    if(lp<0.78f){
+      float dotA=bootSeg(lp,0.00f,0.14f);
+      float lineP=bootExpoOut(bootSeg(lp,0.12f,0.40f));
+      float lineA=1.0f-bootSeg(lp,0.50f,0.72f);
+      float a=dotA*lineA;
+      int half=2+(int)(46.0f*lineP);
+      uint16_t c=lerpColor565(0x0000,0xFFFF,a);
+      if(lineP<0.3f) nyxAaCircle(canvas,cx,my,2,c);
+      canvas.drawFastHLine(cx-half,my,2*half+1,c);
+      uint16_t c2=lerpColor565(0x0000,0xFFFF,a*0.22f);
+      canvas.drawFastHLine(cx-half/2,my-1,half+1,c2);
+      canvas.drawFastHLine(cx-half/2,my+1,half+1,c2);
+    }
+
+    // 3) jendela membuka dari garis; logo di dalamnya, jarak huruf merapat + fade-in
+    float openP=bootExpoOut(bootSeg(lp,0.34f,0.80f));
+    if(openP>0.01f){
+      int hw=1+(int)((float)hh*openP);
+      float tp=bootSeg(lp,0.34f,0.62f);
+      canvas.setClipRect(0,my-hw,w,hw*2);
+      bootDrawNyxText(cx,cy,(int)(14.0f*(1.0f-openP)),tp);
+      canvas.clearClipRect();
+    }
+
+    // 4) kilau tipis menyapu garis di bawah logo, sekali
+    float sp=bootSeg(lp,0.58f,0.96f);
+    if(sp>0.0f && sp<1.0f){
+      int sx=tx0-36+(int)((float)(tx1-tx0+36)*navEase(sp));
+      for(int k=0;k<36;k++){
+        int x=sx+k; if(x<tx0||x>tx1) continue;
+        float b=sinf(3.14159f*(float)k/35.0f);
+        canvas.drawPixel(x,cy+18,lerpColor565(0x0000,0xFFFF,0.9f*b));
+      }
+    }
+
+#if BOOT_TAG_ON
+    { float ta=navEase(bootSeg(lp,0.72f,1.0f)); bootDrawTag(cx,cy,ta,(int)(4.0f*(1.0f-ta))); }
+#endif
+
+    push();
+    if(lp>=1.0f) break;
+    if(bootSkipPoll()) return;
+    delay(1);
+    if(wifiConnected && webServerRunning) webServer.handleClient();
+    yield();
+  }
+  { unsigned long th0=millis(); while(millis()-th0<holdMs){ if(bootSkipPoll()) break; delay(5); } }
+}
+
 #if RP_LIBS_PROFILE == 2
 // BOOT_V3 gaming: boot ala HP gaming flagship (khusus build high-performance) -- garis kecepatan, braket HUD,
 // huruf glitch RGB-split, garis pindai, lalu baris "ikon api + HIGH PERFORMANCE". Frame akhir = logo + tagline + baris perf.
@@ -16858,9 +16937,7 @@ void runBootSequence(){
 #if RP_LIBS_PROFILE == 2
     bootStageGame(w,h,1400,100);             // BOOT_V3 gaming (singkat)
 #else
-    bootStageModernIn(w,h,500);              // BOOT_V3: logo muncul (singkat)
-    bootStageModernProgress(w,h,650);        // kilau + tagline
-    bootStageModernDone(w,h,300,100);
+    bootStageFlagship(w,h,650,60);           // BOOT_FLAGSHIP (restart cepat)
 #endif
   } else {
     bootFade(0,255,8,6); // fade masuk gelap->terang (reuse persis fungsi lama)
@@ -16869,9 +16946,7 @@ void runBootSequence(){
 #if RP_LIBS_PROFILE == 2
     bootStageGame(w,h,2800,450);             // BOOT_V3 gaming: garis kecepatan, braket HUD, glitch RGB, pindai, HIGH PERFORMANCE
 #else
-    bootStageModernIn(w,h,1000);             // 1) huruf NyxOS naik satu per satu
-    bootStageModernProgress(w,h,1500);       // 2) kilau logo + tagline naik
-    bootStageModernDone(w,h,450,350);        // 3) jeda singkat
+    bootStageFlagship(w,h,1100,200);         // BOOT_FLAGSHIP: titik -> garis -> logo membuka -> kilau
 #endif
   }
   if(bootSkipReq){                           // v125: dilewati dgn ketuk -> frame akhir (NyxOS + tagline), lalu langsung ke lock screen
@@ -16879,9 +16954,13 @@ void runBootSequence(){
     const char* tag="Beyond the Event Horizon"; int twTag=(int)strlen(tag)*6;
     canvas.fillSprite(0x0000);
     bootDrawNyxText(cx,cy,0,1.0f);
+#if BOOT_TAG_ON   // BOOT_FLAGSHIP
     canvas.setTextSize(1);
     canvas.setTextColor(bootRGB(150,150,165));
     canvas.setCursor(cx-twTag/2,cy+26); canvas.print(tag);
+#else
+    (void)twTag; (void)tag;
+#endif
 #if RP_LIBS_PROFILE == 2
     bootDrawPerfBadge(cx,cy,1.0f);   // LIBS_PERF_UI_V1
 #endif
@@ -16931,7 +17010,7 @@ void bootToLockReveal(){
     transShot.setTextColor(lerpColor565(0x0000,0xFFFF,a));
     transShot.setCursor(cx-(5*6*sz)/2,yc-4*sz); transShot.print(nm);
     float ta=1.0f-u*3.0f;
-    if(ta>0.02f){
+    if(BOOT_TAG_ON && ta>0.02f){   // BOOT_FLAGSHIP
       transShot.setTextSize(1);
       transShot.setTextColor(lerpColor565(0x0000,bootRGB(150,150,165),ta));
       transShot.setCursor(cx-twTag/2,cy+26); transShot.print(tag);
