@@ -81,5 +81,5 @@ python3 tools/patches/boot/apply_boot_v2_patch.py
 | `ai-voice/` | AI Chat actions on FFat, web search in AI Chat and *Suara AI*, voice and model picker |
 | `build-and-libs/` | Library profiles (`hemat-ram`, `high-performance`), the performance theme, small PSRAM moves |
 | `debug/` | Temporary timing patches (`apply_debug_timing.py` and its `_off` pair) |
-| `ui-and-misc/` | Glass look, toast and weather fixes, App Switcher, Chat name follow, creator badge, File Manager on FFat, docs polish |
+| `ui-and-misc/` | Glass look, toast and weather fixes, App Switcher, Chat name follow, creator badge, File Manager on FFat, docs polish, Home defaults (Theme and Backup visible) |
 | `diffs/` | Plain `.patch` files (`git apply` them from the repository root) |

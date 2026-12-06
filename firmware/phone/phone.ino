@@ -9397,15 +9397,17 @@ void homeLayoutRebuildVis(){
 }
 void homeLayoutDefault(){
   homeWMask=0x0F; homeWLayout=1; homeWBig=1;   // v132: ikut kembali ke awal saat Reset
-  for(int i=0;i<APP_COUNT;i++){ homeOrder[i]=i; homeHide[i]=(apps[i].screen==SCR_HOMEEDIT || apps[i].screen==SCR_BACKUP || apps[i].screen==SCR_DEVOPT || apps[i].screen==SCR_THEME); }   // THEME_BUILTIN_V1
+  for(int i=0;i<APP_COUNT;i++){ homeOrder[i]=i; homeHide[i]=(apps[i].screen==SCR_HOMEEDIT || apps[i].screen==SCR_DEVOPT); }   // THEME_BUILTIN_V1; HOME_SHOW_V1: Backup & Theme tampil default
   homeLayoutRebuildVis();
 }
+void homeLayoutSave();   // HOME_SHOW_V1
 void homeLayoutLoad(){
   homeLayoutLoaded=true;
   homeLayoutDefault();
   Preferences pr;
   if(!pr.begin("homelay",true)) return;
   homeWMask=pr.getUChar("wmask",homeWMask); homeWLayout=pr.getUChar("wlay",homeWLayout); homeWBig=pr.getUChar("wbig",homeWBig); // v132
+  bool homeMig=false;   // HOME_SHOW_V1
   size_t n=pr.getBytesLength("ord");
   if(n>0 && n<=64){
     uint8_t ids[64];
@@ -9424,8 +9426,13 @@ void homeLayoutLoad(){
       }
     }
     for(int i=0;i<APP_COUNT;i++) if(!used[i]) homeOrder[w++]=i;   // app baru: ke akhir, aturan default
+    if(pr.getUChar("hmv",0)<1){   // HOME_SHOW_V1: sekali saja, tampilkan Backup & Theme di layout lama
+      for(int i=0;i<APP_COUNT;i++) if(apps[i].screen==SCR_BACKUP || apps[i].screen==SCR_THEME) homeHide[i]=false;
+      homeMig=true;
+    }
   }
   pr.end();
+  if(homeMig) homeLayoutSave();   // HOME_SHOW_V1 (menulis kunci hmv=1)
   homeLayoutRebuildVis();
 }
 void homeLayoutSave(){
@@ -9439,6 +9446,7 @@ void homeLayoutSave(){
   if(!pr.begin("homelay",false)) return;
   pr.putBytes("ord",ids,n);
   pr.putULong64("hid",hid);
+  pr.putUChar("hmv",1);   // HOME_SHOW_V1
   pr.putUChar("wmask",homeWMask); pr.putUChar("wlay",homeWLayout); pr.putUChar("wbig",homeWBig); // v132
   pr.end();
 }
