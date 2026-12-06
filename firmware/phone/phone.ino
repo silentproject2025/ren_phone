@@ -5738,7 +5738,7 @@ void diUpdate(){
     snprintf(dbgB, sizeof(dbgB), "DI S%lu/%lu F%lu/%lu X%lu(%d) L%lu",
              dbgSN, dbgSN?dbgSUs/dbgSN:0UL, dbgFN, dbgFN?dbgFUs/dbgFN:0UL, dbgDeny, dbgWhy, dbgOth);
     Serial.printf("[di-strip] %s\n", dbgB);
-    showToast(dbgB, 4000);
+    // showToast(dbgB, 4000);   // DI_STRIP_DBG_OFF: toast debug dimatikan, log serial tetap
     dbgSN=dbgSUs=dbgFN=dbgFUs=dbgDeny=dbgOth=0;
   }
 }
