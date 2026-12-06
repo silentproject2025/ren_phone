@@ -21,7 +21,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
 | **Built-in apps** | 50 entries in the app table (53 when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`). Four of them (Home Layout, Backup & Restore, Developer options, Theme) are hidden from the Home grid and opened from Settings, so the default Home grid shows 46 icons |
-| **Code size** | ~86,400 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + ~1,700 lines of coprocessor firmware (counted with `wc -l`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h` and `boot_logo.h`, excluded) |
+| **Code size** | 86,382 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware (counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h` and `boot_logo.h`, excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
 | **Version** | 1.0.6 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
@@ -285,6 +285,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 ├── yt_server/                Optional server for a planned Tube app (FastAPI + yt-dlp + ffmpeg, Dockerfile for Render); not part of the firmware build
 ├── tests/                    Host-side (PC) tests: avatar, backup, camera, chess, creator, devpins, dictionary, ebook, flight, gempa, gutenberg, iconpack, nyxapp, sat, security, splink, sysmem, tcbpool, wallpaper, wificsi
 ├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, icons and icon packs, RAM report, Nyx App packaging)
+│   ├── count_loc.sh          Count the firmware lines exactly as the *Code size* row above does
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}
 │   ├── nyxapps_release.py    Zip built ELFs + build the nyxapps.json index for the web flasher
 │   ├── ota_keygen.sh         Create the ECDSA key pair for signed OTA updates (see docs/security.md)
