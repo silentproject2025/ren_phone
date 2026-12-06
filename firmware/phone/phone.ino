@@ -4038,6 +4038,9 @@ bool controlCenterOpen = false;
 // urutan alfabetis Arduino -- pola sama kayak masalah nesRomPath di NES).
 bool notifShadeOpen = false;
 bool diMenuOpen = false;
+bool diCardMode = false;      // DI_CARD_V1: diMenuOpen sedang dipakai kartu (bukan context menu ketuk-lama)
+String diCardInput = "";      // DI_CARD_V1: teks balasan di kartu
+void openDiCard(); void closeDiCard(); void diCardFloatTap(int x); bool chatSendText(const String& t);   // DI_CARD_V1
 bool dndMode = false;
 bool kbVisible=false;
 String* kbTarget=nullptr;
@@ -4591,12 +4594,12 @@ void drawKb(LGFX_Sprite& s){
   { int fk=kbFloatKind();                          // KB_FLOAT_V1: baris input mengambang
     if(fk>0 && kbTarget){
       const int by=yTop+2, bh=22;
-      int bw = (fk==1) ? SCR_W-98 : SCR_W-8;
+      int bw = (fk==1||fk==5) ? SCR_W-98 : SCR_W-8;   // DI_CARD_V1
       nyxAaRR(s,4,by,bw,bh,6,T().surface);
       String d=*kbTarget; bool empty=(d.length()==0);
       if(d.length()>80) d=d.substring(d.length()-80);
       if(fk==2 && d.length()>6){ String m; for(int i=0;i<(int)d.length()-6;i++) m+="*"; m+=d.substring(d.length()-6); d=m; }
-      if(empty) d = (fk==1) ? String("Ketik pertanyaan...") : (fk==3 ? String("Ketik nama branch...") : (fk==4 ? String("ID model, mis. gemini-2.5-pro") : String("Tempel/ketik API key...")));
+      if(empty) d = (fk==5) ? String("Ketik balasan...") : (fk==1) ? String("Ketik pertanyaan...") : (fk==3 ? String("Ketik nama branch...") : (fk==4 ? String("ID model, mis. gemini-2.5-pro") : String("Tempel/ketik API key...")));
       int maxW=bw-20;
       while(d.length()>1 && s.textWidth(d.c_str())>maxW){          // tampilkan UJUNG teks
         d.remove(0,1);
@@ -4605,8 +4608,8 @@ void drawKb(LGFX_Sprite& s){
       s.setTextSize(1); s.setTextColor(empty?T().subtext:T().text);
       s.setCursor(10,by+6); s.print(d.c_str());
       if(!empty){ int cx=10+s.textWidth(d.c_str())+1; s.fillRect(cx,by+4,1,bh-8,T().accent); }
-      if(fk==1){                                                    // X (hapus semua) + Kirim, posisi sama dgn kotak lama
-        bool has=kbTarget->length()>0, ld=aiLoading;
+      if(fk==1||fk==5){                                                    // X (hapus semua) + Kirim, posisi sama dgn kotak lama
+        bool has=kbTarget->length()>0, ld=(fk==5)?!has:aiLoading;   // DI_CARD_V1
         nyxAaRR(s,SCR_W-90,by,30,bh,6,has?(uint16_t)T().danger:(uint16_t)T().surface2);
         s.setTextColor(has?(uint16_t)0xFFFF:(uint16_t)T().subtext); s.setCursor(SCR_W-90+15-3,by+6); s.print("X");
         nyxAaRR(s,SCR_W-56,by,52,bh,6,ld?(uint16_t)T().surface2:(uint16_t)T().accent);
@@ -5624,6 +5627,7 @@ void diNotify(char icon, const String& title, uint16_t color,
   if(!diSenyapAllow(icon, keepAliveCompact)) return;   // SENYAP_DI_V1
   if(diTargetState==DI_IDLE){
     diShowNow(icon, title, color, expandMs, keepAliveCompact, badge);
+    if(hasLink) diLink(linkScreen);   // DI_CARD_V1
   } else {
     diQueuePush(icon, title, color, badge, expandMs, keepAliveCompact);
   }
@@ -5681,7 +5685,7 @@ bool diHitTest(int x,int y){
   return x>=diCurX && x<=diCurX+(int)diCurW && y>=diCurY && y<=diCurY+(int)diCurH;
 }
 void diHandleTap(){
-  if(diHasLink && curScreen()!=diLinkedScreen){ navPush(diLinkedScreen); return; }
+  if(diHasLink && curScreen()!=diLinkedScreen){ openDiCard(); return; }   // DI_CARD_V1 (dulu: langsung navPush)
   // v101: "expand jadi panel kecil" -- ketuk pil yg LAGI expanded dgn
   // progress bar aktif (fetch APOD/NEO/EPIC/Galeri/AI Chat, dll) buat liat
   // angka %-nya sebentar, numpang ruang yg sama persis (baris progress bar)
@@ -12852,6 +12856,7 @@ int aiTtsBtnX(){ return aiMicBtnX() - 4 - AI_TTS_BTN_W; }
 int kbFloatKind(){
   if(!kbTarget) return 0;
   if(kbTarget==&aiPrompt) return 1;
+  if(kbTarget==&diCardInput) return 5;   // DI_CARD_V1: balasan dari kartu Dynamic Island
   if(kbTarget==&geminiApiKey) return 2;
   if(kbTarget==&aiModelEdit) return 4;   // AI_MODEL_PICK_V1
   if(otaIsNewBranchTarget(kbTarget)) return 3;   // KB_FLOAT_BRANCH_V1
@@ -12859,6 +12864,7 @@ int kbFloatKind(){
 }
 void kbFloatTap(int x,int y){
   (void)y;
+  if(kbFloatKind()==5){ diCardFloatTap(x); return; }   // DI_CARD_V1
   if(kbFloatKind()!=1) return;
   if(x>=SCR_W-90 && x<=SCR_W-60){                     // X: kosongkan pertanyaan
     if(aiPrompt.length()){ aiPrompt=""; showToast(RPTR("Pertanyaan dihapus")); }

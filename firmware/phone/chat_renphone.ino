@@ -1160,6 +1160,16 @@ static void chatDoSend() {
   needRedraw = true;
 }
 
+// DI_CARD_V1: kirim pesan dari kartu Dynamic Island tanpa membuka Chat. true = pesan masuk antrean kirim.
+bool chatSendText(const String& txt) {
+  String keep = chatInput; bool kr = chatReplyOn;
+  chatInput = txt; chatReplyOn = false;
+  chatDoSend();
+  bool ok = (chatInput.length() == 0);
+  chatInput = keep; chatReplyOn = kr;
+  return ok;
+}
+
 // ketuk bubble "Gagal" -> kirim ulang
 static void chatResend() {
   if (chatOutState != 2) return;

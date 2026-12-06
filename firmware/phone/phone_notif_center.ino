@@ -712,9 +712,94 @@ void openDiMenu(){
   diMenuY = diCurY + (int)diCurH + 6;
   diMenuOpen=true; needRedraw=true;
 }
-void closeDiMenu(){ diMenuOpen=false; needRedraw=true; }
+void closeDiMenu(){ if(diCardMode){ closeDiCard(); return; } diMenuOpen=false; needRedraw=true; }   // DI_CARD_V1
+
+// =================================================================
+// DI_CARD_V1 -- ketuk pil DI = kartu besar. Ketuk kartu / "Buka" = buka app. Pesan Chat: "Balas" = ketik langsung.
+// Memakai jalur diMenuOpen (ditandai diCardMode) -> gerbang render/sentuh yg sudah ada ikut berlaku.
+// =================================================================
+#define DI_CARD_H 58
+static void diCardRect(int& x,int& y,int& w,int& h){
+  w = SCR_W-16; if(w>300) w=300;
+  h = DI_CARD_H;
+  x = (SCR_W-w)/2;
+  y = (((int)diCurH>0) ? diCurY+(int)diCurH : STATUS_H) + 6;
+  if(kbVisible && kbTarget==&diCardInput){ int lim=kbY()-4-h; if(y>lim) y=lim; if(y<2) y=2; }   // sisakan tempat utk keyboard
+}
+static bool diCardIsChat(){ return diLinkedScreen==SCR_CHAT && diIcon=='c'; }
+// idx 0 = Balas (hanya Chat), idx 1 = Buka
+static void diCardBtnRect(int idx,int& bx,int& by,int& bw,int& bh){
+  int x,y,w,h; diCardRect(x,y,w,h);
+  bh=20; by=y+h-bh-8;
+  if(diCardIsChat()){ bw=(w-24-8)/2; bx=x+12+idx*(bw+8); }
+  else              { bw=w-24;       bx=x+12; }
+}
+void openDiCard(){
+  if(diMenuOpen) return;
+  diCardInput=""; diCardMode=true; diMenuOpen=true;
+  diExpandedUntil = millis()+3600000UL;                      // pil tetap mekar selama kartu terbuka
+  if(diTargetState!=DI_EXPANDED){ diBeginAnim(); diTargetState=DI_EXPANDED; }
+  vibTap();
+  needRedrawNow();
+}
+void closeDiCard(){
+  if(kbTarget==&diCardInput){ kbVisible=false; kbTarget=nullptr; }
+  diCardMode=false; diMenuOpen=false; diCardInput="";
+  if(diTargetState==DI_EXPANDED && diExpandedUntil>millis()+2000UL) diExpandedUntil=millis()+1200UL;
+  needRedraw=true;
+}
+static void diCardOpenApp(){ Screen sc=diLinkedScreen; closeDiCard(); vibTap(); navPush(sc); }
+static void diCardSend(){
+  String t=diCardInput; t.trim();
+  if(!t.length()) return;
+  if(chatSendText(t)){ diCardInput=""; closeDiCard(); showToast("Terkirim",1200); }   // gagal: chatDoSend sudah menampilkan alasannya
+}
+void diCardFloatTap(int x){                                   // dipanggil kbFloatTap() utk baris input melayang (kind 5)
+  if(x>=SCR_W-90 && x<=SCR_W-60){ diCardInput=""; return; }   // X: kosongkan
+  if(x>=SCR_W-56) diCardSend();                               // Kirim
+}
+void drawDiCard(LGFX_Sprite& s){
+  int x,y,w,h; diCardRect(x,y,w,h);
+  drawGlassPanel(s, x,y,w,h,14, T().surface, 235);
+  nyxAaCircle(s, x+20,y+17,8, diColor);
+  s.setTextSize(1);
+  char buf[64]; strncpy(buf,diTitle.c_str(),sizeof(buf)-1); buf[sizeof(buf)-1]=0;
+  int maxTw=w-60; int n=(int)strlen(buf);
+  while(n>3 && s.textWidth(buf)>maxTw){ buf[--n]=0; while(n>3 && (((uint8_t)buf[n-1])&0xC0)==0x80) buf[--n]=0; }
+  s.setTextColor(T().text); s.setCursor(x+36,y+13); s.print(buf);
+  const bool chat=diCardIsChat();
+  for(int i=chat?0:1;i<2;i++){
+    int bx,by,bw,bh; diCardBtnRect(i,bx,by,bw,bh);
+    const bool primary=(i==0);
+    nyxAaRR(s, bx,by,bw,bh,bh/2, primary?(uint16_t)T().accent:(uint16_t)T().surface2);
+    const char* lb = primary ? "Balas" : "Buka";
+    s.setTextColor(primary?(uint16_t)T().bg:(uint16_t)T().text);
+    s.setCursor(bx+bw/2-s.textWidth(lb)/2, by+bh/2-4); s.print(lb);
+  }
+  if(kbVisible && kbTarget==&diCardInput){ drawKb(s); drawToast(s); }   // keyboard + baris input melayang ikut digambar di sini
+}
+void diCardTouch(int x,int y){
+  const bool typing = kbVisible && kbTarget==&diCardInput;
+  if(typing && y>=kbY()-2){ kbTouch(x,y); needRedraw=true; return; }
+  int cx,cy,cw,ch; diCardRect(cx,cy,cw,ch);
+  const bool inside = x>=cx && x<=cx+cw && y>=cy && y<=cy+ch;
+  if(!inside){
+    if(typing){ kbVisible=false; kbTarget=nullptr; needRedraw=true; }   // ketuk pertama di luar: tutup keyboard
+    else closeDiCard();                                                 // ketuk berikutnya: tutup kartu
+    return;
+  }
+  if(diCardIsChat()){
+    int bx,by,bw,bh; diCardBtnRect(0,bx,by,bw,bh);
+    if(x>=bx && x<=bx+bw && y>=by-4 && y<=by+bh+4){
+      if(!typing){ kbTarget=&diCardInput; kbVisible=true; kbMode=KB_LOWER; vibTap(); }
+      needRedraw=true; return;
+    }
+  }
+  diCardOpenApp();                                                      // ketuk judul / "Buka" = buka app
+}
 
 void drawDiMenu(LGFX_Sprite& s){
+  if(diCardMode){ drawDiCard(s); return; }   // DI_CARD_V1
   drawGlassPanel(s, diMenuX,diMenuY,DI_MENU_W,DI_MENU_H,10, T().surface, 215);
   const char* items[3] = {"Sembunyikan","Buka Notifikasi","Bersihkan Semua"};
   int rowH=DI_MENU_H/3;
@@ -727,6 +812,7 @@ void drawDiMenu(LGFX_Sprite& s){
 }
 
 void diMenuTouch(int x,int y){
+  if(diCardMode){ diCardTouch(x,y); return; }   // DI_CARD_V1
   if(x<diMenuX || x>diMenuX+DI_MENU_W || y<diMenuY || y>diMenuY+DI_MENU_H){
     closeDiMenu(); return; // ketuk di luar kotak menu -> tutup aja, gak ada aksi
   }
