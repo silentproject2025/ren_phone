@@ -16758,11 +16758,7 @@ void bootStageModernDone(int w,int h,unsigned long DUR,unsigned long holdMs){
 #ifndef BOOT_FS_TAG
 #define BOOT_FS_TAG 0
 #endif
-#if RP_LIBS_PROFILE == 2
-#define BOOT_TAG_ON 1
-#else
-#define BOOT_TAG_ON BOOT_FS_TAG
-#endif
+#define BOOT_TAG_ON BOOT_FS_TAG   // BOOT_LOGO_PERF: build perf juga tanpa tagline
 static float bootExpoOut(float t){
   if(t<=0.0f) return 0.0f; if(t>=1.0f) return 1.0f;
   return 1.0f-powf(2.0f,-10.0f*t);
@@ -16835,7 +16831,7 @@ void bootStageFlagship(int w,int h,unsigned long DUR,unsigned long holdMs){
 #include "boot_logo.h"
 static uint16_t bootDotCol(void){ return bootRGB(250,62,4); }
 // pusat titik di posisi akhir; (cx,cy) = pusat vertikal wordmark, komposisi (wordmark+titik) dipusatkan horizontal
-static void bootDrawLogoMark(lgfx::LGFXBase& g,int cx,int cy,int sw,float a){
+static void bootDrawLogoMark(LGFX_Sprite& g,int cx,int cy,int sw,float a){
   if(a<=0.01f) return;
   const BootLogo* L=bootLogoPick(sw);
   uint16_t lut[16];
@@ -16848,18 +16844,31 @@ static void bootDrawLogoMark(lgfx::LGFXBase& g,int cx,int cy,int sw,float a){
     }
   }
 }
-static void bootDrawDot(lgfx::LGFXBase& g,int x,int y,int r,float a,float glow){
+static void bootDrawDot(LGFX_Sprite& g,int x,int y,int r,float a,float glow){
   if(a<=0.01f) return;
   if(r<1) r=1;
   if(glow>0.02f) nyxAaCircle(g,x,y,r+3,lerpColor565(0x0000,bootDotCol(),0.16f*glow*a));
   nyxAaCircle(g,x,y,r,lerpColor565(0x0000,bootDotCol(),a));
 }
+#if RP_LIBS_PROFILE == 2
+// BOOT_LOGO_PERF: titik oranye berubah jadi ikon api (Icon Pack aktif). m = campuran warna oranye-api -> amber.
+static void bootDrawFlame(LGFX_Sprite& g,int x,int y,int r,float a,float m,float glow){
+  if(a<=0.01f || r<1) return;
+  if(glow>0.02f) nyxAaCircle(g,x,y,r+4,lerpColor565(0x0000,RP_PERF_COL,0.16f*glow*a));
+  uint16_t c=lerpColor565(RP_PERF_COL,lerpColor565(RP_PERF_COL2,0xFFFF,0.20f),m);
+  nyxIconDraw(g,RP_PERF_SYM,x,y,r,lerpColor565(0x0000,c,a));
+}
+#endif
 // frame akhir boot (juga frame skip dan awal transisi ke lock screen)
-static void bootDrawLogoFinal(lgfx::LGFXBase& g,int cx,int cy,int sw,float a){
+static void bootDrawLogoFinal(LGFX_Sprite& g,int cx,int cy,int sw,float a){
   const BootLogo* L=bootLogoPick(sw);
   bootDrawLogoMark(g,cx,cy,sw,a);
   int fx,fy; bootLogoDotPos(L,cx,cy,fx,fy);
+#if RP_LIBS_PROFILE == 2
+  bootDrawFlame(g,fx,fy,L->dr+3,a,1.0f,0.0f);   // BOOT_LOGO_PERF
+#else
   bootDrawDot(g,fx,fy,L->dr,a,0.0f);
+#endif
 }
 void bootStageLogo(int w,int h,unsigned long DUR,unsigned long holdMs){
   if(bootSkipReq) return;
@@ -16896,12 +16905,26 @@ void bootStageLogo(int w,int h,unsigned long DUR,unsigned long holdMs){
 
     // 1+4) titik oranye: diam di tengah, lalu meluncur ke posisi akhir (mantul sedikit)
     {
+#if RP_LIBS_PROFILE == 2
+      float tp=bootSeg(lp,0.40f,0.78f);   // BOOT_LOGO_PERF: sisa waktu utk berubah jadi api
+#else
       float tp=bootSeg(lp,0.40f,0.86f);
+#endif
       float e=bootOutBack(tp);
       int dx=cx+(int)((float)(fx-cx)*e), dy=my+(int)((float)(fy-my)*e);
       float rp=tp*1.6f; if(rp>1.0f) rp=1.0f;
       int dr=3+(int)((float)(L->dr-3)*rp+0.5f);
+#if RP_LIBS_PROFILE == 2
+      float mp=bootSeg(lp,0.80f,0.98f);   // BOOT_LOGO_PERF: titik -> ikon api
+      if(mp<=0.0f) bootDrawDot(canvas,dx,dy,dr,dotA,sinf(3.14159f*tp));
+      else{
+        float da=1.0f-bootSeg(mp,0.0f,0.55f);
+        if(da>0.02f) bootDrawDot(canvas,dx,dy,(int)((float)dr*(1.0f-0.5f*mp)+0.5f),da,0.0f);
+        bootDrawFlame(canvas,dx,dy,(int)((float)(L->dr+3)*bootOutBack(mp)+0.5f),1.0f,navEase(mp),sinf(3.14159f*mp));
+      }
+#else
       bootDrawDot(canvas,dx,dy,dr,dotA,sinf(3.14159f*tp));
+#endif
     }
 
 #if BOOT_TAG_ON
@@ -17022,7 +17045,7 @@ void runBootSequence(){
   if(bootQuickMode){
     bootFade(0,255,4,4);                     // fade masuk singkat
 #if RP_LIBS_PROFILE == 2
-    bootStageGame(w,h,1400,100);             // BOOT_V3 gaming (singkat)
+    bootStageLogo(w,h,800,100);             // BOOT_V3 gaming (singkat)
 #else
     bootStageLogo(w,h,650,60);           // BOOT_FLAGSHIP (restart cepat)
 #endif
@@ -17031,7 +17054,7 @@ void runBootSequence(){
 
     { unsigned long tp0=millis(); while(millis()-tp0<200UL){ if(bootSkipPoll()) break; delay(5); } }   // BOOT_V3: jeda hitam singkat
 #if RP_LIBS_PROFILE == 2
-    bootStageGame(w,h,2800,450);             // BOOT_V3 gaming: garis kecepatan, braket HUD, glitch RGB, pindai, HIGH PERFORMANCE
+    bootStageLogo(w,h,1400,300);             // BOOT_V3 gaming: garis kecepatan, braket HUD, glitch RGB, pindai, HIGH PERFORMANCE
 #else
     bootStageLogo(w,h,1200,250);         // BOOT_FLAGSHIP: titik -> garis -> logo membuka -> kilau
 #endif
@@ -17040,20 +17063,13 @@ void runBootSequence(){
     const int cx=w/2, cy=h/2-16;
     const char* tag="Beyond the Event Horizon"; int twTag=(int)strlen(tag)*6;
     canvas.fillSprite(0x0000);
-#if RP_LIBS_PROFILE == 2
-    bootDrawNyxText(cx,cy,0,1.0f);
-#else
-    bootDrawLogoFinal(canvas,cx,cy-2,w,1.0f);   // BOOT_LOGO
-#endif
+    bootDrawLogoFinal(canvas,cx,cy-2,w,1.0f);   // BOOT_LOGO / BOOT_LOGO_PERF
 #if BOOT_TAG_ON   // BOOT_FLAGSHIP
     canvas.setTextSize(1);
     canvas.setTextColor(bootRGB(150,150,165));
     canvas.setCursor(cx-twTag/2,cy+26); canvas.print(tag);
 #else
     (void)twTag; (void)tag;
-#endif
-#if RP_LIBS_PROFILE == 2
-    bootDrawPerfBadge(cx,cy,1.0f);   // LIBS_PERF_UI_V1
 #endif
     push();
   }
@@ -17097,14 +17113,8 @@ void bootToLockReveal(){
     int yc=(cy-2)+(int)((float)(yEnd-(cy-2))*e);
     float a=1.0f-0.55f*e;
     transShot.fillSprite(0x0000);
-#if RP_LIBS_PROFILE == 2
-    transShot.setTextSize(sz);
-    transShot.setTextColor(lerpColor565(0x0000,0xFFFF,a));
-    transShot.setCursor(cx-(5*6*sz)/2,yc-4*sz); transShot.print(nm);
-#else
-    bootDrawLogoFinal(transShot,cx,yc,SCR_W,1.0f-0.85f*e);   // BOOT_LOGO
+    bootDrawLogoFinal(transShot,cx,yc,SCR_W,1.0f-0.85f*e);   // BOOT_LOGO / BOOT_LOGO_PERF
     (void)sz; (void)a; (void)nm;
-#endif
     float ta=1.0f-u*3.0f;
     if(BOOT_TAG_ON && ta>0.02f){   // BOOT_FLAGSHIP
       transShot.setTextSize(1);
