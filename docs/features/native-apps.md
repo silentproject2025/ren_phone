@@ -19,7 +19,7 @@ An app is a folder on the SD card (or on internal flash, see [Storage](#storage-
 | Firmware glue (`nyxapp_renphone.ino`), `phone.ino` patch | Syntax-checked with stubs plus a CI build, and the launcher path used by `hello` runs on a phone. Other code paths in the glue are not yet confirmed. |
 | ELF loader on Xtensa/PSRAM, app task, drawing, touch, Back button (example `hello`) | **Confirmed on a real phone.** `hello` loads, draws its text and frame counter, follows touch and closes with Back. |
 | Watchdog, HTTP worker, tilt, the other examples (`bounce`, `memhog`, `notes`, `leaky`) | **Not yet confirmed on hardware.** See "Things to check on the phone". |
-| SD / internal flash (LittleFS) storage choice and the LittleFS worker task | **Not yet confirmed as a separate test.** If you tested one of them, report which. |
+| SD / internal flash (FFat) storage choice and the FFat worker task | **Not yet confirmed as a separate test.** If you tested one of them, report which. |
 | Nyx Store: catalogue parser, validation, install-state logic (`nyxstore_core.h`) | **Tested on a PC**: 85 checks, fuzzing, ASan + UBSan, mutation checks |
 | Nyx Store: UI, download task, SHA-256, write/rename/remove (`nyxstore_renphone.ino`) | **Syntax-checked only** (with stubs). Not yet confirmed on a phone or against the real GitHub release. |
 
@@ -111,16 +111,16 @@ Tests: `tests/nyxapp/test_store.cpp` (catalogue parser, validation, fuzzing, ins
 Nyx Apps works with or without an SD card. When the app list opens, the location of `/apps` is chosen like this:
 
 1. the SD card, if it is readable and contains `/apps`;
-2. internal flash (LittleFS), if it contains `/apps`;
-3. if neither has `/apps`: the SD card if readable, otherwise LittleFS.
+2. internal flash (FFat), if it contains `/apps`;
+3. if neither has `/apps`: the SD card if readable, otherwise FFat.
 
-**Without an SD card**, upload the app through the phone's Web File Manager: choose **Flash internal (LittleFS)**, fill in the **Target folder** field (for example `/apps/hello`), then upload `manifest.txt` and `app.elf` one by one. Parent folders are created automatically. The same Target folder field also works for the SD card.
+**Without an SD card**, upload the app through the phone's Web File Manager: choose **Flash internal (FFat)**, fill in the **Target folder** field (for example `/apps/hello`), then upload `manifest.txt` and `app.elf` one by one. Parent folders are created automatically. The same Target folder field also works for the SD card.
 
 Notes:
 
-* The app task has its stack in PSRAM, and flash access with a PSRAM stack crashes the chip. So on LittleFS, an app's file operations run in a small worker task with an internal-RAM stack. The SD path is direct.
-* LittleFS is small (about 9 MB) and shared with the wallpaper, DOOM WADs and the crash log. Use the SD card for big apps or lots of data.
-* The ELF file is loaded completely into PSRAM before the app starts, so LittleFS read speed only affects the start-up time.
+* The app task has its stack in PSRAM, and flash access with a PSRAM stack crashes the chip. So on FFat, an app's file operations run in a small worker task with an internal-RAM stack. The SD path is direct.
+* FFat is small (about 9 MB) and shared with the wallpaper, DOOM WADs and the crash log. Use the SD card for big apps or lots of data.
+* The ELF file is loaded completely into PSRAM before the app starts, so FFat read speed only affects the start-up time.
 
 ## Installing into the firmware
 
@@ -145,11 +145,11 @@ Run **Actions → Build Arduino Libs → Run workflow** with `elf_loader` = true
 
 ## Things to check on the phone (suggested order)
 
-1. Build without the loader → open Nyx Apps → the app list shows and the "no loader" message is correct. Repeat with the SD card removed and an app on LittleFS.
+1. Build without the loader → open Nyx Apps → the app list shows and the "no loader" message is correct. Repeat with the SD card removed and an app on FFat.
 2. Build with the loader → `hello`: does the ELF load? *(Done: it loads and runs.)* **Entry symbol, for reference:** the glue calls `esp_elf_request(&elf, 0, NYX_ENTRY_ARGC, argv)` with `argv[0]` = the `NyxApi` pointer. If the loader uses another entry convention, only `nyxTaskFn` (the `NYXC_START` branch) needs to change.
 3. `memhog` → Serial should show a peak ≈ the quota and `0 leaked blocks`. `leaky` → the toast "App damaged its own heap".
 4. Watchdog: make an app with `while(1){}` in `frame()` → it must be killed in under 0.5 s without freezing the phone.
-5. Files on LittleFS: have an app write and read back a file under `data/` — this goes through the worker task and must not reboot the phone.
+5. Files on FFat: have an app write and read back a file under `data/` — this goes through the worker task and must not reboot the phone.
 6. HTTP: try `http_get` on a plain URL first, then HTTPS. The worker task uses `HTTPClient` on core 0.
 7. Watch `[NyxApp]` in Serial, and `heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)` before and after an app.
 

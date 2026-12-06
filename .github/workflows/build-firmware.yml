@@ -300,7 +300,7 @@ jobs:
           cp firmware/phone/lockcred_renphone.ino build_sketch/   # LOCKCRED_V1: kunci layar PIN / pola
           cp firmware/phone/musicbt_renphone.ino build_sketch/
           cp firmware/phone/musspk.h build_sketch/              # pemutar MP3/WAV lokal -> MAX98357A
-          cp firmware/phone/musfs.h build_sketch/               # SPK_FFAT_V1: worker LittleFS + musRamLog (di-include musspk.h)
+          cp firmware/phone/musfs.h build_sketch/               # SPK_FFAT_V1: worker FFat + musRamLog (di-include musspk.h)
           cp firmware/phone/musjam.h build_sketch/              # JAM_UI_V1: klien Jamendo (di-include musicbt_renphone.ino)
           cp firmware/phone/jam_core.h build_sketch/            # JAM_UI_V1: parser JSON Jamendo (di-include musjam.h)
           cp firmware/phone/lrc_core.h build_sketch/            # LYRICS_V1: parser LRC + JSON LRCLIB (di-include musicbt_renphone.ino)
@@ -327,7 +327,7 @@ jobs:
           cp firmware/phone/call_renphone.ino build_sketch/
           cp firmware/phone/nyxextras_renphone.ino build_sketch/
           cp firmware/phone/theme_renphone.ino build_sketch/     # THEME_BUILTIN_V1: app Wallpaper (Picsum + Unsplash)
-          cp firmware/phone/iconpack_renphone.ino build_sketch/  # ICONPACK_V1: penyimpan/pemuat Icon Pack (LittleFS)
+          cp firmware/phone/iconpack_renphone.ino build_sketch/  # ICONPACK_V1: penyimpan/pemuat Icon Pack (FFat)
           cp firmware/phone/iconpack_core.h build_sketch/        # ICONPACK_V1: logika murni pack (di-include theme + iconpack)
           cp firmware/phone/wallpaper_core.h build_sketch/       # WALL_UNSPLASH_V1: URL, JSON Unsplash, skala cover, encoder JPEG (di-include theme_renphone.ino)
           cp firmware/phone/wpblur_core.h build_sketch/          # WP_BLUR_V1: blur wallpaper utk kaca widget Home (di-include phone.ino lewat rp_types.h)

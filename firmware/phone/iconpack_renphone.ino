@@ -2,13 +2,13 @@
 //
 // Pack ikon yg diunduh dari tab "Icons" app Theme (theme_renphone.ino). Logika murni: iconpack_core.h.
 //
-// ATURAN: TIDAK memakai NVS. Semua disimpan di LittleFS (flash internal), baik berkas pack maupun pengaturannya:
+// ATURAN: TIDAK memakai NVS. Semua disimpan di FFat (flash internal), baik berkas pack maupun pengaturannya:
 //   /iconpacks/<id>.icp   berkas pack (~27 KB, mask 32x32 alpha 4-bit, format sama dgn icons_data.h)
 //   /iconpack.cfg         satu baris teks: id pack yg aktif (tidak ada berkas = Phosphor bawaan)
 //
 // ATURAN: SEMUA fungsi di file ini hanya boleh dipanggil dari konteks loop() / draw. Task ber-stack PSRAM
-// DILARANG menyentuh flash (LittleFS) -> assert esp_task_stack_is_sane_cache_disabled (lihat musfs.h / theme_renphone.ino).
-// Unduhan jaringan dikerjakan worker Theme; penulisan ke LittleFS tetap di loop().
+// DILARANG menyentuh flash (FFat) -> assert esp_task_stack_is_sane_cache_disabled (lihat musfs.h / theme_renphone.ino).
+// Unduhan jaringan dikerjakan worker Theme; penulisan ke FFat tetap di loop().
 //
 // Pack hanya MENIMPA mask: simbol yg tidak ada di pack (mis. Feather tak punya "kalkulator") jatuh ke Phosphor
 // bawaan lewat nyxIconDraw() di phone.ino, jadi tidak ada ikon yg hilang.
@@ -32,12 +32,12 @@ static bool icpPathOf(const char* id, char* out, size_t cap){
 }
 static bool icpInstalled(const char* id){
   char p[56]; if(!ffatReady || !icpPathOf(id, p, sizeof(p))) return false;
-  return LittleFS.exists(p);
+  return FFat.exists(p);
 }
 // baca berkas utuh ke PSRAM (maks ICP_MAX_FILE). Pemanggil membebaskan dgn heap_caps_free.
 static uint8_t* icpReadAll(const char* path, size_t* outLen){
   if(!ffatReady) return nullptr;
-  File f = LittleFS.open(path, FILE_READ);
+  File f = FFat.open(path, FILE_READ);
   if(!f) return nullptr;
   size_t sz = (size_t)f.size();
   if(sz < ICP_HDR || sz > ICP_MAX_FILE){ f.close(); return nullptr; }
@@ -59,9 +59,9 @@ static uint8_t* icpReadAll(const char* path, size_t* outLen){
 // tulis lewat berkas sementara + potongan 4 KB + rename (listrik putus tidak meninggalkan berkas setengah jadi)
 static bool icpWriteAll(const char* dst, const uint8_t* data, size_t len){
   if(!ffatReady) return false;
-  if(!LittleFS.exists(ICP_DIR)) LittleFS.mkdir(ICP_DIR);
+  if(!FFat.exists(ICP_DIR)) FFat.mkdir(ICP_DIR);
   const char* tmp = "/iconpack.tmp";
-  File f = LittleFS.open(tmp, FILE_WRITE);
+  File f = FFat.open(tmp, FILE_WRITE);
   if(!f) return false;
   size_t off = 0; bool ok = true;
   while(off < len){
@@ -71,16 +71,16 @@ static bool icpWriteAll(const char* dst, const uint8_t* data, size_t len){
     vTaskDelay(1);
   }
   f.close();
-  if(!ok){ LittleFS.remove(tmp); return false; }
-  if(LittleFS.exists(dst)) LittleFS.remove(dst);
-  if(!LittleFS.rename(tmp, dst)){ LittleFS.remove(tmp); return false; }
+  if(!ok){ FFat.remove(tmp); return false; }
+  if(FFat.exists(dst)) FFat.remove(dst);
+  if(!FFat.rename(tmp, dst)){ FFat.remove(tmp); return false; }
   return true;
 }
 static void icpDropCaches(){
   homeCacheValid = false; homeBandReady = false; ccCacheValid = false; ccBgValid = false;   // gambar ulang semua ikon
   needRedraw = true;
 }
-// pack di LittleFS -> pack aktif di RAM
+// pack di FFat -> pack aktif di RAM
 static bool icpLoadActive(const char* id){
   char p[56]; if(!icpPathOf(id, p, sizeof(p))) return false;
   size_t len = 0; uint8_t* b = icpReadAll(p, &len);
@@ -98,12 +98,12 @@ static void icpClearActive(){
   icpBuf = nullptr; icpCount = 0; icpActive[0] = 0;
   if(old) heap_caps_free(old);
 }
-// dipanggil sekali setelah LittleFS siap (dari icpLookup)
+// dipanggil sekali setelah FFat siap (dari icpLookup)
 static void icpBoot(){
   if(!ffatReady) return;                       // coba lagi nanti
   icpBootDone = true;
-  if(!LittleFS.exists(ICP_CFG)) return;
-  File f = LittleFS.open(ICP_CFG, FILE_READ);
+  if(!FFat.exists(ICP_CFG)) return;
+  File f = FFat.open(ICP_CFG, FILE_READ);
   if(!f) return;
   char id[24]; int n = 0;
   while(f.available() && n < (int)sizeof(id) - 1){
@@ -125,13 +125,13 @@ const uint8_t* icpLookup(char sym){
 bool icpIsActive(const char* id){ return id[0] ? !strcmp(icpActive, id) : icpActive[0] == 0; }
 bool icpHasPack(const char* id){ return icpInstalled(id); }
 
-// pilih pack ("" = Phosphor bawaan) dan simpan pilihan di LittleFS. false = gagal, pilihan lama tetap.
+// pilih pack ("" = Phosphor bawaan) dan simpan pilihan di FFat. false = gagal, pilihan lama tetap.
 bool icpUse(const char* id){
   if(!ffatReady) return false;
   icpBootDone = true;
   if(!id[0]){
     icpClearActive();
-    if(LittleFS.exists(ICP_CFG)) LittleFS.remove(ICP_CFG);
+    if(FFat.exists(ICP_CFG)) FFat.remove(ICP_CFG);
     icpDropCaches();
     return true;
   }
@@ -148,11 +148,11 @@ bool icpRemovePack(const char* id){
   char p[56]; if(!ffatReady || !icpPathOf(id, p, sizeof(p))) return false;
   bool wasActive = !strcmp(icpActive, id);
   if(wasActive) icpUse("");
-  if(LittleFS.exists(p)) LittleFS.remove(p);
+  if(FFat.exists(p)) FFat.remove(p);
   return true;
 }
-// pasang pack dari buffer unduhan: cek SHA-256 + format, lalu tulis ke LittleFS.
-// 0 = ok, 1 = SHA salah, 2 = format salah, 3 = gagal menulis LittleFS
+// pasang pack dari buffer unduhan: cek SHA-256 + format, lalu tulis ke FFat.
+// 0 = ok, 1 = SHA salah, 2 = format salah, 3 = gagal menulis FFat
 int icpInstall(const char* id, const uint8_t* data, size_t len, const char* shaHex){
   unsigned char dg[32]; mbedtls_sha256(data, len, dg, 0);
   char hex[65]; nyxstore::toHex(dg, 32, hex);

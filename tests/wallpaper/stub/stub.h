@@ -27,7 +27,7 @@ struct { int status(){return 3;} } WiFi; enum { WL_CONNECTED=3 };
 struct File { operator bool() const {return true;} bool available(){return false;} String readStringUntil(char){return String();}
   void close(){} size_t print(const char*){return 0;} size_t print(const String&){return 0;} size_t write(const uint8_t*,size_t n){return n;} };
 struct FS_ { File open(const char*,int=0){return File();} bool exists(const char*){return true;} bool remove(const char*){return true;} bool rename(const char*,const char*){return true;} };
-static FS_ SD_MMC, LittleFS; enum { FILE_READ=0, FILE_WRITE=1 };
+static FS_ SD_MMC, FFat; enum { FILE_READ=0, FILE_WRITE=1 };
 #define MALLOC_CAP_SPIRAM 1
 #define MALLOC_CAP_8BIT 2
 #define MALLOC_CAP_INTERNAL 4

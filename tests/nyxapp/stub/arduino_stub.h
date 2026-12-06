@@ -42,7 +42,7 @@ class File {
 };
 namespace fs { class FS { public: File open(const char*, const char* = "r", bool = false) { return File(); } bool exists(const char*) { return false; } bool remove(const char*) { return true; } bool mkdir(const char*) { return true; } bool rename(const char*, const char*) { return true; } bool rmdir(const char*) { return true; } }; }
 struct SDT : fs::FS { uint64_t totalBytes() { return 0; } uint64_t usedBytes() { return 0; } } static SD_MMC;
-struct LittleFST : fs::FS { uint64_t totalBytes() { return 0; } uint64_t usedBytes() { return 0; } uint64_t freeBytes() { return 0; } } static LittleFS;
+struct FFatT : fs::FS { uint64_t totalBytes() { return 0; } uint64_t usedBytes() { return 0; } uint64_t freeBytes() { return 0; } } static FFat;
 struct WiFiT { int status() { return 0; } } static WiFi;
 struct WiFiClient { int available() { return 0; } int readBytes(uint8_t*, size_t) { return 0; } void setTimeout(int) {} };
 #define HTTP_CODE_OK 200

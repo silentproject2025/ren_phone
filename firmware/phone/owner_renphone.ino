@@ -15,7 +15,7 @@
 //   * Gambar (JPG / PNG / BMP) dipotong persegi dari tengah dan diperkecil jadi
 //     72x72 memakai generator thumbnail Galeri (galGenerate) -- JPEG didecode
 //     berskala 1/8..1/2, jadi cepat dan hemat RAM.
-//   * Hasilnya (RGB565, ±10 KB) disimpan di DUA tempat: flash internal LittleFS
+//   * Hasilnya (RGB565, ±10 KB) disimpan di DUA tempat: flash internal FFat
 //     (/owner_avatar.bin, tetap ada walau SD dicabut) dan SD (/.owner/avatar.bin).
 //   * Tampil sebagai lingkaran lewat ownerDrawAvatar() -- diskala nearest-neighbor
 //     per baris, tanpa alokasi heap.
@@ -218,20 +218,20 @@ static void ownerEnsureLoaded() {
   p.end();
   if (n.length() > 0) { strncpy(ownerNameBuf, n.c_str(), OWNER_NAME_MAX); ownerNameBuf[OWNER_NAME_MAX] = 0; }
   if (!ownerAllocBuf()) return;
-  if (ffatReady && ownerReadFrom(LittleFS, OWNER_FF_FILE)) ownerHasAv = true;           // flash dulu: cepat & tidak tergantung SD
+  if (ffatReady && ownerReadFrom(FFat, OWNER_FF_FILE)) ownerHasAv = true;           // flash dulu: cepat & tidak tergantung SD
   else if (sdReady && ownerReadFrom(SD_MMC, OWNER_SD_FILE)) ownerHasAv = true;
 }
 
 static void ownerSaveAvatar() {
   if (!ownerAv || !ownerHasAv) return;
-  if (ffatReady) ownerWriteTo(LittleFS, OWNER_FF_FILE);
+  if (ffatReady) ownerWriteTo(FFat, OWNER_FF_FILE);
   if (sdReady) { SD_MMC.mkdir(OWNER_SD_DIR); ownerWriteTo(SD_MMC, OWNER_SD_FILE); }
 }
 
 static void ownerClearAvatar() {
   ownerHasAv = false;
   avatarOwnerChanged(false);                               // AVATAR-NET: hapus juga di database (dan jangan dipulihkan lagi)
-  if (ffatReady && LittleFS.exists(OWNER_FF_FILE)) LittleFS.remove(OWNER_FF_FILE);
+  if (ffatReady && FFat.exists(OWNER_FF_FILE)) FFat.remove(OWNER_FF_FILE);
   if (sdReady && SD_MMC.exists(OWNER_SD_FILE)) SD_MMC.remove(OWNER_SD_FILE);
 }
 
@@ -277,12 +277,12 @@ bool ownerSetAvatarFromFile(const char* path) {
   return ok;
 }
 
-// AVATAR_FFAT_V1: foto profil dari gambar di flash internal (LittleFS) -- dipakai saat SD Card tidak ada.
+// AVATAR_FFAT_V1: foto profil dari gambar di flash internal (FFat) -- dipakai saat SD Card tidak ada.
 #define OWNER_FF_IMG_MAX (4u * 1024u * 1024u)
 bool ownerSetAvatarFromFfat(const char* path) {
   ownerEnsureLoaded();
   if (!ffatReady || !ownerAv || !path || path[0] != '/') return false;
-  File f = LittleFS.open(path, FILE_READ);
+  File f = FFat.open(path, FILE_READ);
   if (!f) return false;
   size_t sz = (size_t)f.size();
   if (sz < 16 || sz > OWNER_FF_IMG_MAX) { f.close(); return false; }
@@ -310,7 +310,7 @@ bool ownerSetAvatarFromFfat(const char* path) {
   return ok;
 }
 
-// mode pilih dari File Explorer (LittleFS): ketuk gambar = jadikan foto profil
+// mode pilih dari File Explorer (FFat): ketuk gambar = jadikan foto profil
 static bool ownerPickFfat = false;
 bool ownerPickFfatActive() { return ownerPickFfat; }
 void ownerPickFfatReset()  { ownerPickFfat = false; }
@@ -913,13 +913,13 @@ bool ownerSubBack() {
 // aksi (nomor lama): 0 pilih foto | 1 ubah nama | 2 bingkai | 3 statistik | 4 username | 5 hapus foto
 static void ownerDoAction(int idx) {
   if (idx == 0) {                                // Pilih foto dari SD (via Galeri mode pilih)
-    if (!sdReady && ffatReady) {                 // AVATAR_FFAT_V1: tanpa SD -> pilih gambar dari LittleFS lewat File Explorer
+    if (!sdReady && ffatReady) {                 // AVATAR_FFAT_V1: tanpa SD -> pilih gambar dari FFat lewat File Explorer
       ownerPickFfat = true; expUseFfat = true;
       navPush(SCR_FILEEXPLORER);
-      showToast(RPTR("Ketuk gambar di LittleFS untuk profil"));
+      showToast(RPTR("Ketuk gambar di FFat untuk profil"));
       return;
     }
-    if (!sdReady) { showToast(RPTR("SD Card & LittleFS tidak tersedia")); needRedraw = true; return; }
+    if (!sdReady) { showToast(RPTR("SD Card & FFat tidak tersedia")); needRedraw = true; return; }
     ownerPickMode = true;
     navPush(SCR_GALLERY);
     showToast(RPTR("Pilih satu foto untuk profil"));

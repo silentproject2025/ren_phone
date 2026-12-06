@@ -5,7 +5,7 @@
 NYX_APP_GLOBALS
 
 #define BUF_CAP  (120 * 1024)    // < 128 KB (batas buffer HTTP host)
-#define CHUNK    4096            // tulis per frame supaya watchdog 250 ms aman di LittleFS
+#define CHUNK    4096            // tulis per frame supaya watchdog 250 ms aman di FFat
 #define TIMEOUT  30000u
 
 enum { S_IDLE, S_FETCH, S_PREV, S_GOT, S_SAVE, S_DONE, S_ERR };

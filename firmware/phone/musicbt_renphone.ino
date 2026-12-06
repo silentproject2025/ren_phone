@@ -359,7 +359,7 @@ static void musHistPush(int idx) {
 // =====================================================================
 //  PLAYLIST (dipanggil di task)
 // =====================================================================
-// SPK_FFAT_V1: pindai satu filesystem -> daftar .mp3 (/music dulu, kalau tak ada pakai root). Untuk LittleFS
+// SPK_FFAT_V1: pindai satu filesystem -> daftar .mp3 (/music dulu, kalau tak ada pakai root). Untuk FFat
 // WAJIB dipanggil dari worker (musScanFfFn); task musik ber-stack PSRAM dilarang menyentuh flash.
 static void musScanDirOn(fs::FS& fsx, std::vector<String>& tmp) {
   String base = MUS_DIR;
@@ -388,7 +388,7 @@ static void musScanDirOn(fs::FS& fsx, std::vector<String>& tmp) {
     root.close();
   }
 }
-static void musScanFfFn(void* p) { musScanDirOn(LittleFS, *(std::vector<String>*)p); }
+static void musScanFfFn(void* p) { musScanDirOn(FFat, *(std::vector<String>*)p); }
 
 static void musScanPlaylist() {
   std::vector<String> tmp;
@@ -416,7 +416,7 @@ static void musScanPlaylist() {
   musRyneAttach(keys, n);
 }
 
-// SPK_FFAT_V1: baca n byte ke dst (PSRAM boleh). LittleFS (hanya di worker) lewat buffer pantul internal.
+// SPK_FFAT_V1: baca n byte ke dst (PSRAM boleh). FFat (hanya di worker) lewat buffer pantul internal.
 static size_t musFReadF(File& f, uint8_t* dst, size_t n) {
   if (musUseFfat && mffBuf) return mffReadI(f, dst, n);
   return (size_t)f.read(dst, n);
@@ -454,12 +454,12 @@ static bool musParseMp3(uint32_t* sr, uint32_t* kbps, uint32_t* off) {
 }
 
 
-// SPK_FFAT_V1: buka + parse header MP3 + ukuran file untuk lagu di LittleFS (jalan di worker), lalu tutup lagi.
+// SPK_FFAT_V1: buka + parse header MP3 + ukuran file untuk lagu di FFat (jalan di worker), lalu tutup lagi.
 struct MusFfInfo { const char* path; uint32_t sr, kbps, off, size; int ok; };
 static void musFfInfoFn(void* p) {
   MusFfInfo* o = (MusFfInfo*)p;
   o->ok = -1;
-  File f = LittleFS.open(o->path, FILE_READ);
+  File f = FFat.open(o->path, FILE_READ);
   if (!f) return;
   o->size = (uint32_t)f.size();
   musFile = f;
@@ -467,7 +467,7 @@ static void musFfInfoFn(void* p) {
   musFile.close();
 }
 
-// BT_FFAT_V1: lagu LittleFS lewat Bluetooth. Semua sentuhan LittleFS di worker; File sendiri (bukan mffPlayF milik spkTask).
+// BT_FFAT_V1: lagu FFat lewat Bluetooth. Semua sentuhan FFat di worker; File sendiri (bukan mffPlayF milik spkTask).
 static File musBtFfF;
 static volatile bool musBtFfOpen = false;
 static int musBtFfFail = 0;
@@ -475,7 +475,7 @@ struct MusBtFfOp { const char* path; uint32_t off; uint8_t* dst; int n; int ret;
 static void musBtFfOpenFn(void* p) {
   MusBtFfOp* o = (MusBtFfOp*)p;
   if (musBtFfF) musBtFfF.close();
-  musBtFfF = LittleFS.open(o->path, FILE_READ);
+  musBtFfF = FFat.open(o->path, FILE_READ);
   o->ret = 0;
   if (musBtFfF) {
     if (o->off > 0 && o->off < (uint32_t)musBtFfF.size()) musBtFfF.seek(o->off);   // lewati tag ID3 (lihat musStartTrack)
@@ -492,7 +492,7 @@ static void musBtFfClose() {
   musBtFfOpen = false;
   mffRun(musBtFfCloseFn, nullptr);
 }
-// tutup file lagu aktif, dari SD maupun LittleFS (BT)
+// tutup file lagu aktif, dari SD maupun FFat (BT)
 static void musCloseFile() {
   if (musRamMtx) xSemaphoreTake(musRamMtx, portMAX_DELAY);                  // AI_STREAM_V1: pengisi tidak boleh menulis saat dibebaskan
   musRamOpen = false;
@@ -502,7 +502,7 @@ static void musCloseFile() {
   musBtFfClose();
   musNetBtHalt(false);                          // BT_NET_V1: hentikan download lagu online (no-op kalau tidak ada)
 }
-// baca satu blok 4 KB utk dikirim ke CAM. >0 byte, 0/-1 = habis, -2 = worker LittleFS sedang tidak merespons (coba lagi)
+// baca satu blok 4 KB utk dikirim ke CAM. >0 byte, 0/-1 = habis, -2 = worker FFat sedang tidak merespons (coba lagi)
 static int musBtReadBlk() {
   if (musRamBuf) {                                   // VOICEAI_V1: sumber dari RAM
     uint32_t left = musRamLen - musRamPos;
@@ -612,11 +612,11 @@ static uint8_t* musReadApic(File& f, uint32_t* outLen) {
   return nullptr;
 }
 
-// SPK_FFAT_V1: baca gambar cover dari SD, atau dari LittleFS lewat worker.
+// SPK_FFAT_V1: baca gambar cover dari SD, atau dari FFat lewat worker.
 struct MusFfApic { const char* path; uint8_t* img; uint32_t len; };
 static void musFfApicFn(void* p) {
   MusFfApic* o = (MusFfApic*)p;
-  File f = LittleFS.open(o->path, FILE_READ);
+  File f = FFat.open(o->path, FILE_READ);
   if (!f) return;
   o->img = musReadApic(f, &o->len);
   f.close();
@@ -658,7 +658,7 @@ static uint8_t* musReadBlobFile(File& f, uint32_t* outLen) {
 }
 static void musFfBlobFn(void* p) {
   MusFfBlob* o = (MusFfBlob*)p;
-  File f = LittleFS.open(o->path, FILE_READ);
+  File f = FFat.open(o->path, FILE_READ);
   if (!f) return;
   o->img = musReadBlobFile(f, &o->len);
   f.close();
@@ -883,9 +883,9 @@ bool homeMusCoverDraw(LGFX_Sprite& s, int x, int y, int size) {
 
 // =====================================================================
 //  LYRICS_V1: lirik lagu (tersinkron). Sumber, berurutan:
-//    1) file .lrc di samping lagu (lagu lokal)   2) cache /lrc/<hash>.lrc (SD, atau flash LittleFS)
+//    1) file .lrc di samping lagu (lagu lokal)   2) cache /lrc/<hash>.lrc (SD, atau flash FFat)
 //    3) LRCLIB https://lrclib.net -- gratis, tanpa API key (lagu lokal & online)
-//  Semua akses SD/LittleFS dilakukan di musTask (sama seperti cover); jaringan di task terpisah.
+//  Semua akses SD/FFat dilakukan di musTask (sama seperti cover); jaringan di task terpisah.
 //  UI (halaman musPage == 6) ada di blok "LYRICS_V1 UI" dekat drawMusic().
 // =====================================================================
 struct LyDoc { char* text; LrcLine* ln; int n; bool synced; bool instr; };
@@ -937,7 +937,7 @@ static bool musLyParseBack(const char* raw, size_t n, uint32_t durMs) {
   return lyBack->n > 0;
 }
 
-// ---- berkas: SD dulu, lalu LittleFS (lewat worker mffRun) ----
+// ---- berkas: SD dulu, lalu FFat (lewat worker mffRun) ----
 static uint8_t* musLyReadAny(const char* path, uint32_t* outLen) {
   *outLen = 0;
   if (sdReady) {
@@ -954,8 +954,8 @@ struct MusLyWr { const char* path; const uint8_t* buf; uint32_t len; bool ok; };
 static void musLyWrFfFn(void* p) {                       // jalan di worker mffio: data lewat buffer pantul internal
   MusLyWr* o = (MusLyWr*)p; o->ok = false;
   if (!mffBuf) return;
-  LittleFS.mkdir("/lrc");
-  File f = LittleFS.open(o->path, FILE_WRITE);
+  FFat.mkdir("/lrc");
+  File f = FFat.open(o->path, FILE_WRITE);
   if (!f) return;
   uint32_t off = 0; bool ok = true;
   while (off < o->len) {
@@ -966,7 +966,7 @@ static void musLyWrFfFn(void* p) {                       // jalan di worker mffi
   }
   f.close();
   o->ok = ok;
-  if (!ok) LittleFS.remove(o->path);
+  if (!ok) FFat.remove(o->path);
 }
 static void musLyWriteAny(const char* path, const uint8_t* buf, uint32_t len) {
   if (sdReady) {
@@ -1236,7 +1236,7 @@ static bool musStartTrack(int idx, int prevHow) {
   uint32_t sr = 0, kbps = 0, off = 0, fsz = 0;
   if (musUseFfat) {                             // SPK_FFAT_V1: lagu di flash internal
     MusFfInfo inf; inf.path = musList[idx].c_str(); inf.sr = inf.kbps = inf.off = inf.size = 0; inf.ok = -1;
-    if (!mffRun(musFfInfoFn, &inf)) { musToast("LittleFS tidak merespons"); return false; }
+    if (!mffRun(musFfInfoFn, &inf)) { musToast("FFat tidak merespons"); return false; }
     if (inf.ok < 0) { musToast("Gagal membuka file"); return false; }
     if (inf.ok == 0) { musToast("Bukan MP3 Layer III"); return false; }
     sr = inf.sr; kbps = inf.kbps; off = inf.off; fsz = inf.size;
@@ -1271,7 +1271,7 @@ static bool musStartTrack(int idx, int prevHow) {
   } else {
     if (musUseFfat) {                           // BT_FFAT_V1
       MusBtFfOp op; op.path = musList[idx].c_str(); op.off = off; op.dst = nullptr; op.n = 0; op.ret = 0;
-      if (!mffRun(musBtFfOpenFn, &op)) { musToast("LittleFS tidak merespons"); return false; }
+      if (!mffRun(musBtFfOpenFn, &op)) { musToast("FFat tidak merespons"); return false; }
       if (op.ret != 1) { musToast("Gagal membuka file"); return false; }
       musBtFfOpen = true; musBtFfFail = 0;
     }
@@ -1841,7 +1841,7 @@ static void musTask(void* arg) {
       if (musRingKb) { int32_t lim = (int32_t)(musRingKb * 1024 / 3); if (lim < need) need = lim; }
       if (freeEst > need) {
         int n = musBtReadBlk();
-        if (n == -2) {                            // BT_FFAT_V1: worker LittleFS macet -> coba lagi, menyerah setelah 3x
+        if (n == -2) {                            // BT_FFAT_V1: worker FFat macet -> coba lagi, menyerah setelah 3x
           if (++musBtFfFail < 3) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
           n = 0;
         } else musBtFfFail = 0;
@@ -1872,7 +1872,7 @@ static void musBegin() {
   if (musStarted) return;
   musStarted = true;
   musMtx = xSemaphoreCreateMutex();
-  musFsInit();                                 // SPK_FFAT_V1: semaphore worker LittleFS (musfs.h)
+  musFsInit();                                 // SPK_FFAT_V1: semaphore worker FFat (musfs.h)
   musQ = xQueueCreate(8, sizeof(MusReq));
   musBlk = (uint8_t*)heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!musBlk) musBlk = (uint8_t*)malloc(4096);

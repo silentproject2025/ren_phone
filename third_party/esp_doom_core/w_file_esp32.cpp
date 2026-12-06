@@ -16,15 +16,15 @@ extern "C"
 
 extern fs::FS* DG_FS;
 
-// DOOM_FFAT_PRELOAD_V1: WAD dari LittleFS dimuat penuh ke PSRAM (lihat DG_WadPreload di bawah).
+// DOOM_FFAT_PRELOAD_V1: WAD dari FFat dimuat penuh ke PSRAM (lihat DG_WadPreload di bawah).
 static uint8_t* dgWadMem = nullptr;
 static size_t   dgWadLen = 0;
 static char     dgWadName[64] = {0};   // basename WAD yg dipreload
 static volatile bool dgFlashProtect = false;   // true -> engine DILARANG menyentuh filesystem flash
 
-// DOOM_FFAT_STREAM_V1: WAD dari LittleFS TIDAK lagi dimuat penuh ke PSRAM (doom1.wad 4MB menyisakan ~2MB -> zone cuma 1MiB
+// DOOM_FFAT_STREAM_V1: WAD dari FFat TIDAK lagi dimuat penuh ke PSRAM (doom1.wad 4MB menyisakan ~2MB -> zone cuma 1MiB
 // -> Z_Malloc failed di E1M3). Sebagai gantinya WAD dibaca on-demand lewat task kecil ber-stack RAM INTERNAL
-// ("wadio"): task DOOM ber-stack PSRAM dilarang menyentuh flash (assert cache), jadi semua baca LittleFS dilakukan task
+// ("wadio"): task DOOM ber-stack PSRAM dilarang menyentuh flash (assert cache), jadi semua baca FFat dilakukan task
 // ini, task DOOM cuma kirim permintaan & menunggu. Zone kembali besar (6/5 MiB). 0 = perilaku lama (preload).
 #define DG_FFAT_STREAM 1
 #define DG_STREAM_CH   4096
@@ -117,7 +117,7 @@ extern "C"
 
 int DG_FileExists(const char *path)
 {
-    // Mode proteksi flash: jangan stat() LittleFS dari task ber-stack PSRAM (assert cache).
+    // Mode proteksi flash: jangan stat() FFat dari task ber-stack PSRAM (assert cache).
     if (dgFlashProtect) return dgIsPreloaded(path) ? 1 : 0;
     return DG_FS->exists(path);
 }
@@ -181,7 +181,7 @@ static wad_file_t* W_ESP32_OpenFile(char* path)
         #define DG_WAD_ZEROCOPY 0
         m->wad.mapped = DG_WAD_ZEROCOPY ? dgWadMem : NULL;
         m->wad.length = (unsigned int)dgWadLen;
-        Serial.printf(dgStream ? "OK (%u bytes, stream LittleFS via wadio)\n" : "OK (%u bytes, dari PSRAM)\n", m->wad.length);
+        Serial.printf(dgStream ? "OK (%u bytes, stream FFat via wadio)\n" : "OK (%u bytes, dari PSRAM)\n", m->wad.length);
         return &m->wad;
     }
 
@@ -235,7 +235,7 @@ static size_t W_ESP32_ReadRaw(
 {
     esp32_wad_file_t* f = (esp32_wad_file_t*)wad;
 
-    if (f->stream)   // WAD di LittleFS: baca lewat task wadio (stack internal)
+    if (f->stream)   // WAD di FFat: baca lewat task wadio (stack internal)
     {
         if (offset >= f->wad.length) return 0;
         size_t avail = f->wad.length - offset;
@@ -298,7 +298,7 @@ extern "C" { void (*DG_SdBusRelease)(void) = nullptr; void (*DG_SdBusAcquire)(vo
 static size_t W_ESP32_Read(wad_file_t* wad, unsigned int offset, void* buffer, size_t len)
 {
     esp32_wad_file_t* f = (esp32_wad_file_t*)wad;
-    if (f->mem || f->stream) return W_ESP32_ReadRaw(wad, offset, buffer, len);   // PSRAM / LittleFS: bus SPI SD tidak dipakai
+    if (f->mem || f->stream) return W_ESP32_ReadRaw(wad, offset, buffer, len);   // PSRAM / FFat: bus SPI SD tidak dipakai
     if (DG_SdBusRelease) DG_SdBusRelease();
     size_t r = W_ESP32_ReadRaw(wad, offset, buffer, len);
     if (DG_SdBusAcquire) DG_SdBusAcquire();
@@ -357,7 +357,7 @@ extern "C" int DG_WadPreload(fs::FS* fs, const char* path)
             strncpy(dgWadName, dgBaseName(path), sizeof(dgWadName) - 1);
             dgWadName[sizeof(dgWadName) - 1] = 0;
             dgFlashProtect = true;
-            Serial.printf("[wad] stream %s %u byte dari LittleFS (tidak di-preload), PSRAM bebas %u KB\n", dgWadName,
+            Serial.printf("[wad] stream %s %u byte dari FFat (tidak di-preload), PSRAM bebas %u KB\n", dgWadName,
                           (unsigned)sz, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
             return 1;
         }
@@ -413,7 +413,7 @@ extern "C" int DG_WadPreload(fs::FS* fs, const char* path)
 }
 
 // Pembungkus fopen() utk engine: saat proteksi aktif return NULL (savegame/config tidak
-// ditulis/dibaca dari LittleFS). Engine sudah menangani NULL (hanya "tidak bisa simpan").
+// ditulis/dibaca dari FFat). Engine sudah menangani NULL (hanya "tidak bisa simpan").
 extern "C" FILE* DG_Fopen(const char* path, const char* mode)
 {
     if (dgFlashProtect) return NULL;

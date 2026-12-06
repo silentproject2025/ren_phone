@@ -127,8 +127,6 @@ Checklist for a firmware that must run Nyx Apps:
    Options: FlashSize=16M, PSRAM=opi, PartitionScheme=app3M_fat9M_16MB
    ```
 
-   Copy `firmware/phone/partitions.csv` into the sketch folder: the `partitions.csv` in the sketch folder overrides the scheme and turns the data partition into LittleFS.
-
 5. Compile and upload, then follow the touch calibration on first boot.
 
 > **CI note.** `tools/ci/ci_hoist_types.py` moves the `#include` blocks, structs and enums at the top of `phone.ino` into a temporary header, on the copy inside `build_sketch/`. This step only applies in CI and does not modify `phone.ino` in the repository. Its purpose is to ensure the `arduino-cli` auto-generated prototypes are always inserted after all types are known.

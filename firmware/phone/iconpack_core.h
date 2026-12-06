@@ -2,7 +2,7 @@
 // iconpack_core.h -- logika murni "Icon Pack" (tanpa Arduino; diuji di PC)   // ICONPACK_V1
 // =====================================================================
 // Isi: pembaca indeks katalog (iconpacks.json), validasi berkas .icp, pencari mask per simbol.
-// UI + jaringan + LittleFS ada di theme_renphone.ino (tab "Icons") dan iconpack_renphone.ino.
+// UI + jaringan + FFat ada di theme_renphone.ino (tab "Icons") dan iconpack_renphone.ino.
 //
 // Format berkas .icp (dibuat tools/gen_iconpacks.py), semua byte:
 //   0..3  "NYXI"        4  versi (1)      5  sisi mask (32 = NYX_IC_N)      6..7  jumlah ikon (little-endian)
@@ -102,7 +102,7 @@ struct Pack {
   uint16_t icons;
 };
 
-// id pack = nama berkas di LittleFS (/iconpacks/<id>.icp) -> aturan SAMA dgn id app Nyx (a-z A-Z 0-9 _ -)
+// id pack = nama berkas di FFat (/iconpacks/<id>.icp) -> aturan SAMA dgn id app Nyx (a-z A-Z 0-9 _ -)
 inline bool idOk(const char* id) { return nyxstore::idOk(id); }
 
 // periksa isi berkas .icp utuh. *count diisi bila lolos.

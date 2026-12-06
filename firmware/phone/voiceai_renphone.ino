@@ -57,7 +57,7 @@ static size_t vaTtsBudget() {
 // =====================================================================
 //  VA_VOICE_PICK_V1 -- pilih SUARA dan MODEL Gemini dari layar Suara AI (chip nama suara di kanan atas judul).
 //  Satu pilihan suara (30 suara bawaan Gemini) dipakai Live (WebSocket) DAN TTS (REST, AI Chat).
-//  Disimpan di LittleFS /voiceai.cfg (VA_FFAT_V1; voice / lmodel / tmodel). LittleFS hanya disentuh dari loop utama
+//  Disimpan di FFat /voiceai.cfg (VA_FFAT_V1; voice / lmodel / tmodel). FFat hanya disentuh dari loop utama
 //  (vaPrefsBoot() dari setup(), vaiEnter() dari UI) -- JANGAN dari task ber-stack PSRAM (aiTtsSpeak dipanggil dari task Gemini).
 //  Nilai dari NVS hanya diterima kalau PERSIS ada di tabel di bawah, jadi aman dimasukkan ke URL / JSON.
 //  BELUM DICOMPILE / DITES DI BOARD.
@@ -101,7 +101,7 @@ static int vaTableFind(const char* const* tab, int n, const char* v) {
   return -1;
 }
 
-// VA_FFAT_V1: pilihan suara/model disimpan di LittleFS (/voiceai.cfg, 3 baris "kunci=nilai"), bukan NVS:
+// VA_FFAT_V1: pilihan suara/model disimpan di FFat (/voiceai.cfg, 3 baris "kunci=nilai"), bukan NVS:
 // satu tulis kecil, dan hanya bila isinya berubah. NVS "voiceai" lama dibaca sekali bila berkas belum ada.
 #define VA_CFG_FILE "/voiceai.cfg"
 #define VA_CFG_TMP  "/voiceai.tmp"
@@ -112,13 +112,13 @@ static void vaPrefsSave() {
   if (!ffatReady) return;
   String cur = String("voice=") + vaVoiceName + "\nlmodel=" + vaLiveModelId + "\ntmodel=" + vaTtsModelId + "\nsearch=" + (vaSearchOn ? "1" : "0") + "\n";   // VA_SEARCH_V1
   if (cur == vaCfgLast) return;
-  File f = LittleFS.open(VA_CFG_TMP, FILE_WRITE);
+  File f = FFat.open(VA_CFG_TMP, FILE_WRITE);
   if (!f) return;
   size_t n = cur.length(), w = f.write((const uint8_t*)cur.c_str(), n);
   f.close();
-  if (w != n) { LittleFS.remove(VA_CFG_TMP); return; }
-  LittleFS.remove(VA_CFG_FILE);
-  if (LittleFS.rename(VA_CFG_TMP, VA_CFG_FILE)) vaCfgLast = cur;
+  if (w != n) { FFat.remove(VA_CFG_TMP); return; }
+  FFat.remove(VA_CFG_FILE);
+  if (FFat.rename(VA_CFG_TMP, VA_CFG_FILE)) vaCfgLast = cur;
 }
 
 static String vaCfgGet(const String& txt, const char* key) {
@@ -137,8 +137,8 @@ static void vaPrefsLoad() {
   vaPrefsLoaded = true;
   String v, lm, tm, se;
   bool fromFile = false;
-  if (ffatReady && LittleFS.exists(VA_CFG_FILE)) {
-    File f = LittleFS.open(VA_CFG_FILE, FILE_READ);
+  if (ffatReady && FFat.exists(VA_CFG_FILE)) {
+    File f = FFat.open(VA_CFG_FILE, FILE_READ);
     if (f) {
       if (f.size() > 0 && f.size() < 512) { String t = f.readString(); v = vaCfgGet(t, "voice"); lm = vaCfgGet(t, "lmodel"); tm = vaCfgGet(t, "tmodel"); se = vaCfgGet(t, "search"); fromFile = true; vaCfgLast = t; }
       f.close();
@@ -155,7 +155,7 @@ static void vaPrefsLoad() {
   if ((i = vaTableFind(VA_LM_ID, VA_LM_N, lm.c_str())) >= 0) strcpy(vaLiveModelId, VA_LM_ID[i]);
   if ((i = vaTableFind(VA_TM_ID, VA_TM_N, tm.c_str())) >= 0) strcpy(vaTtsModelId, VA_TM_ID[i]);
   vaSearchOn = (se == "1");                              // VA_SEARCH_V1
-  if (!fromFile) vaPrefsSave();                          // pindahkan ke LittleFS (vaPrefsBoot dari setup = loop utama)
+  if (!fromFile) vaPrefsSave();                          // pindahkan ke FFat (vaPrefsBoot dari setup = loop utama)
 }
 
 void vaPrefsBoot() { vaPrefsLoad(); }                  // dipanggil setup() di phone.ino

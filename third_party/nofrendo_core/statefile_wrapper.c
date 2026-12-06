@@ -5,7 +5,7 @@
 ** fwrite/fseek/fclose yang dideklarasikan di statefile_wrapper.h dan
 ** dipakai libsnss.c (save/load state NES) lewat SNSS_FILE->fp.
 **
-** Di ESP32 Arduino, SD_MMC/LittleFS/SPIFFS didaftarkan ke VFS sehingga
+** Di ESP32 Arduino, SD_MMC/FFat/SPIFFS didaftarkan ke VFS sehingga
 ** fopen()/fread()/dst. dari stdio standar sudah otomatis diarahkan ke
 ** filesystem yang bersangkutan selama path-nya pakai mount point yang
 ** benar (mis. "/sdcard/...", "/ffat/..."). Jadi wrapper ini cukup

@@ -16,13 +16,13 @@
 | Brain | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
 | Display | ILI9341 320×240 (SPI2), portrait and landscape. 3.5″ variant: ST7796 480×320 + FT6236 touch (see [below](#35-st7796-display-variant)). Aether Board: ST7796 480×320 + FT6336U touch (see [below](#aether-board-variant)) |
 | Touch | XPT2046 on a separate SPI3 bus (ILI9341). ST7796: FT6236 over I2C. Aether Board: FT6336U over I2C |
-| Storage | microSD (SDIO 1-bit; over SPI on the Aether Board), with internal LittleFS as a fallback |
+| Storage | microSD (SDIO 1-bit; over SPI on the Aether Board), with internal FFat as a fallback |
 | Sensors | Motion sensor MPU6050 or LSM6DS3 (tilt, shake, auto-rotation) and INA219 (voltage, current, power) |
 | Microphone | INMP441 (I2S) |
 | Audio output | **Bluetooth (A2DP)** via the ESP32-CAM coprocessor. Optional: a **MAX98357A** I2S amp + speaker for the HWmonitor "Test Speaker" tone and the Music app's *Output: SPK* mode |
 | Camera | OV2640 on an ESP32-CAM module (OV3660/OV5640 are detected automatically) |
 | Extras | Vibration motor and Neopixel |
-| Partition scheme | `app3M_fat9M_16MB` for the size layout; `firmware/phone/partitions.csv` overrides it and makes the 9 MB data partition LittleFS |
+| Partition scheme | `app3M_fat9M_16MB` |
 
 ## ESP32-S3 pin mapping
 
@@ -119,4 +119,4 @@ Selected with `-DRP_BOARD_ACCRETION_V3` (profile in `display_conf.h`). Display i
 
 GPIO 38/39/40 are the old SDMMC pins and GPIO 9 was the unused XPT2046 CS, which is why v3 only exists as a separate profile. Override with `-DRP_LFX_PIN_CLK / _MOSI / _MISO / _CS / _HS / _AUX`; the build stops with an error if a link pin collides with a display, touch, sensor, microphone, ESP32-CAM, vibration or Neopixel pin.
 
-**SD card (`RP_SD_REMOTE=1`).** The S3 no longer mounts an SD card. Until the file RPC to the Luckfox exists, the phone behaves like a v2 without an SD card (LittleFS and NVS fallbacks). The link test lives in [`firmware/spi_link`](../firmware/spi_link/README.md).
+**SD card (`RP_SD_REMOTE=1`).** The S3 no longer mounts an SD card. Until the file RPC to the Luckfox exists, the phone behaves like a v2 without an SD card (FFat and NVS fallbacks). The link test lives in [`firmware/spi_link`](../firmware/spi_link/README.md).

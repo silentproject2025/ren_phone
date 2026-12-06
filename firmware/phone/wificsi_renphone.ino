@@ -67,7 +67,7 @@ static bool  wcDown = false, wcMoved = false;
 static int   wcPx = 0, wcPy = 0;
 
 // ---------------------------------------------------------------------
-// Penyimpanan WCSI_FFAT_V1: semua pengaturan + kalibrasi/sensitivitas per router (BSSID) di LittleFS (/wcsi.cfg,
+// Penyimpanan WCSI_FFAT_V1: semua pengaturan + kalibrasi/sensitivitas per router (BSSID) di FFat (/wcsi.cfg,
 // teks "kunci=nilai"). Isi dijaga di RAM; mengetuk tab/tombol HANYA mengubah RAM. Berkas ditulis ke flash
 // sekali, ~1,5 dtk setelah perubahan terakhir (wcsiPoll, loop utama) atau saat keluar app -> tab tidak tersendat.
 // NVS "wcsi" lama dibaca sekali untuk migrasi bila berkas belum ada.
@@ -83,8 +83,8 @@ static unsigned long wcCfgDirtyMs = 0;
 static void wcCfgLoad() {
   if (wcCfgLoaded) return;
   wcCfgLoaded = true;
-  if (!ffatReady || !LittleFS.exists(WC_CFG_FILE)) return;
-  File f = LittleFS.open(WC_CFG_FILE, FILE_READ);
+  if (!ffatReady || !FFat.exists(WC_CFG_FILE)) return;
+  File f = FFat.open(WC_CFG_FILE, FILE_READ);
   if (!f) return;
   if (f.size() > 0 && f.size() <= WC_CFG_CAP * 2) wcCfg = f.readString();
   f.close();
@@ -124,13 +124,13 @@ static void wcCfgFlush() {                                   // loop utama saja
   if (!wcCfgDirty) return;
   wcCfgDirty = false;
   if (!ffatReady) return;
-  File f = LittleFS.open(WC_CFG_TMP, FILE_WRITE);
+  File f = FFat.open(WC_CFG_TMP, FILE_WRITE);
   if (!f) return;
   size_t n = wcCfg.length(), w = f.write((const uint8_t*)wcCfg.c_str(), n);
   f.close();
-  if (w != n) { LittleFS.remove(WC_CFG_TMP); return; }
-  LittleFS.remove(WC_CFG_FILE);
-  LittleFS.rename(WC_CFG_TMP, WC_CFG_FILE);
+  if (w != n) { FFat.remove(WC_CFG_TMP); return; }
+  FFat.remove(WC_CFG_FILE);
+  FFat.rename(WC_CFG_TMP, WC_CFG_FILE);
 }
 
 static void wcKey(char* o, char pfx) { snprintf(o, 12, "%c%02x%02x%02x%02x", pfx, wcBssid[2], wcBssid[3], wcBssid[4], wcBssid[5]); }
