@@ -176,12 +176,12 @@ static volatile bool    vaViaBt     = false;   // giliran terakhir diputar lewat
 
 static TaskHandle_t     vaTaskH     = NULL;
 static StackType_t*     vaStack     = nullptr;
-static StaticTask_t     vaTCB;
+static StaticTask_t*     vaTCB = nullptr;
 static TimerHandle_t    vaTimer     = NULL;
 
 static char   vaUserBuf[256] EXT_RAM_BSS_ATTR = "";
 static char   vaReplyBuf[512] EXT_RAM_BSS_ATTR = "";
-static char   vaErrBuf[64]   = "";
+static char   vaErrBuf[64] EXT_RAM_BSS_ATTR   = "";
 static String vaHist[VA_HIST_MAX];
 static int    vaHistN = 0;
 
@@ -1507,7 +1507,7 @@ void vaiExit() {
 // =====================================================================
 static TaskHandle_t  aiTtsH     = NULL;
 static StackType_t*  aiTtsStack = nullptr;
-static StaticTask_t  aiTtsTCB;
+static StaticTask_t*  aiTtsTCB = nullptr;
 static String        aiTtsText;
 static volatile bool aiTtsRun   = false;
 

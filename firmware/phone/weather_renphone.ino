@@ -24,13 +24,13 @@ static bool     wxaPending = false;          // kota baru dipilih saat unduhan l
 static char     wxaErr[40] = "";
 static char     wxaQBuf[48] = "";
 static int      wxaN = 0;
-static char     wxaRName[WXA_MAXRES][32];
-static char     wxaRReg[WXA_MAXRES][44];
-static char     wxaRLat[WXA_MAXRES][16];
-static char     wxaRLon[WXA_MAXRES][16];
+static char     wxaRName[WXA_MAXRES][32] EXT_RAM_BSS_ATTR;
+static char     wxaRReg[WXA_MAXRES][44] EXT_RAM_BSS_ATTR;
+static char     wxaRLat[WXA_MAXRES][16] EXT_RAM_BSS_ATTR;
+static char     wxaRLon[WXA_MAXRES][16] EXT_RAM_BSS_ATTR;
 static TaskHandle_t wxaTaskHandle = NULL;
 static StackType_t* wxaTaskStack = nullptr;
-static StaticTask_t wxaTaskTCB;
+static StaticTask_t* wxaTaskTCB = nullptr;
 
 // WX_HOURLY_V1: strip per jam, bisa digeser horizontal
 #define WXA_HCW 46                                // lebar satu kolom jam (px)

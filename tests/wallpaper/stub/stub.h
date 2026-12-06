@@ -70,4 +70,4 @@ static bool loadWallpaper(){return true;} static const char* WALLPAPER_FILE_L="a
 static bool sdReady=true, ffatReady=false; static String sanitizeKeyLine(String s){return s;} static int keyDecode(const String&,String&){return 0;}
 static String keyEncode(const String& s){return s;} static int rpHttpGetRetry(HTTPClient&,WiFiClient&,const String&,uint32_t,bool){return 200;}
 static bool nasaHeapReadyForTask(size_t=12000){return true;}
-static BaseType_t createTaskPsramStack(TaskFunction_t,const char*,uint32_t,void*,StackType_t**,StaticTask_t*,TaskHandle_t*,BaseType_t){return 1;}
+static BaseType_t createTaskPsramStack(TaskFunction_t,const char*,uint32_t,void*,StackType_t**,StaticTask_t**,TaskHandle_t*,BaseType_t){return 1;}

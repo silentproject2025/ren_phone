@@ -62,7 +62,7 @@ static int   gmpLastY = 0;
 static int   gmpLx = 0, gmpLy = 0, gmpLw = 0, gmpLh = 0;   // tata letak (gmpLayout)
 static TaskHandle_t gmpTaskHandle = NULL;
 static StackType_t* gmpTaskStack = nullptr;
-static StaticTask_t gmpTaskTCB;
+static StaticTask_t* gmpTaskTCB = nullptr;
 
 static void gmpLoadTab() {
   Preferences p;

@@ -61,7 +61,7 @@ static char     nyxRstText[30] = "";
 static char     nyxRstScr[22] = "";
 static char     nyxRstTask[18] = "";
 static char     nyxRstPc[16] = "";
-static char     nyxRstBt[160] = "";
+static char     nyxRstBt[160] EXT_RAM_BSS_ATTR = "";
 static uint32_t nyxRstFree = 0, nyxRstMin = 0, nyxRstLargest = 0, nyxRstUp = 0;
 static bool     nyxLogPending = false;
 static bool     nyxFlushDone = false;
@@ -207,7 +207,7 @@ void nyxAboutRows() {
 //  2. ENERGI PER APP
 // =====================================================================
 #define NYX_EN_N (APP_COUNT + 2)       // + Home + Terkunci
-static float nyxEn[NYX_EN_N];
+static float nyxEn[NYX_EN_N] EXT_RAM_BSS_ATTR;
 static bool  nyxEnLoaded = false, nyxEnDirty = false;
 static uint32_t nyxEnSaveMs = 0;
 static uint32_t nyxEnArmUntil = 0;
@@ -393,7 +393,7 @@ String nyxVoiceInstruction() {
 }
 
 // ---------- NYX_AI_ACT_V1: foto data HP utk STATUS (diisi di LOOP UTAMA, dibaca task Gemini; hanya char[]) ----------
-static char nyxSnapNote[180]  = "";
+static char nyxSnapNote[180] EXT_RAM_BSS_ATTR  = "";
 static char nyxSnapNotif[260] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 static char nyxSnapSongs[900] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 int  nsCopyTitles(char* out, int cap);
@@ -889,7 +889,7 @@ void uiBoostKick();
 
 static bool nyxThOn = false;
 static uint32_t nyxThT0 = 0, nyxThOutT0 = 0;
-static char nyxThPath[64] = "";
+static char nyxThPath[64] EXT_RAM_BSS_ATTR = "";
 static bool nyxThDown = false, nyxThDrag = false;
 static int  nyxThX0 = 0;
 static int  nyxThW = 0, nyxThH = 0;            // ukuran GAMBAR (tanpa bingkai)

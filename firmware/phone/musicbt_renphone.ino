@@ -54,7 +54,7 @@ static bool          musStarted = false;
 #endif
 static TaskHandle_t  musTaskHandle = nullptr;
 static StackType_t*  musTaskStack = nullptr;
-static StaticTask_t  musTaskTCB;
+static StaticTask_t*  musTaskTCB = nullptr;
 static QueueHandle_t musQ = nullptr;
 static SemaphoreHandle_t musMtx = nullptr;
 static uint8_t*      musBlk = nullptr;     // buffer baca SD 4KB (PSRAM)
@@ -112,7 +112,7 @@ static volatile bool     mbUrlOk   = false;             // mbUrl valid (ditulis 
 static volatile uint32_t mbCmdSeq  = 0;                 // naik tiap start/stop dari musTask
 static char              mbUrl[256] EXT_RAM_BSS_ATTR = {0};
 static TaskHandle_t      mbTaskH   = nullptr;
-static StaticTask_t      mbTCB;
+static StaticTask_t*      mbTCB = nullptr;
 static StackType_t*      mbStack   = nullptr;
 static bool musNetBtStart(const char* url);             // definisi di bagian API audio eksternal
 static void musNetBtHalt(bool wait) {
@@ -146,7 +146,7 @@ static volatile uint32_t musLoudAt = 0;
 // ---- RYNE v2 (engine di ryne_engine.h) ----
 static RyneEngine*   ryne = nullptr;        // dialokasi di PSRAM, hanya disentuh task musik
 static int           musEngineCur = -1;     // lagu yg sedang "dibukukan" engine
-static int           musHist[16];
+static int           musHist[16] EXT_RAM_BSS_ATTR;
 static int           musHistN = 0;
 static volatile int  musVibeIdx = 6, musVibePct = 0;
 static volatile bool musLiked = false;
@@ -173,7 +173,7 @@ static SemaphoreHandle_t musRamMtx = nullptr;   // melindungi musRamBuf antara t
 // ---- JAM_UI_V1: lagu online (Jamendo) ----
 static volatile bool musNetMode = false;     // true = yg diputar berasal dari daftar Jamendo (jamTracks), bukan playlist SD
 static volatile int  musNetCur  = -1;        // indeks di daftar Jamendo
-static char          musNetTitle[64] = "";
+static char          musNetTitle[64] EXT_RAM_BSS_ATTR = "";
 static char          musNetArtist[40] = "";
 static char          musNetUrl[JAM_URL_LEN] EXT_RAM_BSS_ATTR = "";   // MUS_PLST_V2: salinan lagu online yg sedang diputar (indeks musNetCur bisa basi kalau daftar dicari ulang)
 static char          musNetImg[JAM_IMG_LEN] EXT_RAM_BSS_ATTR = "";
@@ -534,7 +534,7 @@ static volatile int  musCoverCur = 0;
 static volatile bool musCoverReady = false;
 static volatile bool musCoverWant = false;
 static uint32_t      musCoverReqMs = 0;
-static char          musCoverPath[96];
+static char          musCoverPath[96] EXT_RAM_BSS_ATTR;
 static uint32_t      musCoverNetSeq = 0;              // COVER_NET_V1: nomor permintaan cover lagu online (naik tiap ganti lagu)
 static bool          musCoverNetWant = false;
 static char          musCoverNetUrl[JAM_IMG_LEN] EXT_RAM_BSS_ATTR = "";
@@ -896,7 +896,7 @@ enum { LY_NONE = 0, LY_FS, LY_WAIT, LY_NET, LY_OK, LY_MISS, LY_ERR, LY_INSTR };
 static volatile int      lyState = LY_NONE;
 static volatile uint32_t lySeq = 0;                       // naik tiap ganti lagu; hasil task dengan nomor lama dibuang
 static uint32_t          lyKey = 0;
-static char              lyTitle[64] = "", lyArtist[40] = "", lyPath[96] = "";
+static char              lyTitle[64] EXT_RAM_BSS_ATTR = "", lyArtist[40] EXT_RAM_BSS_ATTR = "", lyPath[96] EXT_RAM_BSS_ATTR = "";
 static bool              lyLocal = false;
 static uint32_t          lyDurMs = 0;
 static int               lyErr = 0;                       // 1 tanpa WiFi, 2 RAM sempit, 3 gagal jaringan
@@ -907,7 +907,7 @@ static volatile bool     lyNetBusy = false;
 static volatile uint32_t lyNetSeq = 0, lyNetDoneSeq = 0;
 static volatile int      lyNetRes = 0;                    // 1 ketemu, 2 instrumental, 0 tidak ada, -1 WiFi, -2 RAM, -3 jaringan
 static char              lyNU[JAM_URL_LEN] EXT_RAM_BSS_ATTR;               // JAMENDO_LYRICS_V1: URL audio lagu online (untuk ambil trackid)
-static char              lyNT[64], lyNA[40];              // salinan utk worker
+static char              lyNT[64] EXT_RAM_BSS_ATTR, lyNA[40] EXT_RAM_BSS_ATTR;              // salinan utk worker
 static uint32_t          lyND = 0;
 static uint8_t*          lyCacheBuf = nullptr;            // hasil unduhan yg menunggu ditulis ke cache oleh musTask
 static volatile uint32_t lyCacheLen = 0, lyCacheKey = 0;
@@ -916,7 +916,7 @@ static bool               lyAnimating = false;             // diset UI: sedang a
 static uint32_t          lyDocVer = 0;                    // naik tiap dokumen lirik baru dipasang (UI menghitung ulang tata letak)
 static TaskHandle_t      lyTaskH = nullptr;
 static StackType_t*      lyStack = nullptr;
-static StaticTask_t      lyTCB;
+static StaticTask_t*      lyTCB = nullptr;
 #define LY_RESP_MAX (128 * 1024)
 
 static bool musLyAlloc() {
@@ -1136,7 +1136,7 @@ static bool musLyEnsureWorker() {
   const uint32_t stackBytes = 16384;                      // handshake TLS
   lyStack = (StackType_t*)heap_caps_aligned_alloc(16, stackBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!lyStack) return false;
-  lyTaskH = xTaskCreateStaticPinnedToCore(musLyWorker, "lyTask", stackBytes, NULL, 3, lyStack, &lyTCB, 0);
+  lyTaskH = rpCreateStaticPinned(musLyWorker, "lyTask", stackBytes, NULL, 3, lyStack, &lyTCB, 0);
   if (!lyTaskH) { heap_caps_free(lyStack); lyStack = nullptr; return false; }
   return true;
 }
@@ -1897,7 +1897,7 @@ static void musBegin() {
   if (!musTaskStack)
     musTaskStack = (StackType_t*)heap_caps_aligned_alloc(16, stackBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (musTaskStack) {
-    musTaskHandle = xTaskCreateStaticPinnedToCore(musTask, "musTask", stackBytes, NULL, 3,
+    musTaskHandle = rpCreateStaticPinned(musTask, "musTask", stackBytes, NULL, 3,
                                                   musTaskStack, &musTaskTCB, 0);
   } else {
     xTaskCreatePinnedToCore(musTask, "musTask", stackBytes, NULL, 3, &musTaskHandle, 0);
@@ -2141,7 +2141,7 @@ static bool mbEnsureTask() {
   if (mbTaskH) return true;
   const uint32_t sb = 16384;                        // handshake TLS butuh stack besar (di PSRAM, seperti spkTask)
   if (!mbStack) mbStack = (StackType_t*)heap_caps_aligned_alloc(16, sb, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (mbStack) mbTaskH = xTaskCreateStaticPinnedToCore(mbTaskFn, "mbNetTask", sb, NULL, 3, mbStack, &mbTCB, 0);
+  if (mbStack) mbTaskH = rpCreateStaticPinned(mbTaskFn, "mbNetTask", sb, NULL, 3, mbStack, &mbTCB, 0);
   else         xTaskCreatePinnedToCore(mbTaskFn, "mbNetTask", sb, NULL, 3, &mbTaskH, 0);
   return mbTaskH != nullptr;
 }
@@ -2928,7 +2928,7 @@ static void musLiquidCard(LGFX_Sprite& s, int x, int y, int w, int h, int r, uin
   nyxAaRR(s, x, y + 2, w, h, r, blend565(base, 0x0000, 56));               // bayangan kontak
   nyxAaRR(s, x, y, w, h, r, midC);                                         // siluet (tepi AA)
   nyxAaRRRing(s, x, y, w, h, r, blend565(midC, 0xFFFF, 36));               // cincin redup; piksel dalam ditimpa di bawah
-  static uint16_t rowBE[WPB_MAX_W];
+  static uint16_t rowBE[WPB_MAX_W] EXT_RAM_BSS_ATTR;
   const int xl0 = x < 0 ? 0 : x, xr0 = (x + w) > SCR_W ? SCR_W : (x + w);
   if (xr0 - xl0 <= 0 || xr0 - xl0 > WPB_MAX_W) return;
   const int mA = x + E, mB = x + w - E;                                    // bagian tengah (tanpa bias) -> jalur cepat per baris
@@ -3027,7 +3027,7 @@ static bool musGlassBuild(uint16_t acc, bool land) {
   musGlC.setPsram(true);
   musGlC.setColorDepth(16);
   if (!musGlC.createSprite(W, H)) { heap_caps_free(a); return false; }
-  static uint16_t rowBE[WPB_MAX_W];
+  static uint16_t rowBE[WPB_MAX_W] EXT_RAM_BSS_ATTR;
   for (int y = 0; y < H; y++) {                 // latar buram -> sprite cache
     wpbComposeSpan(a, bw, bh, 0, y, W, 0, 0, rowBE);
     musGlC.pushImage(0, y, W, 1, (const lgfx::swap565_t*)rowBE);
@@ -3404,7 +3404,7 @@ static int musPlstAddRaw(const char* title, const char* artist, int dur, const c
   strncpy(t, title ? title : "", sizeof(t) - 1);    t[sizeof(t) - 1] = 0;   musPlstClean(t);
   strncpy(a, artist ? artist : "", sizeof(a) - 1);  a[sizeof(a) - 1] = 0;   musPlstClean(a);
   strncpy(im, img ? img : "", sizeof(im) - 1);      im[sizeof(im) - 1] = 0; musPlstClean(im);
-  static char line[JAM_TITLE_LEN + JAM_ARTIST_LEN + JAM_URL_LEN + JAM_IMG_LEN + 24];
+  static char line[JAM_TITLE_LEN + JAM_ARTIST_LEN + JAM_URL_LEN + JAM_IMG_LEN + 24] EXT_RAM_BSS_ATTR;
   int L = snprintf(line, sizeof(line), "%s\t%s\t%d\t%s\t%s\n", t, a, dur, u, im);
   if (L <= 0 || L >= (int)sizeof(line) || musPlstLen + L >= MUS_PLST_CAP) return -2;
   memcpy(musPlstBuf + musPlstLen, line, (size_t)L); musPlstLen += L; musPlstBuf[musPlstLen] = 0;
@@ -3833,7 +3833,7 @@ static void musDrawScan(LGFX_Sprite& s) {   // MUS_FLAT_V1
 // =====================================================================
 static uint8_t ryvTab = 0;
 static int16_t ryvCell = -1;
-static char    ryvInfo[96] = "";
+static char    ryvInfo[96] EXT_RAM_BSS_ATTR = "";
 static const char* const RYV_FEAT[RY_NF] = { "skip 10m", "skip 2m", "tuntas", "lama", "volume", "tren vol", "ulang-1", "energi", "cerah", "dinamik", "malam", "interaksi", "|tren vol|" };
 static const char* const RYV_AX[3] = { "energi", "cerah", "dinamik" };
 

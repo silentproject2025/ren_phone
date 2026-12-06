@@ -138,7 +138,7 @@ static TaskHandle_t doomTaskHandle = nullptr;
 // kebukti jalan di device asli -- gak nulis helper cross-file di sini
 // krn urutan concat .ino Arduino antar tab gak dijamin (self-contained).
 static StackType_t* doomTaskStack = nullptr;
-static StaticTask_t doomTaskTCB;
+static StaticTask_t* doomTaskTCB = nullptr;
 static volatile bool doomPlaying = false;      // true selagi task DOOM pegang SPI langsung
 static volatile bool doomStopRequested = false;
 static Orientation doomPrevOrient;
@@ -417,7 +417,7 @@ void doomEnter(){
     doomTaskStack = (StackType_t*)heap_caps_aligned_alloc(16, DOOM_STACK_SZ, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   }
   if(doomTaskStack){
-    doomTaskHandle = xTaskCreateStaticPinnedToCore(doomTaskFunc, "doomTask", DOOM_STACK_SZ, NULL, 1, doomTaskStack, &doomTaskTCB, 1);
+    doomTaskHandle = rpCreateStaticPinned(doomTaskFunc, "doomTask", DOOM_STACK_SZ, NULL, 1, doomTaskStack, &doomTaskTCB, 1);
     res = doomTaskHandle ? pdPASS : pdFAIL;
   } else {
     // PSRAM gagal dialokasi -- fallback ke stack internal drpd gagal total.

@@ -64,10 +64,10 @@ static int   nyxN = 0;
 static float nyxScroll = 0; static int nyxLastY = 0, nyxDownY = 0; static bool nyxDrag = false, nyxMoved = false;
 static int   nyxCurIdx = -1;
 
-static nyx::MemMgr   nyxMM;
-static nyx::Host     nyxHost;
+static nyx::MemMgr   nyxMM EXT_RAM_BSS_ATTR;
+static nyx::Host     nyxHost EXT_RAM_BSS_ATTR;
 static nyx::Manifest nyxMf;
-static nyx::Backend  nyxBE;
+static nyx::Backend  nyxBE EXT_RAM_BSS_ATTR;
 static nyx::MemBackend nyxMemBE;
 static bool  nyxMMInit = false;
 static int   nyxMemId = -1;
@@ -156,7 +156,7 @@ static int nyxFsDo(int op, int h, const char* path, int mode, void* buf, int n) 
 // task app
 static volatile int  nyxCmd = NYXC_NONE; static volatile int nyxCmdRc = 0;
 static TaskHandle_t  nyxTask = nullptr, nyxCaller = nullptr;
-static StackType_t*  nyxStack = nullptr; static uint32_t nyxStackBytes = 0; static StaticTask_t nyxTcb;
+static StackType_t*  nyxStack = nullptr; static uint32_t nyxStackBytes = 0; static StaticTask_t* nyxTcb = nullptr;
 
 #if NYXAPP_HAVE_ELF
 static esp_elf_t nyxElf; static uint8_t* nyxElfBuf = nullptr; static bool nyxElfLoaded = false;
@@ -165,7 +165,7 @@ static esp_elf_t nyxElf; static uint8_t* nyxElfBuf = nullptr; static bool nyxElf
 // HTTP worker
 static volatile int nyxHttpState = NYX_HTTP_IDLE; static volatile int nyxHttpCode = 0; static volatile uint32_t nyxHttpLen = 0;
 static uint8_t* nyxHttpBuf = nullptr; static char nyxHttpUrl[208] EXT_RAM_BSS_ATTR; static volatile bool nyxHttpAbort = false;
-static TaskHandle_t nyxHttpTask = nullptr; static StackType_t* nyxHttpStack = nullptr; static StaticTask_t nyxHttpTcb;
+static TaskHandle_t nyxHttpTask = nullptr; static StackType_t* nyxHttpStack = nullptr; static StaticTask_t* nyxHttpTcb = nullptr;
 
 // ------------------------- backend: grafis ----------------------------
 static void nyxB_clear(void*, uint16_t c) { if (nyxS) nyxS->fillRect(nyxVX, nyxVY, nyxVW, nyxVH, c); }

@@ -31,7 +31,7 @@ bool rpHeapEnsure(size_t need, unsigned long maxMs);   // phone.ino
 #define BC_WANT_BLOCK    22000                  // diusahakan (lepas cadangan / buang cache app), tidak wajib
 
 static volatile uint8_t bcSt[2] = {BC_IDLE, BC_IDLE};
-static char bcH[2][96], bcU[2][64], bcP[2][96];
+static char bcH[2][96] EXT_RAM_BSS_ATTR, bcU[2][64] EXT_RAM_BSS_ATTR, bcP[2][96] EXT_RAM_BSS_ATTR;
 
 static const char* bcSvcName(uint8_t svc) { return svc == BC_SVC_CHESS ? "chess" : "chat"; }
 
@@ -124,7 +124,7 @@ static void bcDoFetch(uint8_t svc) {
 
 // Worker tetap (dibuat sekali, stack di PSRAM supaya tidak memakan RAM internal yg dibutuhkan TLS).
 static StackType_t* bcStack = nullptr;
-static StaticTask_t bcTCB;
+static StaticTask_t* bcTCB = nullptr;
 static TaskHandle_t bcWorkerH = nullptr;
 static void bcWorker(void*) {
   for (;;) {

@@ -116,7 +116,7 @@ static void nesTaskFn(void *param) {
 // udah makan internal RAM lumayan banyak.
 #define NES_TASK_STACK_BYTES (48 * 1024)
 static StackType_t *nesTaskStack = nullptr;
-static StaticTask_t nesTaskTCB;
+static StaticTask_t* nesTaskTCB = nullptr;
 
 // Nyalain task emulator utk ROM yg SUDAH dipilih & diisi ke nesRomPath.
 bool nesPreloadRom();   // nes_osd_renphone.ino
@@ -152,7 +152,7 @@ static void nesStartGame(){
   }
 
   // Pin ke core 1 (UI/touch Ren Phone tetap jalan bebas di core 0).
-  nesTaskHandle = xTaskCreateStaticPinnedToCore(
+  nesTaskHandle = rpCreateStaticPinned(
       nesTaskFn, "nofrendo", NES_TASK_STACK_BYTES, nullptr, 1,
       nesTaskStack, &nesTaskTCB, 1);
 }

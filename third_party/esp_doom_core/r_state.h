@@ -106,7 +106,8 @@ extern player_t*	viewplayer;
 extern angle_t		clipangle;
 
 extern int *viewangletox;
-extern angle_t		xtoviewangle[SCREENWIDTH+1];
+extern angle_t		*xtoviewangle;   // DOOM_DYN_V1: SCREENWIDTH+1 elemen, dialokasi saat Doom mulai (R_ViewAngleInitRam)
+void R_ViewAngleInitRam(void);
 //extern fixed_t		finetangent[FINEANGLES/2];
 
 extern fixed_t		rw_distance;

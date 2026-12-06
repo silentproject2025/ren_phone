@@ -47,7 +47,7 @@ static uint8_t  nsAppState[NYXSTORE_MAX_APPS];
 static int      nsN = 0, nsSub = NS_FETCH, nsSel = -1, nsPhase = NSP_MANIFEST;
 static float    nsScroll = 0;
 static int      nsLastX = 0, nsLastY = 0, nsDownY = 0, nsPrevY = 0; static bool nsDrag = false, nsMoved = false;
-static char     nsErr[96], nsStatus[48];
+static char     nsErr[96] EXT_RAM_BSS_ATTR, nsStatus[48] EXT_RAM_BSS_ATTR;
 static bool     nsLeaveAfter = false;       // Kembali ditekan saat tugas jaringan masih jalan -> keluar setelah selesai
 
 // ---- worker jaringan ----
@@ -56,14 +56,14 @@ static volatile uint32_t nsGot = 0, nsTotal = 0;
 static volatile bool     nsAbort = false;
 static char     nsUrl[220] EXT_RAM_BSS_ATTR, nsJobErr[72] EXT_RAM_BSS_ATTR;
 static uint8_t* nsBuf = nullptr; static uint32_t nsBufCap = 0; static volatile uint32_t nsBufLen = 0;
-static bool     nsWantSha = false; static char nsShaCalc[65];
-static TaskHandle_t nsTask = nullptr; static StackType_t* nsStack = nullptr; static StaticTask_t nsTcb;
+static bool     nsWantSha = false; static char nsShaCalc[65] EXT_RAM_BSS_ATTR;
+static TaskHandle_t nsTask = nullptr; static StackType_t* nsStack = nullptr; static StaticTask_t* nsTcb = nullptr;
 
 // ---- pasang ----
 static nyx::Manifest nsMf;
 static char     nsMfTxt[512] EXT_RAM_BSS_ATTR; static size_t nsMfLen = 0;
 static File     nsOut; static bool nsOutOpen = false; static uint32_t nsWritten = 0;
-static char     nsDir[48], nsTmpPath[96], nsDstPath[96];
+static char     nsDir[48] EXT_RAM_BSS_ATTR, nsTmpPath[96] EXT_RAM_BSS_ATTR, nsDstPath[96] EXT_RAM_BSS_ATTR;
 
 // ---- tata letak kartu rincian (dipakai gambar & sentuh) ----
 struct NsBtnRect { int x, y, w, h, id; };

@@ -186,7 +186,7 @@ static int jamSearch(const char* query, const char* tag) {
 //  jamCvWant = nomor permintaan terakhir; hasil yang nomornya sudah usang dibuang oleh musTask.
 // =====================================================================
 #define JAM_IMG_MAX (320 * 1024)
-static char              jamCvUrl[JAM_IMG_LEN];
+static char              jamCvUrl[JAM_IMG_LEN] EXT_RAM_BSS_ATTR;
 static volatile uint32_t jamCvWant = 0;
 static volatile bool     jamCvPending = false;
 static uint8_t* volatile jamCvBuf = nullptr;
@@ -226,12 +226,12 @@ static void jamFetchCover() {
   jamCvReady = true;
 }
 
-static char              jamAQ[64], jamATag[16];
+static char              jamAQ[64] EXT_RAM_BSS_ATTR, jamATag[16] EXT_RAM_BSS_ATTR;
 static volatile bool     jamBusyF = false, jamDoneF = false;
 static volatile int      jamResF  = 0;
 static TaskHandle_t      jamTaskH = nullptr;
 static StackType_t*      jamStack = nullptr;
-static StaticTask_t      jamTCB;
+static StaticTask_t*      jamTCB = nullptr;
 
 static void jamWorker(void*) {
   for (;;) {
@@ -251,7 +251,7 @@ static bool jamEnsureWorker() {
   const uint32_t stackBytes = 16384;                   // handshake TLS
   jamStack = (StackType_t*)heap_caps_aligned_alloc(16, stackBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!jamStack) return false;
-  jamTaskH = xTaskCreateStaticPinnedToCore(jamWorker, "jamTask", stackBytes, NULL, 3, jamStack, &jamTCB, 0);
+  jamTaskH = rpCreateStaticPinned(jamWorker, "jamTask", stackBytes, NULL, 3, jamStack, &jamTCB, 0);
   if (!jamTaskH) { heap_caps_free(jamStack); jamStack = nullptr; return false; }
   return true;
 }

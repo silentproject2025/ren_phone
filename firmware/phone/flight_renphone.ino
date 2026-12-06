@@ -41,7 +41,7 @@ static int   fltLastY = 0;
 static int   fltRx = 0, fltRy = 0, fltRd = 0, fltLx = 0, fltLy = 0, fltLw = 0, fltLh = 0;   // tata letak (fltLayout)
 static TaskHandle_t fltTaskHandle = NULL;
 static StackType_t* fltTaskStack = nullptr;
-static StaticTask_t fltTaskTCB;
+static StaticTask_t* fltTaskTCB = nullptr;
 
 static void fltLoadRad() {
   Preferences p;

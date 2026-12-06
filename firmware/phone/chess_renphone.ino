@@ -3273,7 +3273,7 @@ static uint16_t chsAiChoose(int maxDepth, uint32_t budgetMs, int margin, int mod
 static SemaphoreHandle_t chsMx = nullptr;
 static TaskHandle_t      chsTask = nullptr;
 static StackType_t*      chsStack = nullptr;
-static StaticTask_t      chsTCB;
+static StaticTask_t*      chsTCB = nullptr;
 static char*  chsMoves = nullptr;   // 5 buffer 1536 byte di PSRAM: langkah lokal, rx, out, tmp, tx
 static char*  chsRxG = nullptr;
 static char*  chsOutG = nullptr;
@@ -4205,7 +4205,7 @@ static void chsGemPoll() {
 
 static TaskHandle_t chsGemTask = nullptr;
 static StackType_t* chsGemStack = nullptr;
-static StaticTask_t chsGemTCB;
+static StaticTask_t* chsGemTCB = nullptr;
 static const char*  CHS_GEM_MODEL = "";           // "" = model bawaan AI Chat; isi nama model Gemini lain kalau mau lawan yg lebih kuat
 
 static void chsGemTaskFunc(void*) {

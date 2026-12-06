@@ -87,8 +87,8 @@ static uint32_t aviMoviFirst = 0;       // posisi chunk pertama di movi
 static uint8_t* aviVq = nullptr;
 static uint32_t aviSlotSize = 0;
 static int      aviSlotN = 0;
-static uint32_t aviVqSize[AVI_SLOTS_MAX];
-static uint32_t aviVqIdx[AVI_SLOTS_MAX];
+static uint32_t aviVqSize[AVI_SLOTS_MAX] EXT_RAM_BSS_ATTR;
+static uint32_t aviVqIdx[AVI_SLOTS_MAX] EXT_RAM_BSS_ATTR;
 static int      aviVqHead = 0, aviVqCount = 0;
 static uint32_t aviFrameNo = 0;         // nomor frame yg sudah dibaca dari file
 static uint8_t* aviTmp = nullptr;       // buffer sementara audio

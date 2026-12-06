@@ -31,6 +31,7 @@
 void G_DeathMatchSpawnPlayer (int playernum);
 
 void G_InitNew (skill_t skill, int episode, int map);
+void G_KeysInitRam(void);   // DOOM_DYN_V1: alokasi gamekeydown saat Doom mulai (dipanggil DoomExtraRam_Init)
 
 // Can be called by the startup code or M_Responder.
 // A normal game starts at map 1,

@@ -67,7 +67,7 @@ static volatile uint16_t padTh = 0, padTt = 0;
 #define PAD_MAXC       5
 #define PAD_STALE_MS   700UL    // mask dianggap basi kalau klien diam selama ini
 
-static WebSocketsServer padWs(81);
+static WebSocketsServer EXT_RAM_BSS_ATTR padWs(81);
 static bool     padStarted = false;
 static uint8_t  padCm[PAD_MAXC]  = {0};   // mask terakhir per klien
 static uint32_t padCt[PAD_MAXC]  = {0};   // waktu paket terakhir per klien

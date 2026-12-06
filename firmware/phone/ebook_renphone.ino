@@ -125,14 +125,14 @@ static uint32_t  ebkSeq = 0;
 static float     ebkScroll = 0;      // px (perpustakaan / daftar isi)
 static int       ebkPendingIdx = -1; static unsigned long ebkLoadDue = 0, ebkJobDue = 0, ebkLastTouchMs = 0;
 // sampul (cache RAM)
-static uint16_t* ebkCvPool = nullptr; static uint32_t ebkCvKey[EBK_CV_SLOTS]; static int ebkCvNext = 0;
+static uint16_t* ebkCvPool = nullptr; static uint32_t ebkCvKey[EBK_CV_SLOTS] EXT_RAM_BSS_ATTR; static int ebkCvNext = 0;
 // buku terbuka
 static bool      ebkOpened = false;
 static File      ebkFile;
-static EbBook    ebkBook;
-static char      ebkName[EBK_NAME_LEN];     // nama berkas buku terbuka
+static EbBook    ebkBook EXT_RAM_BSS_ATTR;
+static char      ebkName[EBK_NAME_LEN] EXT_RAM_BSS_ATTR;     // nama berkas buku terbuka
 static uint32_t* ebkPg = nullptr; static uint32_t ebkPgCap = 0, ebkPgN = 0, ebkPage = 0;
-static EbLay     ebkLay;
+static EbLay     ebkLay EXT_RAM_BSS_ATTR;
 static int       ebkLineH = 14, ebkLayW = 0, ebkLayH = 0;
 static bool      ebkDirty = true;            // perlu hitung ulang tata letak
 static uint32_t  ebkWantOff = 0; static bool ebkWantLast = false;
@@ -739,7 +739,7 @@ static void ebkJobRun(int idx) {
   File f = SD_MMC.open(path, FILE_READ);
   if (!f) return;
   EbRd rd; rd.read = ebkSdRead; rd.ctx = &f; rd.size = (uint32_t)f.size();
-  static EbBook jb;
+  static EbBook jb EXT_RAM_BSS_ATTR;
   int r = ebBookOpen(&jb, rd, EB_KIND_EPUB);
   if (r == EB_OK) {
     ebkFold(jb.title, e->title, sizeof(e->title));

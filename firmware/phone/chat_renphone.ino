@@ -76,7 +76,7 @@ static uint32_t          chatLastSeq = 0;
 static SemaphoreHandle_t chatMx = nullptr;
 static TaskHandle_t      chatTask = nullptr;
 static StackType_t*      chatStack = nullptr;
-static StaticTask_t      chatTCB;
+static StaticTask_t*      chatTCB = nullptr;
 
 static String chatHost = "", chatUser = "", chatPass = "", chatName = "", chatInput = "";
 static String chatSendQ = "";
@@ -107,7 +107,7 @@ static int               chatOutX = 0, chatOutY = 0, chatOutW = 0, chatOutH = 0;
 static bool              chatReplyOn = false;
 static char              chatReplyName[CHAT_USER_LEN] = "";
 static char              chatReplyQuote[30] = "";
-static int               chatHitN = 0, chatHitR[24][4], chatHitIdx[24];   // area bubble yg tampil (utk tahan-balas)
+static int               chatHitN = 0, chatHitR[24][4] EXT_RAM_BSS_ATTR, chatHitIdx[24] EXT_RAM_BSS_ATTR;   // area bubble yg tampil (utk tahan-balas)
 static char              chatPeerName[CHAT_USER_LEN] = "";   // diisi callback MQTT (di bawah chatMx), dibaca UI
 static volatile uint32_t chatPeerTypeUntil = 0;              // millis() sampai kapan indikator tampil (0 = mati)
 static char              chatTypeNameBuf[CHAT_USER_LEN] = "";// nama yg dikirim task jaringan

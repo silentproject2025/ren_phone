@@ -74,6 +74,7 @@ FILE *DG_Fopen(const char *path, const char *mode); // DOOM_FFAT_PRELOAD_V1
 
 
 #include "g_game.h"
+#include "DoomExtraRam.h"
 
 
 #define SAVEGAMESIZE	0x2c000
@@ -198,7 +199,14 @@ static const struct
 #define NUMKEYS		256 
 #define MAX_JOY_BUTTONS 20
 
-static doom_boolean  gamekeydown[NUMKEYS]; 
+static doom_boolean  *gamekeydown = NULL;   // DOOM_DYN_V1: NUMKEYS elemen (1 KB), dialokasi saat Doom mulai
+
+void G_KeysInitRam(void)
+{
+    if (!gamekeydown || !DoomExtraRam_IsTracked(gamekeydown))
+        gamekeydown = (doom_boolean *) DoomExtraRam_AllocFast(sizeof(doom_boolean) * NUMKEYS);
+}
+
 static int      turnheld;		// for accelerative turning 
  
 static doom_boolean  mousearray[MAX_MOUSE_BUTTONS + 1];
@@ -662,7 +670,7 @@ void G_DoLoadLevel (void)
     
     // clear cmd building stuff
 
-    memset (gamekeydown, 0, sizeof(gamekeydown));
+    memset (gamekeydown, 0, sizeof(doom_boolean) * NUMKEYS);
     joyxmove = joyymove = joystrafemove = 0;
     mousex = mousey = 0;
     sendpause = sendsave = paused = false;

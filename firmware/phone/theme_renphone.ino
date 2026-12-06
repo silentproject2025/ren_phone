@@ -42,7 +42,7 @@ static uint8_t           thSrc = 0;            // 0 Picsum, 1 Unsplash
 static uint8_t           thStyle = 0;          // 0 normal, 1 hitam-putih, 2 blur
 static String            thQuery;              // teks di kotak cari
 static char              thQApplied[WL_QUERY_LEN + 1] = "";
-static char              thKey[96] = "";
+static char              thKey[96] EXT_RAM_BSS_ATTR = "";
 static char              thPingId[WL_ID_LEN] = "";   // foto yg sudah dipakai, tinggal dilaporkan ke Unsplash
 // pekerjaan yg diberikan loop() ke task
 static uint8_t  thJobSrc = 0, thJobStyle = 0;
@@ -61,7 +61,7 @@ static TaskHandle_t      thWorkerH = NULL;     // WALL_STABLE_V1: worker dibuat 
 static volatile bool     thBusy = false;       // worker sedang memproses pekerjaan
 static uint32_t          thT0 = 0;             // awal pekerjaan (untuk penjaga macet)
 static WiFiClient*       thLiveClient = nullptr;
-static StackType_t*      thStack = nullptr; static StaticTask_t thTcb;
+static StackType_t*      thStack = nullptr; static StaticTask_t* thTcb = nullptr;
 static LGFX_Sprite EXT_RAM_BSS_ATTR       thPrev(&display);
 static PsramJpeg         thJpeg;
 static const char* const TH_STYLE[3]  = { "Normal", "Black & white", "Blur" };

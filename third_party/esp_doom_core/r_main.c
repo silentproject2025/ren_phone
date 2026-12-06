@@ -97,7 +97,13 @@ int *viewangletox;
 // The xtoviewangleangle[] table maps a screen pixel
 // to the lowest viewangle that maps back to x ranges
 // from clipangle to -clipangle.
-angle_t			xtoviewangle[SCREENWIDTH+1];
+angle_t			*xtoviewangle = NULL;   // DOOM_DYN_V1: dulu array statis 1,3 KB di RAM internal selamanya
+
+void R_ViewAngleInitRam(void)
+{
+    if (!xtoviewangle || !DoomExtraRam_IsTracked(xtoviewangle))
+        xtoviewangle = (angle_t *) DoomExtraRam_AllocFast(sizeof(angle_t) * (SCREENWIDTH + 1));
+}
 
 // DRAM fix: dulu array global (scalelight 3 KB + scalelightfixed 0.2 KB +
 // zlight 8 KB). Sekarang pointer; blok-nya dialokasi di PSRAM.

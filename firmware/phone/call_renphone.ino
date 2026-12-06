@@ -84,7 +84,7 @@
 static SemaphoreHandle_t callMx = nullptr;
 static TaskHandle_t      callTask = nullptr;
 static StackType_t*      callStack = nullptr;
-static StaticTask_t      callTCB;
+static StaticTask_t*      callTCB = nullptr;
 
 static String callHostS = "", callUserS = "", callPassS = "", callNameS = "";
 static String callTargetS = "", callLanIpS = "";
@@ -110,7 +110,7 @@ static volatile bool     callIsLan = false;
 static volatile bool     callAudioOut = false;      // jalur ke TWS hidup
 static volatile uint32_t callStartMs = 0;           // saat ACTIVE
 static volatile uint8_t  callReq = CRQ_NONE;
-static char              callReqArg[72] = "";
+static char              callReqArg[72] EXT_RAM_BSS_ATTR = "";
 static char              callRegMsg[40] = "";
 static char              callPeer[44] = "";
 static char              callPeerUser[17] = "";   // AVATAR_NET_V1: username lawan (header SIP X-Ren-User) -> foto dari database ("" = tak ada / bukan NyxOS)
@@ -146,8 +146,8 @@ static void callCaptureBoot() {                 // panggil SEBELUM ada callMark 
   snprintf(callBootMsg, sizeof(callBootMsg), "Reset: %s  task=%u ui=%u", why, (unsigned)callBootT, (unsigned)callBootU);
 }
 
-static char     callScanName[CALL_SCAN_MAX][24];
-static char     callScanIp[CALL_SCAN_MAX][16];
+static char     callScanName[CALL_SCAN_MAX][24] EXT_RAM_BSS_ATTR;
+static char     callScanIp[CALL_SCAN_MAX][16] EXT_RAM_BSS_ATTR;
 static volatile int  callScanCount = 0;
 static volatile bool callScanBusy = false;
 
@@ -502,11 +502,11 @@ struct CallReqHdr {            // header penting dari sebuah request (utk memban
 // STATE MILIK TASK (hanya task yg menyentuh ini)
 // ---------------------------------------------------------------------
 #define SIP_BUF 4096
-static char tHost[64] = "", tHostName[64] = "", tUser[40] = "", tPass[40] = "", tName[24] = "";
+static char tHost[64] EXT_RAM_BSS_ATTR = "", tHostName[64] EXT_RAM_BSS_ATTR = "", tUser[40] EXT_RAM_BSS_ATTR = "", tPass[40] EXT_RAM_BSS_ATTR = "", tName[24] EXT_RAM_BSS_ATTR = "";
 static int  tPort = CALL_SIP_PORT;
 static int  tPortCfg = CALL_SIP_PORT;           // port dari konfigurasi (tPort bisa diganti hasil SRV)
 static bool tPortExplicit = false;               // host ditulis dgn ":port" -> SRV dilewati
-static char tProxyName[64] = "";                 // opsional: server yang dihubungi (outbound proxy); kosong = pakai domain
+static char tProxyName[64] EXT_RAM_BSS_ATTR = "";                 // opsional: server yang dihubungi (outbound proxy); kosong = pakai domain
 static uint32_t tCfgGen = 0xFFFFFFFFu;
 
 static WiFiUDP sipUdp, rtpUdp;
@@ -575,7 +575,7 @@ static float    micDcX = 0, micDcY = 0, micH[4] = {0, 0, 0, 0};
 static int      micPhase = 0;
 static float    micGain = 3.0f;
 static uint32_t scanUntil = 0;
-static char     authNonceLast[80] = ""; static uint32_t authNc = 0;
+static char     authNonceLast[80] EXT_RAM_BSS_ATTR = ""; static uint32_t authNc = 0;
 static uint32_t lastCfgGenSeen = 0;
 
 // deklarasi maju fungsi di file lain
@@ -1374,7 +1374,7 @@ static void callStunMap() {
 static bool      turnOn = false;                 // alokasi aktif utk panggilan ini
 static IPAddress turnSrv;
 static uint16_t  turnPort = 3478;
-static char      turnUser[100], turnPass[100], turnRealm[80], turnNonce[130];
+static char      turnUser[100] EXT_RAM_BSS_ATTR, turnPass[100] EXT_RAM_BSS_ATTR, turnRealm[80] EXT_RAM_BSS_ATTR, turnNonce[130] EXT_RAM_BSS_ATTR;
 static uint8_t   turnKey[16];
 static uint32_t  turnRefreshAt = 0;
 static uint8_t   turnStale = 0;
@@ -2718,7 +2718,7 @@ static bool callEnsureInit() {
   // RAM_OPT_V1: stack di PSRAM -> RAM internal cuma kepake TCB (~0,4 KB) + struct kecil, ambang 12 KB cukup.
   // Kalau stack PSRAM gagal, fallback stack di RAM internal tetap butuh blok 24 KB.
   if (!smEnsureContig(callStack ? 12000u : 24000u)) return false;
-  if (callStack) callTask = xTaskCreateStaticPinnedToCore(callTaskFunc, "callTask", SZ, NULL, 3, callStack, &callTCB, 1);
+  if (callStack) callTask = rpCreateStaticPinned(callTaskFunc, "callTask", SZ, NULL, 3, callStack, &callTCB, 1);
   else {
     BaseType_t r = xTaskCreatePinnedToCore(callTaskFunc, "callTask", SZ, NULL, 3, &callTask, 1);
     if (r != pdPASS) callTask = nullptr;

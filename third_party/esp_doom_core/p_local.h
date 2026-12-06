@@ -154,7 +154,8 @@ typedef struct
 #define MAXINTERCEPTS_ORIGINAL 128
 #define MAXINTERCEPTS          (MAXINTERCEPTS_ORIGINAL + 61)
 
-extern intercept_t	intercepts[MAXINTERCEPTS];
+extern intercept_t	*intercepts;   // DOOM_DYN_V1: MAXINTERCEPTS elemen, dialokasi saat Doom mulai (P_InterceptsInitRam)
+void P_InterceptsInitRam(void);
 extern intercept_t*	intercept_p;
 
 typedef doom_boolean (*traverser_t) (intercept_t *in);

@@ -468,6 +468,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <FFat.h> // v47: fallback penyimpanan wallpaper (flash internal) pas SD Card gak kedetek
 #include "esp_heap_caps.h"
 #include "sysmem_fw.h"   // SYSMEM_V1: API manajer memori firmware (tipe sysmem:: harus terbaca sebelum prototipe otomatis)
+#include "tcbpool.h"    // TCB_DYN_V1: TCB task dialokasi saat task dibuat (bukan static permanen)
 #include "nyxhost.h"   // NYXAPP_V1: tipe nyx:: harus terbaca sebelum prototipe otomatis arduino-cli
 #include "wpblur_core.h"   // WP_BLUR_V1: blur wallpaper utk kaca widget Home (logika murni, diuji di tests/wallpaper/test_wpblur.cpp)
 #include <Update.h>   // OTA: flashing firmware baru (dari SD lokal atau WiFi)
@@ -2303,7 +2304,7 @@ void saveCanvas(){
 // =============================================
 // WEB SERVER (FILE MANAGER & INLINE TEXT EDITOR)
 // =============================================
-WebServer webServer(80);
+WebServer EXT_RAM_BSS_ATTR webServer(80);
 void rcLoopPoll(); void rcRegisterRoutes(); bool rcApIsUp(); bool rcInputPoll(int*,int*); void rcFrameMark();
 bool webServerRunning = false;
 File uploadFile;
@@ -3045,7 +3046,7 @@ void startWebServer(){
 // =============================================
 // WIFI & NTP & AUTO SCAN
 // =============================================
-char WIFI_SSID[64]="", WIFI_PASSWORD[64]="";
+char WIFI_SSID[64] EXT_RAM_BSS_ATTR="", WIFI_PASSWORD[64] EXT_RAM_BSS_ATTR="";
 const char* NTP_SERVER="pool.ntp.org";
 const long  GMT_OFFSET=7*3600;
 const int   DST_OFFSET=0;
@@ -3069,7 +3070,7 @@ struct ScannedWifi {
   bool isEncrypted;
 };
 #define MAX_SCANNED_WIFI 8
-ScannedWifi scannedWifis[MAX_SCANNED_WIFI];
+ScannedWifi scannedWifis[MAX_SCANNED_WIFI] EXT_RAM_BSS_ATTR;
 int scannedWifiNum = 0;
 
 void startWifiScan() {
@@ -3398,7 +3399,7 @@ const unsigned long AI_SOFT_TIMEOUT_MS = 15000; // 15s -> paksa putus socket
 #define AILIVE_PSRAM_STACK_EXPERIMENTAL 1
 #if AILIVE_PSRAM_STACK_EXPERIMENTAL
 static StackType_t* geminiTaskStack = nullptr; // dialokasikan sekali, dipakai ulang tiap giliran tanya
-static StaticTask_t  geminiTaskTCB;
+static StaticTask_t*  geminiTaskTCB = nullptr;
 #endif
 
 // v104: pola geminiTask/nesTask (stack task besar ditaruh di PSRAM, bukan
@@ -3420,24 +3421,26 @@ static StaticTask_t  geminiTaskTCB;
 // arduino-cli menyalin default argument dan menyebabkan error redefinisi.
 static BaseType_t createTaskPsramStackPrio(TaskFunction_t taskFunc, const char* name,
                                            uint32_t stackBytes, void* param,
-                                           StackType_t** stackPtr, StaticTask_t* tcb,
+                                           StackType_t** stackPtr, StaticTask_t** tcbSlot,
                                            TaskHandle_t* outHandle, BaseType_t core,
                                            UBaseType_t prio){
+  // TCB_DYN_V1: tcbSlot = alamat pointer TCB (mis. &fooTCB); blok TCB dialokasi di sini (tcbpool.h), dilepas rpTcbReap().
   if(!*stackPtr){
     *stackPtr = (StackType_t*)heap_caps_aligned_alloc(16, stackBytes, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   }
-  if(*stackPtr){
+  StaticTask_t* tcb = *stackPtr ? rpTcbGet(tcbSlot) : nullptr;
+  if(*stackPtr && tcb){
     *outHandle = xTaskCreateStaticPinnedToCore(taskFunc, name, stackBytes, param, prio, *stackPtr, tcb, core);
     return *outHandle ? pdPASS : pdFAIL;
   }
-  // PSRAM kebetulan penuh/gagal -- fallback ke stack internal drpd task gagal total.
+  // PSRAM kebetulan penuh/gagal (atau TCB gagal dialokasi) -- fallback ke stack internal drpd task gagal total.
   return xTaskCreatePinnedToCore(taskFunc, name, stackBytes, param, prio, outHandle, core);
 }
 static BaseType_t createTaskPsramStack(TaskFunction_t taskFunc, const char* name,
                                         uint32_t stackBytes, void* param,
-                                        StackType_t** stackPtr, StaticTask_t* tcb,
+                                        StackType_t** stackPtr, StaticTask_t** tcbSlot,
                                         TaskHandle_t* outHandle, BaseType_t core){
-  return createTaskPsramStackPrio(taskFunc, name, stackBytes, param, stackPtr, tcb, outHandle, core, 1);
+  return createTaskPsramStackPrio(taskFunc, name, stackBytes, param, stackPtr, tcbSlot, outHandle, core, 1);
 }
 const unsigned long AI_HARD_TIMEOUT_MS = 30000; // 30s -> paksa hapus task
 volatile bool aiSoftStopTriggered = false;
@@ -3870,7 +3873,7 @@ void triggerGeminiAI() {
     geminiTaskStack = (StackType_t*)heap_caps_aligned_alloc(16, GEMINI_STACK_SZ, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   }
   if(geminiTaskStack){
-    geminiTaskHandle = xTaskCreateStaticPinnedToCore(
+    geminiTaskHandle = rpCreateStaticPinned(
         geminiTaskFunc, "geminiTask", GEMINI_STACK_SZ, NULL, 1, geminiTaskStack, &geminiTaskTCB, 1);
     res = geminiTaskHandle ? pdPASS : pdFAIL;
   } else {
@@ -5004,7 +5007,7 @@ static void drawFrostCardBlur(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint1
   nyxAaRR(s, x-1,y+4,w+2,h,r+1,blend565(base,0x0000,34));   // ambient lebar
   nyxAaRR(s, x,y+2,w,h,r,blend565(base,0x0000,62));          // kontak tipis
   nyxAaRR(s, x,y,w,h,r,midC);                                 // siluet bulat (tepi AA)
-  static uint16_t rowBE[WPB_MAX_W];
+  static uint16_t rowBE[WPB_MAX_W] EXT_RAM_BSS_ATTR;
   int xs[NS+1]; for(int k=0;k<=NS;k++) xs[k]=x+(w*k)/NS;
   for(int dy=0;dy<h;dy++){
     const int sy=y+dy;
@@ -8392,14 +8395,14 @@ static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama d
 // otomatis oleh navPush() tiap app dibuka, jadi badge ilang begitu user
 // benar2 buka appnya (pola sama kayak badge notifikasi HP asli).
 // =============================================
-int appNotifCount[APP_COUNT] = {0};
+int appNotifCount[APP_COUNT] EXT_RAM_BSS_ATTR = {0};
 // BOUNCE-BADGE: saat ada notifikasi BARU (notifAdd n>0), ikon app-nya memantul 3x (tinggi
 // meluruh) dan lencana merahnya "pop" (membesar sedikit lewat 1.0 lalu mengendap). Cuma
 // menyimpan waktu mulai per app (0 = diam) -- animasinya dihitung dari millis() saat digambar,
 // jadi tidak ada state lain yg perlu di-update & kecepatannya sama di FPS berapa pun.
 #define NOTIF_BOUNCE_MS 950UL
 #define NOTIF_POP_MS    320.0f
-unsigned long appBounceMs[APP_COUNT] = {0};
+unsigned long appBounceMs[APP_COUNT] EXT_RAM_BSS_ATTR = {0};
 void notifAdd(Screen s, int n){
   for(int i=0;i<APP_COUNT;i++) if(apps[i].screen==s){
     appNotifCount[i]+=n;
@@ -8479,7 +8482,7 @@ void drawNotifBadge(LGFX_Sprite& s, int cx,int cy,int iconR,int count,float pop)
 // =============================================
 SearchBarState homeSearchBar;
 String homeSearchInput = "";
-int homeFilteredIdx[APP_COUNT];
+int homeFilteredIdx[APP_COUNT] EXT_RAM_BSS_ATTR;
 int homeFilteredCount = 0;
 // v-baru: feedback taktil visual -- index ikon yg lagi DITEKAN (bukan yg
 // sudah dibuka). -1 = tak ada. Diisi pas jari BARU nempel di atas ikon,
@@ -8588,7 +8591,7 @@ void appOnExit(Screen s){  int i=appIndexForScreen(s); if(i>=0 && apps[i].onExit
 // baru), jadi tetap kerasa cepat & tanpa buang kuota API pas dibuka lagi.
 #define APP_MEM_GUARD_MIN_FREE_BYTES (16*1024) // v92: dilonggarin dari 40KB -- cukup dikit di ATAS 20KB yg dibutuhkan nasaHeapReadyForTask(), jadi app astronomi background gak gampang "dikill" & tetap kerasa instan lebih lama, cuma kena kalau RAM beneran udah mepet
 #define APP_MEM_GUARD_CHECK_MS 3000            // jgn dicek tiap frame, cukup tiap sekian detik
-unsigned long appLastUsedMs[APP_COUNT] = {0};
+unsigned long appLastUsedMs[APP_COUNT] EXT_RAM_BSS_ATTR = {0};
 unsigned long appMemGuardLastCheckMs = 0;
 
 // v92: sengaja TIDAK jadi bagian dari appOnEnter() -- appOnEnter() dipanggil
@@ -9299,9 +9302,9 @@ const float HOME_PRESS_OUT_MS  = 160.0f;  // durasi ikon balik pas dilepas
 // homeOrder[] = urutan SEMUA app (isi: indeks apps[]), homeHide[] per indeks apps[].
 // homeVis[]/homeVisN = yang tampil di grid Home. Disimpan di NVS "homelay" per ID Screen
 // (bukan per indeks) supaya tetap benar kalau nanti ada app baru. Pencarian tetap mencari SEMUA app.
-int  homeOrder[APP_COUNT];
+int  homeOrder[APP_COUNT] EXT_RAM_BSS_ATTR;
 bool homeHide[APP_COUNT];
-int  homeVis[APP_COUNT];
+int  homeVis[APP_COUNT] EXT_RAM_BSS_ATTR;
 int  homeVisN = 0;
 bool homeLayoutLoaded = false;
 uint8_t homeWMask = 0x0F;  // v132: home widget setting -- bit0 jam, bit1 musik, bit2 baterai, bit3 cuaca (1 = tampil)
@@ -9317,7 +9320,7 @@ uint8_t homeWBig = 1;      // 0 = jam Normal, 1 = jam Besar
 #define HOME_CAT_H 24   // ruang tambahan di atas grid utk baris chip (grid ikut turun segini)
 const char* const HOME_CAT_NAME[HOME_CAT_N] = { "Semua","Media","Game","Alat","NASA","Sistem" };
 uint8_t homeCat = 0;    // 0 = Semua
-int homeShow[APP_COUNT];
+int homeShow[APP_COUNT] EXT_RAM_BSS_ATTR;
 int homeShowN = 0;
 uint8_t homeCatOfScreen(Screen sc){
   switch(sc){
@@ -11585,8 +11588,8 @@ enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPI
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */,
        SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */ };
 #define SETT_MAXROWS 44
-int settRT[SETT_MAXROWS], settRG[SETT_MAXROWS], settRY[SETT_MAXROWS], settRH[SETT_MAXROWS], settRA[SETT_MAXROWS];
-const char* settRL[SETT_MAXROWS];
+int settRT[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRG[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRY[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRH[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRA[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
+const char* settRL[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 int settRowN=0, settTotalH=0;
 float settScroll=0;
 int settTouchMode=0;            // 0 diam, 1 menunggu (tap/scroll), 2 geser slider, 3 scroll
@@ -14569,7 +14572,7 @@ void mjpegTouch(int x,int y,bool held,bool isNew){
 const char* UPDATE_FOLDER = "/update";
 #define UPDATE_MAX_FILES 15
 String   updFileList[UPDATE_MAX_FILES];
-uint32_t updFileSizes[UPDATE_MAX_FILES];
+uint32_t updFileSizes[UPDATE_MAX_FILES] EXT_RAM_BSS_ATTR;
 int updFileCount  = 0;
 int updScrollPage = 0;
 
@@ -16177,7 +16180,7 @@ void bootDot(int x,int y,int sz,uint16_t col){
 // per frame, jadi murah utk ESP32.
 #define BOOT_STAR_N 30
 struct BootStar{ int16_t x,y; uint8_t b,ph; };
-BootStar bootStars[BOOT_STAR_N];
+BootStar bootStars[BOOT_STAR_N] EXT_RAM_BSS_ATTR;
 void bootStarsInit(int w,int h){
   for(int i=0;i<BOOT_STAR_N;i++){
     bootStars[i].x=(int16_t)random(4,max(5,w-4));
@@ -17225,7 +17228,7 @@ int triviaTouchStartX=0, triviaTouchStartY=0, triviaTouchLastY=0;
 bool triviaIsSwiping=false; unsigned long triviaSwipeStartTime=0;
 
 TaskHandle_t triviaTaskHandle=NULL;
-static StackType_t* triviaTaskStack=nullptr; static StaticTask_t triviaTaskTCB; // v104: stack di PSRAM
+static StackType_t* triviaTaskStack=nullptr; static StaticTask_t* triviaTaskTCB = nullptr; // v104: stack di PSRAM
 
 // ---- Layout (dihitung dari BAWAH ke ATAS, satu sumber kebenaran dipakai
 // bareng oleh fungsi gambar & fungsi hit-test sentuhan -> gak bisa ketuker) ----
@@ -17700,9 +17703,9 @@ const char* mazeTemplate[MAZE_ROWS] = {
 };
 
 // struct MazeGhost{...} definisinya ada di PALING ATAS file (dkt SearchBarState/VibStep) -- lihat catatan v56 di sana
-MazeGhost mazeGhosts[MAZE_MAX_GHOSTS];
+MazeGhost mazeGhosts[MAZE_MAX_GHOSTS] EXT_RAM_BSS_ATTR;
 int  mazeGhostCount;
-bool mazePellet[MAZE_ROWS][MAZE_COLS];
+bool mazePellet[MAZE_ROWS][MAZE_COLS] EXT_RAM_BSS_ATTR;
 int  mazePelletsLeft;
 int  mazePX,mazePY,mazePrevX,mazePrevY,mazeDirX,mazeDirY,mazeQueuedDirX,mazeQueuedDirY;
 // v70: dipakai fix bug "swipe gak ngefek, Pac cuma gerak 1x sendiri ke satu
@@ -18429,7 +18432,7 @@ const char** infMapCur; // v78: layout aktif sesi ini, di-set infSetupLevel()
 const float infTorchX[INF_TORCH_COUNT] = {4.5f, 12.5f, 4.5f, 12.5f};
 const float infTorchY[INF_TORCH_COUNT] = {4.5f, 4.5f,  10.5f,10.5f};
 
-InfEnemy infEnemies[INF_MAX_ENEMIES];
+InfEnemy infEnemies[INF_MAX_ENEMIES] EXT_RAM_BSS_ATTR;
 int   infEnemyCount;
 float infPosX, infPosY, infDirX, infDirY, infPlaneX, infPlaneY;
 float infZBuf[INF_MAX_COLS] EXT_RAM_BSS_ATTR; // PSRAM_MISC_V1
@@ -18462,7 +18465,7 @@ unsigned long infFpsWindowStartMs; int infFpsFrameCount; float infFpsDisplay;
 // drawInf() dipanggil) spy tiap partikel dapat fase & posisi X dasar yg
 // beda2, lalu dipakai berulang-ulang tiap frame.
 #define INF_EMBER_COUNT 14
-float infEmberBaseX[INF_EMBER_COUNT], infEmberSeed[INF_EMBER_COUNT];
+float infEmberBaseX[INF_EMBER_COUNT] EXT_RAM_BSS_ATTR, infEmberSeed[INF_EMBER_COUNT] EXT_RAM_BSS_ATTR;
 bool  infEmbersReady;
 // v76: waktu kejadian "kena hit" TERAKHIR (0 = belum pernah) -- dipakai
 // bareng utk 2 efek yg med sama akar penyebabnya (vignette merah pinggir
@@ -18497,7 +18500,7 @@ int infAmmo[INF_WEAPON_COUNT]; // [0] pistol gak dipakai (infinite), [1] shotgun
 
 // ==== v78: item pickup di lantai (health/ammo/key) ====
 struct InfItem{ float x,y; uint8_t type; bool collected; };
-InfItem infItems[INF_MAX_ITEMS];
+InfItem infItems[INF_MAX_ITEMS] EXT_RAM_BSS_ATTR;
 int infItemCount;
 bool infHasKey; // v78: dipegang selagi 1 sesi level berjalan (reset tiap infSetupLevel)
 int infAchieveTotal; // v80: total item "pencapaian" (achieve) terkumpul lintas sesi (persisten, lihat infLoadProgress/infSaveProgress)
@@ -18529,7 +18532,7 @@ InfBarrel infBarrels[INF_MAX_BARRELS];
 #define INF_MAX_BLOOD 18
 #define INF_BLOOD_MS 260
 struct InfBlood{ float x,y; unsigned long startMs; };
-InfBlood infBlood[INF_MAX_BLOOD];
+InfBlood infBlood[INF_MAX_BLOOD] EXT_RAM_BSS_ATTR;
 int infBloodNext=0;
 void infSpawnBlood(float x,float y){
   for(int k=0;k<3;k++){
@@ -18544,7 +18547,7 @@ void infSpawnBlood(float x,float y){
                       // key Preferences "arch" SENGAJA dibiarkan sama spy hitungan lama gak ke-reset.
 
 // ==== v78: bola api musuh jarak jauh ====
-InfFireball infFireballs[INF_MAX_FIREBALLS];
+InfFireball infFireballs[INF_MAX_FIREBALLS] EXT_RAM_BSS_ATTR;
 
 // ==== v78: tile trap (lantai '^') -- damage periodik selagi diinjak ====
 unsigned long infLastTrapMs;
@@ -20787,7 +20790,7 @@ TaskHandle_t apodTaskHandle=NULL;
 // v104: satu stack PSRAM dipakai gantian oleh apodTaskFunc & apodTranslateOnlyTask
 // (sama2 pakai apodTaskHandle, gak pernah aktif bersamaan) -- ukurin ke yg
 // paling besar (16384) biar aman dipakai utk keduanya.
-static StackType_t* apodTaskStack=nullptr; static StaticTask_t apodTaskTCB;
+static StackType_t* apodTaskStack=nullptr; static StaticTask_t* apodTaskTCB = nullptr;
 // v22: cari tanggal spesifik lewat ikon kaca pembesar (lihat blok WIDGET:
 // TOMBOL CARI persis di atas section APP ini).
 SearchBarState apodSearchBar;
@@ -22043,7 +22046,7 @@ String neoErrorMsg="";
 int neoPageIdx=0;
 int neoSelIdx=-1;
 TaskHandle_t neoTaskHandle=NULL;
-static StackType_t* neoTaskStack=nullptr; static StaticTask_t neoTaskTCB; // v104: stack di PSRAM
+static StackType_t* neoTaskStack=nullptr; static StaticTask_t* neoTaskTCB = nullptr; // v104: stack di PSRAM
 SearchBarState neoSearchBar;
 String neoSearchInput="";
 
@@ -22410,8 +22413,8 @@ String epicErrorMsg="";
 bool epicPhotoLoading=false;
 TaskHandle_t epicTaskHandle=NULL;
 TaskHandle_t epicPhotoTaskHandle=NULL;
-static StackType_t* epicTaskStack=nullptr; static StaticTask_t epicTaskTCB; // v104: stack di PSRAM
-static StackType_t* epicPhotoTaskStack=nullptr; static StaticTask_t epicPhotoTaskTCB;
+static StackType_t* epicTaskStack=nullptr; static StaticTask_t* epicTaskTCB = nullptr; // v104: stack di PSRAM
+static StackType_t* epicPhotoTaskStack=nullptr; static StaticTask_t* epicPhotoTaskTCB = nullptr;
 SearchBarState epicSearchBar;
 String epicSearchInput="";
 
@@ -22781,8 +22784,8 @@ String imgLibErrorMsg="";
 bool imgLibPhotoLoading=false;
 TaskHandle_t imgLibTaskHandle=NULL;
 TaskHandle_t imgLibPhotoTaskHandle=NULL;
-static StackType_t* imgLibTaskStack=nullptr; static StaticTask_t imgLibTaskTCB; // v104: stack di PSRAM
-static StackType_t* imgLibPhotoTaskStack=nullptr; static StaticTask_t imgLibPhotoTaskTCB;
+static StackType_t* imgLibTaskStack=nullptr; static StaticTask_t* imgLibTaskTCB = nullptr; // v104: stack di PSRAM
+static StackType_t* imgLibPhotoTaskStack=nullptr; static StaticTask_t* imgLibPhotoTaskTCB = nullptr;
 SearchBarState imgLibSearchBar;
 String imgLibSearchInput="";
 
@@ -23325,7 +23328,7 @@ bool micI2SReady=false;
 volatile bool micRecording=false;
 bool micTranscribing=false;
 TaskHandle_t micTaskHandle=NULL;
-static StackType_t* micTaskStack=nullptr; static StaticTask_t micTaskTCB; // v104: stack di PSRAM
+static StackType_t* micTaskStack=nullptr; static StaticTask_t* micTaskTCB = nullptr; // v104: stack di PSRAM
 
 void micEnsureI2S(){
   if(micI2SReady) return;
@@ -23562,7 +23565,7 @@ static bool hwmonIdleHook1(){ hwmonIdleHits1++; return false; }
 uint32_t hwmonBaseline0 = 1, hwmonBaseline1 = 1; // baseline "100% nganggur" (nilai tertinggi yg pernah terekam)
 int      hwmonUsage0 = 0, hwmonUsage1 = 0;       // persen SIBUK (0..100) tiap core, ini yg ditampilkan di bar
 int      hwmonMinUsage0=100, hwmonMaxUsage0=0, hwmonMinUsage1=100, hwmonMaxUsage1=0; // min/max sesi (fitur khas HWMonitor asli)
-uint8_t  hwmonHist0[HWMON_HIST_LEN], hwmonHist1[HWMON_HIST_LEN]; // histori buat grafik batang bergeser
+uint8_t  hwmonHist0[HWMON_HIST_LEN] EXT_RAM_BSS_ATTR, hwmonHist1[HWMON_HIST_LEN] EXT_RAM_BSS_ATTR; // histori buat grafik batang bergeser
 size_t   hwmonHeapTotal=0, hwmonHeapFree=0, hwmonHeapLargestBlock=0;
 size_t   hwmonPsramTotal=0, hwmonPsramFree=0;
 
@@ -24510,6 +24513,7 @@ void loop(){
   mjpegThumbPoll(); // Daftar video: bikin thumbnail yg belum ada, 1 per putaran -- no-op di luar app MJPEG
   featuresLoopPoll(); // Stopwatch/Timer tick, screenshot, Voice Memo, cuaca (features_renphone.ino)
   nyxExtrasLoopPoll(); // NYX-EXTRAS-V1: log crash, energi per app, perintah suara, thumbnail SS
+  rpTcbReap(); // TCB_DYN_V1: lepas TCB task yg sudah selesai (>=500 ms)
   smTick(); // SYSMEM_V1: reclaim berbasis blok kontigu + log per-owner saat RAM kritis (sysmem_renphone.ino)
   appMemGuardTick(); // v92: "batas aman RAM" -- kill cache RAM app astronomi paling lama nganggur kalau RAM internal mepet, lihat definisinya dekat appOnEnter/appOnExit
   diUpdate();              // v14: urus animasi/auto-collapse Dynamic Island

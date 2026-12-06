@@ -22,7 +22,7 @@ bool smEnsureContig(uint32_t need);
 #define CRN_MIN_UPTIME  90000UL         // setelah devreg (45 dtk) agar dua handshake TLS tidak bertumpuk
 #define CRN_MIN_BLOCK   22000           // blok internal terbesar utk handshake TLS (sama dgn devreg)
 
-static char          crnNames[CRN_MAX][CRN_NAME_LEN];
+static char          crnNames[CRN_MAX][CRN_NAME_LEN] EXT_RAM_BSS_ATTR;
 static int           crnN = 0;
 static bool          crnLoaded = false;
 static volatile bool crnBusy = false;

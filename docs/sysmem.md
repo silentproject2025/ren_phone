@@ -62,3 +62,18 @@ Heap ESP32 tidak bisa di-defrag, jadi `sysmem` memegang **satu blok RAM internal
 - `pressure()` dan App Memory Guard menghitung cadangan sebagai ruang yang tersedia, jadi cadangan sendiri tidak memicu status LOW/CRITICAL.
 - `smDump()` menampilkan baris `hold=24K on=1 take=N rel=N`.
 - `rpAllocPs(n)` (di `sysmem_fw.h`): alokasi PSRAM dulu, jatuh ke heap biasa. Jangan dipakai untuk buffer yang diisi DMA dari SD (SD SPI di Aether).
+
+## TCB task dinamis (TCB_DYN_V1) dan tabel Doom per-sesi (DOOM_DYN_V1)
+**TCB task** — `tcbpool.h`. Dulu tiap `static StaticTask_t xxxTCB;` memakai 352 B RAM internal permanen (±31 task ≈ 10,9 KB di `ram_report`).
+Sekarang slot-nya cuma pointer (4 B); blok TCB (16 B header + 352 B, **wajib RAM internal**) dialokasi saat task dibuat
+(`createTaskPsramStack*` atau `rpCreateStaticPinned`) dan dilepas `rpTcbReap()` (dipanggil dari `loop()`, sebelum `smTick()`)
+setelah task `eDeleted` ≥ 500 ms (`RP_TCB_GRACE_MS`; jeda perlu karena idle task masih menyentuh TCB sebentar setelah `vTaskDelete`).
+* Hemat nyata hanya saat task **tidak** berjalan. Task yang hidup terus (mis. wake word) memakai 368 B seperti sebelumnya.
+* Task yang dibuat ulang sebelum jeda habis memakai blok yang sama (aman). RAM internal habis → pembuatan task gagal wajar (`pdFAIL`/`NULL`), bukan assert.
+* Cadangan blok kontigu: blok 368 B kecil; fragmentasi heap internal naik sedikit. Pantau `smDump()`.
+* `extras/chess_smp.cpp` (`smpTCB`) sengaja tidak diubah (dikompilasi terpisah & dipakai harness PC).
+* Tes PC: `tests/tcbpool/run.sh` (ASan+UBSan). Belum dijalankan di perangkat — urutan cek: buka/tutup beberapa app (Doom, NES, Musik, Gutenberg), lalu lihat `rpTcbAllocN/rpTcbFreeN` bertambah seimbang.
+
+**Doom** — `intercepts[]` (2,2 KB), `xtoviewangle[]` (1,3 KB), `gamekeydown[]` (1 KB) kini pointer yang dialokasi di `DoomExtraRam_Init()`
+lewat `DoomExtraRam_AllocFast()` (internal bila cadangan 80 KB aman, selain itu PSRAM) dan dibebaskan `DoomExtraRam_FreeFast()` saat Doom ditutup.
+Sengaja **tidak** dipindah: `colors[]` (loop render panas), `players[]` (dipakai `sizeof`/indeks di banyak file), `S_sfx` dan `*_defaults_list` (`.data` berinisialisasi).

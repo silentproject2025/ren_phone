@@ -35,6 +35,7 @@
 
 // State.
 #include "r_state.h"
+#include "DoomExtraRam.h"
 
 //
 // P_AproxDistance
@@ -537,7 +538,14 @@ P_BlockThingsIterator
 //
 // INTERCEPT ROUTINES
 //
-intercept_t	intercepts[MAXINTERCEPTS];
+intercept_t	*intercepts = NULL;   // DOOM_DYN_V1: dulu array statis 2,2 KB di RAM internal selamanya
+
+// Dipanggil dari DoomExtraRam_Init() (<- Z_Init). Blok dilacak & dibebaskan DoomExtraRam_FreeFast() di akhir sesi.
+void P_InterceptsInitRam(void)
+{
+    if (!intercepts || !DoomExtraRam_IsTracked(intercepts))
+        intercepts = (intercept_t *) DoomExtraRam_AllocFast(sizeof(intercept_t) * MAXINTERCEPTS);
+}
 intercept_t*	intercept_p;
 
 divline_t 	trace;

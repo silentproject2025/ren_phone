@@ -61,7 +61,7 @@ static bool      gutLight = true;           // EPUB tanpa gambar
 static uint8_t   gutView = GUT_V_LIST;
 static float     gutScroll = 0;
 static int       gutSel = -1;
-static bool      gutSelExists = false; static char gutSelName[96] = "";
+static bool      gutSelExists = false; static char gutSelName[96] EXT_RAM_BSS_ATTR = "";
 static bool      gutAutoLoad = false;
 static uint32_t  gutAnimMs = 0;
 // sentuhan
@@ -74,29 +74,29 @@ static volatile uint8_t gutPhase = GUT_PH_IDLE;
 static volatile bool    gutCancel = false;
 static volatile uint32_t gutGot = 0, gutTot = 0;
 static volatile uint32_t gutLastReqMs = 0, gutEndMs = 0, gutT0 = 0;   // gutT0 = awal data pertama (utk kecepatan)
-static char      gutMsg[64] = "";
-static char      gutDiag[96] = "";
+static char      gutMsg[64] EXT_RAM_BSS_ATTR = "";
+static char      gutDiag[96] EXT_RAM_BSS_ATTR = "";
 static bool      gutNoWbuf = false;     // true = tanpa buffer besar (tulis SD langsung per potongan): mode aman setelah data rusak saat ditulis
 static uint8_t   gutHead[8] = {0}; static uint8_t gutHeadN = 0;   // 8 byte pertama yg DITERIMA dari jaringan (utk diagnosis "bukan EPUB")
-static char      gutCT[64] = "";                                 // Content-Type (+ Content-Encoding) balasan server
+static char      gutCT[64] EXT_RAM_BSS_ATTR = "";                                 // Content-Type (+ Content-Encoding) balasan server
 static volatile uint32_t gutSdKBs = 0;                // kode diagnosis utk layar kesalahan (+ Serial)
 static char      gutReqUrl[220] EXT_RAM_BSS_ATTR = "";
 static volatile uint32_t gutInstBps = 0, gutSpdT = 0, gutSpdB = 0, gutLastDataMs = 0;   // kecepatan SAAT INI (jendela ~2 dtk)
 static volatile uint16_t gutRetries = 0;               // jumlah sambung ulang unduhan berjalan
-static char      gutPartUrl[GUT_URL_LEN + 8] = "";   // URL milik .part yang tertinggal (utk melanjutkan)
+static char      gutPartUrl[GUT_URL_LEN + 8] EXT_RAM_BSS_ATTR = "";   // URL milik .part yang tertinggal (utk melanjutkan)
 static bool      gutReqAppend = false;
 static int       gutDlIdx = -1;
-static char      gutDoneName[96] = "";
-static GutReg    gutReg[GUT_REG_N];                  // registry unduhan per nomor buku (satu buku tak bisa dimulai 2x)
+static char      gutDoneName[96] EXT_RAM_BSS_ATTR = "";
+static GutReg    gutReg[GUT_REG_N] EXT_RAM_BSS_ATTR;                  // registry unduhan per nomor buku (satu buku tak bisa dimulai 2x)
 static uint32_t  gutRegId = 0;                       // nomor buku yang sedang berjalan
 static uint8_t   gutSrc = 0;                         // sumber pencarian: 0 Gutendex | 1 OPDS Gutenberg (otomatis pindah bila gagal)
 static uint8_t   gutSelState = GUT_SS_NONE;          // status buku di layar Detail
-static uint8_t   gutHave[GUT_CAP];                   // 1 = baris daftar ini sudah ada di /books
+static uint8_t   gutHave[GUT_CAP] EXT_RAM_BSS_ATTR;                   // 1 = baris daftar ini sudah ada di /books
 static volatile uint32_t gutNetCrc = 0, gutNetCrcLen = 0, gutNetCrcId = 0;   // CRC32 data yang MASUK dari jaringan (utk dibandingkan dgn isi SD)
 static uint8_t   gutAutoRetry = 0;                   // ulang otomatis 1x bila data SD tak cocok dgn jaringan
-static StackType_t* gutStack = nullptr; static StaticTask_t gutTCB; static TaskHandle_t gutTaskH = NULL;
+static StackType_t* gutStack = nullptr; static StaticTask_t* gutTCB = nullptr; static TaskHandle_t gutTaskH = NULL;
 // unduhan paralel: koneksi 0 jalan di task unduh utama, koneksi 1 di task pembantu (stack PSRAM juga)
-static StackType_t* gutStack2 = nullptr; static StaticTask_t gutTCB2; static TaskHandle_t gutTaskH2 = NULL;
+static StackType_t* gutStack2 = nullptr; static StaticTask_t* gutTCB2 = nullptr; static TaskHandle_t gutTaskH2 = NULL;
 static portMUX_TYPE gutMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t gutLaneGot[2] = { 0, 0 };     // byte yg sudah diterima per koneksi
 static volatile uint8_t  gutLaneState[2] = { 0, 0 };   // 0 diam | 1 menyambung | 2 menerima | 3 sukses | 4 gagal

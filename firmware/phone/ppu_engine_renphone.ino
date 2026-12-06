@@ -119,7 +119,7 @@ static uint8_t*  nyxPpuLayerAttr[2]   = {nullptr,nullptr}; // bit0=flipX bit1=fl
 static int nyxPpuTileCount = 0;
 static int nyxPpuScrollX[2] = {0,0};
 static int nyxPpuScrollY[2] = {0,0};
-static NyxSprite nyxPpuSprites[NYX_PPU_MAX_SPRITES];
+static NyxSprite nyxPpuSprites[NYX_PPU_MAX_SPRITES] EXT_RAM_BSS_ATTR;
 static bool nyxPpuReady = false;
 
 // ---- init / alokasi PSRAM ----
@@ -413,8 +413,8 @@ float nyxPpuFpsTick(){
 // baru (sampai penuh), tombol Back keluar seperti app lain.
 // =============================================
 #define PPU_DEMO_MAX_ENT 20
-static float ppuEntX[PPU_DEMO_MAX_ENT], ppuEntY[PPU_DEMO_MAX_ENT];
-static float ppuEntVX[PPU_DEMO_MAX_ENT], ppuEntVY[PPU_DEMO_MAX_ENT];
+static float ppuEntX[PPU_DEMO_MAX_ENT] EXT_RAM_BSS_ATTR, ppuEntY[PPU_DEMO_MAX_ENT] EXT_RAM_BSS_ATTR;
+static float ppuEntVX[PPU_DEMO_MAX_ENT] EXT_RAM_BSS_ATTR, ppuEntVY[PPU_DEMO_MAX_ENT] EXT_RAM_BSS_ATTR;
 static int   ppuEntCount = 0;
 static int   ppuTileSky=0, ppuTileCloud=0, ppuTileBlob=0;
 static unsigned long ppuLastTick=0;

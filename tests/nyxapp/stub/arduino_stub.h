@@ -68,8 +68,8 @@ void modernIconBase(LGFX_Sprite&, int, int, int, uint16_t); uint16_t appIconInk(
 void nyxAaCircle(lgfx::LGFXBase&, int, int, int, uint16_t); void nyxAaRR(lgfx::LGFXBase&, int, int, int, int, int, uint16_t);
 struct AppDef { const char* name; char sym; uint16_t color; void (*onEnter)(); void (*onExit)(); void (*draw)(LGFX_Sprite&); void (*touch)(int, int, bool, bool); Screen screen; void (*onLowMem)() = nullptr; };
 extern AppDef apps[]; extern unsigned long appLastUsedMs[]; int appFindLruBackgroundVictim(Screen);
-BaseType_t createTaskPsramStack(TaskFunction_t, const char*, uint32_t, void*, StackType_t**, StaticTask_t*, TaskHandle_t*, BaseType_t);
-BaseType_t createTaskPsramStackPrio(TaskFunction_t, const char*, uint32_t, void*, StackType_t**, StaticTask_t*, TaskHandle_t*, BaseType_t, UBaseType_t);
+BaseType_t createTaskPsramStack(TaskFunction_t, const char*, uint32_t, void*, StackType_t**, StaticTask_t**, TaskHandle_t*, BaseType_t);
+BaseType_t createTaskPsramStackPrio(TaskFunction_t, const char*, uint32_t, void*, StackType_t**, StaticTask_t**, TaskHandle_t*, BaseType_t, UBaseType_t);
 
 // --- Nyx Store (nyxstore_renphone.ino) ---
 #define RPTR(x) (x)

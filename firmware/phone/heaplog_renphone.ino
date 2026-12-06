@@ -20,14 +20,14 @@
 #include <freertos/task.h>
 
 #define RPHL_MAX 24
-static const char* rphlLabel[RPHL_MAX];
-static uint32_t rphlFree[RPHL_MAX];
-static uint32_t rphlLargest[RPHL_MAX];
-static uint32_t rphlTotal[RPHL_MAX];
-static uint32_t rphlMin[RPHL_MAX];
-static uint32_t rphlPsram[RPHL_MAX];
-static uint32_t rphlMs[RPHL_MAX];
-static uint16_t rphlTasks[RPHL_MAX];
+static const char* rphlLabel[RPHL_MAX] EXT_RAM_BSS_ATTR;
+static uint32_t rphlFree[RPHL_MAX] EXT_RAM_BSS_ATTR;
+static uint32_t rphlLargest[RPHL_MAX] EXT_RAM_BSS_ATTR;
+static uint32_t rphlTotal[RPHL_MAX] EXT_RAM_BSS_ATTR;
+static uint32_t rphlMin[RPHL_MAX] EXT_RAM_BSS_ATTR;
+static uint32_t rphlPsram[RPHL_MAX] EXT_RAM_BSS_ATTR;
+static uint32_t rphlMs[RPHL_MAX] EXT_RAM_BSS_ATTR;
+static uint16_t rphlTasks[RPHL_MAX] EXT_RAM_BSS_ATTR;
 static int      rphlN = 0;
 
 // HEAPLOG_TOGGLE_V1 (apply_heaplog_off.py): heaplog MATI bawaan, saklar di Setting > KINERJA.

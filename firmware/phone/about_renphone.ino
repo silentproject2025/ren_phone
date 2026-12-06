@@ -654,7 +654,7 @@ static uint8_t        devTitleTaps  = 0;           // DEVPINS_V1: ketuk judul 7x
 static unsigned long  devTitleLast  = 0;
 static unsigned long  eggLastTap    = 0;
 static uint16_t       eggLnOff[EGG_MAX_LINES] EXT_RAM_BSS_ATTR;   // offset awal baris di EGG_BLOB
-static uint8_t        eggLnLen[EGG_MAX_LINES];
+static uint8_t        eggLnLen[EGG_MAX_LINES] EXT_RAM_BSS_ATTR;
 static uint16_t       eggLnCum[EGG_MAX_LINES] EXT_RAM_BSS_ATTR;   // total karakter sampai akhir baris i
 static int            eggLnN        = 0;
 static int            eggTotal      = 0;

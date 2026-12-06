@@ -16,6 +16,10 @@
 #include "d_loop.h"
 #include "DoomExtraRam.h"
 
+// DOOM_DYN_V1: tabel yg dulu array statis di RAM internal; sekarang dialokasi per-sesi (dilacak, dibebaskan FreeFast)
+extern void P_InterceptsInitRam(void);   // p_maputl.c
+extern void G_KeysInitRam(void);         // g_game.c
+
 // Harus sama dengan MAXWIDTH/MAXHEIGHT di r_draw.c
 #define DXR_MAXWIDTH  1120
 #define DXR_MAXHEIGHT 832
@@ -111,4 +115,9 @@ void DoomExtraRam_Init(void)
     screenheightarray = (short*)  DoomExtraRam_AllocFast(SCREENWIDTH * sizeof(short));
     clipbot           = (short*)  DoomExtraRam_AllocFast(SCREENWIDTH * sizeof(short));
     cliptop            = (short*) DoomExtraRam_AllocFast(SCREENWIDTH * sizeof(short));
+
+    // DOOM_DYN_V1 (~4,5 KB RAM internal kembali ke heap tiap Doom ditutup)
+    P_InterceptsInitRam();   // intercepts[189]       (~2,2 KB)
+    R_ViewAngleInitRam();    // xtoviewangle[321]     (~1,3 KB)
+    G_KeysInitRam();         // gamekeydown[256]      (~1,0 KB)
 }

@@ -106,7 +106,7 @@ static uint32_t          spkI2SRate   = 0;
 
 // ---- perintah dari musTask -> spkTask (task = satu-satunya pemilik File/decoder/I2S) ----
 static volatile uint32_t spkCmdSeq    = 0;
-static char              spkCmdPath[128];
+static char              spkCmdPath[128] EXT_RAM_BSS_ATTR;
 static volatile bool     spkCmdWav    = false;
 static volatile uint32_t spkCmdOff    = 0;
 static volatile bool     spkCmdFfat   = false;   // SPK_FFAT_V1: sesi ini membaca dari FFat
@@ -127,7 +127,7 @@ static volatile bool     spkPreemptF  = false;  // musik dihentikan krn telepon
 
 static TaskHandle_t      spkTaskH     = nullptr;
 static StackType_t*      spkStack     = nullptr;
-static StaticTask_t      spkTCB;
+static StaticTask_t*      spkTCB = nullptr;
 static int16_t*          spkOut       = nullptr;   // PSRAM: SPK_OUT_FRAMES * 2 sampel
 static MP3DecoderHelix*  spkDec       = nullptr;
 
@@ -369,7 +369,7 @@ static bool spkEnsureTask() {
   if (!spkStack)
     spkStack = (StackType_t*)heap_caps_aligned_alloc(16, stackBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (spkStack)
-    spkTaskH = xTaskCreateStaticPinnedToCore(spkTaskFn, "spkTask", stackBytes, NULL, 4, spkStack, &spkTCB, 0);
+    spkTaskH = rpCreateStaticPinned(spkTaskFn, "spkTask", stackBytes, NULL, 4, spkStack, &spkTCB, 0);
   else
     xTaskCreatePinnedToCore(spkTaskFn, "spkTask", stackBytes, NULL, 4, &spkTaskH, 0);
   return spkTaskH != nullptr;

@@ -95,7 +95,7 @@ static float* wkUtt = nullptr;              // buffer 1 ucapan (WW_MAXF*WW_NCEP)
 
 static TaskHandle_t wkTaskHandle = NULL;
 static StackType_t* wkTaskStack = nullptr;
-static StaticTask_t wkTaskTCB;
+static StaticTask_t* wkTaskTCB = nullptr;
 
 volatile bool wkHolding = false;            // true = task ini lg megang micI2S
 volatile unsigned long wkYieldUntil = 0;    // sampai kapan mic "dipinjem" pemakai lain

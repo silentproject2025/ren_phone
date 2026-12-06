@@ -44,8 +44,8 @@ static float satScroll = 0;
 static bool  satDown = false, satMoved = false;
 static int   satPx = 0, satPy = 0, satLy = 0;
 
-static SatPass satPass[SAT_MAX_PASS];
-static SatPass satPassTmp[SAT_MAX_PASS];
+static SatPass satPass[SAT_MAX_PASS] EXT_RAM_BSS_ATTR;
+static SatPass satPassTmp[SAT_MAX_PASS] EXT_RAM_BSS_ATTR;
 static int   satPassN = 0, satPassFor = -1;
 static double satPassAt = 0;
 static volatile int satPassTmpN = 0, satPassIdx = -1;
@@ -60,7 +60,7 @@ static double satObsLat = 0, satObsLon = 0, satJobT0 = 0;
 static char  satCity[32] = "";
 static TaskHandle_t satTaskHandle = NULL;
 static StackType_t* satTaskStack = nullptr;
-static StaticTask_t satTaskTCB;
+static StaticTask_t* satTaskTCB = nullptr;
 
 // ---------------------------------------------------------------------
 // Waktu, lokasi, penyimpanan

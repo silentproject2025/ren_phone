@@ -39,7 +39,7 @@ static int         kmsSdN = 0;
 static int         kmsIdScore = 0, kmsEnScore = 0;   // bahasa yang lebih sering dipakai -> didahulukan
 static KmsCtx      kmsC;
 
-static KmsSugs     kmsCur;                   // saran untuk kata yang sedang diketik
+static KmsSugs     kmsCur EXT_RAM_BSS_ATTR;                   // saran untuk kata yang sedang diketik
 static int         kmsFixIdx = -1;           // slot saran yang akan dipakai autokoreksi (-1 = tidak ada)
 static uint32_t    kmsSigLast = 0;
 static char        kmsSeen[12][KMS_MAXW + 1] EXT_RAM_BSS_ATTR;  // kata asing yang pernah dikonfirmasi 1x (dipelajari saat kedua kali)

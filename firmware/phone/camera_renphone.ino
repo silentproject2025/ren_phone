@@ -139,8 +139,8 @@ static uint32_t  camShotRetryAt = 0;      // CAM_STILL_GROW_V1: != 0 = menunggu 
 static uint32_t  camOverBase = 0;     // CAM_STILL_BIG_V1: camRx.oversize saat foto diminta (beda = gagal krn ukuran)
 static uint8_t   camShotRetry = 0;   // CAM_LINK_RATE_V1: ulang foto rusak maks 2x
 static int       camSavedCount = 0, camPhotoCounter = 0;
-static char      camLastPhoto[64] = "";
-static char      camLastVideo[64] = "";
+static char      camLastPhoto[64] EXT_RAM_BSS_ATTR = "";
+static char      camLastVideo[64] EXT_RAM_BSS_ATTR = "";
 
 // video / timelapse
 static bool      camRec = false, camLapse = false;
@@ -149,7 +149,7 @@ static CamAviWriter<File> camAvi;
 static uint32_t* camIdxOff = nullptr;
 static uint32_t* camIdxSz = nullptr;
 static uint32_t  camRecStartMs = 0, camLapseNext = 0, camRecBytes = 0;
-static char      camRecPath[64] = "";
+static char      camRecPath[64] EXT_RAM_BSS_ATTR = "";
 
 // gerak
 static bool      camMotionOn = false;

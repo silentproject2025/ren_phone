@@ -79,7 +79,7 @@ static uint8_t       bkFlg[BK_KEEP];
 static bool          bkValid[BK_KEEP];
 static int           bkSel       = -1;
 static float         bkScroll    = 0;
-static int           bkR[BKR_N][4];
+static int           bkR[BKR_N][4] EXT_RAM_BSS_ATTR;
 static int           bkArmKind   = 0;          // 0 tidak ada | 1 menunggu konfirmasi Pulihkan | 2 ... Hapus
 static unsigned long bkArmUntil  = 0;
 static unsigned long bkRestartAt = 0;          // != 0 -> restart saat waktunya (diurus drawBackup)

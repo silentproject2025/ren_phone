@@ -80,11 +80,11 @@ static uint16_t* galSlots = nullptr;
 static GalItem*  galItems = nullptr;
 static GalWant*  galWants = nullptr;
 static int       galWantCnt = 0, galWantCursor = 0;
-static uint32_t  galSlotTag[GAL_SLOTS];
-static uint32_t  galSlotUse[GAL_SLOTS];
+static uint32_t  galSlotTag[GAL_SLOTS] EXT_RAM_BSS_ATTR;
+static uint32_t  galSlotUse[GAL_SLOTS] EXT_RAM_BSS_ATTR;
 static uint8_t   galSlotState[GAL_SLOTS];      // 0 kosong, 1 siap, 2 gagal didecode
 static uint32_t  galUseTick = 0;
-static unsigned long galSlotBorn[GAL_SLOTS];   // kapan thumbnail siap (utk fade-in)
+static unsigned long galSlotBorn[GAL_SLOTS] EXT_RAM_BSS_ATTR;   // kapan thumbnail siap (utk fade-in)
 
 // ---- data album / item ----
 static GalAlbum  galAlbums[GAL_MAX_ALBUMS] EXT_RAM_BSS_ATTR;
@@ -98,7 +98,7 @@ static char      galCurTitle[24] = "";
 // ---- state UI ----
 static uint8_t   galMode = GM_ALBUMS;
 static bool      galDirectOpen = false;        // dibuka langsung dari File Explorer (Kembali -> keluar app)
-static char      galPendingPath[GAL_PATH_MAX] = "";
+static char      galPendingPath[GAL_PATH_MAX] EXT_RAM_BSS_ATTR = "";
 static float     galScrollY = 0, galScrollVel = 0, galAlbumScrollSave = 0;
 static bool      galPtrDown = false, galPtrDrag = false;
 static int       galPtrSx = 0, galPtrSy = 0, galPtrLx = 0, galPtrLy = 0;
@@ -644,7 +644,7 @@ static GalAlbum*  galScanOut = nullptr;
 static int        galScanOutN = 0, galScanQn = 0, galScanQi = 0, galScanDepth = 0;
 static int        galScanPhotos = 0, galScanVideos = 0;
 static uint8_t    galScanCKind = 0;
-static char       galScanCur[64], galScanCover[44];
+static char       galScanCur[64] EXT_RAM_BSS_ATTR, galScanCover[44] EXT_RAM_BSS_ATTR;
 static DIR*       galScanDirH = nullptr;
 static bool       galScanActive = false;
 
@@ -826,7 +826,7 @@ static void galOpenAlbum(int ai) {
 // =====================================================================
 static bool     galDelBusy = false;      // sedang menghapus -> sentuhan diabaikan
 static int      galDelTotal = 0, galDelDone = 0, galDelFail = 0;
-static char     galDelDir[64];
+static char     galDelDir[64] EXT_RAM_BSS_ATTR;
 
 static bool galDirDelOk() {
   return galMode == GM_GRID && !galDelBusy && sdReady && galCurDir[0] && strcmp(galCurDir, "/") != 0 && !ownerPickActive();

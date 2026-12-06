@@ -134,7 +134,7 @@ static int  swTab = 0;                       // 0 = stopwatch, 1 = timer
 static bool swRunning = false;
 static unsigned long swElapsed = 0, swLastMs = 0, swLastRedraw = 0;
 #define SW_MAX_LAPS 30
-static unsigned long swLaps[SW_MAX_LAPS];
+static unsigned long swLaps[SW_MAX_LAPS] EXT_RAM_BSS_ATTR;
 static int swLapN = 0;
 
 static bool tmRunning = false;
@@ -417,7 +417,7 @@ static char     memoCurPath[48];
 static char     memoPlayPath[48];
 static char     memoFailMsg[40];
 static StackType_t* memoTaskStack = nullptr;
-static StaticTask_t memoTaskTCB;
+static StaticTask_t* memoTaskTCB = nullptr;
 static unsigned long memoDelArmUntil = 0, memoLastRedraw = 0;
 static int      memoDragLastY = 0, memoDragAcc = 0;
 
@@ -810,7 +810,7 @@ static unsigned long wxLastOkMs = 0, wxLastTryMs = 0;
 static volatile bool wxFetching = false, wxFailed = false, wxDirty = false;
 static TaskHandle_t wxTaskHandle = NULL;
 static StackType_t* wxTaskStack = nullptr;
-static StaticTask_t wxTaskTCB;
+static StaticTask_t* wxTaskTCB = nullptr;
 // WEATHER_APP_V1: prakiraan 5 hari + kota pilihan
 static float wxDMax[5], wxDMin[5];
 static int   wxDCode[5], wxDRain[5];

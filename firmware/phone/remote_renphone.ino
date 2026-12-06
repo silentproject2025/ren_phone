@@ -99,8 +99,8 @@ static uint8_t       rcIpRepeat = 0;         // sisa pengulangan pengumuman IP
 static unsigned long rcIpNextMs = 0;
 
 // ---- antrean input sentuh ----
-static uint8_t  rcEvT[RC_EV_MAX];
-static int16_t  rcEvX[RC_EV_MAX], rcEvY[RC_EV_MAX];
+static uint8_t  rcEvT[RC_EV_MAX] EXT_RAM_BSS_ATTR;
+static int16_t  rcEvX[RC_EV_MAX] EXT_RAM_BSS_ATTR, rcEvY[RC_EV_MAX] EXT_RAM_BSS_ATTR;
 static int      rcEvHead = 0, rcEvTail = 0;
 static bool     rcDown = false;
 static int      rcX = 0, rcY = 0;
