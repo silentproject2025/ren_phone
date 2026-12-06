@@ -33,7 +33,7 @@ NyxOS delivers a modern-phone experience on a small screen (320×240, or 480×32
 
 ## Home pages and hardware scroll (ST7796)
 
-`OK` for Home and for the other screens below on the 3.5″ ST7796 build (the Aether Board uses the same ST7796 panel, but its profile is still `BETA`). The ILI9341 build has none of this and keeps the normal scrolling.
+`OK` for Home and for the other screens below on the 3.5″ ST7796 build (the Aether Board uses the same ST7796 panel, and its profile is `OK` too). The ILI9341 build has none of this and keeps the normal scrolling.
 
 The ST7796 panel can scroll its own memory, so a scroll only sends the few rows that newly appear instead of redrawing the whole frame over SPI. NyxOS uses this in three places:
 

@@ -85,7 +85,7 @@ Capacitive touch does not use the calibration wizard.
 
 The Aether Board is an ESP32-S3 board with an SPI display, an FT6336U capacitive touch controller (I2C address 0x38, same registers as the FT6236) and a microSD slot that **shares the display's SPI bus** (same SCLK, MOSI and MISO; separate chip select). The code treats it as a 480×320 ST7796 panel, so everything in the [ST7796 section](#35-st7796-display-variant) applies as well: capacitive touch without the calibration wizard, multi-touch, hardware scroll and row-diff push.
 
-The variant is selected with `-DRP_BOARD_AETHER`. Its profile is at the top of `display_conf.h`, and every value can be overridden with `-D...` without editing the file. It is marked `BETA`.
+The variant is selected with `-DRP_BOARD_AETHER`. Its profile is at the top of `display_conf.h`, and every value can be overridden with `-D...` without editing the file. It is marked `OK`: an outside tester in another city ran it on a real Aether Board with firmware 1.0.4 (build 1341), once with the standard build (Nyx Score 916) and once with the high-performance build (Nyx Score 1011). About Phone showed the board name, the ST7796 480×320 display with FT6336 touch, the microSD icon and the battery reading. The parts that test did not cover (the LSM6DS3 motion sensor and the WROOM UART2 link) are not confirmed yet.
 
 | | Aether Board |
 |---|---|
