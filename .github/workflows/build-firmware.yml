@@ -381,6 +381,7 @@ jobs:
           cp firmware/phone/pager_renphone.ino build_sketch/
           cp firmware/phone/hw_conf.h         build_sketch/
           cp firmware/phone/perf_conf.h       build_sketch/   # LIBS_PERF_UI_V1
+          cp firmware/phone/boot_logo.h   build_sketch/   # BOOT_LOGO
           cp firmware/phone/display_conf.h    build_sketch/
           cp firmware/phone/devreg_conf.h     build_sketch/
           cp firmware/phone/creator_conf.h     build_sketch/
