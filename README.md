@@ -8,7 +8,7 @@
 [![Build CAM](https://github.com/silentproject2025/ren_phone/actions/workflows/build-cam-coprocessor.yml/badge.svg)](https://github.com/silentproject2025/ren_phone/actions/workflows/build-cam-coprocessor.yml)
 [![Build Nyx Apps](https://github.com/silentproject2025/ren_phone/actions/workflows/build-nyxapps.yml/badge.svg)](https://github.com/silentproject2025/ren_phone/actions/workflows/build-nyxapps.yml)
 [![Nyx Apps tests](https://github.com/silentproject2025/ren_phone/actions/workflows/nyxapp-tests.yml/badge.svg)](https://github.com/silentproject2025/ren_phone/actions/workflows/nyxapp-tests.yml)
-![Version](https://img.shields.io/badge/version-1.0.4-green)
+![Version](https://img.shields.io/badge/version-1.0.5-green)
 ![MCU](https://img.shields.io/badge/MCU-ESP32--S3-red)
 ![Framework](https://img.shields.io/badge/framework-Arduino-00979D)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](./LICENSE)
@@ -21,9 +21,9 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
 | **Built-in apps** | 50 entries in the app table (53 when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`). Four of them (Home Layout, Backup & Restore, Developer options, Theme) are hidden from the Home grid and opened from Settings, so the default Home grid shows 46 icons |
-| **Code size** | ~84,000 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + ~1,700 lines of coprocessor firmware (counted with `wc -l`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h` and `i18n_dict.h`, excluded) |
+| **Code size** | ~85,700 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + ~1,700 lines of coprocessor firmware (counted with `wc -l`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h` and `i18n_dict.h`, excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
-| **Version** | 1.0.4 (see [`VERSION`](./VERSION)) |
+| **Version** | 1.0.5 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
 
 > **A note on testing status.** Most features were tested by the maintainer on physical hardware. Please be aware of these exceptions up front:
@@ -48,8 +48,8 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 >
 > - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is `EXP`: the build profile and its CI job exist, and the SPI link has a standalone test (`firmware/spi_link/`), but there is no file RPC yet, so the phone behaves like a v2 without an SD card. See [Hardware](./docs/hardware.md#accretion-v3-variant).
 >
-> - **Newest additions** (see the *Unreleased* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, the PIN pad and glass look, the landscape page swipe feel, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on FFat. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
-> - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit.
+> - **Newest additions** (see the *1.0.5* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, the PIN pad and glass look, the landscape page swipe feel, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on FFat. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
+> - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit. Also `BETA` and new in 1.0.5: the anonymous **Nyx Score** upload, the extra icon packs (Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons, Iconoir), the server-checked creator badge, Chess matchmaking and 2-player mode, the library profiles, the lock screen, Control Center and landscape Home pager fixes, and the `PSRAM_BSS_V4` RAM move (not built on a device yet).
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
 
@@ -108,6 +108,7 @@ Status markers used throughout the documentation:
 | | [Automatic broker login](./docs/features/chat.md#automatic-broker-login-ok) for Chat and Chess: fetched once from Supabase, with a **Refetch** button instead of the old *Set* button | `OK` |
 | | Chat standby in the background (**Siaga** chip: off, stay connected, periodic, hybrid) with new-message alerts in the Dynamic Island | `OK` |
 | | [Profile photo in the database](./docs/features/profile-photo.md): restored after an erase, shown in Chat and calls | `OK` |
+| | Creator badge in Chat and Phone, and *Kreator* in *About Phone*, checked against a short list on the server (`supabase/creator.sql`); the Chat name now follows the public username | `BETA` |
 | **Remote** | [Remote Control (web) and web gamepad](./docs/features/remote-control.md) | `OK` |
 | **Media** | [Bluetooth music, AVI/MJPEG player, Gallery](./docs/features/media.md) | `OK` |
 | | [Camera (OV2640 on the ESP32-CAM)](./docs/features/camera.md) | `OK` |
@@ -118,13 +119,15 @@ Status markers used throughout the documentation:
 | | [Online music (Jamendo, Audius)](./docs/features/media.md#online-music-jamendo): search or browse by tag, then play through the TWS earbuds (*Output: BT*) or the speaker (*Output: SPK*) | `OK` (*Output: BT*) / `BETA` (*Output: SPK*) |
 | **Apps** | Weather (current, hourly strip, 5-day forecast, choose a city), Satellites (low-orbit tracking, SGP4 computed on the device from CelesTrak TLEs), Earthquakes / *Gempa* (latest, M 5+ and felt events from BMKG, through the `gempa` Supabase function) | `OK` |
 | | Flights (aircraft radar around the weather city, airplanes.live) | `BETA` |
-| | **Theme** app (the old Wallpaper app): *Wallpaper* tab (Picsum, Unsplash) and *Icons* tab with downloadable icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor); *Icon style* in Settings (Color, Black, White) | `OK` |
+| | **Theme** app (the old Wallpaper app): *Wallpaper* tab (Picsum, Unsplash) and *Icons* tab with downloadable icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor Fill/Thin); *Icon style* in Settings (Color, Black, White) | `OK` |
+| | More icon packs in the *Icons* tab: Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons and Iconoir (up to 24 packs; an icon whose name is not found falls back to the built-in Phosphor icon) | `BETA` |
 | **Voice and AI** | [Wake word "Hei Nyx", Gemini AI Chat, *Suara AI* (Gemini Live voice conversation), voice memo](./docs/features/voice-and-ai.md) | `OK` |
 | | *Suara AI* voice and model picker (30 Gemini voices, Live model) and AI Chat actions: play a song by name, write to Notepad, control Pomodoro, clear notifications; AI Chat history goes to FFat when there is no SD card | `OK` |
 | **System** | [Battery (INA219), per-channel OTA with release notes, HWmonitor, crash log](./docs/features/system-tools.md) | `OK` |
 | | [Settings Backup & Restore](./docs/features/system-tools.md#settings-backup-and-restore-ok) | `OK` (Cloud and SD Card) |
 | | File Explorer on the phone screen switches between the SD card and the internal flash (FFat): browse, read text, delete, open JPG/PNG/BMP images | `OK` |
 | | [Device registry](./docs/security.md) (anonymous id, optional public username, public dashboard) | `OK` |
+| | [Nyx Score](./docs/features/system-tools.md#nyx-score-ok): a five-test benchmark in *About Phone* (integer CPU, float CPU, RAM, PSRAM, graphics); the last and best score are saved, and a finished run is sent anonymously to Supabase when the build has a registry URL | `OK` (benchmark) / `BETA` (upload) |
 | | [Nyx Apps](./docs/features/native-apps.md): native ELF apps loaded from the SD card, or from internal flash when no SD card is inserted. Example apps are compiled by CI and downloadable from the web flasher, or installable on the phone itself through the **Nyx Store**. The loader and the `hello` example are confirmed on a device; the Store and the rest are not | `PARTIAL` (Store `BETA`) |
 | | [Security hardening](./docs/security.md): Web File Manager login (salted PBKDF2 hash, escalating lockout, only active while File Explorer is open), encrypted Gemini/NASA API keys, random Remote Control WiFi password, optional signed OTA updates (ECDSA P-256) | `OK` |
 | | [SysMem](./docs/sysmem.md): per-feature memory accounting, budgets, reserve floor and one reclaim path for the main firmware | `OK` |
@@ -132,7 +135,8 @@ Status markers used throughout the documentation:
 | **Games** | [Inferno, NES, DOOM, Maze, classics, PPU demo](./docs/features/games.md) | `OK` |
 | **Experimental** | [SPI overclock (`HW`), NyxPPU pixel engine (`EXP`)](./docs/features/experimental.md) | — |
 | | [`yt_server/`](./yt_server/README.md): a small FastAPI + yt-dlp + ffmpeg server (made for the Render Free plan) that streams YouTube video as small JPEG frames plus mono PCM audio. It is the server side of a planned *Tube* app; the firmware has no Tube app yet | `EXP` |
-| **Platform** | Custom core libraries (mbedTLS and WiFi/lwIP buffers in PSRAM, larger CPU cache, optional ELF loader, optional WiFi CSI for the WiFi CSI app). Built **manually** once with *Build Arduino Libs*; every CI firmware build then installs them automatically when they exist — [details](#what-the-automatic-build-does-and-does-not-do) | `OK` |
+| **Platform** | Custom core libraries (mbedTLS and WiFi/lwIP buffers in PSRAM, larger CPU cache, optional ELF loader, optional WiFi CSI for the WiFi CSI app), also as the ready-made profiles `hemat-ram` (most free internal RAM) and `high-performance`. Built **manually** once with *Build Arduino Libs*; every CI firmware build then installs them automatically when they exist — [details](#what-the-automatic-build-does-and-does-not-do) | `OK` |
+| | [`PSRAM_BSS_V4`](./docs/psram-bss4.md): more zero-initialised static data moved from internal RAM to PSRAM (tier 1: about 10.5 KB by default, tier 2 with `--warm`: about 11.7 KB more) | `BETA` (not built on a device yet) |
 | | Web flasher on GitHub Pages: stable and test firmware, SHA-256 checksums, and a **Nyx Apps** tab with the example apps | `OK` (firmware) / `PARTIAL` (Nyx Apps tab) |
 
 ## Architecture at a glance
@@ -168,6 +172,12 @@ Key design consequences:
 | PSRAM in use | 1,867 of 8,017 KB (24%) | 1,933 of 8,017 KB (25%) |
 
 Connecting to WiFi costs about 8 KB of internal RAM and 66 KB of PSRAM. HWmonitor does not count the 32 KB **reserve** (SysMem) as used: it is held back for HTTPS and released automatically when needed, so roughly 65-73 KB of internal RAM is free in addition to it. The figure that decides whether an HTTPS call works is the largest contiguous block, because one TLS handshake needs about 20-30 KB in one piece. Numbers differ between boards, builds and apps that are open, so treat them as a reference point, not a guarantee.
+
+**High-performance library profile.** The same reading, taken 33 seconds after boot with the *high-performance* custom libraries and WiFi on (status bar icon shown): internal RAM 137 of 212 KB in use (64%), largest contiguous free block 31 KB (+ 32 KB reserve), PSRAM 2,082 of 7,948 KB (27%). It is not directly comparable with the table above: this profile reports 212 KB of total internal RAM instead of 223 KB, and about 11-19 KB more of it is in use. The `PSRAM_BSS_V4` patch is not applied to `firmware/phone/` yet, so this reading does not include it; the in-use figure should drop once it is applied and flashed.
+
+**Low-RAM (`hemat-ram`) library profile.** Same screen, taken 31 seconds after boot with WiFi on (status bar icon shown), so it can be compared with the high-performance reading above: internal RAM 127 of 270 KB in use (47%), largest contiguous free block 63 KB (+ 32 KB reserve), PSRAM 2,055 of 7,948 KB (26%). Total internal RAM is 58 KB larger than with the high-performance profile (270 vs 212 KB) with 10 KB less in use (127 vs 137 KB), and the largest block is about twice as big (63 vs 31 KB), which is the figure that matters for HTTPS. Like the high-performance reading, this one does not include `PSRAM_BSS_V4`.
+
+**Nyx Score by library profile.** The same Accretion v2 unit at 240 MHz with WiFi on, read from the Nyx Score card in *About Phone*. *High-performance*: total **1001** (CPU 1000, FPU 1000, RAM 1004, PSRAM 1002, GFX 1004), chip at 54 C. *Low-RAM* (`hemat-ram`): total **888** (CPU 988, FPU 987, RAM 992, PSRAM 661, GFX 815), chip at 47 C, the last of three runs. With the high-performance profile every test lands within 0.4% of the 1000 reference, so the reference values (`NSC_REF_*`) fit that profile. CPU, FPU and RAM differ by only about 1% between the two profiles; the gap is in PSRAM (34% lower) and graphics (19% lower). That matches how the profiles are built: `hemat-ram` keeps the IDF default cache (32 KB data, 16 KB instruction, no 64-byte PSRAM cache line) and moves WiFi/lwIP buffers and small allocations to PSRAM, while `high-performance` uses a 64 KB data cache, a 32 KB instruction cache and the 64-byte cache line. One reading per profile, so treat it as a single measurement, not an average.
 
 ## Hardware
 
@@ -270,10 +280,10 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── cam_bt_coprocessor/   ESP32-CAM coprocessor sketch (Bluetooth audio + camera)
 │   ├── spi_link/             Standalone SPI link test: Luckfox Pico Mini B (master) <-> ESP32-S3 (slave); uses the pins of the Accretion v3 profile but is not part of the phone firmware
 │   └── prebuilt/             Alternative prebuilt firmware (Bruce fork), separate from NyxOS
-├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql), profile photos (avatar.sql) and the Chat/Chess broker login (broker_config.sql), plus the `gempa` Edge Function (functions/gempa/index.ts, the BMKG proxy for the Earthquake app)
+├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql), profile photos (avatar.sql), the creator badge list (creator.sql), Nyx Score uploads (nyx_scores.sql) and the Chat/Chess broker login (broker_config.sql), plus the `gempa` Edge Function (functions/gempa/index.ts, the BMKG proxy for the Earthquake app)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
 ├── yt_server/                Optional server for a planned Tube app (FastAPI + yt-dlp + ffmpeg, Dockerfile for Render); not part of the firmware build
-├── tests/                    Host-side (PC) tests: avatar, backup, camera, chess, devpins, dictionary, ebook, flight, gempa, gutenberg, iconpack, nyxapp, sat, security, splink, sysmem, wallpaper, wificsi
+├── tests/                    Host-side (PC) tests: avatar, backup, camera, chess, creator, devpins, dictionary, ebook, flight, gempa, gutenberg, iconpack, nyxapp, sat, security, splink, sysmem, tcbpool, wallpaper, wificsi
 ├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, icons and icon packs, RAM report, Nyx App packaging)
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}
 │   ├── nyxapps_release.py    Zip built ELFs + build the nyxapps.json index for the web flasher
@@ -299,7 +309,7 @@ The folder name `firmware/phone/` matches `phone.ino` so the sketch can also be 
 |---|---|
 | **Build Firmware Binaries** (`build-firmware.yml`) | Every push: compiles the S3 firmware (ILI9341, ST7796, Aether Board and Accretion v3 variants), publishes a Release and the OTA channel, then calls the web flasher. |
 | **Build CAM BT Co-Processor** (`build-cam-coprocessor.yml`) | Compiles the ESP32-CAM coprocessor firmware. |
-| **Build Arduino Libs** (`build-arduino-libs.yml`) | Manual: builds the custom core libraries (mbedTLS in PSRAM, cache sizes, WiFi/lwIP in PSRAM, optional `elf_loader` 2.0.0, optional WiFi CSI with the `wifi_csi` input). Re-run only when the core version or the options change. |
+| **Build Arduino Libs** (`build-arduino-libs.yml`) | Manual: builds the custom core libraries (mbedTLS in PSRAM, cache sizes, WiFi/lwIP in PSRAM, optional `elf_loader` 2.0.0, optional WiFi CSI with the `wifi_csi` input; or a ready-made `profile`: `hemat-ram`, `high-performance` or `both`). Re-run only when the core version or the options change. |
 | **Build Nyx Apps (ELF)** (`build-nyxapps.yml`) | Compiles each `examples/native/<id>/` with ESP-IDF to an ELF, checks it (magic, Xtensa, ≤ 1 MB), and on `main`/`master` publishes zips to the `nyxapps` pre-release and refreshes the web flasher. Pushes and pull requests only prove the apps still compile. |
 | **Build Icon Packs** (`build-iconpacks.yml`) | When `tools/gen_iconpacks.py`, `tools/gen_icons.py`, `iconpack_core.h` or `tests/iconpack/**` changes: generates the `.icp` icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor, SVG from npm through jsDelivr), runs the PC tests, and on `main`/`master` (or a manual run) publishes them to the `iconpacks` pre-release that the *Icons* tab of the Theme app reads. |
 | **Build SPI Link** (`build-spi-link.yml`) | When `firmware/spi_link/**` or `tests/splink/**` changes: checks that both copies of `splink.h` are identical, runs the PC framing tests with ASan + UBSan, compiles the Luckfox master test and the ESP32-S3 slave sketch. |
@@ -341,6 +351,7 @@ More detail, including the install conditions and the log lines to look for, is 
 | UI language system (English / Indonesian) | [docs/localization.md](./docs/localization.md) |
 | Security and privacy considerations | [docs/security.md](./docs/security.md) |
 | SysMem: central memory manager for the main firmware (Indonesian) | [docs/sysmem.md](./docs/sysmem.md) |
+| PSRAM_BSS_V4: which static RAM moved to PSRAM and what stays in internal RAM (Indonesian) | [docs/psram-bss4.md](./docs/psram-bss4.md) |
 | Nyx Apps: manifest, API, building, storage, CI builds | [docs/features/native-apps.md](./docs/features/native-apps.md) |
 | Third-party icons (Phosphor masks, icon packs) | [docs/third-party-icons.md](./docs/third-party-icons.md) |
 | Known limitations | [docs/limitations.md](./docs/limitations.md) |
@@ -376,6 +387,7 @@ This project is a personal, experimental device. Before using it with sensitive 
 - The Remote Control WiFi uses WPA2 with a random password (the old public default is replaced automatically).
 - OTA updates can be verified with an ECDSA P-256 signature. This is **off by default**: it starts working once a public key is placed in `firmware/phone/ota_pubkey.h` (see [docs/security.md](./docs/security.md)).
 - On the first WiFi connection the device registers itself once with an anonymous id (a hash of the chip MAC) and sends its firmware version, build, branch and display type. A public username is optional and shown on the dashboard only if you set one. Leave the username empty to stay off the public list; details are in [docs/security.md](./docs/security.md).
+- When a Nyx Score benchmark run finishes, the result (anonymous device id, firmware version, library profile, CPU MHz and the scores) is sent to the same Supabase project. No IP address, Wi-Fi name or personal data is included. It is off when `RP_REG_URL` is empty or the build uses `-DNSC_CLOUD_OFF`.
 - The Chat and Chess broker logins are served by a Supabase function that the public key in the firmware can call, so **anyone who reads the repository can obtain them**. Use broker users made only for this project, limited by ACL, never an admin account (see [docs/security.md](./docs/security.md)).
 
 ## Contributing
