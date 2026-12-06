@@ -17125,6 +17125,35 @@ void bootToLockReveal(){
     if(u>=1.0f) break;
     delay(1); yield();
   }
+  // BOOT_LOGO_FADE: fade-through menggantikan jendela yg membuka. Titik/api sudah di posisi akhir (= posisi ikon gembok).
+#ifndef BOOT_ISLAND_FADE
+#define BOOT_ISLAND_FADE 1
+#endif
+#if BOOT_ISLAND_FADE
+  {
+    const unsigned long D1=bootSkipReq?60UL:110UL, D2=bootSkipReq?160UL:300UL;   // redup, lalu naik
+    unsigned long f0=millis();
+    for(;;){                                   // 1) redupkan layar (titik terakhir ikut meredup)
+      float k=(float)(millis()-f0)/(float)D1; if(k>1.0f) k=1.0f;
+      display.setBrightness((uint8_t)(255.0f*(1.0f-k)+0.5f));
+      if(k>=1.0f) break;
+      yield();
+    }
+    display.setBrightness(0);
+    push();                                    // 2) lock screen penuh, dipush saat backlight 0 (tidak terlihat)
+    f0=millis();
+    for(;;){                                   // 3) backlight naik halus (ease-out kuadrat) ke kecerahan pengguna
+      float k=(float)(millis()-f0)/(float)D2; if(k>1.0f) k=1.0f;
+      float inv=1.0f-k; float ez=1.0f-inv*inv;
+      int b=(int)((float)brightness*ez+0.5f); if(b<0) b=0; if(b>255) b=255;
+      display.setBrightness((uint8_t)b);
+      if(k>=1.0f) break;
+      yield();
+    }
+    display.setBrightness((uint8_t)brightness);
+    return;
+  }
+#endif
   const int ox=cx-14, oy=yEnd-7, ow=28, oh=14;   // BOOT_LOGO_ISLAND: jendela mulai dari pil kecil di posisi titik
   int lx0=-1,ly0=-1,lx1=-1,ly1=-1;
 
