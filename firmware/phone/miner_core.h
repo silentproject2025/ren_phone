@@ -17,7 +17,12 @@
 #include <stdio.h>
 #include <math.h>
 
-#define MN_MAX_CB    400     // byte maks coinb1 / coinb2
+#ifndef MN_MAX_CB
+#define MN_MAX_CB    4096    // byte maks coinb1 / coinb2 (PPLNS: coinbase dengan banyak output)
+#endif
+#ifndef MN_BSS
+#define MN_BSS               // di firmware: EXT_RAM_BSS_ATTR (PSRAM)
+#endif
 #define MN_MAX_BR    20      // cabang merkle maks
 #define MN_MAX_EN1   8       // byte maks extranonce1
 #define MN_MAX_EN2   8       // byte maks extranonce2
@@ -264,7 +269,7 @@ static bool mnParseNotify(const char* line, MnJob* j) {
   if (!mnHasMethod(line, "mining.notify")) return false;
   const char* a = mnFindArr(line, "\"params\"");
   if (!a) return false;
-  static char big[2 * MN_MAX_CB + 8];
+  static char big[2 * MN_MAX_CB + 8] MN_BSS;
   char tmp[72];
   int n = mnItemStr(a, 0, j->id, sizeof(j->id));
   if (n <= 0) return false;
@@ -303,7 +308,7 @@ static bool mnParseNotify(const char* line, MnJob* j) {
 // coinbase = cb1 + en1 + en2 + cb2 -> merkle root -> header 80 byte (nonce = 0)
 static bool mnBuildHeader(const MnJob* j, const uint8_t* en1, int en1n,
                           const uint8_t* en2, int en2n, uint8_t hdr[80]) {
-  static uint8_t cb[2 * MN_MAX_CB + MN_MAX_EN1 + MN_MAX_EN2];
+  static uint8_t cb[2 * MN_MAX_CB + MN_MAX_EN1 + MN_MAX_EN2] MN_BSS;
   int tot = j->cb1n + en1n + en2n + j->cb2n;
   if (tot > (int)sizeof(cb)) return false;
   int o = 0;

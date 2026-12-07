@@ -13,6 +13,7 @@
 // Dipasang ke phone.ino lewat tools/patches/apply_miner_app.py (enum SCR_MINER, apps[], ikon 'm').
 // ATURAN PROYEK: fungsi publik hanya bertipe primitif / LGFX_Sprite& (bug prototype arduino-cli).
 // =====================================================================
+#define MN_BSS EXT_RAM_BSS_ATTR      // buffer besar di PSRAM
 #include "miner_core.h"
 
 #define MNR_POOLS      4
@@ -47,11 +48,11 @@ static volatile float    mnrBest = 0, mnrPoolDiff = 0;
 static volatile uint32_t mnrJobs = 0;
 static volatile unsigned long mnrT0 = 0;
 static unsigned long mnrLastDraw = 0;
-static char mnrLastMsg[72] = "";                     // balasan/pesan pool terakhir (untuk diagnosa)
+static char mnrLog[3][72];                           // 3 pesan non-notify terakhir dari pool (diagnosa)
 
 static MnJob mnrJob  EXT_RAM_BSS_ATTR;
 static MnJob mnrJobN EXT_RAM_BSS_ATTR;
-static char  mnrBuf[6144] EXT_RAM_BSS_ATTR;          // satu baris JSON dari pool
+static char  mnrBuf[20000] EXT_RAM_BSS_ATTR;         // satu baris JSON dari pool (notify PPLNS bisa panjang)
 
 static void mnrLoad() {
   if (mnrLoaded) return;
@@ -97,7 +98,7 @@ static void mnrTaskFunc(void* parameter) {
     if (!cl.connect(ip, MNR_PORT[mnrPool], 8000)) { mnrErr = 3; mnrSt = 5; mnrSleep(5000); continue; }
 
     char msg[256];
-    mnrLastMsg[0] = 0;
+    memset(mnrLog, 0, sizeof(mnrLog));
     mnrSend(cl, "{\"id\":1,\"method\":\"mining.subscribe\",\"params\":[\"renphone/1.0\"]}");
     mnrSend(cl, "{\"id\":3,\"method\":\"mining.suggest_difficulty\",\"params\":[0.0002]}");   // sebelum authorize (urutan NerdMiner)
     snprintf(msg, sizeof(msg), "{\"id\":2,\"method\":\"mining.authorize\",\"params\":[\"%s\",\"x\"]}", user);
@@ -129,8 +130,9 @@ static void mnrTaskFunc(void* parameter) {
             mnrBuf[bl] = 0;
             if (bl > 2) {
               if (!mnHasMethod(mnrBuf, "mining.notify")) {      // simpan pesan non-notify untuk layar
-                int k = 0; for (int q = 0; q < bl && k < (int)sizeof(mnrLastMsg) - 1; q++) { char c2 = mnrBuf[q]; if (c2 >= 32 && c2 < 127) mnrLastMsg[k++] = c2; }
-                mnrLastMsg[k] = 0;
+                memmove(mnrLog[0], mnrLog[1], sizeof(mnrLog[0]) * 2);          // geser: terbaru di indeks 2
+                int k = 0; for (int q = 0; q < bl && k < (int)sizeof(mnrLog[2]) - 1; q++) { char c2 = mnrBuf[q]; if (c2 >= 32 && c2 < 127) mnrLog[2][k++] = c2; }
+                mnrLog[2][k] = 0;
               }
               if (mnrBuf[0] == '{') {
                 int id = mnMsgId(mnrBuf);
@@ -338,13 +340,14 @@ static void drawMnrMain(LGFX_Sprite& s) {
   mnrStat(s, x2, y, cw, RPTR("Hash"), b, T().text);
 
   // pesan pool terakhir (diagnosa), dipotong sesuai lebar
-  if (mnrLastMsg[0]) {
-    char lm[72]; strlcpy(lm, mnrLastMsg, sizeof(lm));
+  if (mnrLog[2][0]) {
     int mc = (pw - 24) / 6; if (mc > 70) mc = 70;
-    lm[mc] = 0;
     s.setTextColor(T().subtext); s.setCursor(px + 12, y + 20); s.print("Pool:");
-    s.setTextColor(T().text); s.setCursor(px + 12, y + 32); s.print(lm);
-    if ((int)strlen(mnrLastMsg) > mc) { strlcpy(lm, mnrLastMsg + mc, sizeof(lm)); lm[mc] = 0; s.setCursor(px + 12, y + 42); s.print(lm); }
+    for (int i = 0; i < 3; i++) {
+      if (!mnrLog[i][0]) continue;
+      char lm[72]; strlcpy(lm, mnrLog[i], sizeof(lm)); lm[mc] = 0;
+      s.setTextColor(T().text); s.setCursor(px + 12, y + 32 + i * 11); s.print(lm);
+    }
   }
 
   // pil pengaturan: alamat | pool | beban
