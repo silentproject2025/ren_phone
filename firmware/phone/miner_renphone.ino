@@ -7,7 +7,7 @@
 // * Hanya jalan selagi app terbuka. Keluar dari app = berhenti. Jeda otomatis jika chip > 80 C
 //   (lanjut di bawah 70 C), berhenti jika baterai <= 10 %.
 // * Alamat BTC (dipakai sebagai nama worker) diisi lewat keyboard layar, disimpan di NVS "mnr".
-//   Pool: public-pool.io (menerima share kesulitan rendah, ramah NerdMiner), solo.ckpool.org, pool.nerdminer.io.
+//   Pool: public-pool.io Solo :3333 (default) dan PPLNS :13333 (alamat resmi), solo.ckpool.org, pool.nerdminer.io.
 //   Catatan: solo.ckpool.org tidak cocok untuk share kesulitan rendah (hampir tidak pernah ada share).
 // * Inti (SHA256d, parser Stratum, header) ada di miner_core.h (teruji di PC: tests/miner/run.sh).
 // Dipasang ke phone.ino lewat tools/patches/apply_miner_app.py (enum SCR_MINER, apps[], ikon 'm').
@@ -15,16 +15,17 @@
 // =====================================================================
 #include "miner_core.h"
 
-#define MNR_POOLS      3
+#define MNR_POOLS      4
 #define MNR_BATCH      4096
 #define MNR_T_PAUSE    80.0f
 #define MNR_T_RESUME   70.0f
 #define MNR_BATT_MIN   10
 #define MNR_SILENT_MS  240000UL      // pool diam selama ini -> sambung ulang
 
-static const char* const MNR_HOST[MNR_POOLS]  = { "public-pool.io", "solo.ckpool.org", "pool.nerdminer.io" };
-static const uint16_t    MNR_PORT[MNR_POOLS]  = { 21496, 3333, 3333 };
-static const char* const MNR_SHORT[MNR_POOLS] = { "public-pool", "solo.ckpool", "nerdminer.io" };
+// Alamat resmi Public Pool (web.public-pool.io > Connection): Solo V1 = 3333, PPLNS V1 = 13333.
+static const char* const MNR_HOST[MNR_POOLS]  = { "public-pool.io", "public-pool.io", "solo.ckpool.org", "pool.nerdminer.io" };
+static const uint16_t    MNR_PORT[MNR_POOLS]  = { 3333, 13333, 3333, 3333 };
+static const char* const MNR_SHORT[MNR_POOLS] = { "public solo", "public PPLNS", "solo.ckpool", "nerdminer.io" };
 static const uint8_t     MNR_DUTY[3]          = { 35, 65, 100 };
 
 static String   mnrAddr;
@@ -46,6 +47,7 @@ static volatile float    mnrBest = 0, mnrPoolDiff = 0;
 static volatile uint32_t mnrJobs = 0;
 static volatile unsigned long mnrT0 = 0;
 static unsigned long mnrLastDraw = 0;
+static char mnrLastMsg[72] = "";                     // balasan/pesan pool terakhir (untuk diagnosa)
 
 static MnJob mnrJob  EXT_RAM_BSS_ATTR;
 static MnJob mnrJobN EXT_RAM_BSS_ATTR;
@@ -95,10 +97,11 @@ static void mnrTaskFunc(void* parameter) {
     if (!cl.connect(ip, MNR_PORT[mnrPool], 8000)) { mnrErr = 3; mnrSt = 5; mnrSleep(5000); continue; }
 
     char msg[256];
+    mnrLastMsg[0] = 0;
     mnrSend(cl, "{\"id\":1,\"method\":\"mining.subscribe\",\"params\":[\"renphone/1.0\"]}");
+    mnrSend(cl, "{\"id\":3,\"method\":\"mining.suggest_difficulty\",\"params\":[0.0002]}");   // sebelum authorize (urutan NerdMiner)
     snprintf(msg, sizeof(msg), "{\"id\":2,\"method\":\"mining.authorize\",\"params\":[\"%s\",\"x\"]}", user);
     mnrSend(cl, msg);
-    mnrSend(cl, "{\"id\":3,\"method\":\"mining.suggest_difficulty\",\"params\":[0.0002]}");
 
     bool haveSub = false, haveJob = false;
     uint8_t en1[MN_MAX_EN1]; int en1n = 0, en2n = 4;
@@ -125,6 +128,10 @@ static void mnrTaskFunc(void* parameter) {
           if (ch[i] == '\n') {
             mnrBuf[bl] = 0;
             if (bl > 2) {
+              if (!mnHasMethod(mnrBuf, "mining.notify")) {      // simpan pesan non-notify untuk layar
+                int k = 0; for (int q = 0; q < bl && k < (int)sizeof(mnrLastMsg) - 1; q++) { char c2 = mnrBuf[q]; if (c2 >= 32 && c2 < 127) mnrLastMsg[k++] = c2; }
+                mnrLastMsg[k] = 0;
+              }
               if (mnrBuf[0] == '{') {
                 int id = mnMsgId(mnrBuf);
                 if (mnHasMethod(mnrBuf, "mining.notify")) {
@@ -329,6 +336,16 @@ static void drawMnrMain(LGFX_Sprite& s) {
   uint32_t kh = mnrKH;
   if (kh >= 1000000UL) snprintf(b, sizeof(b), "%.2f G", (double)kh / 1e6); else if (kh >= 1000UL) snprintf(b, sizeof(b), "%.1f M", (double)kh / 1e3); else snprintf(b, sizeof(b), "%u K", (unsigned)kh);
   mnrStat(s, x2, y, cw, RPTR("Hash"), b, T().text);
+
+  // pesan pool terakhir (diagnosa), dipotong sesuai lebar
+  if (mnrLastMsg[0]) {
+    char lm[72]; strlcpy(lm, mnrLastMsg, sizeof(lm));
+    int mc = (pw - 24) / 6; if (mc > 70) mc = 70;
+    lm[mc] = 0;
+    s.setTextColor(T().subtext); s.setCursor(px + 12, y + 20); s.print("Pool:");
+    s.setTextColor(T().text); s.setCursor(px + 12, y + 32); s.print(lm);
+    if ((int)strlen(mnrLastMsg) > mc) { strlcpy(lm, mnrLastMsg + mc, sizeof(lm)); lm[mc] = 0; s.setCursor(px + 12, y + 42); s.print(lm); }
+  }
 
   // pil pengaturan: alamat | pool | beban
   char pa[24]; mnrShortAddr(pa, sizeof(pa));
