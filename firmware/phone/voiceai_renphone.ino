@@ -24,6 +24,7 @@
 // =====================================================================
 #include <mbedtls/base64.h>
 #include "freertos/timers.h"
+#include "tls_verify.h"       // TLS_VERIFY_V1
 
 #define VA_REC_SEC        10            // batas panjang satu rekaman
 #define VA_NOSPEECH_MS    6000          // tidak ada suara sama sekali selama ini -> menyerah
@@ -365,11 +366,11 @@ static bool vaAsk(String& transcript, String& reply) {
   nasaWaitForHeap();                                                // guard RAM internal sebelum TLS
   int code = -1, rl = 0;
   {
-    WiFiClientSecure client; client.setInsecure(); client.setTimeout(25000);
+    WiFiClientSecure client; bool tlsOk = rpTlsApply(client); client.setTimeout(25000);   // TLS_VERIFY_V1
     HTTPClient http; http.setTimeout(25000); http.setConnectTimeout(15000);
     String url = String("https://generativelanguage.googleapis.com/v1beta/models/") + aiModelId +
                  ":generateContent?key=" + geminiApiKey;
-    if (http.begin(client, url)) {
+    if (tlsOk && http.begin(client, url)) {
       http.addHeader("Content-Type", "application/json");
       code = http.POST((uint8_t*)vaBp, vaBlen);
       if (code == HTTP_CODE_OK) {
@@ -440,11 +441,12 @@ static bool vaSpeak(const String& full) {
   nasaWaitForHeap();
   int code = -1, rl = 0;
   {
-    WiFiClientSecure client; client.setInsecure(); client.setTimeout(75000);   // VA_TTS_DYN_V1: teks panjang = generate lebih lama
+    WiFiClientSecure client; bool tlsOk = rpTlsApply(client); client.setTimeout(75000);   // TLS_VERIFY_V1
+      // VA_TTS_DYN_V1: teks panjang = generate lebih lama
     HTTPClient http; http.setTimeout(75000); http.setConnectTimeout(15000);
     String url = String("https://generativelanguage.googleapis.com/v1beta/models/") + vaTtsModelId +
                  ":generateContent?key=" + geminiApiKey;
-    if (http.begin(client, url)) {
+    if (tlsOk && http.begin(client, url)) {
       http.addHeader("Content-Type", "application/json");
       code = http.POST((uint8_t*)vaBp, vaBlen);
       if (code == HTTP_CODE_OK) {
@@ -901,9 +903,9 @@ static bool vaWsConnect() {
   nasaWaitForHeap();                                    // guard RAM internal sebelum TLS
   vaWc = new WiFiClientSecure();
   if (!vaWc) { vaSetErr("RAM tidak cukup (TLS)"); return false; }
-  vaWc->setInsecure();
+  if (!rpTlsApply(*vaWc)) { vaSetErr("Jam belum sinkron (TLS ketat)"); return false; }   // TLS_VERIFY_V1
   vaWc->setTimeout(25000);
-  if (!vaWc->connect(VA_WS_HOST, 443)) { vaSetErr("Gagal terhubung ke Gemini"); return false; }
+  if (!vaWc->connect(VA_WS_HOST, 443)) { vaSetErr(rpTlsConnErr(*vaWc, "Gagal terhubung ke Gemini")); return false; }
   if (vaStop) return false;
 
   uint8_t kr[16]; for (int i = 0; i < 16; i++) kr[i] = (uint8_t)esp_random();
