@@ -24,6 +24,14 @@ Private messaging between devices **without a self-built server**. An MQTT broke
 - **Scrolling:** a round down-arrow button appears when you have scrolled up; it shows how many messages arrived meanwhile and jumps to the newest one. While you read older messages the list stays where it is when a new message arrives.
 - **Input:** a rounded box, a counter with the remaining characters once you pass 150 of 200, and a *Send* pill (greyed out until you are connected and have typed something). Hold a bubble to reply, tap the red *Failed* bubble to resend (unchanged).
 
+## Deleting messages (CHAT_DEL_V1)
+
+Hold a bubble to open a small menu: **Balas** (reply), **Hapus untuk saya** (delete for me) and, on your own messages only, **Hapus untuk semua** (delete for everyone).
+
+- **Delete for me** hides the message on this phone only. Its sequence number is kept in NVS (`chat` / `hid`, last 64), because the broker sends the retained history again on every connect.
+- **Delete for everyone** publishes a *tombstone* retained message to the same slot: `seq|time|name|{x:del}`. Phones that have the message remove it (only when the sender name matches), and the broker history no longer contains it. It needs a connection to the broker and is offered only while the message is still inside the 24-slot window; once a newer message has reused its slot the option is not shown, so the newer message is never overwritten.
+- Phones with older firmware show `{x:del}` as text instead of removing the message.
+
 ## Configuration
 
 If no login is fetched automatically (see [below](#automatic-broker-login-ok)), fill it in through the app (Broker, Username, Password, Name, then *Save & connect*; this screen only appears while no login is stored), or put a `/chat.cfg` file on the SD card and press *Load SD* (see [Configuration](../configuration.md)). Typing on the on-screen keyboard is tiring, so the SD file is often more convenient:

@@ -134,6 +134,21 @@ static volatile uint8_t  chatBgMode = CHAT_BG_OFF;
 static volatile bool     chatSessionLive = false;   // task: sesi MQTT sudah "siap" (riwayat masuk)
 static volatile bool     chatViewing = false;       // UI: Chat sedang tampil & HP tidak terkunci
 static bool              chatBgMenu = false;        // menu pilihan siaga terbuka
+// CHAT_DEL_V1: tahan bubble -> menu Balas / Hapus untuk saya / Hapus untuk semua (hanya pesan sendiri).
+//  * Hapus untuk saya  = sembunyikan di HP ini; seq disimpan di NVS "chat"/"hid" (riwayat retained akan datang lagi tiap sambung).
+//  * Hapus untuk semua = publish "tombstone" RETAINED ke slot yg sama: "<seq>|<ts>|<nama>|{x:del}". Penerima membuang pesan
+//    ber-seq itu (hanya kalau namanya sama). HP berfirmware lama menampilkan "{x:del}" apa adanya.
+#define CHAT_DEL_MARK  "{x:del}"
+#define CHAT_HID_N     64
+static bool              chatMenuOn = false, chatMenuOwn = false, chatMenuAll = false;
+static uint32_t          chatMenuSeq = 0;
+static int               chatMenuX = 0, chatMenuY = 0;
+static uint32_t          chatHid[CHAT_HID_N] EXT_RAM_BSS_ATTR;
+static int               chatHidN = 0;
+static volatile bool     chatDelPending = false;
+static volatile uint32_t chatDelSeq = 0;
+static uint32_t          chatDelTs = 0;
+static char              chatDelName[CHAT_USER_LEN] = "";
 static uint32_t          chatNotifRef = 0;          // seq tertinggi yang sudah dilihat/diberitahukan (disimpan di NVS)
 static uint32_t          chatNotifSaved = 0;
 static uint32_t          chatNotifMax = 0;          // seq tertinggi di batch riwayat yang sedang masuk
@@ -154,6 +169,8 @@ static void chatCfgLoad() {
     chatBgMode = p.getUChar("bg", CHAT_BG_OFF);          // CHAT_BG_V1
     if (chatBgMode > CHAT_BG_HYBRID) chatBgMode = CHAT_BG_OFF;
     chatNotifRef = p.getUInt("seen", 0); chatNotifSaved = chatNotifRef;
+    { size_t hn = p.getBytesLength("hid");                  // CHAT_DEL_V1
+      chatHidN = (hn >= 4 && hn <= sizeof(chatHid)) ? (int)(p.getBytes("hid", chatHid, hn) / 4) : 0; }
     p.end();
   }
   if (!chatName.length()) { chatName = devRegName(); chatName.trim(); }       // AVATAR_NET_V1: username = foto tampil di Chat orang lain
@@ -259,10 +276,40 @@ static void chatCopyAscii(char* dst, int dstSize, const char* src, int len) {
   dst[n] = 0;
 }
 
+// CHAT_DEL_V1: pembantu hapus. chatFindSeq/chatRemoveAt/chatHidAdd dipanggil dgn chatMx DIPEGANG.
+static int chatFindSeq(uint32_t seq) { for (int i = 0; i < chatCount; i++) if (chatMsgs[i].seq == seq) return i; return -1; }
+static void chatRemoveAt(int i) {
+  memmove(chatMsgs + i, chatMsgs + i + 1, sizeof(ChatMsg) * (chatCount - i - 1));
+  chatCount--; chatDirty = true;
+}
+static bool chatIsHidden(uint32_t seq) { for (int i = 0; i < chatHidN; i++) if (chatHid[i] == seq) return true; return false; }
+static void chatHidAdd(uint32_t seq) {
+  if (chatIsHidden(seq)) return;
+  if (chatHidN >= CHAT_HID_N) { memmove(chatHid, chatHid + 1, sizeof(uint32_t) * (CHAT_HID_N - 1)); chatHidN = CHAT_HID_N - 1; }
+  chatHid[chatHidN++] = seq;
+}
+static void chatHidSave() {                       // dipanggil TANPA mutex (tulis NVS)
+  uint32_t tmp[CHAT_HID_N]; int n;
+  xSemaphoreTake(chatMx, portMAX_DELAY); n = chatHidN; memcpy(tmp, chatHid, sizeof(uint32_t) * n); xSemaphoreGive(chatMx);
+  Preferences p; if (p.begin("chat", false)) { p.putBytes("hid", tmp, n * 4); p.end(); }
+}
+
 // sisipkan urut berdasarkan seq; seq yg sudah ada diabaikan (retained dikirim ulang saat reconnect)
 static void chatInsert(uint32_t seq, uint32_t ts, const char* user, int ulen, const char* text, int tlen) {
   if (!chatMx || !chatMsgs || seq == 0) return;
   xSemaphoreTake(chatMx, portMAX_DELAY);
+  { const int ml = (int)strlen(CHAT_DEL_MARK);                    // CHAT_DEL_V1: tombstone / pesan yg disembunyikan
+    bool tomb = (tlen >= ml && strncmp(text, CHAT_DEL_MARK, ml) == 0);
+    if (tomb || chatIsHidden(seq)) {
+      if (tomb) {
+        int k = chatFindSeq(seq);
+        if (k >= 0) { char nm[CHAT_USER_LEN]; chatCopyAscii(nm, CHAT_USER_LEN, user, ulen); if (strcmp(chatMsgs[k].user, nm) == 0) chatRemoveAt(k); }
+      }
+      if (seq > chatLastSeq) chatLastSeq = seq;                   // jangan sampai seq berikutnya bentrok
+      xSemaphoreGive(chatMx);
+      return;
+    }
+  }
   bool dup = false;
   for (int i = 0; i < chatCount; i++) if (chatMsgs[i].seq == seq) { dup = true; break; }
   if (!dup) {
@@ -460,6 +507,18 @@ static void chatTaskFunc(void*) {
               chatToast("Pesan gagal terkirim");
             }
           }
+          if (ready && chatDelPending) {                // CHAT_DEL_V1: tombstone retained ke slot pesan yg dihapus
+            chatDelPending = false;
+            uint32_t dseq = chatDelSeq;
+            if (chatLastSeq - dseq >= (uint32_t)CHAT_SLOTS) {   // slotnya sudah dipakai pesan yg lebih baru -> jangan ditimpa
+              chatToast("Pesan terlalu lama, tak bisa dihapus untuk semua");
+            } else {
+              char dtopic[40];
+              snprintf(dtopic, sizeof(dtopic), CHAT_TOPIC_BASE "%u", (unsigned)(dseq % CHAT_SLOTS));
+              String dp = String((unsigned long)dseq) + "|" + String((unsigned long)chatDelTs) + "|" + String(chatDelName) + "|" + CHAT_DEL_MARK;
+              if (!mqtt.publish(dtopic, (const uint8_t*)dp.c_str(), (unsigned int)dp.length(), true)) chatToast("Gagal menghapus pesan");
+            }
+          }
           if (ready && chatTypeSendReq) {
             chatTypeSendReq = false;
             mqtt.publish(CHAT_TOPIC_TYPING, chatTypeNameBuf);      // QoS 0, tidak retained
@@ -534,7 +593,7 @@ void chatEnter() {
   chatBcWait = bcShouldFetch(BC_SVC_CHAT, chatHost, chatUser, chatPass) && bcRequest(BC_SVC_CHAT);   // BROKERCFG_V1
   chatCfgMode = !chatConfigured() && !chatBcWait;
   if (!chatSessionLive) chatConn = 0;          // CHAT_BG_V1: sesi latar yang masih hidup tetap "terhubung"
-  chatBgMenu = false;
+  chatBgMenu = false; chatMenuOn = false;
   chatErrBuf[0] = 0;
   chatActive = !chatCfgMode && !chatBcWait;
 }
@@ -542,7 +601,7 @@ void chatEnter() {
 void chatExit() {
   chatBcWait = false; chatBcForce = false;   // BROKERCFG_V1
   chatActive = false;     // task melepas koneksi TLS sendiri (kecuali mode siaga menahannya)
-  chatBgMenu = false;
+  chatBgMenu = false; chatMenuOn = false;
   if (!chatSessionLive) chatConn = 0;
 }
 
@@ -859,6 +918,71 @@ static void chatBgMenuTouch(int x, int y) {
   needRedraw = true;
 }
 
+// CHAT_DEL_V1: menu tahan-bubble
+#define CHAT_MM_W   150
+#define CHAT_MM_RH  26
+static int chatMenuRows() { return chatMenuAll ? 3 : 2; }
+static void chatMenuGeom(int* px, int* py, int* pw, int* ph) {
+  *pw = CHAT_MM_W; *ph = chatMenuRows() * CHAT_MM_RH + 8;
+  int x = chatMenuX - *pw / 2; if (x > SCR_W - *pw - 6) x = SCR_W - *pw - 6; if (x < 6) x = 6;
+  int y = chatMenuY - *ph / 2, lo = CHAT_TOP + 2, hi = backY() - *ph - 30; if (y > hi) y = hi; if (y < lo) y = lo;
+  *px = x; *py = y;
+}
+static void chatDrawMsgMenu(LGFX_Sprite& s) {
+  int px, py, pw, ph; chatMenuGeom(&px, &py, &pw, &ph);
+  const char* L[3] = { RPTR("Balas"), RPTR("Hapus untuk saya"), RPTR("Hapus untuk semua") };
+  iosRR(s, px, py, pw, ph, 8, T().surface);
+  for (int i = 0; i < chatMenuRows(); i++) {
+    int ry = py + 4 + i * CHAT_MM_RH;
+    s.setTextColor(i == 0 ? (uint16_t)T().text : (uint16_t)T().danger);
+    s.setCursor(px + 12, ry + 9); s.print(L[i]);
+    if (i < chatMenuRows() - 1) s.drawFastHLine(px + 8, ry + CHAT_MM_RH - 1, pw - 16, T().divider);
+  }
+}
+static void chatReplyFromSeq(uint32_t seq) {       // isi bar "Membalas ..." (sebelumnya langsung di handler tahan-bubble)
+  if (xSemaphoreTake(chatMx, pdMS_TO_TICKS(100)) != pdTRUE) return;
+  int mi = chatFindSeq(seq);
+  if (mi >= 0) {
+    char qn[20], qt[32]; const char* body;
+    const char* who = chatMsgs[mi].user;
+    if (chatParseReply(chatMsgs[mi].text, qn, sizeof(qn), qt, sizeof(qt), &body)) { /* body = isi tanpa kutipan lama */ }
+    strncpy(chatReplyName, who, sizeof(chatReplyName) - 1); chatReplyName[sizeof(chatReplyName) - 1] = 0;
+    for (char* q = chatReplyName; *q; q++) if (*q == ':' || *q == '}' || *q == '{') *q = '_';
+    strncpy(chatReplyQuote, body, sizeof(chatReplyQuote) - 1); chatReplyQuote[sizeof(chatReplyQuote) - 1] = 0;
+    emjCutZ(chatReplyQuote, (int)sizeof(chatReplyQuote) - 1);   // jangan simpan emoji terpotong
+    for (char* q = chatReplyQuote; *q; q++) if (*q == '}' || *q == '{' || *q == '|') *q = ' ';
+    chatReplyOn = true;
+  }
+  xSemaphoreGive(chatMx);
+}
+static void chatMenuTouch(int x, int y) {
+  int px, py, pw, ph; chatMenuGeom(&px, &py, &pw, &ph);
+  chatMenuOn = false; needRedraw = true;
+  if (x < px || x > px + pw || y < py + 4 || y > py + ph) return;      // ketuk di luar = tutup
+  int i = (y - py - 4) / CHAT_MM_RH;
+  if (i < 0 || i >= chatMenuRows()) return;
+  uint32_t seq = chatMenuSeq;
+  if (i == 0) { chatReplyFromSeq(seq); vibTap(); return; }
+  if (i == 1) {                                                         // hapus untuk saya
+    xSemaphoreTake(chatMx, portMAX_DELAY);
+    int k = chatFindSeq(seq); if (k >= 0) chatRemoveAt(k);
+    chatHidAdd(seq);
+    xSemaphoreGive(chatMx);
+    chatHidSave();
+    showToast(RPTR("Pesan dihapus"), 1400); vibTap(); return;
+  }
+  if (chatConn != 1) { showToast(RPTR("Belum tersambung ke broker"), 1800); return; }   // hapus untuk semua
+  if (chatDelPending) { showToast(RPTR("Tunggu pesan sebelumnya..."), 1400); return; }
+  xSemaphoreTake(chatMx, portMAX_DELAY);
+  int k = chatFindSeq(seq);
+  if (k >= 0) {
+    chatDelTs = chatMsgs[k].ts; strncpy(chatDelName, chatMsgs[k].user, sizeof(chatDelName) - 1); chatDelName[sizeof(chatDelName) - 1] = 0;
+    chatDelSeq = seq; chatRemoveAt(k);
+  }
+  xSemaphoreGive(chatMx);
+  if (k >= 0) { chatDelPending = true; showToast(RPTR("Pesan dihapus"), 1400); vibTap(); }
+}
+
 void drawChat(LGFX_Sprite& s) {
   iosBackdrop(s); drawStatusBar(s);
   s.setTextWrap(false); s.setTextSize(1);
@@ -1105,6 +1229,7 @@ void drawChat(LGFX_Sprite& s) {
   bool canSend = chatInput.length() > 0 && !chatSendPending && chatConn == 1;
   cuSendBtn(s, SCR_W - 56, inputY, 52, 22, canSend, chatSendPending, RPTR("Kirim"));
   if (chatBgMenu) chatDrawBgMenu(s);                                // CHAT_BG_V1
+  if (chatMenuOn) chatDrawMsgMenu(s);                               // CHAT_DEL_V1
 
   if (kbVisible) drawKb(s); else drawBack(s);
   drawToast(s);
@@ -1256,6 +1381,7 @@ void chatTouch(int x, int y, bool held, bool isNew) {
   if (isNew) {
     dragging = false;
     lpStart = millis(); lpX = x; lpY = y; lpFired = false;
+    if (chatMenuOn) { chatMenuTouch(x, y); return; }                        // CHAT_DEL_V1
     if (chatBgMenu && !isBack(x, y)) { chatBgMenuTouch(x, y); return; }   // CHAT_BG_V1
     if (x >= SCR_W - 78 - 44 && x < SCR_W - 78 - 2 && y >= 24 && y <= 42) { chatBgMenu = true; needRedraw = true; return; }
     if (chatReplyOn && x >= SCR_W - 30 && y >= inputY - 20 && y < inputY - 2) { chatReplyOn = false; needRedraw = true; return; }
@@ -1275,22 +1401,17 @@ void chatTouch(int x, int y, bool held, bool isNew) {
     if (chatOutState == 2 && x >= chatOutX && x <= chatOutX + chatOutW && y >= chatOutY && y <= chatOutY + chatOutH) { chatResend(); return; }
     if (y >= top && y <= bot) { dragging = true; dragY = y; }
   } else if (held && dragging) {
-    if (!lpFired && abs(x - lpX) < 8 && abs(y - lpY) < 8 && millis() - lpStart > 450UL) {   // tahan bubble = balas
+    if (!lpFired && abs(x - lpX) < 8 && abs(y - lpY) < 8 && millis() - lpStart > 450UL) {   // tahan bubble = menu Balas / Hapus
       lpFired = true;
       for (int k = 0; k < chatHitN; k++) {
         if (x >= chatHitR[k][0] && x <= chatHitR[k][0] + chatHitR[k][2] && y >= chatHitR[k][1] && y <= chatHitR[k][1] + chatHitR[k][3]) {
           int mi = chatHitIdx[k];
           if (xSemaphoreTake(chatMx, pdMS_TO_TICKS(30)) == pdTRUE) {
             if (mi >= 0 && mi < chatCount) {
-              char qn[20], qt[32]; const char* body;
-              const char* who = chatMsgs[mi].user;
-              if (chatParseReply(chatMsgs[mi].text, qn, sizeof(qn), qt, sizeof(qt), &body)) { /* body = isi tanpa kutipan lama */ }
-              strncpy(chatReplyName, who, sizeof(chatReplyName) - 1); chatReplyName[sizeof(chatReplyName) - 1] = 0;
-              for (char* q = chatReplyName; *q; q++) if (*q == ':' || *q == '}' || *q == '{') *q = '_';
-              strncpy(chatReplyQuote, body, sizeof(chatReplyQuote) - 1); chatReplyQuote[sizeof(chatReplyQuote) - 1] = 0;
-              emjCutZ(chatReplyQuote, (int)sizeof(chatReplyQuote) - 1);   // jangan simpan emoji terpotong
-              for (char* q = chatReplyQuote; *q; q++) if (*q == '}' || *q == '{' || *q == '|') *q = ' ';
-              chatReplyOn = true;
+              chatMenuSeq = chatMsgs[mi].seq;
+              chatMenuOwn = (strcmp(chatMsgs[mi].user, chatName.c_str()) == 0);
+              chatMenuAll = chatMenuOwn && chatLastSeq >= chatMenuSeq && (chatLastSeq - chatMenuSeq) < (uint32_t)CHAT_SLOTS;   // slot lama sudah ditimpa pesan baru
+              chatMenuX = x; chatMenuY = y; chatMenuOn = true;
             }
             xSemaphoreGive(chatMx);
             vibTap(); dragging = false; needRedraw = true;
