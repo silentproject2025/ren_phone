@@ -274,7 +274,7 @@ static void mnrDucoTaskFunc(void* parameter) {
       WiFiClientSecure sc; sc.setInsecure(); sc.setTimeout(10000);
       HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(10000);
       if (http.begin(sc, "https://server.duinocoin.com/getPool")) {
-        http.setUserAgent("RenPhone-ESP32S3");
+        http.setUserAgent("AccretionPhone-ESP32S3");
         int code = http.GET();
         if (code == HTTP_CODE_OK) {
           String body = rpHttpBody(http, 4096);
@@ -343,7 +343,7 @@ static void mnrDucoTaskFunc(void* parameter) {
       // ---- 4. kirim hasil ----
       float el_s = (float)(millis() - jobT0) / 1000.0f; if (el_s < 0.001f) el_s = 0.001f;
       float hr = (float)(found + 1) / el_s;
-      snprintf(req, sizeof(req), "%u,%.2f,Ren Phone ESP32-S3 Miner,RenPhone\n", (unsigned)found, (double)hr);
+      snprintf(req, sizeof(req), "%u,%.2f,Accretion Phone ESP32-S3 Miner,AccretionPhone\n", (unsigned)found, (double)hr);
       cl.print(req);
       if (mnrReadLine(cl, ln, sizeof(ln), 10000) < 0) break;
       mnrLogLine(ln);
