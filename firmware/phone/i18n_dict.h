@@ -1117,5 +1117,11 @@ static const I18nPair I18N_DICT[] = {
   { "Solo mining: peluang menang sangat kecil", "Solo mining: the odds of winning are tiny" },
   { "Alamat BTC (bc1... / 1... / 3...)", "BTC address (bc1... / 1... / 3...)" },
   { "Alamat belum valid", "Address not valid yet" },
+  { "Isi username dulu", "Enter a username first" },
+  { "Isi username", "Set username" },
+  { "Username Duino-Coin", "Duino-Coin username" },
+  { "Miner key (boleh kosong)", "Miner key (may be empty)" },
+  { "Username belum valid", "Username not valid yet" },
+  { "Duino-Coin: koin hobi, nilainya sangat kecil", "Duino-Coin: a hobby coin, worth very little" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

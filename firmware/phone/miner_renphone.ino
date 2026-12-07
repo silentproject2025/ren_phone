@@ -16,7 +16,8 @@
 #define MN_BSS EXT_RAM_BSS_ATTR      // buffer besar di PSRAM
 #include "miner_core.h"
 
-#define MNR_POOLS      4
+#define MNR_POOLS      5
+#define MNR_DUCO_IDX   4             // indeks pool Duino-Coin (protokol berbeda dari Stratum)
 #define MNR_BATCH      4096
 #define MNR_T_PAUSE    80.0f
 #define MNR_T_RESUME   70.0f
@@ -24,15 +25,18 @@
 #define MNR_SILENT_MS  240000UL      // pool diam selama ini -> sambung ulang
 
 // Alamat resmi Public Pool (web.public-pool.io > Connection): Solo V1 = 3333, PPLNS V1 = 13333.
-static const char* const MNR_HOST[MNR_POOLS]  = { "public-pool.io", "public-pool.io", "solo.ckpool.org", "pool.nerdminer.io" };
-static const uint16_t    MNR_PORT[MNR_POOLS]  = { 3333, 13333, 3333, 3333 };
-static const char* const MNR_SHORT[MNR_POOLS] = { "public solo", "public PPLNS", "solo.ckpool", "nerdminer.io" };
+static const char* const MNR_HOST[MNR_POOLS]  = { "public-pool.io", "public-pool.io", "solo.ckpool.org", "pool.nerdminer.io", "" };
+static const uint16_t    MNR_PORT[MNR_POOLS]  = { 3333, 13333, 3333, 3333, 0 };
+static const char* const MNR_SHORT[MNR_POOLS] = { "public solo", "public PPLNS", "solo.ckpool", "nerdminer.io", "Duino-Coin" };
 static const uint8_t     MNR_DUTY[3]          = { 35, 65, 100 };
 
-static String   mnrAddr;
+static String   mnrAddr, mnrDuUser, mnrDuKey;        // alamat BTC | username + miner key Duino-Coin
+static uint8_t  mnrEditFld = 0;                      // 0 = alamat/username, 1 = miner key Duino-Coin
 static uint8_t  mnrPool = 0, mnrDuty = 2;
 static uint8_t  mnrMode = 0;                         // 0 utama, 1 edit alamat (keyboard)
 static bool     mnrLoaded = false;
+static bool     mnrIsDuco() { return mnrPool == MNR_DUCO_IDX; }
+static bool     mnrCredOk() { return mnrIsDuco() ? mnDucoNameOk(mnrDuUser.c_str()) : mnAddrOk(mnrAddr.c_str()); }
 
 static TaskHandle_t  mnrTaskHandle = NULL;
 static StackType_t*  mnrTaskStack = nullptr;
@@ -59,6 +63,7 @@ static void mnrLoad() {
   Preferences p;
   if (p.begin("mnr", true)) {
     mnrAddr = p.getString("addr", "");
+    mnrDuUser = p.getString("duuser", ""); mnrDuKey = p.getString("dukey", "");
     uint8_t pl = p.getUChar("pool", 0), du = p.getUChar("duty", 2);
     p.end();
     if (pl < MNR_POOLS) mnrPool = pl;
@@ -70,6 +75,8 @@ static void mnrSave() {
   Preferences p;
   if (!p.begin("mnr", false)) return;
   p.putString("addr", mnrAddr);
+  p.putString("duuser", mnrDuUser);
+  p.putString("dukey", mnrDuKey);
   p.putUChar("pool", mnrPool);
   p.putUChar("duty", mnrDuty);
   p.end();
@@ -227,15 +234,140 @@ static void mnrTaskFunc(void* parameter) {
   vTaskDelete(NULL);
 }
 
+// ---------------------------------------------------------------------
+// Task Duino-Coin: getPool -> JOB -> cari nonce SHA1 -> kirim -> GOOD/BAD
+// ---------------------------------------------------------------------
+static int mnrReadLine(WiFiClient& c, char* buf, int cap, uint32_t timeoutMs) {
+  int n = 0; unsigned long t0 = millis();
+  while (!mnrStop && millis() - t0 < timeoutMs) {
+    if (c.available() > 0) {
+      int ch = c.read();
+      if (ch < 0) continue;
+      if (ch == '\n') { buf[n] = 0; return n; }
+      if (ch != '\r' && n < cap - 1) buf[n++] = (char)ch;
+    } else if (!c.connected()) break;
+    else vTaskDelay(pdMS_TO_TICKS(5));
+  }
+  buf[n] = 0;
+  return -1;
+}
+static void mnrLogLine(const char* t) {
+  memmove(mnrLog[0], mnrLog[1], sizeof(mnrLog[0]) * 2);
+  int k = 0; for (int q = 0; t[q] && k < (int)sizeof(mnrLog[2]) - 1; q++) { char c2 = t[q]; if (c2 >= 32 && c2 < 127) mnrLog[2][k++] = c2; }
+  mnrLog[2][k] = 0;
+}
+
+static void mnrDucoTaskFunc(void* parameter) {
+  (void)parameter;
+  static MnDuco duJob EXT_RAM_BSS_ATTR;
+  char user[40], key[48];
+  strlcpy(user, mnrDuUser.c_str(), sizeof(user));
+  strlcpy(key, mnrDuKey.c_str(), sizeof(key));
+  if (!key[0]) strlcpy(key, "None", sizeof(key));
+  while (!mnrStop) {
+    mnrSt = 1; mnrErr = 0;
+    if (WiFi.status() != WL_CONNECTED) { mnrErr = 1; mnrSt = 5; mnrSleep(3000); continue; }
+    // ---- 1. minta node dari server.duinocoin.com/getPool ----
+    char host[48] = ""; long port = 0;
+    {
+      nasaWaitForHeap();
+      WiFiClientSecure sc; sc.setInsecure(); sc.setTimeout(10000);
+      HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(10000);
+      if (http.begin(sc, "https://server.duinocoin.com/getPool")) {
+        http.setUserAgent("RenPhone-ESP32S3");
+        int code = http.GET();
+        if (code == HTTP_CODE_OK) {
+          String body = rpHttpBody(http, 4096);
+          if (!mnJsonStr(body.c_str(), "ip", host, sizeof(host)) || !mnJsonInt(body.c_str(), "port", &port)) host[0] = 0;
+          mnrLogLine(body.c_str());
+        } else { char eb[24]; snprintf(eb, sizeof(eb), "getPool HTTP %d", code); mnrLogLine(eb); }
+        http.end();
+      }
+    }
+    if (!host[0] || port <= 0 || port > 65535) { mnrErr = 2; mnrSt = 5; mnrSleep(6000); continue; }
+    WiFiClient cl; cl.setTimeout(5);
+    if (!cl.connect(host, (uint16_t)port, 8000)) { mnrErr = 3; mnrSt = 5; mnrSleep(5000); continue; }
+    char ln[160];
+    if (mnrReadLine(cl, ln, sizeof(ln), 6000) < 0) { cl.stop(); mnrErr = 7; mnrSt = 5; mnrSleep(3000); continue; }   // versi server (mis. "3.0")
+    mnrLogLine(ln);
+    mnrSt = 2;
+    unsigned long tRate = millis(); uint32_t hRate = 0, hRem = 0;
+    bool hot = false;
+
+    while (!mnrStop && cl.connected()) {
+      // ---- pelindung panas & baterai ----
+      float tc = temperatureRead();
+      if (battPercent <= MNR_BATT_MIN) { mnrErr = 6; mnrSt = 5; mnrStop = true; break; }
+      if (tc >= MNR_T_PAUSE) hot = true; else if (tc <= MNR_T_RESUME) hot = false;
+      if (hot) { mnrSt = 4; mnrRate = 0; vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+
+      // ---- 2. minta job ----
+      char req[120];
+      snprintf(req, sizeof(req), "JOB,%s,ESP32,%s\n", user, key);
+      cl.print(req);
+      if (mnrReadLine(cl, ln, sizeof(ln), 10000) < 0) break;
+      uint32_t diff = 0;
+      if (!mnDucoParseJob(ln, &duJob, &diff)) {
+        mnrLogLine(ln);
+        if (strncmp(ln, "BAD", 3) == 0 || strstr(ln, "ey") != NULL) { mnrErr = 4; mnrSt = 5; mnrStop = true; break; }   // ditolak (user / key)
+        mnrSleep(2000); continue;
+      }
+      mnrPoolDiff = (float)diff; mnrJobs++;
+      mnrSt = 3;
+
+      // ---- 3. cari nonce di [0, diff*100] ----
+      uint32_t maxN = diff * 100u;
+      uint64_t n = 0; uint32_t found = 0; bool hit = false;
+      unsigned long jobT0 = millis();
+      while (!hit && n <= (uint64_t)maxN && !mnrStop) {
+        unsigned long t0 = millis();
+        uint32_t cnt = MNR_BATCH;
+        if (n + cnt > (uint64_t)maxN + 1) cnt = (uint32_t)((uint64_t)maxN + 1 - n);
+        hit = mnDucoScan(&duJob, (uint32_t)n, cnt, &found);
+        n += cnt; hRate += cnt; hRem += cnt;
+        if (hRem >= 1000) { mnrKH += hRem / 1000; hRem %= 1000; }
+        unsigned long now = millis();
+        if (now - tRate >= 1000) {
+          float r = (float)hRate * 1000.0f / (float)(now - tRate);
+          mnrRate = (mnrRate <= 0) ? r : (mnrRate * 0.5f + r * 0.5f);
+          hRate = 0; tRate = now;
+        }
+        uint8_t du = MNR_DUTY[mnrDuty < 3 ? mnrDuty : 2];
+        uint32_t el = (uint32_t)(millis() - t0);
+        uint32_t slp = (du >= 100) ? 0 : (uint32_t)((uint64_t)el * (100 - du) / du);
+        vTaskDelay(slp > 0 ? pdMS_TO_TICKS(slp) : 1);
+      }
+      if (mnrStop) break;
+      if (!hit) continue;                                   // tidak ada nonce: minta job baru
+
+      // ---- 4. kirim hasil ----
+      float el_s = (float)(millis() - jobT0) / 1000.0f; if (el_s < 0.001f) el_s = 0.001f;
+      float hr = (float)(found + 1) / el_s;
+      snprintf(req, sizeof(req), "%u,%.2f,Ren Phone ESP32-S3 Miner,RenPhone\n", (unsigned)found, (double)hr);
+      cl.print(req);
+      if (mnrReadLine(cl, ln, sizeof(ln), 10000) < 0) break;
+      mnrLogLine(ln);
+      if (strncmp(ln, "GOOD", 4) == 0 || strncmp(ln, "BLOCK", 5) == 0) { mnrAcc++; if ((float)diff > mnrBest) mnrBest = (float)diff; }
+      else mnrRej++;
+    }
+    cl.stop();
+    if (!mnrStop) { mnrErr = 7; mnrSt = 5; mnrSleep(3000); }
+  }
+  mnrRate = 0;
+  if (mnrErr != 4 && mnrErr != 6) mnrSt = 0;
+  mnrTaskHandle = NULL;
+  vTaskDelete(NULL);
+}
+
 static void mnrStart() {
   mnrLoad();
   if (mnrTaskHandle != NULL) return;
-  if (!mnAddrOk(mnrAddr.c_str())) { showToast(RPTR("Isi alamat BTC dulu")); vibWarn(); return; }
+  if (!mnrCredOk()) { showToast(mnrIsDuco() ? RPTR("Isi username dulu") : RPTR("Isi alamat BTC dulu")); vibWarn(); return; }
   if (!wifiConnected) { showToast(RPTR("WiFi belum terhubung")); vibWarn(); return; }
   if (!nasaHeapReadyForTask()) { showToast(RPTR("Memori belum cukup")); vibWarn(); return; }
   mnrStop = false; mnrErr = 0; mnrSt = 1; mnrRate = 0; mnrKH = 0; mnrAcc = 0; mnrRej = 0;
   mnrBest = 0; mnrPoolDiff = 0; mnrJobs = 0; mnrT0 = millis();
-  BaseType_t res = createTaskPsramStackPrio(mnrTaskFunc, "mnrTask", 12288, NULL, &mnrTaskStack, &mnrTaskTCB, &mnrTaskHandle, 0, 1);
+  BaseType_t res = createTaskPsramStackPrio(mnrIsDuco() ? mnrDucoTaskFunc : mnrTaskFunc, "mnrTask", 16384, NULL, &mnrTaskStack, &mnrTaskTCB, &mnrTaskHandle, 0, 1);
   if (res != pdPASS) { mnrStop = true; mnrTaskHandle = NULL; mnrErr = 5; mnrSt = 5; }
   needRedraw = true;
 }
@@ -274,8 +406,8 @@ static const char* mnrStatusText(uint16_t* col) {
 }
 
 static void mnrShortAddr(char* out, size_t cap) {
-  const char* a = mnrAddr.c_str(); size_t n = strlen(a);
-  if (n == 0) { strlcpy(out, RPTR("Isi alamat"), cap); return; }
+  const char* a = mnrIsDuco() ? mnrDuUser.c_str() : mnrAddr.c_str(); size_t n = strlen(a);
+  if (n == 0) { strlcpy(out, mnrIsDuco() ? RPTR("Isi username") : RPTR("Isi alamat"), cap); return; }
   if (n <= 12) { strlcpy(out, a, cap); return; }
   snprintf(out, cap, "%.5s..%s", a, a + n - 4);
 }
@@ -354,34 +486,47 @@ static void drawMnrMain(LGFX_Sprite& s) {
   char pa[24]; mnrShortAddr(pa, sizeof(pa));
   char pm[16]; snprintf(pm, sizeof(pm), "%d%%", (int)MNR_DUTY[mnrDuty < 3 ? mnrDuty : 2]);
   const char* pt[3] = { pa, MNR_SHORT[mnrPool], pm };
-  const char* lb[3] = { RPTR("Alamat"), "Pool", RPTR("Beban") };
+  const char* lb[3] = { mnrIsDuco() ? RPTR("User") : RPTR("Alamat"), "Pool", RPTR("Beban") };
   for (int i = 0; i < 3; i++) {
     int bx = mnrPillX(i), by = mnrPillY();
     s.setTextColor(T().subtext); s.setCursor(bx + 2, by - 11); s.print(lb[i]);
     nyxAaRR(s, bx, by, mnrPillW(), 22, 10, blend565(T().bg, T().text, 28));
-    s.setTextColor((i == 0 && !mnAddrOk(mnrAddr.c_str())) ? T().danger : T().text);
+    s.setTextColor((i == 0 && !mnrCredOk()) ? T().danger : T().text);
     s.setCursor(bx + (mnrPillW() - (int)s.textWidth(pt[i])) / 2, by + 7); s.print(pt[i]);
   }
 }
 
+static String* mnrEditTarget() {
+  if (mnrEditFld == 1) return &mnrDuKey;
+  return mnrIsDuco() ? &mnrDuUser : &mnrAddr;
+}
+static bool mnrKbOn() { return kbVisible && kbTarget == mnrEditTarget(); }
+static void mnrOpenKb() { kbTarget = mnrEditTarget(); kbVisible = true; kbMode = KB_LOWER; }
+
 static void drawMnrEdit(LGFX_Sprite& s) {
-  bool kbOn = kbVisible && kbTarget == &mnrAddr;
+  bool kbOn = mnrKbOn();
   drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   int bx = 10, bw = SCR_W - 10 - mnrBtnW() - 4 - bx;
   nyxAaRR(s, bx, 29, bw, 20, 10, blend565(T().bg, T().text, 28));
-  char q[72]; strlcpy(q, mnrAddr.c_str(), sizeof(q));
+  char q[72]; strlcpy(q, mnrEditTarget()->c_str(), sizeof(q));
+  char disp[72]; strlcpy(disp, q, sizeof(disp));
+  if (mnrEditFld == 1) for (int k = 0; disp[k]; k++) disp[k] = '*';       // miner key disamarkan
   int maxc = (bw - 20) / 6;
-  int ql = (int)strlen(q);
-  const char* shown = (ql > maxc && maxc > 0) ? q + (ql - maxc) : q;   // tampilkan ujung belakang
+  int ql = (int)strlen(disp);
+  const char* shown = (ql > maxc && maxc > 0) ? disp + (ql - maxc) : disp;   // tampilkan ujung belakang
+  const char* ph = (mnrEditFld == 1) ? RPTR("Miner key (boleh kosong)")
+                 : (mnrIsDuco() ? RPTR("Username Duino-Coin") : RPTR("Alamat BTC (bc1... / 1... / 3...)"));
   s.setTextColor(q[0] ? T().text : T().subtext);
-  s.setCursor(bx + 10, 35); s.print(q[0] ? shown : RPTR("Alamat BTC (bc1... / 1... / 3...)"));
+  s.setCursor(bx + 10, 35); s.print(q[0] ? shown : ph);
   if (kbOn && q[0]) { int cx = bx + 11 + (int)s.textWidth(shown); if (cx < bx + bw - 8) s.fillRect(cx, 33, 1, 12, T().accent); }
   nyxAaRR(s, mnrBtnX(), 29, mnrBtnW(), 20, 10, T().accent);
   s.setTextColor(T().bg);
-  const char* g = "OK";
+  const char* g = (mnrIsDuco() && mnrEditFld == 0) ? RPTR("Lanjut") : "OK";
   s.setCursor(mnrBtnX() + (mnrBtnW() - (int)s.textWidth(g)) / 2, 35); s.print(g);
-  if (q[0] && !mnAddrOk(q)) { s.setTextColor(T().danger); s.setCursor(12, 62); s.print(RPTR("Alamat belum valid")); }
+  bool bad = false;
+  if (mnrEditFld == 0 && q[0]) bad = mnrIsDuco() ? !mnDucoNameOk(q) : !mnAddrOk(q);
+  if (bad) { s.setTextColor(T().danger); s.setCursor(12, 62); s.print(mnrIsDuco() ? RPTR("Username belum valid") : RPTR("Alamat belum valid")); }
   if (kbOn) drawKb(s);
 }
 
@@ -393,39 +538,47 @@ void drawMnr(LGFX_Sprite& s) {
   if (mnrMode == 1) drawMnrEdit(s); else drawMnrMain(s);
   if (mnrMode == 0) {
     s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-    const char* ft = RPTR("Solo mining: peluang menang sangat kecil");
+    const char* ft = mnrIsDuco() ? RPTR("Duino-Coin: koin hobi, nilainya sangat kecil") : RPTR("Solo mining: peluang menang sangat kecil");
     s.setTextColor(T().subtext);
     s.setCursor((SCR_W - (int)s.textWidth(ft)) / 2, SCR_H - 12); s.print(ft);
   }
   drawBack(s); drawToast(s);
 }
 
-static void mnrCloseKb() { if (kbVisible && kbTarget == &mnrAddr) { kbVisible = false; kbTarget = nullptr; } }
+static void mnrCloseKb() { if (kbVisible && (kbTarget == &mnrAddr || kbTarget == &mnrDuUser || kbTarget == &mnrDuKey)) { kbVisible = false; kbTarget = nullptr; } }
+
+// OK: Duino-Coin lanjut dari username ke miner key; selain itu simpan dan tutup
+static void mnrFinishEdit() {
+  mnrCloseKb();
+  mnrAddr.trim(); mnrDuUser.trim(); mnrDuKey.trim();
+  if (mnrIsDuco() && mnrEditFld == 0) { mnrEditFld = 1; mnrOpenKb(); return; }
+  mnrEditFld = 0; mnrSave(); mnrMode = 0;
+}
 
 void mnrEnter() {
   mnrLoad();
-  mnrMode = 0; mnrLastDraw = 0;
+  mnrMode = 0; mnrEditFld = 0; mnrLastDraw = 0;
   needRedraw = true;
 }
 void mnrExit() {
   mnrCloseKb();
-  mnrMode = 0;
+  mnrMode = 0; mnrEditFld = 0;
   mnrHalt();                                  // keluar app = berhenti menambang
 }
 
 void mnrTouch(int x, int y, bool held, bool isNew) {
   (void)held;
   if (!isNew) return;
-  bool kbOn = kbVisible && kbTarget == &mnrAddr;
+  bool kbOn = mnrKbOn();
   if (kbOn && y >= kbY() - 2) { kbTouch(x, y); needRedraw = true; return; }
   if (isBack(x, y)) {
-    if (mnrMode == 1) { mnrCloseKb(); mnrAddr.trim(); mnrSave(); mnrMode = 0; needRedraw = true; }
+    if (mnrMode == 1) { mnrCloseKb(); mnrAddr.trim(); mnrDuUser.trim(); mnrDuKey.trim(); mnrEditFld = 0; mnrSave(); mnrMode = 0; needRedraw = true; }
     else navBack();
     return;
   }
   if (mnrMode == 1) {
-    if (y >= 22 && y < 56 && x >= mnrBtnX()) { vibTap(); mnrCloseKb(); mnrAddr.trim(); mnrSave(); mnrMode = 0; needRedraw = true; return; }
-    if (y >= 22 && y < 56) { kbTarget = &mnrAddr; kbVisible = true; kbMode = KB_LOWER; needRedraw = true; return; }
+    if (y >= 22 && y < 56 && x >= mnrBtnX()) { vibTap(); mnrFinishEdit(); needRedraw = true; return; }
+    if (y >= 22 && y < 56) { mnrOpenKb(); needRedraw = true; return; }
     return;
   }
   if (y >= 22 && y < 56 && x >= mnrBtnX()) {              // Mulai / Stop
@@ -438,9 +591,9 @@ void mnrTouch(int x, int y, bool held, bool isNew) {
     for (int i = 0; i < 3; i++) {
       if (x >= mnrPillX(i) && x < mnrPillX(i) + mnrPillW()) {
         vibTap();
-        if (i == 0) {                                        // alamat: buka keyboard (bukan saat menambang)
+        if (i == 0) {                                        // alamat / username: buka keyboard (bukan saat menambang)
           if (mnrTaskHandle != NULL) { showToast(RPTR("Stop dulu")); vibWarn(); }
-          else { mnrMode = 1; kbTarget = &mnrAddr; kbVisible = true; kbMode = KB_LOWER; }
+          else { mnrMode = 1; mnrEditFld = 0; mnrOpenKb(); }
         } else if (i == 1) {                                 // pool
           if (mnrTaskHandle != NULL) { showToast(RPTR("Stop dulu")); vibWarn(); }
           else { mnrPool = (uint8_t)((mnrPool + 1) % MNR_POOLS); mnrSave(); }

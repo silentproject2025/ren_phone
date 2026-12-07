@@ -250,3 +250,7 @@ Storage: packs live in `/iconpacks/<id>.icp` and the active choice in `/iconpack
 Not yet compiled on the real build or tested on a device or a live pool.
 
 The **BTC Miner** app mines Bitcoin solo through a Stratum v1 pool. Type your BTC address (tap the *Address* pill; it is used as the worker name), pick a pool (tap *Pool*), then **Mulai**. The ESP32-S3 reaches only tens of kH/s, so finding a block is practically impossible; watch *Best* (best share difficulty) instead. *Load* cycles 35 / 65 / 100 % of the mining core. Mining runs only while the app is open, pauses above 80 C and stops at 10 % battery. Needs WiFi. `solo.ckpool.org` does not accept low-difficulty shares, so with it *Shares* stays at 0 and only *Best* moves.
+
+### Duino-Coin mode (MINER_DUCO_V1) `BETA`
+
+Choose **Duino-Coin** with the *Pool* pill (while stopped). The *User* pill takes your Duino-Coin username, then the keyboard asks for the miner key (leave empty if your wallet has none). Duino-Coin is a hobby coin: it pays out small amounts quickly, but the coin is worth very little. The key is saved on the device in plain text. Not yet tested against a live node.

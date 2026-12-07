@@ -456,3 +456,131 @@ static bool mnAddrOk(const char* a) {
   if ((a[0] == 'b' || a[0] == 'B') && (a[1] == 'c' || a[1] == 'C') && a[2] == '1') return true;
   return false;
 }
+
+// =====================================================================
+// Duino-Coin (DUCO-S1): SHA1(last_hash + nonce desimal) == expected_hash     // MINER_DUCO_V1
+// =====================================================================
+static inline uint32_t mnRol(uint32_t x, int n) { return (x << n) | (x >> (32 - n)); }
+
+static void mnSha1Block(uint32_t h[5], const uint8_t b[64]) {
+  uint32_t w[80];
+  for (int i = 0; i < 16; i++) w[i] = mnLoadBE(b + i * 4);
+  for (int i = 16; i < 80; i++) w[i] = mnRol(w[i-3] ^ w[i-8] ^ w[i-14] ^ w[i-16], 1);
+  uint32_t a = h[0], bb = h[1], c = h[2], d = h[3], e = h[4];
+  for (int i = 0; i < 80; i++) {
+    uint32_t f, k;
+    if (i < 20)      { f = (bb & c) | ((~bb) & d);           k = 0x5A827999u; }
+    else if (i < 40) { f = bb ^ c ^ d;                       k = 0x6ED9EBA1u; }
+    else if (i < 60) { f = (bb & c) | (bb & d) | (c & d);    k = 0x8F1BBCDCu; }
+    else             { f = bb ^ c ^ d;                       k = 0xCA62C1D6u; }
+    uint32_t t = mnRol(a, 5) + f + e + k + w[i];
+    e = d; d = c; c = mnRol(bb, 30); bb = a; a = t;
+  }
+  h[0] += a; h[1] += bb; h[2] += c; h[3] += d; h[4] += e;
+}
+static const uint32_t MN_SHA1_IV[5] = { 0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u };
+
+// SHA1 untuk data pendek (<= 55 byte), dipakai tes
+static void mnSha1Short(const uint8_t* d, size_t n, uint8_t out[20]) {
+  uint8_t b[64]; memset(b, 0, sizeof(b));
+  if (n > 55) n = 55;
+  memcpy(b, d, n); b[n] = 0x80;
+  uint32_t bits = (uint32_t)n * 8u;
+  b[62] = (uint8_t)(bits >> 8); b[63] = (uint8_t)bits;
+  uint32_t h[5]; memcpy(h, MN_SHA1_IV, sizeof(h));
+  mnSha1Block(h, b);
+  for (int i = 0; i < 5; i++) mnStoreBE(out + i * 4, h[i]);
+}
+
+struct MnDuco {
+  uint8_t  blk[64];      // 40 karakter last_hash (ASCII) di depan
+  uint32_t exp[5];       // expected_hash (20 byte) sebagai 5 kata
+};
+
+// "last,expected,diff" -> job. last = 40 karakter heks (dipakai sebagai TEKS), expected = 40 heks.
+static bool mnDucoParseJob(const char* line, MnDuco* j, uint32_t* diff) {
+  size_t n = strlen(line);
+  if (n < 83) return false;
+  if (line[40] != ',' || line[81] != ',') return false;
+  for (int i = 0; i < 40; i++) if (mnHexVal(line[i]) < 0) return false;
+  uint8_t e[20];
+  if (mnHexDecode(line + 41, 40, e, 20) != 20) return false;
+  long dv = atol(line + 82);
+  if (dv < 1) return false;
+  if (dv > 40000000L) dv = 40000000L;
+  memset(j->blk, 0, sizeof(j->blk));
+  memcpy(j->blk, line, 40);
+  for (int i = 0; i < 5; i++) j->exp[i] = mnLoadBE(e + i * 4);
+  *diff = (uint32_t)dv;
+  return true;
+}
+
+// Cari nonce di [n0, n0+cnt). true jika SHA1(last + nonce) == expected.
+static bool mnDucoScan(const MnDuco* d, uint32_t n0, uint32_t cnt, uint32_t* found) {
+  uint8_t b[64]; memcpy(b, d->blk, 64);
+  char t[12];
+  int nl = snprintf(t, sizeof(t), "%u", (unsigned)n0);
+  if (nl < 1 || nl > 10) return false;
+  memcpy(b + 40, t, (size_t)nl);
+  #define MN_DUCO_PAD() do { \
+    b[40 + nl] = 0x80; \
+    for (int i_ = 41 + nl; i_ < 64; i_++) b[i_] = 0; \
+    uint32_t bits_ = (uint32_t)(40 + nl) * 8u; \
+    b[62] = (uint8_t)(bits_ >> 8); b[63] = (uint8_t)bits_; } while (0)
+  MN_DUCO_PAD();
+  uint32_t nonce = n0;
+  for (uint32_t i = 0; i < cnt; i++, nonce++) {
+    uint32_t h[5]; memcpy(h, MN_SHA1_IV, sizeof(h));
+    mnSha1Block(h, b);
+    if (h[0] == d->exp[0] && h[1] == d->exp[1] && h[2] == d->exp[2] && h[3] == d->exp[3] && h[4] == d->exp[4]) {
+      *found = nonce; return true;
+    }
+    // nonce berikutnya: tambah 1 pada digit desimal di b[40..]
+    int p = 40 + nl - 1;
+    while (p >= 40) { if (b[p] == '9') { b[p] = '0'; p--; } else { b[p]++; break; } }
+    if (p < 40) {                                   // 99..9 -> 100..0 (satu digit lebih panjang)
+      if (nl >= 10) return false;
+      b[40] = '1'; for (int k = 1; k <= nl; k++) b[40 + k] = '0';
+      nl++;
+      MN_DUCO_PAD();
+    }
+  }
+  #undef MN_DUCO_PAD
+  return false;
+}
+
+// ---- JSON datar: ambil nilai string / angka ("key":"value" / "key":123) ----
+static bool mnJsonStr(const char* js, const char* key, char* out, size_t cap) {
+  char pat[40]; snprintf(pat, sizeof(pat), "\"%s\"", key);
+  const char* p = strstr(js, pat);
+  if (!p) return false;
+  p += strlen(pat);
+  while (*p == ' ' || *p == ':') p++;
+  if (*p != '"') return false;
+  p++;
+  size_t n = 0;
+  while (*p && *p != '"' && n + 1 < cap) out[n++] = *p++;
+  if (*p != '"') return false;
+  out[n] = 0;
+  return n > 0;
+}
+static bool mnJsonInt(const char* js, const char* key, long* v) {
+  char pat[40]; snprintf(pat, sizeof(pat), "\"%s\"", key);
+  const char* p = strstr(js, pat);
+  if (!p) return false;
+  p += strlen(pat);
+  while (*p == ' ' || *p == ':') p++;
+  if (*p < '0' || *p > '9') return false;
+  *v = atol(p);
+  return true;
+}
+// username / key Duino-Coin masuk akal? (tanpa koma, spasi, atau kutip)
+static bool mnDucoNameOk(const char* a) {
+  size_t n = strlen(a);
+  if (n < 2 || n > 32) return false;
+  for (size_t i = 0; i < n; i++) {
+    char ch = a[i];
+    if (ch <= 32 || ch >= 127 || ch == ',' || ch == '"' || ch == '\\') return false;
+  }
+  return true;
+}

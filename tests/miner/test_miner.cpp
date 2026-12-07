@@ -103,6 +103,30 @@ int main() {
   double sec = (double)(clock() - t0) / CLOCKS_PER_SEC;
   printf("info: PC %.0f kH/s (bukan angka ESP32)\n", 2000000.0 / sec / 1000.0);
 
+
+  // 10. SHA1 + Duino-Coin
+  { uint8_t s1[20]; mnSha1Short((const uint8_t*)"abc", 3, s1);
+    CHECK(hex(s1, 20) == "a9993e364706816aba3e25717850c26c9cd0d89d");
+    MnDuco dj; uint32_t df = 0, fn = 0;
+    CHECK(mnDucoParseJob("a1b2c3d4e5f60718293a4b5c6d7e8f9012345678,c17fd3dcdaf0ecfc05f3d469d846b9a68188e3d0,5000", &dj, &df) && df == 5000);
+    CHECK(mnDucoScan(&dj, 0, 100000, &fn) && fn == 1234);
+    CHECK(!mnDucoScan(&dj, 1235, 5000, &fn));                       // di luar jangkauan: tidak ketemu
+    CHECK(mnDucoScan(&dj, 1000, 500, &fn) && fn == 1234);            // mulai di tengah
+    MnDuco d2;
+    CHECK(mnDucoParseJob("0123456789abcdef0123456789abcdef01234567,107c6fa6990db583a0a717b7d4ffbda9cc844651,7500\n", &d2, &df));
+    CHECK(mnDucoScan(&d2, 0, 200000, &fn) && fn == 98765);
+    CHECK(mnDucoParseJob("0123456789abcdef0123456789abcdef01234567,ce5171a04903ae0e69341a689496d1b6b5e376a0,7500", &d2, &df));
+    CHECK(mnDucoScan(&d2, 99990, 100, &fn) && fn == 100000);         // melewati 99999 -> 100000 (digit bertambah)
+    CHECK(!mnDucoParseJob("zzzz", &d2, &df));
+    CHECK(!mnDucoParseJob("BAD,Wrong mining key", &d2, &df));
+    char jb[64]; long jv = 0;
+    const char* gp = "{\"client\":\"213.29.28.253\",\"ip\":\"194.59.183.28\",\"name\":\"europe-node-2\",\"port\":4273,\"region\":\"EU\",\"success\":true}";
+    CHECK(mnJsonStr(gp, "ip", jb, sizeof(jb)) && strcmp(jb, "194.59.183.28") == 0);
+    CHECK(mnJsonInt(gp, "port", &jv) && jv == 4273);
+    CHECK(!mnJsonStr(gp, "nokey", jb, sizeof(jb)));
+    CHECK(mnDucoNameOk("accretion-labs") && !mnDucoNameOk("a b") && !mnDucoNameOk("x"));
+  }
+
   if (fails) { printf("%d GAGAL\n", fails); return 1; }
   printf("OK: semua tes miner_core lulus\n");
   return 0;
