@@ -1096,5 +1096,6 @@ static const I18nPair I18N_DICT[] = {
   { "Hapus untuk saya", "Delete for me" },
   { "Hapus untuk semua", "Delete for everyone" },
   { "Pesan dihapus", "Message deleted" },
+  { "Pesan telah dihapus", "This message was deleted" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

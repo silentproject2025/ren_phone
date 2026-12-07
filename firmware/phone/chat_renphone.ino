@@ -136,11 +136,12 @@ static volatile bool     chatViewing = false;       // UI: Chat sedang tampil & 
 static bool              chatBgMenu = false;        // menu pilihan siaga terbuka
 // CHAT_DEL_V1: tahan bubble -> menu Balas / Hapus untuk saya / Hapus untuk semua (hanya pesan sendiri).
 //  * Hapus untuk saya  = sembunyikan di HP ini; seq disimpan di NVS "chat"/"hid" (riwayat retained akan datang lagi tiap sambung).
-//  * Hapus untuk semua = publish "tombstone" RETAINED ke slot yg sama: "<seq>|<ts>|<nama>|{x:del}". Penerima membuang pesan
-//    ber-seq itu (hanya kalau namanya sama). HP berfirmware lama menampilkan "{x:del}" apa adanya.
+//  * Hapus untuk semua = publish "tombstone" RETAINED ke slot yg sama: "<seq>|<ts>|<nama>|{x:del}". Penerima TIDAK membuang
+//    pesan ber-seq itu, tapi mengubahnya jadi bubble "Pesan telah dihapus" (hanya kalau namanya sama; kalau pesan aslinya
+//    tak pernah diterima, tombstone sendiri jadi bubble itu). HP berfirmware lama menampilkan "{x:del}" apa adanya.
 #define CHAT_DEL_MARK  "{x:del}"
 #define CHAT_HID_N     64
-static bool              chatMenuOn = false, chatMenuOwn = false, chatMenuAll = false;
+static bool              chatMenuOn = false, chatMenuOwn = false, chatMenuAll = false, chatMenuDelMsg = false;   // DelMsg: yg ditahan sudah "Pesan telah dihapus"
 static uint32_t          chatMenuSeq = 0;
 static int               chatMenuX = 0, chatMenuY = 0;
 static uint32_t          chatHid[CHAT_HID_N] EXT_RAM_BSS_ATTR;
@@ -282,6 +283,7 @@ static void chatRemoveAt(int i) {
   memmove(chatMsgs + i, chatMsgs + i + 1, sizeof(ChatMsg) * (chatCount - i - 1));
   chatCount--; chatDirty = true;
 }
+static inline bool chatIsDelText(const char* t) { return strcmp(t, CHAT_DEL_MARK) == 0; }   // pesan sudah dihapus untuk semua
 static bool chatIsHidden(uint32_t seq) { for (int i = 0; i < chatHidN; i++) if (chatHid[i] == seq) return true; return false; }
 static void chatHidAdd(uint32_t seq) {
   if (chatIsHidden(seq)) return;
@@ -298,17 +300,26 @@ static void chatHidSave() {                       // dipanggil TANPA mutex (tuli
 static void chatInsert(uint32_t seq, uint32_t ts, const char* user, int ulen, const char* text, int tlen) {
   if (!chatMx || !chatMsgs || seq == 0) return;
   xSemaphoreTake(chatMx, portMAX_DELAY);
-  { const int ml = (int)strlen(CHAT_DEL_MARK);                    // CHAT_DEL_V1: tombstone / pesan yg disembunyikan
-    bool tomb = (tlen >= ml && strncmp(text, CHAT_DEL_MARK, ml) == 0);
-    if (tomb || chatIsHidden(seq)) {
-      if (tomb) {
-        int k = chatFindSeq(seq);
-        if (k >= 0) { char nm[CHAT_USER_LEN]; chatCopyAscii(nm, CHAT_USER_LEN, user, ulen); if (strcmp(chatMsgs[k].user, nm) == 0) chatRemoveAt(k); }
+  const int ml = (int)strlen(CHAT_DEL_MARK);                      // CHAT_DEL_V1: tombstone / pesan yg disembunyikan
+  const bool tomb = (tlen >= ml && strncmp(text, CHAT_DEL_MARK, ml) == 0);
+  if (chatIsHidden(seq)) {                                        // "hapus untuk saya": tetap disembunyikan
+    if (seq > chatLastSeq) chatLastSeq = seq;
+    xSemaphoreGive(chatMx);
+    return;
+  }
+  if (tomb) {
+    int k = chatFindSeq(seq);
+    if (k >= 0) {                                                 // pesan ada -> ubah di tempat jadi "Pesan telah dihapus"
+      char nm[CHAT_USER_LEN]; chatCopyAscii(nm, CHAT_USER_LEN, user, ulen);
+      if (strcmp(chatMsgs[k].user, nm) == 0 && !chatIsDelText(chatMsgs[k].text)) {
+        strcpy(chatMsgs[k].text, CHAT_DEL_MARK);
+        chatDirty = true;
       }
-      if (seq > chatLastSeq) chatLastSeq = seq;                   // jangan sampai seq berikutnya bentrok
+      if (seq > chatLastSeq) chatLastSeq = seq;
       xSemaphoreGive(chatMx);
       return;
     }
+    // pesan aslinya tidak ada di HP ini (mis. baru sambung, broker hanya menyimpan tombstone) -> sisipkan sbg bubble terhapus
   }
   bool dup = false;
   for (int i = 0; i < chatCount; i++) if (chatMsgs[i].seq == seq) { dup = true; break; }
@@ -329,17 +340,18 @@ static void chatInsert(uint32_t seq, uint32_t ts, const char* user, int ulen, co
       ChatMsg& m = chatMsgs[pos];
       m.seq = seq; m.ts = ts;
       chatCopyAscii(m.user, CHAT_USER_LEN, user, ulen);
-      emjSanitizeBuf(m.text, CHAT_TEXT_LEN, text, tlen);          // ASCII + emoji (PUA); selain itu '?'
+      if (tomb) strcpy(m.text, CHAT_DEL_MARK);                    // CHAT_DEL_V1: placeholder "Pesan telah dihapus"
+      else emjSanitizeBuf(m.text, CHAT_TEXT_LEN, text, tlen);     // ASCII + emoji (PUA); selain itu '?'
       m.born = (chatConn == 1) ? millis() : 0;          // riwayat (sebelum "siap") tidak dianimasikan
       if (chatConn == 1 && m.born == 0) m.born = 1;
-      if (chatOutState != 0 && strcmp(chatOutName, m.user) == 0 && strcmp(chatOutText, m.text) == 0) chatOutState = 0;   // pesan kita sudah kembali dari broker
+      if (!tomb && chatOutState != 0 && strcmp(chatOutName, m.user) == 0 && strcmp(chatOutText, m.text) == 0) chatOutState = 0;   // pesan kita sudah kembali dari broker
       if (strcmp(chatPeerName, m.user) == 0) chatPeerTypeUntil = 0;   // pengirimnya sudah kirim pesan -> titik-titik hilang
       chatCount++;
       if (seq > chatLastSeq) chatLastSeq = seq;
       chatDirty = true;
       if (seq > chatNotifRef) {                                  // CHAT_BG_V1
         if (seq > chatNotifMax) chatNotifMax = seq;
-        if (!chatNotifBaseline && !chatViewing && strcmp(m.user, chatName.c_str()) != 0) {
+        if (!tomb && !chatNotifBaseline && !chatViewing && strcmp(m.user, chatName.c_str()) != 0) {   // tombstone tidak memicu notifikasi
           chatNotifCount++;
           if (seq >= chatNotifShown) {                           // yang ditampilkan = pesan terbaru di batch
             chatNotifShown = seq;
@@ -803,6 +815,7 @@ static int chatMsgLayout(int idx, int maxCh, int* nLines, int* maxLen, int* gap,
   int st[8], ln[8];
   char qn[20], qt[32]; const char* body;
   bool hq = chatParseReply(chatMsgs[idx].text, qn, sizeof(qn), qt, sizeof(qt), &body);
+  if (chatIsDelText(chatMsgs[idx].text)) { hq = false; body = RPTR("Pesan telah dihapus"); }   // CHAT_DEL_V1
   int n = chatWrap(body, maxCh, st, ln, 8);
   int ml = 0;
   if (n < 1) n = 1;
@@ -921,7 +934,7 @@ static void chatBgMenuTouch(int x, int y) {
 // CHAT_DEL_V1: menu tahan-bubble
 #define CHAT_MM_W   150
 #define CHAT_MM_RH  26
-static int chatMenuRows() { return chatMenuAll ? 3 : 2; }
+static int chatMenuRows() { return chatMenuDelMsg ? 1 : (chatMenuAll ? 3 : 2); }   // pesan terhapus: hanya "Hapus untuk saya"
 static void chatMenuGeom(int* px, int* py, int* pw, int* ph) {
   *pw = CHAT_MM_W; *ph = chatMenuRows() * CHAT_MM_RH + 8;
   int x = chatMenuX - *pw / 2; if (x > SCR_W - *pw - 6) x = SCR_W - *pw - 6; if (x < 6) x = 6;
@@ -934,8 +947,9 @@ static void chatDrawMsgMenu(LGFX_Sprite& s) {
   iosRR(s, px, py, pw, ph, 8, T().surface);
   for (int i = 0; i < chatMenuRows(); i++) {
     int ry = py + 4 + i * CHAT_MM_RH;
-    s.setTextColor(i == 0 ? (uint16_t)T().text : (uint16_t)T().danger);
-    s.setCursor(px + 12, ry + 9); s.print(L[i]);
+    const int li = chatMenuDelMsg ? 1 : i;
+    s.setTextColor(li == 0 ? (uint16_t)T().text : (uint16_t)T().danger);
+    s.setCursor(px + 12, ry + 9); s.print(L[li]);
     if (i < chatMenuRows() - 1) s.drawFastHLine(px + 8, ry + CHAT_MM_RH - 1, pw - 16, T().divider);
   }
 }
@@ -961,6 +975,7 @@ static void chatMenuTouch(int x, int y) {
   if (x < px || x > px + pw || y < py + 4 || y > py + ph) return;      // ketuk di luar = tutup
   int i = (y - py - 4) / CHAT_MM_RH;
   if (i < 0 || i >= chatMenuRows()) return;
+  if (chatMenuDelMsg) i = 1;                                            // satu-satunya baris = hapus untuk saya
   uint32_t seq = chatMenuSeq;
   if (i == 0) { chatReplyFromSeq(seq); vibTap(); return; }
   if (i == 1) {                                                         // hapus untuk saya
@@ -977,7 +992,8 @@ static void chatMenuTouch(int x, int y) {
   int k = chatFindSeq(seq);
   if (k >= 0) {
     chatDelTs = chatMsgs[k].ts; strncpy(chatDelName, chatMsgs[k].user, sizeof(chatDelName) - 1); chatDelName[sizeof(chatDelName) - 1] = 0;
-    chatDelSeq = seq; chatRemoveAt(k);
+    chatDelSeq = seq;
+    strcpy(chatMsgs[k].text, CHAT_DEL_MARK); chatDirty = true;           // tampilkan "Pesan telah dihapus" (bukan hilang)
   }
   xSemaphoreGive(chatMx);
   if (k >= 0) { chatDelPending = true; showToast(RPTR("Pesan dihapus"), 1400); vibTap(); }
@@ -1127,6 +1143,8 @@ void drawChat(LGFX_Sprite& s) {
       int bw = (ml * 6 > minIn ? ml * 6 : minIn) + 2 * CB_PADX;
       char qn[20], qt[32]; const char* body;
       bool hq = chatParseReply(chatMsgs[i].text, qn, sizeof(qn), qt, sizeof(qt), &body);
+      const bool isDel = chatIsDelText(chatMsgs[i].text);
+      if (isDel) { hq = false; body = RPTR("Pesan telah dihapus"); }   // CHAT_DEL_V1
       int qo = hq ? CB_QUOTE_H : 0;
       int bh = qo + CB_PADT + n * CB_LINE + CB_TIMEH + CB_PADB;
       int bx = mine ? (SCR_W - 6 - bw) : (6 + CB_AV_COL);
@@ -1134,6 +1152,7 @@ void drawChat(LGFX_Sprite& s) {
       int by = y + dh + gap + (showName ? CB_NAMEH : 0);
       uint16_t bc = mine ? (uint16_t)T().accent : (uint16_t)T().surface2;
       uint16_t tc = mine ? (uint16_t)T().bg : (uint16_t)T().text;
+      if (isDel) tc = mine ? blend565(T().bg, T().accent, 90) : (uint16_t)T().subtext;   // teks redup utk pesan terhapus
       // ekor bubble hanya di pesan TERAKHIR satu kelompok; pesan beruntun dari orang yang sama jadi kotak bulat penuh
       bool lastInGroup = (i == chatCount - 1) ? !(mine && outH > 0)
                                               : (strcmp(chatMsgs[i + 1].user, chatMsgs[i].user) != 0 || chatNewDay(i + 1));
@@ -1410,7 +1429,8 @@ void chatTouch(int x, int y, bool held, bool isNew) {
             if (mi >= 0 && mi < chatCount) {
               chatMenuSeq = chatMsgs[mi].seq;
               chatMenuOwn = (strcmp(chatMsgs[mi].user, chatName.c_str()) == 0);
-              chatMenuAll = chatMenuOwn && chatLastSeq >= chatMenuSeq && (chatLastSeq - chatMenuSeq) < (uint32_t)CHAT_SLOTS;   // slot lama sudah ditimpa pesan baru
+              chatMenuDelMsg = chatIsDelText(chatMsgs[mi].text);
+              chatMenuAll = chatMenuOwn && !chatMenuDelMsg && chatLastSeq >= chatMenuSeq && (chatLastSeq - chatMenuSeq) < (uint32_t)CHAT_SLOTS;   // slot lama sudah ditimpa pesan baru
               chatMenuX = x; chatMenuY = y; chatMenuOn = true;
             }
             xSemaphoreGive(chatMx);
