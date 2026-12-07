@@ -370,7 +370,6 @@ jobs:
           cp firmware/phone/backup_core.h build_sketch/
           cp firmware/phone/backup_crypto.h build_sketch/
           cp firmware/phone/sec_core.h build_sketch/        # SEC_V1: hash sandi web, API key terenkripsi, kunci OTA
-          cp firmware/phone/tls_verify.h build_sketch/      # TLS_VERIFY_V1: verifikasi sertifikat (di-include voiceai_renphone.ino)
           cp firmware/phone/ota_pubkey.h build_sketch/      # OTA_SIG_V1: kunci publik tanda tangan OTA (kosong = mati)
           cp firmware/phone/backup_cloud.h build_sketch/
           cp firmware/phone/backup_sync_renphone.ino build_sketch/
