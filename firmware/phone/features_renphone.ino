@@ -1151,6 +1151,7 @@ void featuresLoopPoll() {
   fltPoll();        // FLIGHT_APP_V1: app Pesawat (flight_renphone.ino)
   satPoll();        // SAT_APP_V1: app Satelit (sat_renphone.ino)
   gmpPoll();        // GEMPA_APP_V1: app Gempa (gempa_renphone.ino)
+  mnrPoll();        // MINER_APP_V1: app BTC Miner (miner_renphone.ino)
   wcsiPoll();       // WCSI_V1: app WiFi CSI (wificsi_renphone.ino)
   sysMusDiPoll();   // SYSUI_DI_MUSIC_V1: pil Dynamic Island saat lagu ganti (musicbt_renphone.ino)
 }

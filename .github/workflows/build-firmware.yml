@@ -399,6 +399,8 @@ jobs:
           cp firmware/phone/sat_renphone.ino build_sketch/   # SAT_APP_V1: app Satelit
           cp firmware/phone/gempa_core.h build_sketch/        # GEMPA_APP_V1: parser app Gempa
           cp firmware/phone/gempa_renphone.ino build_sketch/   # GEMPA_APP_V1: app Gempa
+          cp firmware/phone/miner_core.h build_sketch/        # MINER_APP_V1: inti app BTC Miner
+          cp firmware/phone/miner_renphone.ino build_sketch/   # MINER_APP_V1: app BTC Miner
           cp firmware/phone/wificsi_core.h build_sketch/        # WCSI_V1: pemrosesan sinyal app WiFi CSI
           cp firmware/phone/wificsi_renphone.ino build_sketch/   # WCSI_V1: app WiFi CSI
           cp firmware/phone/voiceai_renphone.ino build_sketch/   # VOICEAI_V1: app Suara AI (percakapan suara)

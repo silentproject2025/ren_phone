@@ -244,3 +244,9 @@ The former Wallpaper app is now **Theme** with two tabs.
 - **Icons**: a catalogue of icon packs downloaded from the `iconpacks` GitHub release (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor Fill/Thin). Each row previews four icons. **Get** downloads and verifies the pack (SHA-256), **Use** applies it to the Home screen, Control Center and app switcher, **x** deletes it. The built-in Phosphor set is always available.
 
 Storage: packs live in `/iconpacks/<id>.icp` and the active choice in `/iconpack.cfg`, both on internal FFat (no NVS). A pack only overrides the symbols it has; anything missing falls back to built-in Phosphor. Needs WiFi for the catalogue and downloads. BETA: not yet tested on hardware.
+
+## BTC Miner app (MINER_APP_V1) `BETA`
+
+Not yet compiled on the real build or tested on a device or a live pool.
+
+The **BTC Miner** app mines Bitcoin solo through a Stratum v1 pool. Type your BTC address (tap the *Address* pill; it is used as the worker name), pick a pool (tap *Pool*), then **Mulai**. The ESP32-S3 reaches only tens of kH/s, so finding a block is practically impossible; watch *Best* (best share difficulty) instead. *Load* cycles 35 / 65 / 100 % of the mining core. Mining runs only while the app is open, pauses above 80 C and stops at 10 % battery. Needs WiFi. `solo.ckpool.org` does not accept low-difficulty shares, so with it *Shares* stays at 0 and only *Best* moves.
