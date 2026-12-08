@@ -22,7 +22,7 @@ void appSnake() {
     int x = body[0] % 30 + dx, y = body[0] / 30 + dy;
     int head = y * 30 + x;
     bool eat = head == food;
-    if (!eat) { cell(body.back(), TFT_BLACK); body.pop_back(); }
+    if (!eat) { cell(body.back(), 0x0842); body.pop_back(); }
     bool hit = x < 0 || x >= 30 || y < 0 || y >= 15;
     for (int p : body) hit |= p == head;
     if (hit) break;

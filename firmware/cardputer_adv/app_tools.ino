@@ -101,45 +101,78 @@ void appClock() {
   }
 }
 
-static const char *cp;
-static bool bad;
-static double num() {
-  char *end;
-  double v = strtod(cp, &end);
-  if (end == cp) bad = true;
-  cp = end;
-  return v;
+// Port tata letak drawCalc() NyxOS: tombol pil, operator warna aksen
+static String calcFmt(double v) {
+  String s = String(v, 4);
+  while (s.endsWith("0")) s.remove(s.length() - 1);
+  if (s.endsWith(".")) s.remove(s.length() - 1);
+  return s;
 }
-static double term() {
-  double v = num();
-  while (*cp == '*' || *cp == '/') {
-    char op = *cp++;
-    double b = num();
-    if (op == '*') v *= b;
-    else if (b != 0) v /= b;
-    else bad = true;
-  }
-  return v;
-}
+
 void appCalc() {
-  String e;
-  while (input("Hitung (+ - * /)", e)) {
-    cp = e.c_str();
-    bad = false;
-    double v = term();
-    while (*cp == '+' || *cp == '-') {
-      char op = *cp++;
-      double b = term();
-      v += op == '+' ? b : -b;
+  static const char *const L[5][4] = {{"C","+/-","%","/"},{"7","8","9","x"},{"4","5","6","-"},{"1","2","3","+"},{"0",".","<","="}};
+  String in = "0";
+  double a = 0;
+  char op = 0;
+  bool fresh = true;
+  header("Kalkulator");
+  while (true) {
+    LCD.fillRoundRect(4, 18, 232, 22, 6, 0x10A3);
+    LCD.setTextColor(0x8C94);
+    LCD.setCursor(10, 25);
+    if (op) { LCD.print(calcFmt(a).substring(0, 14)); LCD.print(' '); LCD.print(op); }
+    LCD.setTextSize(2);
+    LCD.setTextColor(0xF7BF);
+    LCD.setCursor(230 - LCD.textWidth(in), 22);
+    LCD.print(in);
+    LCD.setTextSize(1);
+    for (int r = 0; r < 5; r++)
+      for (int c = 0; c < 4; c++) {
+        bool accent = c == 3;
+        int x = 4 + c * 59, y = 43 + r * 18;
+        LCD.fillRoundRect(x, y, 55, 16, 8, accent ? 0x8BFF : 0x10A3);
+        LCD.setTextColor(0xF7BF);
+        LCD.setCursor(x + 28 - LCD.textWidth(L[r][c]) / 2, y + 4);
+        LCD.print(L[r][c]);
+      }
+    char k;
+    while (!(k = readKey())) {}
+    if (k == K_ESC) return;
+    if (k == '*') k = 'x';
+    if (k == '\n') k = '=';
+    if ((k >= '0' && k <= '9') || k == '.') {
+      if (fresh) { in = "0"; fresh = false; }
+      if (k == '.') { if (in.indexOf('.') < 0) in += k; }
+      else if (in == "0") in = String(k);
+      else if (in.length() < 14) in += k;
+    } else if (k == '\b') {
+      in.remove(in.length() - 1);
+      if (!in.length() || in == "-") in = "0";
+    } else if (k == 'c') { in = "0"; a = 0; op = 0; fresh = true; }
+    else if (k == 'n') in = calcFmt(-in.toDouble());
+    else if (k == '%') in = calcFmt(in.toDouble() / 100);
+    else if (k == '+' || k == '-' || k == 'x' || k == '/' || k == '=') {
+      double b = in.toDouble();
+      if (op && !fresh) {
+        if (op == '+') a += b;
+        else if (op == '-') a -= b;
+        else if (op == 'x') a *= b;
+        else a = b != 0 ? a / b : 0;
+      } else if (!op) a = b;
+      in = calcFmt(a);
+      op = k == '=' ? 0 : k;
+      fresh = true;
     }
-    message(bad || *cp ? String("Input salah") : e + " = " + String(v, 4));
   }
 }
 
 void appStopwatch() {
   bool run = false;
   uint32_t total = 0, start = 0, last = 0;
-  header("Stopwatch: ok mulai/jeda, del reset");
+  header("Stopwatch");
+  LCD.setTextColor(0x8C94);
+  LCD.setCursor(36, 106);
+  LCD.print("ok: mulai/jeda   del: reset");
   while (true) {
     char c = readKey();
     if (c == K_ESC) return;
@@ -152,8 +185,9 @@ void appStopwatch() {
     if (!c && millis() - last < 100) continue;
     last = millis();
     uint32_t ms = total + (run ? millis() - start : 0);
-    LCD.fillRect(0, 40, LCD.width(), 40, TFT_BLACK);
-    LCD.setCursor(30, 45);
+    LCD.fillRoundRect(16, 36, 208, 56, 12, 0x10A3);
+    LCD.setTextColor(0xF7BF);
+    LCD.setCursor(48, 53);
     LCD.setTextSize(3);
     LCD.printf("%02lu:%02lu.%lu", ms / 60000, ms / 1000 % 60, ms / 100 % 10);
     LCD.setTextSize(1);
@@ -161,7 +195,10 @@ void appStopwatch() {
 }
 
 void appInfo() {
-  header("Info");
+  header("Tentang");
+  LCD.fillRoundRect(0, 20, 240, 52, 8, 0x10A3);
+  LCD.setTextColor(0xF7BF);
+  LCD.setCursor(0, 28);
   LCD.printf("Baterai : %d%%\n", (int)M5Cardputer.Power.getBatteryLevel());
   LCD.printf("RAM     : %u KB bebas\n", (unsigned)(ESP.getFreeHeap() / 1024));
   if (sdOk) LCD.printf("SD      : %llu MB\n", SD.cardSize() / 1048576ULL);

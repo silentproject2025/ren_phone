@@ -2,10 +2,12 @@
 #include "common.h"
 #include "icons_data.h"
 
-#define NX_BG    0x0000
-#define NX_CARD  0x18C5
-#define NX_ACC   0x8AFF
-#define NX_MUTED 0x8C74
+// warna tema "Nyx" dari phone.ino
+#define NX_BG    0x0842
+#define NX_CARD  0x10A3
+#define NX_ACC   0x8BFF
+#define NX_MUTED 0x8C94
+#define NX_DIV   0x2147
 
 struct NxApp { const char *name; char icon; uint16_t color; void (*run)(); };
 static const NxApp nxApps[] = {
@@ -57,6 +59,7 @@ static String nxTime() {
 static void nxStatus(const String &title) {
   LCD.fillRect(0, 0, 240, 15, NX_CARD);
   LCD.setTextColor(TFT_WHITE);
+  LCD.drawFastHLine(0, 15, 240, NX_DIV);
   LCD.setCursor(5, 4);
   LCD.print(title.substring(0, 24));
   LCD.setTextColor(WiFi.status() == WL_CONNECTED ? NX_ACC : NX_MUTED);
@@ -70,7 +73,7 @@ static void nxStatus(const String &title) {
 void header(const String &title) {
   LCD.fillScreen(NX_BG);
   nxStatus(title);
-  LCD.setTextColor(TFT_WHITE);
+  LCD.setTextColor(TFT_WHITE, NX_BG);
   LCD.setCursor(0, 20);
 }
 
@@ -78,12 +81,16 @@ int menu(const String &title, const std::vector<String> &items) {
   int sel = 0, n = items.size();
   while (true) {
     header(title);
-    for (int i = sel / 6 * 6, y = 19; i < n && i < sel / 6 * 6 + 6; i++, y += 19) {
+    for (int i = sel / 5 * 5, y = 19; i < n && i < sel / 5 * 5 + 5; i++, y += 19) {
       LCD.fillRoundRect(4, y, 232, 17, 6, i == sel ? NX_ACC : NX_CARD);
       LCD.setTextColor(TFT_WHITE);
       LCD.setCursor(12, y + 5);
       LCD.print(items[i].substring(0, 35));
     }
+    LCD.fillRoundRect(6, 118, 84, 15, 7, NX_CARD);
+    LCD.setTextColor(NX_ACC);
+    LCD.setCursor(13, 122);
+    LCD.print("< Kembali `");
     char c;
     while (!(c = readKey())) {}
     if (c == K_ESC) return -1;
