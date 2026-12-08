@@ -6747,6 +6747,7 @@ bool otaRollbackReady(); void otaRollbackRefresh(); bool otaRollbackNow(bool); i
 static bool rpProfIconDraw(LGFX_Sprite& s, int cx, int cy, int r, uint16_t ink);
 static bool ccProfScanned=false;        // slot OTA lain cukup dibaca sekali per boot
 static unsigned long ccProfArmMs=0;     // ketuk pertama chip profil (0 = belum)
+bool otaInstallOtherProfile();          // PROFILE_INSTALL_V1
 void ccSnapBtnAnim(); // v108 forward decl (definisi di bawah, dekat drawCCIcon)
 int  ccVolGet(); void ccVolSync(); void ccVolSet(int v); void ccVolCommit();   // CC_VOL_V1: volume 0..127, definisi di musicbt_renphone.ino
 uint16_t appIconInk(uint16_t c);   // CC_STYLE_V2: definisi di bawah (bagian APP ICONS)
@@ -7177,14 +7178,18 @@ static int ccHdrSplit(){ return ccGridX() + (ccPanelW()-ccGap()*2-ccProfW())/2; 
 static bool ccProfArmed(){ return ccProfArmMs && millis()-ccProfArmMs<=4000UL; }
 static void ccProfTap(){
   int p=otaRollbackProfile();
-  if(!otaRollbackReady() || p<1 || p==RP_LIBS_PROFILE){
-    vibTap(); ccProfArmMs=0;
-    showToast(RPTR("Slot lain belum berisi profil lain"), 2200);
+  const bool have = otaRollbackReady() && p>=1 && p!=RP_LIBS_PROFILE;   // PROFILE_INSTALL_V1
+  const int want = (RP_LIBS_PROFILE==2) ? 1 : 2;
+  if(ccProfArmed()){
+    ccProfArmMs=0; vibExit();
+    if(have){ otaRollbackNow(true); return; }                // restart, tdk kembali
+    ccOffset=0; ccAnimating=false; controlCenterOpen=false;  // tutup instan: layar unduhan ambil alih
+    otaInstallOtherProfile();                                // sukses = restart; gagal = alasan ditampilkan
     needRedraw=true; return;
   }
-  if(ccProfArmed()){ ccProfArmMs=0; vibExit(); otaRollbackNow(true); return; }   // restart, tdk kembali
   ccProfArmMs=millis(); vibTap();
-  String t=String(RPTR("Ketuk lagi: pindah ke ")) + rpProfName(p);
+  String t = have ? String(RPTR("Ketuk lagi: pindah ke ")) + rpProfName(p)
+                  : String(rpProfName(want)) + RPTR(" belum terpasang. Ketuk lagi: unduh & pasang");
   showToast(t.c_str(), 4000);
   needRedraw=true;
 }
@@ -15778,6 +15783,16 @@ static void updDrawAdv(LGFX_Sprite& s){
                            : String(RPTR("Kembalikan")));
       pfg = rbOk ? T().text : T().divider;
       if(rbPend){ pbg = T().danger; pfg = T().bg; }
+#if RP_PROF_ICON
+      if(!rbOk){   // PROFILE_INSTALL_V1: slot lain kosong -> tawarkan unduh profil lain
+        bool piPend = (updPendingConfirm == "pinst") && millis()<=updPendingUntil;
+        lab  = RPTR("Pasang profil lain");
+        hint = String(rpProfName(RP_LIBS_PROFILE==2 ? 1 : 2)) + RPTR(" belum terpasang");
+        pill = piPend ? String(RPTR("Yakin?")) : String(RPTR("Unduh"));
+        pbg  = piPend ? T().danger : T().surface2;
+        pfg  = piPend ? T().bg : T().text;
+      }
+#endif
     } else {
       lab = RPTR("URL manual");
       hint = updUrl.length() ? updUrl : String(RPTR("ketuk untuk isi URL..."));
@@ -15854,7 +15869,14 @@ void updTouch(int x,int y,bool held,bool isNew){
       if(otaCrossDispOn()) otaCrossDispToggle();
       else if(updCheckConfirm("xdisp")) otaCrossDispToggle();
     } else if(i == 1){
-      if(!otaRollbackReady()){ showToast(RPTR("Tidak ada versi sebelumnya di slot lain"), 2200); return; }
+      if(!otaRollbackReady()){
+#if RP_PROF_ICON
+        if(updCheckConfirm("pinst")) otaInstallOtherProfile();   // PROFILE_INSTALL_V1
+#else
+        showToast(RPTR("Tidak ada versi sebelumnya di slot lain"), 2200);
+#endif
+        return;
+      }
       if(updCheckConfirm("rb")) otaRollbackNow(true);
     } else if(i == 2){
       if(updUrl.length() && x >= px-2){ updUrl = ""; updUrlManual = false; needRedraw = true; }   // Hapus

@@ -667,6 +667,45 @@ void otaRollbackRefresh() {
 bool otaRollbackReady()   { return otaRbReady; }
 int  otaRollbackProfile() { return otaRbProf; }
 
+// PROFILE_INSTALL_V1: channel profil lain = branch yg jalan dgn akhiran profil ditukar.
+// Akhiran profil selalu SEBELUM akhiran layar (LIBS_PROFILE_OTA_V1). "" = build ini bukan dari mode both.
+static String otaProfTargetChannel(int want) {
+  String b = otaBranchName();
+  const char* from = (RP_LIBS_PROFILE == 2) ? "-perf" : "-hemat";
+  const char* to   = (want == 1) ? "-hemat" : "-perf";
+  int i = b.lastIndexOf(from);
+  if (i < 0) return String("");
+  return b.substring(0, i) + to + b.substring(i + strlen(from));
+}
+static void otaQbootSet(uint8_t v) {
+  Preferences p;
+  if (p.begin("otaguard", false)) { p.putUChar("qboot", v); p.end(); }
+}
+// Unduh & pasang firmware profil lain ke slot OTA lain. Sukses = restart (tidak kembali).
+// Gagal = false; alasannya sudah ditampilkan (toast / layar Update Gagal).
+bool otaInstallOtherProfile() {
+#if RP_LIBS_PROFILE == 1 || RP_LIBS_PROFILE == 2
+  const int want = (RP_LIBS_PROFILE == 2) ? 1 : 2;
+  String ch = otaProfTargetChannel(want);
+  if (!ch.length()) { showToast(RPTR("Firmware ini bukan build mode both. Pasang lewat channel manual"), 3500); return false; }
+  if (!wifiConnected) { showToast(RPTR("Sambungkan WiFi dulu di Setting")); return false; }
+  otaChanLoad();
+  String keepSel = otaSel; bool keepX = otaCrossDisp;
+  otaSel = ch; otaCrossDisp = false;        // sementara, TIDAK disimpan ke NVS
+  otaResetCheck();
+  otaCheckAndFill();                        // cek tanda tangan / sha256 / layar / base rev seperti biasa
+  otaSel = keepSel; otaCrossDisp = keepX;
+  if (!otaCheckedOk || otaStateVal != 2 || updUrl.length() < 8) return false;   // toast alasan sudah tampil
+  otaQbootSet(1);                           // PROFILE_SWITCH_QB_V1: firmware baru boot cepat
+  bool ok = updInstallFromURL(updUrl);
+  if (!ok) { otaQbootSet(0); otaResetCheck(); updUrl = ""; }
+  needRedraw = true;
+  return ok;
+#else
+  return false;
+#endif
+}
+
 // userInitiated=true: dari tombol di app Update (layar sudah hidup).
 // false: dari otaGuardBoot() di awal setup() (layar BELUM diinisialisasi -> jangan disentuh).
 bool otaRollbackNow(bool userInitiated) {
