@@ -890,6 +890,8 @@ static const I18nPair I18N_DICT[] = {
   { "Kustom...", "Custom..." },
   { "Kustom: ", "Custom: " },
   { "Offset ketuk", "Tap offset" },
+  { "Ukuran keyboard", "Keyboard size" },
+  { "Tinggi tuts (%)", "Key height (%)" },
   { "Tampilan", "Display" },
   { "Kinerja", "Performance" },
   { "Sensor & Layar", "Sensor & Screen" },

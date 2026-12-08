@@ -4537,8 +4537,28 @@ void loadKbTapDy(){
   Preferences p; p.begin("ui",true); int v=p.getInt("kbdy",0); p.end();
   kbTapDy = v<-KB_TAP_DY_MAX ? -KB_TAP_DY_MAX : (v>KB_TAP_DY_MAX ? KB_TAP_DY_MAX : v);
 }
+// KB_SIZE_V1: ukuran keyboard bisa diatur (tinggi tuts, 80%..150%, kelipatan 10). Untuk jari besar / sering typo.
+// Atur di Settings > Sensor & Layar > Ukuran keyboard. Disimpan di NVS "ui"/"kbsz". Standar 100%.
+#define KB_SIZE_MIN  80
+#define KB_SIZE_MAX  150
+#define KB_SIZE_STEP 10
+int kbSizePct = 100;
+void saveKbSize(){ Preferences p; p.begin("ui",false); p.putInt("kbsz",kbSizePct); p.end(); }
+void loadKbSize(){
+  Preferences p; p.begin("ui",true); int v=p.getInt("kbsz",100); p.end();
+  v = v<KB_SIZE_MIN ? KB_SIZE_MIN : (v>KB_SIZE_MAX ? KB_SIZE_MAX : v);
+  kbSizePct = (v/KB_SIZE_STEP)*KB_SIZE_STEP;
+}
 int kbKeyW(){ return (SCR_W-8-18)/10; }
-int kbKeyH(){ return SCR_H >= 300 ? 28 : 24; }   // KB_BIGGER_V1 (dulu 22)
+int kbKeyH(){   // KB_BIGGER_V1 (dulu 22) + KB_SIZE_V1
+  int base = SCR_H >= 300 ? 28 : 24;
+  int kh = base*kbSizePct/100;
+  if(kbSizePct>100){   // batasi: keyboard maks. ~60% tinggi layar (sisakan ruang utk baris saran/input)
+    int mx = (SCR_H*60/100 - 34)/4 - 2;
+    if(kh>mx) kh = mx>base ? mx : base;
+  }
+  return kh<16 ? 16 : kh;
+}
 // KAMUS (kamus_renphone.ino): baris saran kata + autokoreksi tepat di atas tuts.
 int  kbBarH();                                   // tinggi baris saran; 0 bila field ini tidak memakainya
 void kbBarDraw(LGFX_Sprite& s,int yTop);
@@ -11723,9 +11743,9 @@ void devoptSetOn(bool on){
 // =====================================================================
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG,
-       SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */,
+       SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */, SR_KBSIZE /* KB_SIZE_V1 */,
        SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */ };
-#define SETT_MAXROWS 48   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
+#define SETT_MAXROWS 52   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
 int settRT[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRG[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRY[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRH[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRA[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 const char* settRL[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 int settRowN=0, settTotalH=0;
@@ -11797,6 +11817,7 @@ const char* settKeys(int t){
     case SR_MPU:      return "kalibrasi calibrate sensor gerak motion mpu";
     case SR_TCAL:     return "kalibrasi calibrate layar sentuh touch";
     case SR_KBTAP:    return "offset ketuk tap keyboard";
+    case SR_KBSIZE:   return "ukuran keyboard besar kecil tinggi tuts size jari typo";
     case SR_ABOUT:    return "about tentang info versi version";
     case SR_BACKUP:   return "backup restore cadangan";
     case SR_POWER:    return "daya power matikan restart shutdown";
@@ -11875,7 +11896,7 @@ void settBuildLayout(){
       SGRP();
     }
     if(sq || pg==4){   // SENSOR & LAYAR
-      SADD(SR_MPU,34); SADD(SR_TCAL,34); SADD(SR_KBTAP,38); SADD(SR_LOCKSCR,34);   /* LOCKCRED_V1 */
+      SADD(SR_MPU,34); SADD(SR_TCAL,34); SADD(SR_KBTAP,38); SADD(SR_KBSIZE,38); SADD(SR_LOCKSCR,34);   /* LOCKCRED_V1 */
       SGRP();
     }
     if(sq || pg==5){   // SISTEM
@@ -11937,7 +11958,7 @@ bool settPressable(int t){
 bool settHasChip(int t){
   switch(t){
     case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_ACCENT:
-    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FACTORY: case SR_KBTAP: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR:
+    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR:
       return true;
   }
   return false;
@@ -11965,6 +11986,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_HEAPLOG:  col=CHIP_GRAY;   break;
     case SR_HWS:      col=CHIP_TEAL;   break;   // HW_SCROLL_V1
     case SR_KBTAP:    col=CHIP_ORANGE; break;   // KB_TAPOFF_V1
+    case SR_KBSIZE:   col=CHIP_ORANGE; break;   // KB_SIZE_V1
     case SR_POWER:    col=CHIP_RED;    break;
     case SR_FACTORY:  col=CHIP_RED;    break;   // FACTORY_RESET_V1
     case SR_DEVOPT:   col=CHIP_GREEN;  break;   // DEVOPT_IN_SETTINGS_V1
@@ -11983,7 +12005,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       case SR_LANG:   us=UIC_GLOBE; break;    case SR_ROT: us=UIC_ROTATE; break;      case SR_HOMEEDIT: us=UIC_GRID; break;
       case SR_WALL:   us=UIC_IMAGE; break;    case SR_SPI: us=UIC_BOLT; break;        case SR_SCAN: us=UIC_WIFI_HI; break;
       case SR_SSID:   us=UIC_GLOBE; break;    case SR_PASS: us=UIC_LOCK; break;       case SR_MPU: us=UIC_CROSSHAIR; break;
-      case SR_TCAL:   us=UIC_TAP; break;      case SR_BACKUP: us=UIC_CLOUD_UP; break; case SR_KBTAP: us=UIC_KEYBOARD; break;
+      case SR_TCAL:   us=UIC_TAP; break;      case SR_BACKUP: us=UIC_CLOUD_UP; break; case SR_KBTAP: us=UIC_KEYBOARD; break; case SR_KBSIZE: us=UIC_KEYBOARD; break;
       case SR_HWS:    us=UIC_ARROWS_UD; break; case SR_HEAPLOG: us=UIC_CHART; break;  case SR_ABOUT: us=UIC_INFO; break;
       case SR_FACTORY: us=UIC_TRASH; break;   case SR_DEVOPT: us=UIC_CODE; break;     case SR_POWER: us=UIC_POWER; break;
       case SR_LOCKSCR: us=UIC_LOCK; break;   // LOCKCRED_V1
@@ -12051,6 +12073,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       s.fillRect(cx-1,cy-8,3,8,W); s.fillTriangle(cx-5,cy-1,cx+5,cy-1,cx,cy+5,W);
       s.fillRect(cx-7,cy+7,15,2,W);
       break;
+    case SR_KBSIZE:    // KB_SIZE_V1: tuts + panah atas-bawah
     case SR_KBTAP:     // KB_TAPOFF_V1: tuts + panah atas-bawah
       s.drawRect(cx-8,cy-3,16,11,W); s.fillRect(cx-5,cy+4,10,2,W);
       s.fillTriangle(cx,cy-9,cx-3,cy-5,cx+3,cy-5,W);
@@ -12319,6 +12342,16 @@ void drawSettings(LGFX_Sprite& s){
         s.setTextColor(T().accent); s.setCursor(sx+10,sy+7); s.print("-");
         s.setCursor(sx+sw-16,sy+7); s.print("+");
         } break;
+      case SR_KBSIZE: {   // KB_SIZE_V1: [-] nilai % [+]
+        settPrintFit(s,xl,ty-4,RPTR("Ukuran keyboard"),xr-84-8-xl,T().text);
+        settPrintFit(s,xl,ty+6,RPTR("Tinggi tuts (%)"),xr-84-8-xl,T().subtext);
+        int sw=84, sx=xr-sw, sy=ry+(rh-22)/2;
+        nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
+        char vb[8]; snprintf(vb,sizeof(vb),"%d%%",kbSizePct);
+        s.setTextColor(T().text); s.setCursor(sx+sw/2-s.textWidth(vb)/2,sy+7); s.print(vb);
+        s.setTextColor(T().accent); s.setCursor(sx+10,sy+7); s.print("-");
+        s.setCursor(sx+sw-16,sy+7); s.print("+");
+        } break;
       case SR_HEAPLOG:
         settPrintFit(s,xl,ty-4,"Heaplog (RAM)",xr-34-8-xl,T().text);   // SETT_FIT_V1
         settPrintFit(s,xl,ty+6,rpHLWanted()!=rpHLBootOn()?RPTR("Setelah restart"):RPTR("Log RAM saat boot"),xr-34-8-xl,T().subtext);
@@ -12534,6 +12567,16 @@ void settTap(int x,int y){
         if(d<-KB_TAP_DY_MAX) d=-KB_TAP_DY_MAX;
         if(d>KB_TAP_DY_MAX) d=KB_TAP_DY_MAX;
         if(d!=kbTapDy){ kbTapDy=d; saveKbTapDy(); char tb[32]; snprintf(tb,sizeof(tb),"Offset: %+d px",kbTapDy); showToast(tb); needRedraw=true; }
+      }
+      } break;
+    case SR_KBSIZE: {   // KB_SIZE_V1
+      int sw=84, sx=xr-sw;
+      if(x>=sx && x<=sx+sw){
+        int d=kbSizePct;
+        if(x<sx+sw/3) d-=KB_SIZE_STEP; else if(x>sx+sw*2/3) d+=KB_SIZE_STEP;
+        if(d<KB_SIZE_MIN) d=KB_SIZE_MIN;
+        if(d>KB_SIZE_MAX) d=KB_SIZE_MAX;
+        if(d!=kbSizePct){ kbSizePct=d; saveKbSize(); char tb[32]; snprintf(tb,sizeof(tb),"Keyboard: %d%%",kbSizePct); showToast(tb); needRedraw=true; }
       }
       } break;
     case SR_HWS: {   // HW_SCROLL_V1
@@ -24837,6 +24880,7 @@ void setup(){
   loadAiModel();   // AI_MODEL_PICK_V1
   vaPrefsBoot();   // VA_VOICE_PICK_V1: suara + model Suara AI / TTS dari NVS
   loadKbTapDy();   // KB_TAPOFF_V1
+  loadKbSize();    // KB_SIZE_V1
   loadWallpaper(); // v47: muat wallpaper custom kalau ada (fallback warna solid tema kalau gak ada)
   canvasApp.setPsram(true);
   rpHL("sebelum_canvasApp");

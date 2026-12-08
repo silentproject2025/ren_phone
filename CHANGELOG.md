@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.0.7
+- New: adjustable keyboard size (KB_SIZE_V1), for people with large fingers who mistype often. *Settings > Sensor & Display > Keyboard size* with `-` / `+`: key height from 80% to 150% in steps of 10 (default 100%). Applies to every screen that uses the on-screen keyboard, and the other screens move out of its way automatically because they read `kbY()`. Capped at about 60% of the screen height. Saved in NVS `ui` / `kbsz`. Not yet tested on a device.
 - New: accent color from the wallpaper (ACCENT_WP_V1). *Settings > Display > Accent color* with two choices, *Theme* (default) and *Wallpaper*. In *Wallpaper* mode the accent of the UI follows the dominant color of the current wallpaper, recalculated whenever the wallpaper is loaded (new file, deleted, orientation change); almost gray wallpapers and no wallpaper fall back to the theme accent. The color math is in the new `firmware/phone/accent_color.h` and is tested on a PC with `bash tests/accent/run.sh`; the setting is stored in NVS `ui` / `accwp`. The Settings page row limit goes from 44 to 48 rows, six new strings were added to the English dictionary. Not yet compiled or tested on a device. Script: `tools/patches/ui-and-misc/apply_accent_wallpaper.py`
 
 ## 1.0.6
