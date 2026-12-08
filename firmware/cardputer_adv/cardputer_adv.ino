@@ -21,7 +21,7 @@ String sdStatus;
 void setup() {
   auto cfg = M5.config();
   M5Cardputer.begin(cfg, true);   // true = aktifkan keyboard
-  M5Cardputer.Display.setRotation(1);
+  M5Cardputer.Display.setRotation((M5Cardputer.Display.getRotation() + 3) & 3);
   SPI.begin(CPA_SD_SCK, CPA_SD_MISO, CPA_SD_MOSI, CPA_SD_CS);
   sdStatus = SD.begin(CPA_SD_CS, SPI, 25000000) ? "SD: OK" : "SD: tidak terbaca";
   draw(sdStatus);
