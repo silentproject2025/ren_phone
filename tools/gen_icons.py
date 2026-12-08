@@ -79,6 +79,7 @@ MAP = {
  'j': ("fill", ["skull"]),                          # DOOM  (dulu '!')
  'f': (None,   ["mountains", "image"]),             # Wallpaper (dulu 'W')
  'l': (None,   ["hourglass-medium", "hourglass"]),  # Pomodoro (dulu 'T' = trofi)
+ '%': ("fill", ["leaf"]),                          # PROFILE_SWITCH_V1: ikon boot profil hemat-ram
 }
 
 def svg_url(name, w):

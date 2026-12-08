@@ -7638,6 +7638,15 @@ static bool nyxIconDraw(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_
   nyxIconDrawMask(s, m, cx, cy, r, ink);
   return true;
 }
+// PROFILE_SWITCH_V1: ikon profil di boot. Api ikut Icon Pack aktif; daun selalu dari tabel bawaan.
+static bool rpProfIconDraw(LGFX_Sprite& s, int cx, int cy, int r, uint16_t ink){
+#if RP_PROF_USEPACK
+  return nyxIconDraw(s, RP_PROF_SYM, cx, cy, r, ink);
+#else
+  for(int i=0;i<NYX_ICON_COUNT;i++) if(nyxIconTbl[i].sym==RP_PROF_SYM){ nyxIconDrawMask(s, nyxIconTbl[i].m, cx, cy, r, ink); return true; }
+  return false;
+#endif
+}
 // UI_ICONS_V1: ikon UI dari pack aktif. false = pack aktif tak punya simbol ini (atau tak ada pack) -> pemanggil memakai gambar vektor lama.
 // r = jari-jari logis; sisi gambar ~1.3*r (sama dgn nyxIconDraw). Ringan: pencarian linear <= 160 entri.
 static bool uiIconDraw(LGFX_Sprite& s, int sym, int cx, int cy, int r, uint16_t ink){
@@ -8229,7 +8238,7 @@ void drawUpdate(LGFX_Sprite&); void updTouch(int,int,bool,bool);
 // ---- ota_check_renphone.ino: channel (branch) + pengaman boot/rollback ----
 void otaGuardBoot(); void otaGuardPoll(); void otaGuardArm();
 String otaBranchName(); String otaChannelName(); bool otaCrossDispOn(); void otaCrossDispToggle(); void otaDispLabel(char*,int); void otaChannelCycle(); void otaAddBranchBegin(); void otaAddBranchPoll(); void otaVersionLabel(char* out, int n);
-bool otaRollbackReady(); void otaRollbackRefresh(); bool otaRollbackNow(bool);
+bool otaRollbackReady(); void otaRollbackRefresh(); bool otaRollbackNow(bool); int otaRollbackProfile();   // PROFILE_SWITCH_V1
 int otaExpectSize(); bool otaSigVerified();   // UPD_UI_V4
 void otaHdrReset(); bool otaHdrFeed(const uint8_t*,size_t,size_t); bool otaPreInstall(const String&,int,String&); void otaApplyExpect(const String&); int otaSlotSizeKB();
 // ---- Chat MQTT: forward declarations (chat_renphone.ino) ----
@@ -15718,9 +15727,14 @@ static void updDrawAdv(LGFX_Sprite& s){
     } else if(i==1){
       bool rbOk = otaRollbackReady();
       bool rbPend = (updPendingConfirm == "rb") && millis()<=updPendingUntil;
-      lab = RPTR("Kembali ke versi lama");
-      hint = rbOk ? String(RPTR("Slot OTA sebelumnya")) : String(RPTR("Tidak tersedia"));
-      pill = rbPend ? String(RPTR("Yakin?")) : String(RPTR("Kembalikan"));
+      int rbProf = otaRollbackProfile();
+      bool swp = rbOk && rbProf >= 1 && rbProf != RP_LIBS_PROFILE;   // PROFILE_SWITCH_V1
+      lab = swp ? RPTR("Ganti profil") : RPTR("Kembali ke versi lama");
+      hint = swp ? (String(RPTR("Slot lain: ")) + rpProfName(rbProf))
+                 : (rbOk ? String(RPTR("Slot OTA sebelumnya")) : String(RPTR("Tidak tersedia")));
+      pill = rbPend ? String(RPTR("Yakin?"))
+                    : (swp ? String(rbProf == 1 ? RPTR("Ke Hemat") : rbProf == 2 ? RPTR("Ke Perf") : RPTR("Ganti"))
+                           : String(RPTR("Kembalikan")));
       pfg = rbOk ? T().text : T().divider;
       if(rbPend){ pbg = T().danger; pfg = T().bg; }
     } else {
@@ -17110,13 +17124,13 @@ static void bootDrawDot(LGFX_Sprite& g,int x,int y,int r,float a,float glow){
   if(glow>0.02f) nyxAaCircle(g,x,y,r+3,lerpColor565(0x0000,bootDotCol(),0.16f*glow*a));
   nyxAaCircle(g,x,y,r,lerpColor565(0x0000,bootDotCol(),a));
 }
-#if RP_LIBS_PROFILE == 2
+#if RP_PROF_ICON   // PROFILE_SWITCH_V1: perf = api, hemat = daun
 // BOOT_LOGO_PERF: titik oranye berubah jadi ikon api (Icon Pack aktif). m = campuran warna oranye-api -> amber.
 static void bootDrawFlame(LGFX_Sprite& g,int x,int y,int r,float a,float m,float glow){
   if(a<=0.01f || r<1) return;
-  if(glow>0.02f) nyxAaCircle(g,x,y,r+4,lerpColor565(0x0000,RP_PERF_COL,0.16f*glow*a));
-  uint16_t c=lerpColor565(RP_PERF_COL,lerpColor565(RP_PERF_COL2,0xFFFF,0.20f),m);
-  nyxIconDraw(g,RP_PERF_SYM,x,y,r,lerpColor565(0x0000,c,a));
+  if(glow>0.02f) nyxAaCircle(g,x,y,r+4,lerpColor565(0x0000,RP_PROF_COL,0.16f*glow*a));
+  uint16_t c=lerpColor565(RP_PROF_COL,lerpColor565(RP_PROF_COL2,0xFFFF,0.20f),m);
+  rpProfIconDraw(g,x,y,r,lerpColor565(0x0000,c,a));   // PROFILE_SWITCH_V1
 }
 #endif
 // frame akhir boot (juga frame skip dan awal transisi ke lock screen)
@@ -17124,7 +17138,7 @@ static void bootDrawLogoFinal(LGFX_Sprite& g,int cx,int cy,int sw,float a){
   const BootLogo* L=bootLogoPick(sw);
   bootDrawLogoMark(g,cx,cy,sw,a);
   int fx,fy; bootLogoDotPos(L,cx,cy,fx,fy);
-#if RP_LIBS_PROFILE == 2
+#if RP_PROF_ICON
   bootDrawFlame(g,fx,fy,L->dr+3,a,1.0f,0.0f);   // BOOT_LOGO_PERF
 #else
   bootDrawDot(g,fx,fy,L->dr,a,0.0f);
@@ -17151,7 +17165,7 @@ void bootStageLogo(int w,int h,unsigned long DUR,unsigned long holdMs){
 
     // 1+4) titik oranye: diam di tengah, lalu meluncur ke posisi akhir (mantul sedikit)
     {
-#if RP_LIBS_PROFILE == 2
+#if RP_PROF_ICON
       float tp=bootSeg(lp,0.40f,0.78f);   // BOOT_LOGO_PERF: sisa waktu utk berubah jadi api
 #else
       float tp=bootSeg(lp,0.40f,0.86f);
@@ -17160,7 +17174,7 @@ void bootStageLogo(int w,int h,unsigned long DUR,unsigned long holdMs){
       int dx=cx+(int)((float)(fx-cx)*e), dy=my+(int)((float)(fy-my)*e);
       float rp=tp*1.6f; if(rp>1.0f) rp=1.0f;
       int dr=3+(int)((float)(L->dr-3)*rp+0.5f);
-#if RP_LIBS_PROFILE == 2
+#if RP_PROF_ICON
       float mp=bootSeg(lp,0.80f,0.98f);   // BOOT_LOGO_PERF: titik -> ikon api
       if(mp<=0.0f) bootDrawDot(canvas,dx,dy,dr,dotA,sinf(3.14159f*tp));
       else{
@@ -17287,6 +17301,16 @@ void runBootSequence(){
   bootSkipT0=millis(); bootSkipReq=false; bootTouchSince=0; bootTouchLatched=false;
   bootQuickMode = (esp_reset_reason()==ESP_RST_SW && bootQuickMagic==BOOT_QUICK_MAGIC);
   bootQuickMagic=0;
+  // PROFILE_SWITCH_QB_V1: baru ganti profil lewat app Update -> boot cepat. Penanda di NVS, bukan RTC,
+  // karena alamat RTC_NOINIT bisa beda antar firmware hemat/perf. Selalu dihapus begitu terbaca.
+  { Preferences qp;
+    if(qp.begin("otaguard", false)){
+      if(qp.getUChar("qboot", 0)){
+        qp.putUChar("qboot", 0);
+        if(esp_reset_reason()==ESP_RST_SW) bootQuickMode=true;
+      }
+      qp.end();
+    } }
 
   if(bootQuickMode){
     bootFade(0,255,4,4);                     // fade masuk singkat
@@ -17366,7 +17390,7 @@ void bootToLockReveal(){
       bootDrawLogoMark(transShot,cx,my0,SCR_W,wa);
       int px=fx+(int)((float)(cx-fx)*e), py=fy+(int)((float)(yEnd-fy)*e);
       float gl=sinf(3.14159f*u);
-#if RP_LIBS_PROFILE == 2
+#if RP_PROF_ICON
       int pr=(LG->dr+3)-(int)((float)(LG->dr+3-6)*e+0.5f);   // ikon api mengecil ke 6
       bootDrawFlame(transShot,px,py,pr,1.0f,1.0f,gl);
 #else
@@ -17419,7 +17443,7 @@ void bootToLockReveal(){
 
   // BOOT_LOGO_ISLAND2: sprite kecil utk titik/api yg diserap jendela (disalin dari canvas supaya antialias menyatu)
   const int DS=26;
-#if RP_LIBS_PROFILE == 2
+#if RP_PROF_ICON
   const int PR0=6;
 #else
   const int PR0=4;
@@ -17455,7 +17479,7 @@ void bootToLockReveal(){
           if(ds<1.0f && pr>=1){
             const int sx=cx-DS/2, sy=yEnd-DS/2;
             canvas.pushSprite(&dotSpr,-sx,-sy);                  // salin latar lock screen di area titik
-#if RP_LIBS_PROFILE == 2
+#if RP_PROF_ICON
             bootDrawFlame(dotSpr,DS/2,DS/2,pr,1.0f,1.0f,0.0f);
 #else
             bootDrawDot(dotSpr,DS/2,DS/2,pr,1.0f,0.0f);

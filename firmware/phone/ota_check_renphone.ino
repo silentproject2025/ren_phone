@@ -647,9 +647,25 @@ int otaSlotSizeKB() {
   return (int)(o->size / 1024UL);
 }
 
+// PROFILE_SWITCH_V1: profil library firmware di slot OTA lain (-1 = tak diketahui / build lama tanpa penanda)
+static_assert(sizeof(esp_app_desc_t) == 256, "esp_app_desc_t berubah ukuran");
+static int otaSlotProfile(const esp_partition_t* p) {
+  if (!p) return -1;
+  RpProfDesc d;
+  // esp_image_header_t (24) + esp_image_segment_header_t (8) + esp_app_desc_t (256)
+  if (esp_partition_read(p, 24 + 8 + 256, &d, sizeof(d)) != ESP_OK) return -1;
+  if (d.magic != RP_PROF_MAGIC || d.prof > 3) return -1;
+  return d.prof;
+}
 static bool otaRbReady = false;
-void otaRollbackRefresh() { otaRbReady = otaOtherSlotValid(nullptr); }
+static int  otaRbProf  = -1;
+void otaRollbackRefresh() {
+  const esp_partition_t* o = nullptr;
+  otaRbReady = otaOtherSlotValid(&o);
+  otaRbProf  = otaRbReady ? otaSlotProfile(o) : -1;
+}
 bool otaRollbackReady()   { return otaRbReady; }
+int  otaRollbackProfile() { return otaRbProf; }
 
 // userInitiated=true: dari tombol di app Update (layar sudah hidup).
 // false: dari otaGuardBoot() di awal setup() (layar BELUM diinisialisasi -> jangan disentuh).
@@ -662,16 +678,21 @@ bool otaRollbackNow(bool userInitiated) {
     p.putUChar("pend", 0);
     p.putUChar("tries", 0);
     if (!userInitiated) p.putUChar("rbmsg", 1);
+    if (userInitiated && otaRbProf >= 1 && otaRbProf != RP_LIBS_PROFILE)
+      p.putUChar("qboot", 1);   // PROFILE_SWITCH_QB_V1: ganti profil -> boot cepat di firmware tujuan
     p.end();
   }
   if (userInitiated) {
     display.fillScreen(TFT_BLACK);
     display.setTextSize(1);
     display.setTextColor(0x07FF);
-    const char* t1 = RPTR("Kembali ke versi sebelumnya...");
+    String t1s = (otaRbProf >= 1 && otaRbProf != RP_LIBS_PROFILE)   // PROFILE_SWITCH_V1
+               ? String(RPTR("Pindah ke ")) + rpProfName(otaRbProf) + "..."
+               : String(RPTR("Kembali ke versi sebelumnya..."));
+    const char* t1 = t1s.c_str();
     display.setCursor((SCR_W - display.textWidth(t1)) / 2, SCR_H / 2 - 4);
     display.print(t1);
-    delay(1500);
+    delay((otaRbProf >= 1 && otaRbProf != RP_LIBS_PROFILE) ? 700 : 1500);   // PROFILE_SWITCH_QB_V1
   }
   ESP.restart();
   return true;
