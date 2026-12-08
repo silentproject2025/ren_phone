@@ -17,3 +17,4 @@ bool input(const String &prompt, String &out);
 void message(const String &text);
 void appWifi(); void appClock(); void appNotes(); void appFiles();
 void appCalc(); void appStopwatch(); void appSnake(); void appInfo();
+void appWeather(); void appMusic(); void appBrightness();

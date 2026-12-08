@@ -76,8 +76,10 @@ void setup() {
 
 void loop() {
   static void (*const apps[])() = { appClock, appWifi, appNotes, appFiles,
-                                    appCalc, appStopwatch, appSnake, appInfo };
+                                    appCalc, appStopwatch, appSnake, appInfo,
+                                    appWeather, appMusic, appBrightness };
   int i = menu("Ren Phone Lite", { "Jam", "WiFi", "Catatan", "File SD",
-                                   "Kalkulator", "Stopwatch", "Snake", "Info" });
+                                   "Kalkulator", "Stopwatch", "Snake", "Info",
+                                   "Cuaca", "Musik", "Kecerahan" });
   if (i >= 0) apps[i]();
 }
