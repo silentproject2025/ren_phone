@@ -515,32 +515,76 @@ static bool mnDucoParseJob(const char* line, MnDuco* j, uint32_t* diff) {
   return true;
 }
 
+// ---- SHA1 cepat khusus DUCO-S1 (MINER_DUCO_FAST_V1) ----
+//  * 40 byte pertama blok (last_hash) tetap selama satu job -> w[0..9] tetap, jadi
+//    10 ronde pertama dihitung SEKALI per panggilan, bukan per nonce (hemat 10/80 ronde).
+//  * Jadwal pesan bergulir 16 kata (bukan w[80]) + 80 ronde di-unroll tanpa percabangan.
+//  * Hasil identik dengan mnSha1Block (dites di PC terhadap versi referensi).
+#ifndef MN_HOT
+#define MN_HOT               // di firmware: IRAM_ATTR (loop panas di RAM internal)
+#endif
+#define MN_W(i)   w[(i) & 15]
+#define MN_WX(i)  (MN_W(i) = mnRol(MN_W((i) - 3) ^ MN_W((i) - 8) ^ MN_W((i) - 14) ^ MN_W(i), 1))
+#define MN_F1(b,c,d) ((d) ^ ((b) & ((c) ^ (d))))
+#define MN_F2(b,c,d) ((b) ^ (c) ^ (d))
+#define MN_F3(b,c,d) (((b) & (c)) | ((d) & ((b) | (c))))
+#define MN_RD(a,b,c,d,e,F,K,W) do { (e) += mnRol((a), 5) + F((b),(c),(d)) + (K) + (W); (b) = mnRol((b), 30); } while (0)
+#define MN_R5(F,K,i,WM) do { \
+    MN_RD(a,b,c,d,e,F,K,WM((i)+0)); MN_RD(e,a,b,c,d,F,K,WM((i)+1)); MN_RD(d,e,a,b,c,F,K,WM((i)+2)); \
+    MN_RD(c,d,e,a,b,F,K,WM((i)+3)); MN_RD(b,c,d,e,a,F,K,WM((i)+4)); } while (0)
+#define MN_K1 0x5A827999u
+#define MN_K2 0x6ED9EBA1u
+#define MN_K3 0x8F1BBCDCu
+#define MN_K4 0xCA62C1D6u
+
 // Cari nonce di [n0, n0+cnt). true jika SHA1(last + nonce) == expected.
-static bool mnDucoScan(const MnDuco* d, uint32_t n0, uint32_t cnt, uint32_t* found) {
-  uint8_t b[64]; memcpy(b, d->blk, 64);
+static MN_HOT bool mnDucoScan(const MnDuco* job, uint32_t n0, uint32_t cnt, uint32_t* found) {
+  uint8_t m[64]; memcpy(m, job->blk, 64);
   char t[12];
   int nl = snprintf(t, sizeof(t), "%u", (unsigned)n0);
   if (nl < 1 || nl > 10) return false;
-  memcpy(b + 40, t, (size_t)nl);
+  memcpy(m + 40, t, (size_t)nl);
   #define MN_DUCO_PAD() do { \
-    b[40 + nl] = 0x80; \
-    for (int i_ = 41 + nl; i_ < 64; i_++) b[i_] = 0; \
+    m[40 + nl] = 0x80; \
+    for (int i_ = 41 + nl; i_ < 64; i_++) m[i_] = 0; \
     uint32_t bits_ = (uint32_t)(40 + nl) * 8u; \
-    b[62] = (uint8_t)(bits_ >> 8); b[63] = (uint8_t)bits_; } while (0)
+    m[62] = (uint8_t)(bits_ >> 8); m[63] = (uint8_t)bits_; } while (0)
   MN_DUCO_PAD();
+
+  // ---- pra-hitung: w[0..9] dan state setelah ronde 0..9 (tetap untuk seluruh job) ----
+  uint32_t w0[10];
+  for (int i = 0; i < 10; i++) w0[i] = mnLoadBE(m + i * 4);
+  uint32_t s0, s1, s2, s3, s4;
+  {
+    uint32_t w[16];
+    for (int i = 0; i < 10; i++) w[i] = w0[i];
+    uint32_t a = MN_SHA1_IV[0], b = MN_SHA1_IV[1], c = MN_SHA1_IV[2], d = MN_SHA1_IV[3], e = MN_SHA1_IV[4];
+    MN_R5(MN_F1, MN_K1, 0, MN_W); MN_R5(MN_F1, MN_K1, 5, MN_W);
+    s0 = a; s1 = b; s2 = c; s3 = d; s4 = e;
+  }
+  const uint32_t e0 = job->exp[0] - MN_SHA1_IV[0], e1 = job->exp[1] - MN_SHA1_IV[1], e2 = job->exp[2] - MN_SHA1_IV[2],
+                 e3 = job->exp[3] - MN_SHA1_IV[3], e4 = job->exp[4] - MN_SHA1_IV[4];
+
   uint32_t nonce = n0;
   for (uint32_t i = 0; i < cnt; i++, nonce++) {
-    uint32_t h[5]; memcpy(h, MN_SHA1_IV, sizeof(h));
-    mnSha1Block(h, b);
-    if (h[0] == d->exp[0] && h[1] == d->exp[1] && h[2] == d->exp[2] && h[3] == d->exp[3] && h[4] == d->exp[4]) {
-      *found = nonce; return true;
-    }
-    // nonce berikutnya: tambah 1 pada digit desimal di b[40..]
+    uint32_t w[16];
+    for (int k = 0; k < 10; k++) w[k] = w0[k];
+    for (int k = 10; k < 16; k++) w[k] = mnLoadBE(m + k * 4);
+    uint32_t a = s0, b = s1, c = s2, d = s3, e = s4;
+    MN_RD(a,b,c,d,e,MN_F1,MN_K1,MN_W(10)); MN_RD(e,a,b,c,d,MN_F1,MN_K1,MN_W(11)); MN_RD(d,e,a,b,c,MN_F1,MN_K1,MN_W(12));
+    MN_RD(c,d,e,a,b,MN_F1,MN_K1,MN_W(13)); MN_RD(b,c,d,e,a,MN_F1,MN_K1,MN_W(14));
+    MN_RD(a,b,c,d,e,MN_F1,MN_K1,MN_W(15)); MN_RD(e,a,b,c,d,MN_F1,MN_K1,MN_WX(16)); MN_RD(d,e,a,b,c,MN_F1,MN_K1,MN_WX(17));
+    MN_RD(c,d,e,a,b,MN_F1,MN_K1,MN_WX(18)); MN_RD(b,c,d,e,a,MN_F1,MN_K1,MN_WX(19));
+    MN_R5(MN_F2, MN_K2, 20, MN_WX); MN_R5(MN_F2, MN_K2, 25, MN_WX); MN_R5(MN_F2, MN_K2, 30, MN_WX); MN_R5(MN_F2, MN_K2, 35, MN_WX);
+    MN_R5(MN_F3, MN_K3, 40, MN_WX); MN_R5(MN_F3, MN_K3, 45, MN_WX); MN_R5(MN_F3, MN_K3, 50, MN_WX); MN_R5(MN_F3, MN_K3, 55, MN_WX);
+    MN_R5(MN_F2, MN_K4, 60, MN_WX); MN_R5(MN_F2, MN_K4, 65, MN_WX); MN_R5(MN_F2, MN_K4, 70, MN_WX); MN_R5(MN_F2, MN_K4, 75, MN_WX);
+    if (a == e0 && b == e1 && c == e2 && d == e3 && e == e4) { *found = nonce; return true; }
+    // nonce berikutnya: tambah 1 pada digit desimal di m[40..]
     int p = 40 + nl - 1;
-    while (p >= 40) { if (b[p] == '9') { b[p] = '0'; p--; } else { b[p]++; break; } }
+    while (p >= 40) { if (m[p] == '9') { m[p] = '0'; p--; } else { m[p]++; break; } }
     if (p < 40) {                                   // 99..9 -> 100..0 (satu digit lebih panjang)
       if (nl >= 10) return false;
-      b[40] = '1'; for (int k = 1; k <= nl; k++) b[40 + k] = '0';
+      m[40] = '1'; for (int k = 1; k <= nl; k++) m[40 + k] = '0';
       nl++;
       MN_DUCO_PAD();
     }
@@ -548,6 +592,10 @@ static bool mnDucoScan(const MnDuco* d, uint32_t n0, uint32_t cnt, uint32_t* fou
   #undef MN_DUCO_PAD
   return false;
 }
+#undef MN_W
+#undef MN_WX
+#undef MN_RD
+#undef MN_R5
 
 // ---- JSON datar: ambil nilai string / angka ("key":"value" / "key":123) ----
 static bool mnJsonStr(const char* js, const char* key, char* out, size_t cap) {

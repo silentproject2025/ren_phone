@@ -117,6 +117,20 @@ int main() {
     CHECK(mnDucoScan(&d2, 0, 200000, &fn) && fn == 98765);
     CHECK(mnDucoParseJob("0123456789abcdef0123456789abcdef01234567,ce5171a04903ae0e69341a689496d1b6b5e376a0,7500", &d2, &df));
     CHECK(mnDucoScan(&d2, 99990, 100, &fn) && fn == 100000);         // melewati 99999 -> 100000 (digit bertambah)
+    // MINER_DUCO_FAST_V1: SHA1 cepat == SHA1 referensi, acak, di semua batas digit (1..10 digit)
+    { uint32_t seed = 12345; int bad = 0;
+      const uint32_t st[] = {0, 7, 95, 990, 9995, 99990, 999990, 9999990, 99999990, 999999990};
+      for (int t = 0; t < 2000; t++) {
+        char last[41]; for (int i = 0; i < 40; i++) { seed = seed * 1103515245u + 12345u; last[i] = "0123456789abcdef"[(seed >> 16) & 15]; } last[40] = 0;
+        seed = seed * 1103515245u + 12345u; uint32_t base = st[t % 10], non = base + (seed >> 16) % 50;
+        char msg[64]; int ml = snprintf(msg, sizeof(msg), "%s%u", last, (unsigned)non);
+        uint8_t hh[20]; mnSha1Short((const uint8_t*)msg, (size_t)ml, hh);
+        std::string ln = std::string(last) + "," + hex(hh, 20) + ",100";
+        MnDuco jr; uint32_t dr = 0, fr = 0;
+        if (!mnDucoParseJob(ln.c_str(), &jr, &dr) || !mnDucoScan(&jr, base, 50, &fr) || fr != non) bad++;
+      }
+      CHECK(bad == 0);
+    }
     CHECK(!mnDucoParseJob("zzzz", &d2, &df));
     CHECK(!mnDucoParseJob("BAD,Wrong mining key", &d2, &df));
     char jb[64]; long jv = 0;

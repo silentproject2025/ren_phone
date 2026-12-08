@@ -14,6 +14,7 @@
 // ATURAN PROYEK: fungsi publik hanya bertipe primitif / LGFX_Sprite& (bug prototype arduino-cli).
 // =====================================================================
 #define MN_BSS EXT_RAM_BSS_ATTR      // buffer besar di PSRAM
+#define MN_HOT IRAM_ATTR             // MINER_DUCO_FAST_V1: loop hash DUCO di RAM internal
 #include "miner_core.h"
 
 #define MNR_POOLS      5
