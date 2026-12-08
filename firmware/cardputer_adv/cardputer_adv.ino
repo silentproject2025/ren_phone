@@ -38,7 +38,8 @@ void message(const String &text) {
 void setup() {
   auto cfg = M5.config();
   M5Cardputer.begin(cfg, true);
-  LCD.setRotation((LCD.getRotation() + 3) & 3);
+  LCD.setRotation(1);   // landscape 240x135 (rotasi lama +3 membuat layar jadi portrait 135x240, UI terpotong)
+  LCD.setBrightness(128);
   SPI.begin(CPA_SD_SCK, CPA_SD_MISO, CPA_SD_MOSI, CPA_SD_CS);
   sdOk = SD.begin(CPA_SD_CS, SPI, 25000000);
   WiFi.mode(WIFI_STA);
