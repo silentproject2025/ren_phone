@@ -431,7 +431,7 @@ static void mnrStat(LGFX_Sprite& s, int x, int y, int w, const char* label, cons
 static void drawMnrMain(LGFX_Sprite& s) {
   drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  iosTitle(s, 10, 26, RPTR("BTC Miner"));
+  iosTitle(s, 10, 26, mnrIsDuco() ? RPTR("DUCO Miner") : RPTR("BTC Miner"));   // judul ikut pool yang dipilih
   bool run = (mnrTaskHandle != NULL && !mnrStop);
   nyxAaRR(s, mnrBtnX(), 29, mnrBtnW(), 20, 10, run ? T().danger : T().accent);
   s.setTextColor(T().bg);
