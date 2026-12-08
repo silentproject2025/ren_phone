@@ -673,9 +673,7 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               // Suara AI: percakapan suara (mic -> Gemini -> TTS -> speaker) -- lihat voiceai_renphone.ino  // VOICEAI_V1
               SCR_VOICEAI,
               // Gempa: info gempa bumi BMKG -- lihat gempa_renphone.ino + gempa_core.h  // GEMPA_APP_V1
-              SCR_GEMPA,
-              // BTC Miner: solo lottery mining (Stratum v1) -- lihat miner_renphone.ino + miner_core.h  // MINER_APP_V1
-              SCR_MINER };
+              SCR_GEMPA };
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -8041,14 +8039,6 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       s.fillCircle(cx, cy-rr*2/3, max(2,rr/8), ic);
       break;
     }
-    case 'j': { // MINER_APP_V1: BTC Miner: tanda pagar (#) = hash
-      int rr=max(8,r-6); int o=max(3,rr/3);
-      for(int d=0;d<2;d++){
-        s.drawLine(cx-o+d,cy-rr,cx-o+d,cy+rr,ic); s.drawLine(cx+o+d,cy-rr,cx+o+d,cy+rr,ic);
-        s.drawLine(cx-rr,cy-o+d,cx+rr,cy-o+d,ic); s.drawLine(cx-rr,cy+o+d,cx+rr,cy+o+d,ic);
-      }
-      break;
-    }
     case 'e': { // GEMPA_APP_V1: Gempa: garis seismograf (zigzag)
       int rr=max(8,r-6);
       int xs[8]={cx-rr, cx-rr*2/3, cx-rr/3, cx-rr/8, cx+rr/5, cx+rr/2, cx+rr*3/4, cx+rr};
@@ -8355,7 +8345,6 @@ int icpInstall(const char* id, const uint8_t* data, size_t len, const char* shaH
 void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,int,bool,bool);   // WEATHER_APP_V1
 void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,int,bool,bool); void fltPoll();   // FLIGHT_APP_V1
 void gmpEnter(); void gmpExit(); void drawGmp(LGFX_Sprite&); void gmpTouch(int,int,bool,bool); void gmpPoll();   // GEMPA_APP_V1
-void mnrEnter(); void mnrExit(); void drawMnr(LGFX_Sprite&); void mnrTouch(int,int,bool,bool); void mnrPoll();   // MINER_APP_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
 void wcsiEnter(); void wcsiExit(); void drawWcsi(LGFX_Sprite&); void wcsiTouch(int,int,bool,bool); void wcsiPoll();   // WCSI_V1
 void vaiEnter(); void vaiExit(); void drawVoiceAi(LGFX_Sprite&); void vaiTouch(int,int,bool,bool);   // VOICEAI_V1
@@ -8458,10 +8447,8 @@ AppDef apps[] = {  // ukuran otomatis
   { "Suara AI", 'h', 0, vaiEnter, vaiExit, drawVoiceAi, vaiTouch, SCR_VOICEAI },
   // ---- Gempa: gempa terbaru / M5+ / dirasakan dari BMKG ----  // GEMPA_APP_V1
   { "Gempa", 'e', 0, gmpEnter, gmpExit, drawGmp, gmpTouch, SCR_GEMPA },
-  // ---- BTC Miner: solo lottery mining (hanya jalan selagi app terbuka) ----  // MINER_APP_V1
-  { "BTC Miner", 'j', 0, mnrEnter, mnrExit, drawMnr, mnrTouch, SCR_MINER },
 };
-#define APP_COUNT (54 - RP_NASA_N)   // NO_NASAAPPS_V1
+#define APP_COUNT (53 - RP_NASA_N)   // NO_NASAAPPS_V1
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
 // =============================================

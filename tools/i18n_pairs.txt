@@ -1148,35 +1148,3 @@ Balas ::: Reply
 Hapus untuk saya ::: Delete for me
 Hapus untuk semua ::: Delete for everyone
 Pesan dihapus ::: Message deleted
-# --- BTC Miner (MINER_APP_V1) ---
-BTC Miner ::: BTC Miner
-Isi alamat BTC dulu ::: Enter a BTC address first
-Menyambung... ::: Connecting...
-Menunggu job... ::: Waiting for job...
-Menambang ::: Mining
-Jeda: panas ::: Paused: hot
-DNS gagal ::: DNS failed
-Alamat ditolak pool ::: Address rejected by pool
-Baterai rendah ::: Battery low
-Terputus, ulang... ::: Disconnected, retrying...
-Berhenti ::: Stopped
-Isi alamat ::: Set address
-Stop ::: Stop
-Share ::: Shares
-Waktu ::: Time
-Diff pool ::: Pool diff
-Hash ::: Hashes
-Alamat ::: Address
-Beban ::: Load
-Stop dulu ::: Stop first
-Solo mining: peluang menang sangat kecil ::: Solo mining: the odds of winning are tiny
-Alamat BTC (bc1... / 1... / 3...) ::: BTC address (bc1... / 1... / 3...)
-Alamat belum valid ::: Address not valid yet
-# --- BTC Miner: mode Duino-Coin (MINER_DUCO_V1) ---
-Isi username dulu ::: Enter a username first
-Isi username ::: Set username
-User ::: User
-Username Duino-Coin ::: Duino-Coin username
-Miner key (boleh kosong) ::: Miner key (may be empty)
-Username belum valid ::: Username not valid yet
-Duino-Coin: koin hobi, nilainya sangat kecil ::: Duino-Coin: a hobby coin, worth very little
