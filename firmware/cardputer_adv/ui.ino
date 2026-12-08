@@ -1,6 +1,7 @@
 // Antarmuka NyxOS untuk Cardputer ADV (240x135, tanpa PSRAM: gambar langsung ke LCD)
 #include "common.h"
 #include "icons_data.h"
+#include "boot_logo.h"
 
 // warna tema "Nyx" dari phone.ino
 #define NX_BG    0x0842
@@ -100,14 +101,56 @@ int menu(const String &title, const std::vector<String> &items) {
   }
 }
 
+// Port bootStageLogo() NyxOS: wordmark "accretion" naik sambil fade-in, titik oranye meluncur mantul
+static uint16_t nxGray(float a) {
+  return (uint16_t)((int)(31 * a) << 11 | (int)(63 * a) << 5 | (int)(31 * a));
+}
+static uint16_t nxOrange(float a) {   // RGB(250,62,4)
+  return (uint16_t)((int)(31 * a) << 11 | (int)(15 * a) << 5);
+}
+static float nxSeg(float p, float a, float b) {
+  float t = (p - a) / (b - a);
+  return t < 0 ? 0 : t > 1 ? 1 : t;
+}
+
 void nxBoot() {
-  LCD.fillScreen(NX_BG);
-  nxText("NyxOS", 120, 48, TFT_WHITE, 4);
-  nxText("Cardputer ADV", 120, 90, NX_MUTED);
-  for (int w = 0; w <= 100; w += 5) {
-    LCD.fillRoundRect(70, 110, w, 4, 2, NX_ACC);
-    delay(35);
+  const BootLogo *L = &BOOT_LOGO_S;
+  const int w = 240, h = 60, top = 38;
+  const int cx = w / 2, cy = h / 2;
+  M5Canvas c(&LCD);
+  c.setColorDepth(16);
+  if (!c.createSprite(w, h)) return;
+  LCD.fillScreen(0x0000);
+  const int fx = cx - L->tw / 2 + L->dx, fy = cy - L->h / 2 + L->dy;
+  const uint32_t t0 = millis();
+  float p = 0;
+  while (p < 1.0f) {
+    p = (millis() - t0) / 1200.0f;
+    if (p > 1.0f) p = 1.0f;
+    c.fillScreen(0x0000);
+    float s = nxSeg(p, 0.30f, 0.72f);
+    float wp = s >= 1 ? 1.0f : 1.0f - powf(2.0f, -10.0f * s);
+    if (wp > 0.01f) {
+      const int x0 = cx - L->tw / 2, y0 = cy - L->h / 2 + (int)((1 - wp) * 6 + 0.5f);
+      for (int i = 0; i < L->w * L->h; i++) {
+        uint8_t px = L->px[i >> 1];
+        int v = (i & 1) ? (px & 15) : (px >> 4);
+        if (v) c.drawPixel(x0 + i % L->w, y0 + i / L->w, nxGray(wp * v / 15.0f));
+      }
+    }
+    float tp = nxSeg(p, 0.40f, 0.86f), u = tp - 1.0f;
+    float e = tp <= 0 ? 0 : 1.0f + 2.70158f * u * u * u + 1.70158f * u * u;
+    int dx = cx + (int)((fx - cx) * e), dy = cy + (int)((fy - cy) * e);
+    int dr = 3 + (int)((L->dr - 3) * min(1.0f, tp * 1.6f) + 0.5f);
+    float da = nxSeg(p, 0.0f, 0.14f), glow = sinf(3.14159f * tp);
+    if (da > 0.01f) {
+      if (glow > 0.02f) c.fillCircle(dx, dy, dr + 3, nxOrange(0.16f * glow * da));
+      c.fillCircle(dx, dy, dr, nxOrange(da));
+    }
+    c.pushSprite(0, top);
+    delay(1);
   }
+  delay(250);
 }
 
 void nxLock() {
