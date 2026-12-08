@@ -18,6 +18,11 @@ static const NxApp nxApps[] = {
 };
 static const int NX_N = sizeof(nxApps) / sizeof(nxApps[0]);
 
+static lgfx::LovyanGFX *G = &LCD;  // tujuan gambar: layar atau canvas
+static int nxOy = 0;             // geser Y saat menggambar ke canvas
+
+static float nxEase(int i, int n) { float r = 1.0f - (float)i / n; return 1.0f - r * r * r; }
+
 static void nxIcon(int x, int y, char sym, uint16_t bg) {
   for (auto &d : nyxIconTbl) {
     if (d.sym != sym) continue;
@@ -27,18 +32,18 @@ static void nxIcon(int x, int y, char sym, uint16_t bg) {
       int r = (bg >> 11) + (31 - (bg >> 11)) * a / 15;
       int g = ((bg >> 5) & 63) + (63 - ((bg >> 5) & 63)) * a / 15;
       int bl = (bg & 31) + (31 - (bg & 31)) * a / 15;
-      LCD.drawPixel(x + i % NYX_IC_N, y + i / NYX_IC_N, (uint16_t)(r << 11 | g << 5 | bl));
+      G->drawPixel(x + i % NYX_IC_N, y + i / NYX_IC_N, (uint16_t)(r << 11 | g << 5 | bl));
     }
     return;
   }
 }
 
 static void nxText(const String &s, int cx, int y, uint16_t fg, int size = 1) {
-  LCD.setTextSize(size);
-  LCD.setTextColor(fg);
-  LCD.setCursor(cx - LCD.textWidth(s) / 2, y);
-  LCD.print(s);
-  LCD.setTextSize(1);
+  G->setTextSize(size);
+  G->setTextColor(fg);
+  G->setCursor(cx - G->textWidth(s) / 2, y);
+  G->print(s);
+  G->setTextSize(1);
 }
 
 static String nxTime() {
@@ -110,11 +115,28 @@ void nxLock() {
       nxText(now, 120, 45, TFT_WHITE, 5);
       nxText("tekan ok untuk membuka", 120, 112, NX_MUTED);
     }
-    if (readKey() == '\n') return;
+    if (readKey() == '\n') break;
+  }
+  M5Canvas c(&LCD);
+  c.setColorDepth(8);
+  if (!c.createSprite(240, 135)) return;
+  c.fillScreen(NX_BG);
+  G = &c;
+  nxText(last, 120, 45, TFT_WHITE, 5);
+  G = &LCD;
+  for (int f = 1; f <= 10; f++) {
+    int off = 135 * nxEase(f, 10);
+    c.pushSprite(0, -off);
+    LCD.fillRect(0, 135 - off, 240, off, NX_BG);
+    delay(14);
   }
 }
 
 static void nxControl() {
+  for (int f = 1; f <= 8; f++) {
+    LCD.fillRoundRect(0, -10, 240, 10 + 135 * nxEase(f, 8), 10, NX_CARD);
+    delay(14);
+  }
   while (true) {
     header("Control Center");
     const int v[2] = { LCD.getBrightness(), M5Cardputer.Speaker.getVolume() };
@@ -143,14 +165,46 @@ static void nxControl() {
   }
 }
 
+static void nxZoom(int i, uint16_t color, bool open) {
+  const int cx = (i % 4) * 60 + 30, cy = 38 + (i / 4 % 2) * 55;
+  for (int f = 1; f <= 9; f++) {
+    float k = nxEase(f, 9);
+    if (!open) k = 1.0f - k;
+    int w = 38 + 202 * k, h = 38 + 97 * k;
+    int x = (cx - 19) * (1 - k), y = (cy - 19) * (1 - k);
+    if (!open) LCD.fillScreen(NX_BG);
+    LCD.fillRoundRect(x, y, w, h, 10, color);
+    delay(14);
+  }
+}
+
 static void nxCell(int i, bool sel) {
-  int x = (i % 4) * 60, y = 17 + (i / 4 % 2) * 55;
+  int x = (i % 4) * 60, y = 17 + (i / 4 % 2) * 55 - nxOy;
   const NxApp &a = nxApps[i];
-  LCD.fillRect(x, y, 60, 55, NX_BG);
-  if (sel) LCD.fillRoundRect(x + 9, y, 42, 42, 12, TFT_WHITE);
-  LCD.fillRoundRect(x + 11, y + 2, 38, 38, 10, a.color);
+  G->fillRect(x, y, 60, 55, NX_BG);
+  if (sel) G->fillRoundRect(x + 9, y, 42, 42, 12, TFT_WHITE);
+  G->fillRoundRect(x + 11, y + 2, 38, 38, 10, a.color);
   nxIcon(x + 14, y + 5, a.icon, a.color);
   nxText(a.name, x + 30, y + 45, sel ? TFT_WHITE : NX_MUTED);
+}
+
+static void nxPage(int sel) {
+  for (int i = sel / 8 * 8; i < NX_N && i < sel / 8 * 8 + 8; i++) nxCell(i, i == sel);
+}
+
+// geser halaman Home; kalau RAM tidak cukup, langsung gambar biasa
+static void nxSlide(int sel, int dir) {
+  M5Canvas c(&LCD);
+  c.setColorDepth(8);
+  if (!c.createSprite(240, 110)) return;
+  c.fillScreen(NX_BG);
+  G = &c; nxOy = 17;
+  nxPage(sel);
+  G = &LCD; nxOy = 0;
+  for (int f = 1; f <= 10; f++) {
+    c.pushSprite(dir * (int)(240 * (1.0f - nxEase(f, 10))), 17);
+    delay(12);
+  }
 }
 
 void nxHome() {
@@ -160,11 +214,17 @@ void nxHome() {
     if (old < 0 || old / 8 != sel / 8) {
       LCD.fillScreen(NX_BG);
       nxStatus(nxTime() + "  c:kontrol");
-      for (int i = sel / 8 * 8; i < NX_N && i < sel / 8 * 8 + 8; i++) nxCell(i, i == sel);
+      if (old >= 0) nxSlide(sel, sel / 8 > old / 8 ? 1 : -1);
+      nxPage(sel);
       for (int p = 0; p < (NX_N + 7) / 8; p++)
         LCD.fillCircle(114 + p * 12, 131, 2, p == sel / 8 ? TFT_WHITE : NX_CARD);
     } else if (old != sel) {
       nxCell(old, false);
+      int x = (sel % 4) * 60, y = 17 + (sel / 4 % 2) * 55;
+      for (int r = 15; r <= 21; r += 2) {
+        LCD.fillRoundRect(x + 30 - r, y + 21 - r, r * 2, r * 2, 12, TFT_WHITE);
+        delay(10);
+      }
       nxCell(sel, true);
     }
     old = sel;
@@ -176,7 +236,12 @@ void nxHome() {
     else if (c == '/') sel = (sel + 1) % NX_N;
     else if (c == ';' && sel >= 4) sel -= 4;
     else if (c == '.') sel = min(NX_N - 1, sel + 4);
-    else if (c == '\n') { nxApps[sel].run(); old = -1; }
+    else if (c == '\n') {
+      nxZoom(sel, nxApps[sel].color, true);
+      nxApps[sel].run();
+      nxZoom(sel, nxApps[sel].color, false);
+      old = -1;
+    }
     else if (c == 'c') { nxControl(); old = -1; }
     else if (c == K_ESC) { nxLock(); old = -1; }
   }
