@@ -6742,11 +6742,20 @@ extern bool powerMenuOpen; void powerMenuShow(); void drawPowerMenu(LGFX_Sprite&
 // Bluetooth (modul ESP32-CAM) -- definisi di musicbt_renphone.ino
 bool btCcEnabled(); bool btCcConnected(); void btCcToggle();
 int ccPanelH(); // forward decl - didefinisikan di bawah, dipakai openControlCenter()
+// PROFILE_SWITCH_CC_V1: forward decl utk chip ganti profil di strip info
+bool otaRollbackReady(); void otaRollbackRefresh(); bool otaRollbackNow(bool); int otaRollbackProfile();
+static bool rpProfIconDraw(LGFX_Sprite& s, int cx, int cy, int r, uint16_t ink);
+static bool ccProfScanned=false;        // slot OTA lain cukup dibaca sekali per boot
+static unsigned long ccProfArmMs=0;     // ketuk pertama chip profil (0 = belum)
 void ccSnapBtnAnim(); // v108 forward decl (definisi di bawah, dekat drawCCIcon)
 int  ccVolGet(); void ccVolSync(); void ccVolSet(int v); void ccVolCommit();   // CC_VOL_V1: volume 0..127, definisi di musicbt_renphone.ino
 uint16_t appIconInk(uint16_t c);   // CC_STYLE_V2: definisi di bawah (bagian APP ICONS)
 void openControlCenter(){
   ccVolSync();   // CC_VOL_V1: ambil volume tersimpan sebelum slider digambar
+#if RP_PROF_ICON
+  if(!ccProfScanned){ ccProfScanned=true; otaRollbackRefresh(); }   // PROFILE_SWITCH_CC_V1
+#endif
+  ccProfArmMs=0;
   ccSnapBtnAnim();
   controlCenterOpen=true;
   ccAnimFromH=ccOffset; ccAnimToH=(float)ccPanelH();
@@ -7156,7 +7165,29 @@ void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uin
 extern float inaI; extern bool inaOk;   // ina219_renphone.ino
 static int ccHdrY(){ return STATUS_H+4; }
 static int ccHdrH(){ return 20; }
-static int ccHdrSplit(){ return ccGridX() + (ccPanelW()-ccGap()*2)/2; }
+// PROFILE_SWITCH_CC_V1: ruang chip profil di ujung kanan strip info (0 = build tanpa profil)
+static int ccProfW(){
+#if RP_PROF_ICON
+  return ccHdrH()+6;
+#else
+  return 0;
+#endif
+}
+static int ccHdrSplit(){ return ccGridX() + (ccPanelW()-ccGap()*2-ccProfW())/2; }
+static bool ccProfArmed(){ return ccProfArmMs && millis()-ccProfArmMs<=4000UL; }
+static void ccProfTap(){
+  int p=otaRollbackProfile();
+  if(!otaRollbackReady() || p<1 || p==RP_LIBS_PROFILE){
+    vibTap(); ccProfArmMs=0;
+    showToast(RPTR("Slot lain belum berisi profil lain"), 2200);
+    needRedraw=true; return;
+  }
+  if(ccProfArmed()){ ccProfArmMs=0; vibExit(); otaRollbackNow(true); return; }   // restart, tdk kembali
+  ccProfArmMs=millis(); vibTap();
+  String t=String(RPTR("Ketuk lagi: pindah ke ")) + rpProfName(p);
+  showToast(t.c_str(), 4000);
+  needRedraw=true;
+}
 // CC_UX_V3: nama Wi-Fi ter-cache 2 dtk (dipakai strip info & label tile) + pemotong teks ".."
 static const char* ccSsid(){
   static char ssid[24]; static unsigned long ssidMs=0;
@@ -7178,7 +7209,7 @@ static void ccFitLabel(LGFX_Sprite& s, char* buf, size_t cap, int maxW){
   buf[1]=0;
 }
 static void ccDrawHeader(LGFX_Sprite& s){
-  const int gx=ccGridX(), fw=ccPanelW()-ccGap()*2, y=ccHdrY(), h=ccHdrH(), gp=6;
+  const int gx=ccGridX(), fw=ccPanelW()-ccGap()*2-ccProfW(), y=ccHdrY(), h=ccHdrH(), gp=6;   // PROFILE_SWITCH_CC_V1
   const int cwid=(fw-gp)/2, ty=y+(h-8)/2;
   const uint16_t chipC=blend565(T().surface2,0xFFFF,24);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
@@ -7222,6 +7253,15 @@ static void ccDrawHeader(LGFX_Sprite& s){
     while(L>1 && (int)s.textWidth(tb)>maxW){ tb[--L]=0; }
     s.setTextColor(wifiConnected?T().text:T().subtext); s.setCursor(wx+12,ty); s.print(tb);
   }
+#if RP_PROF_ICON
+  { // PROFILE_SWITCH_CC_V1: chip profil (ikon = profil yg sedang jalan; merah = menunggu ketuk ke-2)
+    const int pcx=gx+fw+6+h/2, pcy=y+h/2;
+    const bool arm=ccProfArmed();
+    const uint16_t bg = arm ? T().danger : blend565(chipC, RP_PROF_COL, 60);
+    nyxAaCircle(s, pcx, pcy, h/2, bg);
+    rpProfIconDraw(s, pcx, pcy, 6, arm ? T().bg : RP_PROF_COL2);
+  }
+#endif
 }
 // ===== CC_UX_V2 END =====
 
@@ -7534,6 +7574,7 @@ void ccTouch(int x,int y){
   if(y> ph-9 && y<=ph+4){ closeControlCenter(); return; }
   if(y>ph) { closeControlCenter(); return; }
   if(y>=ccHdrY() && y<=ccHdrY()+ccHdrH()+2){   // CC_UX_V2
+    if(ccProfW() && x>=ccGridX()+ccPanelW()-ccGap()*2-ccProfW()+2){ ccProfTap(); return; }   // PROFILE_SWITCH_CC_V1
     if(x<ccHdrSplit()) ccJump((int)SCR_BATTERY,0); else ccJump((int)SCR_SETTINGS,1);
     return;
   }
