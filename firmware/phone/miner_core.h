@@ -523,6 +523,12 @@ static bool mnDucoParseJob(const char* line, MnDuco* j, uint32_t* diff) {
 #ifndef MN_HOT
 #define MN_HOT               // di firmware: IRAM_ATTR (loop panas di RAM internal)
 #endif
+// Build Arduino memakai -Os; loop hash ini jauh lebih cepat dengan -O2 (diukur di PC: ~2x)
+#if defined(__GNUC__) && !defined(__clang__)
+#define MN_FAST __attribute__((optimize("O2")))
+#else
+#define MN_FAST
+#endif
 #define MN_W(i)   w[(i) & 15]
 #define MN_WX(i)  (MN_W(i) = mnRol(MN_W((i) - 3) ^ MN_W((i) - 8) ^ MN_W((i) - 14) ^ MN_W(i), 1))
 #define MN_F1(b,c,d) ((d) ^ ((b) & ((c) ^ (d))))
@@ -538,7 +544,7 @@ static bool mnDucoParseJob(const char* line, MnDuco* j, uint32_t* diff) {
 #define MN_K4 0xCA62C1D6u
 
 // Cari nonce di [n0, n0+cnt). true jika SHA1(last + nonce) == expected.
-static MN_HOT bool mnDucoScan(const MnDuco* job, uint32_t n0, uint32_t cnt, uint32_t* found) {
+static MN_HOT MN_FAST bool mnDucoScan(const MnDuco* job, uint32_t n0, uint32_t cnt, uint32_t* found) {
   uint8_t m[64]; memcpy(m, job->blk, 64);
   char t[12];
   int nl = snprintf(t, sizeof(t), "%u", (unsigned)n0);
@@ -577,8 +583,14 @@ static MN_HOT bool mnDucoScan(const MnDuco* job, uint32_t n0, uint32_t cnt, uint
     MN_RD(c,d,e,a,b,MN_F1,MN_K1,MN_WX(18)); MN_RD(b,c,d,e,a,MN_F1,MN_K1,MN_WX(19));
     MN_R5(MN_F2, MN_K2, 20, MN_WX); MN_R5(MN_F2, MN_K2, 25, MN_WX); MN_R5(MN_F2, MN_K2, 30, MN_WX); MN_R5(MN_F2, MN_K2, 35, MN_WX);
     MN_R5(MN_F3, MN_K3, 40, MN_WX); MN_R5(MN_F3, MN_K3, 45, MN_WX); MN_R5(MN_F3, MN_K3, 50, MN_WX); MN_R5(MN_F3, MN_K3, 55, MN_WX);
-    MN_R5(MN_F2, MN_K4, 60, MN_WX); MN_R5(MN_F2, MN_K4, 65, MN_WX); MN_R5(MN_F2, MN_K4, 70, MN_WX); MN_R5(MN_F2, MN_K4, 75, MN_WX);
-    if (a == e0 && b == e1 && c == e2 && d == e3 && e == e4) { *found = nonce; return true; }
+    MN_R5(MN_F2, MN_K4, 60, MN_WX); MN_R5(MN_F2, MN_K4, 65, MN_WX); MN_R5(MN_F2, MN_K4, 70, MN_WX);
+    MN_RD(a,b,c,d,e,MN_F2,MN_K4,MN_WX(75));
+    // tolak dini: kata hasil ke-5 = rol(nilai ronde 75, 30) -> 4 ronde terakhir hanya untuk kandidat
+    if (mnRol(e, 30) == e4) {
+      MN_RD(e,a,b,c,d,MN_F2,MN_K4,MN_WX(76)); MN_RD(d,e,a,b,c,MN_F2,MN_K4,MN_WX(77));
+      MN_RD(c,d,e,a,b,MN_F2,MN_K4,MN_WX(78)); MN_RD(b,c,d,e,a,MN_F2,MN_K4,MN_WX(79));
+      if (a == e0 && b == e1 && c == e2 && d == e3 && e == e4) { *found = nonce; return true; }
+    }
     // nonce berikutnya: tambah 1 pada digit desimal di m[40..]
     int p = 40 + nl - 1;
     while (p >= 40) { if (m[p] == '9') { m[p] = '0'; p--; } else { m[p]++; break; } }

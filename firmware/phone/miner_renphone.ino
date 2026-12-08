@@ -258,6 +258,57 @@ static void mnrLogLine(const char* t) {
   mnrLog[2][k] = 0;
 }
 
+// ---- DUCO dua core (MINER_DUCO_DUAL_V1) ----
+// Satu koneksi, satu miner di wallet: core 1 ikut memindai rentang nonce job yang SAMA,
+// batch dibagi bergantian lewat penghitung atomik. Hanya aktif saat Beban 100%.
+// Hashrate yang dilaporkan = total hash kedua core / waktu (angka asli, bukan tebakan).
+static MnDuco            mnrDj;                       // job bersama (RAM internal, dibaca kedua core)
+static volatile uint32_t mnrDjMax = 0;                // nonce maks job ini
+static volatile uint32_t mnrDjNext = 0;               // indeks batch berikutnya (atomik)
+static volatile uint32_t mnrDjGen = 0;                // nomor job; helper mulai saat berubah
+static volatile bool     mnrDjOn = false;             // job sedang dipindai
+static volatile bool     mnrDjHit = false;
+static volatile uint32_t mnrDjFound = 0;
+static volatile uint32_t mnrDjHelpH = 0;             // hash yang dikerjakan helper (job ini)
+static volatile bool     mnrDjBusy = false;           // helper sedang di dalam job
+static TaskHandle_t      mnrHelpHandle = NULL;
+
+static inline uint32_t mnrDjTake() { return __atomic_fetch_add((uint32_t*)&mnrDjNext, 1u, __ATOMIC_SEQ_CST); }
+
+// Pindai SATU batch dari job bersama. Mengembalikan jumlah hash (0 = rentang habis / selesai).
+static uint32_t mnrDjWork() {
+  if (!mnrDjOn || mnrDjHit || mnrStop) return 0;
+  __sync_synchronize();                                 // lihat isi mnrDj terbaru sebelum memindai
+  uint64_t n0 = (uint64_t)mnrDjTake() * MNR_BATCH;
+  if (n0 > mnrDjMax) return 0;
+  uint32_t cnt = MNR_BATCH;
+  if (n0 + cnt > (uint64_t)mnrDjMax + 1) cnt = (uint32_t)((uint64_t)mnrDjMax + 1 - n0);
+  uint32_t f = 0;
+  if (mnDucoScan(&mnrDj, (uint32_t)n0, cnt, &f)) { mnrDjFound = f; __sync_synchronize(); mnrDjHit = true; }
+  return cnt;
+}
+
+static void mnrHelpTaskFunc(void* parameter) {
+  (void)parameter;
+  uint32_t seen = mnrDjGen;
+  while (!mnrStop) {
+    if (mnrDjGen == seen || !mnrDjOn) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+    mnrDjBusy = true;                                   // tandai sibuk DULU, baru cek ulang (pasangan dgn mnrDjOn=false di core 0)
+    __sync_synchronize();
+    if (!mnrDjOn) { mnrDjBusy = false; continue; }
+    seen = mnrDjGen;
+    while (mnrDjOn && !mnrDjHit && !mnrStop) {
+      uint32_t h = mnrDjWork();
+      if (h == 0) break;
+      mnrDjHelpH += h;
+      vTaskDelay(1);                                  // beri giliran ke UI & idle task di core 1 (watchdog)
+    }
+    mnrDjBusy = false;
+  }
+  mnrHelpHandle = NULL;
+  vTaskDelete(NULL);
+}
+
 static void mnrDucoTaskFunc(void* parameter) {
   (void)parameter;
   static MnDuco duJob EXT_RAM_BSS_ATTR;
@@ -316,16 +367,26 @@ static void mnrDucoTaskFunc(void* parameter) {
       mnrPoolDiff = (float)diff; mnrJobs++;
       mnrSt = 3;
 
-      // ---- 3. cari nonce di [0, diff*100] ----
+      // ---- 3. cari nonce di [0, diff*100] (dua core saat Beban 100%) ----
       uint32_t maxN = diff * 100u;
-      uint64_t n = 0; uint32_t found = 0; bool hit = false;
+      uint32_t found = 0; bool hit = false;
+      uint64_t jobHashes = 0;
       unsigned long jobT0 = millis();
-      while (!hit && n <= (uint64_t)maxN && !mnrStop) {
+      bool dual = (mnrDuty >= 2) && (mnrHelpHandle != NULL);
+      memcpy(&mnrDj, &duJob, sizeof(mnrDj));
+      mnrDjMax = maxN; mnrDjNext = 0; mnrDjHit = false; mnrDjFound = 0; mnrDjHelpH = 0;
+      __sync_synchronize();                             // job lengkap dulu, baru dinyalakan
+      mnrDjOn = true;
+      if (dual) mnrDjGen = mnrDjGen + 1;               // bangunkan helper di core 1
+      uint32_t helpSeen = 0;
+      while (!mnrDjHit && !mnrStop) {
         unsigned long t0 = millis();
-        uint32_t cnt = MNR_BATCH;
-        if (n + cnt > (uint64_t)maxN + 1) cnt = (uint32_t)((uint64_t)maxN + 1 - n);
-        hit = mnDucoScan(&duJob, (uint32_t)n, cnt, &found);
-        n += cnt; hRate += cnt; hRem += cnt;
+        uint32_t cnt = mnrDjWork();
+        if (cnt == 0) break;                            // rentang habis
+        jobHashes += cnt;
+        uint32_t hNow = mnrDjHelpH; uint32_t hAdd = hNow - helpSeen; helpSeen = hNow;
+        uint32_t all = cnt + hAdd;
+        hRate += all; hRem += all;
         if (hRem >= 1000) { mnrKH += hRem / 1000; hRem %= 1000; }
         unsigned long now = millis();
         if (now - tRate >= 1000) {
@@ -338,12 +399,18 @@ static void mnrDucoTaskFunc(void* parameter) {
         uint32_t slp = (du >= 100) ? 0 : (uint32_t)((uint64_t)el * (100 - du) / du);
         vTaskDelay(slp > 0 ? pdMS_TO_TICKS(slp) : 1);
       }
+      mnrDjOn = false;
+      __sync_synchronize();
+      { unsigned long w0 = millis(); while (mnrDjBusy && millis() - w0 < 2000) vTaskDelay(1); }   // tunggu helper keluar dari job
+      { uint32_t hNow = mnrDjHelpH; uint32_t hAdd = hNow - helpSeen; hRate += hAdd; hRem += hAdd; }
+      jobHashes += mnrDjHelpH;
+      hit = mnrDjHit; found = mnrDjFound;
       if (mnrStop) break;
       if (!hit) continue;                                   // tidak ada nonce: minta job baru
 
       // ---- 4. kirim hasil ----
       float el_s = (float)(millis() - jobT0) / 1000.0f; if (el_s < 0.001f) el_s = 0.001f;
-      float hr = (float)(found + 1) / el_s;
+      float hr = (float)jobHashes / el_s;                   // total hash nyata (kedua core) / waktu
       snprintf(req, sizeof(req), "%u,%.2f,Accretion Phone ESP32-S3 Miner,AccretionPhone\n", (unsigned)found, (double)hr);
       cl.print(req);
       if (mnrReadLine(cl, ln, sizeof(ln), 10000) < 0) break;
@@ -362,7 +429,7 @@ static void mnrDucoTaskFunc(void* parameter) {
 
 static void mnrStart() {
   mnrLoad();
-  if (mnrTaskHandle != NULL) return;
+  if (mnrTaskHandle != NULL || mnrHelpHandle != NULL) return;
   if (!mnrCredOk()) { showToast(mnrIsDuco() ? RPTR("Isi username dulu") : RPTR("Isi alamat BTC dulu")); vibWarn(); return; }
   if (!wifiConnected) { showToast(RPTR("WiFi belum terhubung")); vibWarn(); return; }
   if (!nasaHeapReadyForTask()) { showToast(RPTR("Memori belum cukup")); vibWarn(); return; }
@@ -370,6 +437,10 @@ static void mnrStart() {
   mnrBest = 0; mnrPoolDiff = 0; mnrJobs = 0; mnrT0 = millis();
   BaseType_t res = createTaskPsramStackPrio(mnrIsDuco() ? mnrDucoTaskFunc : mnrTaskFunc, "mnrTask", 16384, NULL, &mnrTaskStack, &mnrTaskTCB, &mnrTaskHandle, 0, 1);
   if (res != pdPASS) { mnrStop = true; mnrTaskHandle = NULL; mnrErr = 5; mnrSt = 5; }
+  else if (mnrIsDuco()) {                                    // MINER_DUCO_DUAL_V1: helper di core 1, stack kecil di RAM internal
+    mnrDjOn = false; mnrDjBusy = false;
+    if (xTaskCreatePinnedToCore(mnrHelpTaskFunc, "mnrHelp", 4096, NULL, 1, &mnrHelpHandle, 1) != pdPASS) mnrHelpHandle = NULL;   // gagal: tetap satu core
+  }
   needRedraw = true;
 }
 static void mnrHalt() { mnrStop = true; }
