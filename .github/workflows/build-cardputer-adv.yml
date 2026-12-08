@@ -5,6 +5,9 @@ on:
     paths: [ "firmware/cardputer_adv/**", ".github/workflows/build-cardputer-adv.yml" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,3 +31,20 @@ jobs:
         with:
           name: cardputer-adv-test
           path: cardputer_adv_merged.bin
+      - name: Publish Release (prerelease)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "cardputer-${{ github.run_number }}" cardputer_adv_merged.bin \
+            --prerelease --target "${{ github.sha }}" \
+            --title "Cardputer ADV test ${{ github.run_number }}" \
+            --notes "Commit ${{ github.sha }} (${{ github.ref_name }})"
+
+  flasher:
+    needs: build
+    permissions:
+      contents: read
+      pages: write
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/flasher-pages.yml

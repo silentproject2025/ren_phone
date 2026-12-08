@@ -62,6 +62,7 @@ jobs:
            "title": "Aether Board &middot; Hemat RAM", "sub": "ESP32-S3 &middot; ST7796 + sentuh FT6336U &middot; profil Hemat RAM", "short": "Aether Hemat"},
           {"key": "s3_accretion3_hemat", "prefix": "accretion3-", "asset": "ren_phone_s3_accretion3_hemat_merged.bin", "sfx": "-hemat", "chip": "ESP32-S3", "esp": "esp32s3",
            "title": "Accretion v3 &middot; Hemat RAM", "sub": "ESP32-S3 &middot; ST7796 + Luckfox Pico Mini B (eksperimental) &middot; profil Hemat RAM", "short": "v3 Hemat"},
+          {"key": "cardputer_adv", "prefix": "cardputer-", "asset": "cardputer_adv_merged.bin", "chip": "ESP32-S3", "esp": "esp32s3", "title": "Cardputer ADV (tes awal)", "sub": "Hanya tes layar, keyboard, SD &middot; belum diuji", "short": "Cardputer ADV"},
           {"key": "cam", "prefix": "cam-", "asset": "cam_merged.bin", "chip": "ESP32", "esp": "esp32",
                "title": "Co-prosesor Bluetooth", "sub": "ESP32-CAM &middot; board kamera", "short": "Co-prosesor BT"},
               {"key": "cam_wroom", "prefix": "cam-", "asset": "bt_wroom_merged.bin", "chip": "ESP32", "esp": "esp32",
