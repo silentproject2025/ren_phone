@@ -452,6 +452,11 @@ void otaCheckAndFill() {
   if (!wifiConnected) { showToast(RPTR("Sambungkan WiFi dulu di Setting")); return; }
   otaChanLoad();
   String ch = otaSel;
+  // OTA_FOLLOW_V1: pill bawaan "main" = tetap di channel firmware yg sedang jalan (profil + board sama)
+  if (!otaCrossDisp && ch == OTA_DEFAULT_CHANNEL) {
+    String rb = otaBranchName();
+    if (rb.startsWith("main")) ch = rb;
+  }
   // suffix channel mengikuti LAYAR TARGET (bukan layar build ini): st7796 -> channel-<branch>-st7796, ili9341 -> tanpa suffix
   const char* tgtDisp = otaTargetDispId();
   const char* tgtSuffix = otaTargetSuffix();   // OTA_CHSUFFIX_V1
