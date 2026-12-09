@@ -207,6 +207,12 @@ String otaChannelName() { otaChanLoad(); return otaSel; }       // branch yg dip
 // dipakai, baru tukar panelnya. Hanya RAM (tidak disimpan) -> tiap reboot kembali ke "layar ini".
 static const char* otaOtherDispId()  { return strcmp(RP_DISP_ID, "st7796") == 0 ? "ili9341" : "st7796"; }
 static const char* otaTargetDispId() { return otaCrossDisp ? otaOtherDispId() : RP_DISP_ID; }
+// OTA_CHSUFFIX_V1: akhiran channel mengikuti BOARD target (RP_CH_SUFFIX: "", -st7796, -aether, -accretion3),
+// bukan hanya st7796. Opsi "layar lain" hanya mengenal ILI9341 ("") dan ST7796 ("-st7796").
+static const char* otaTargetSuffix() {
+  if (otaCrossDisp) return strcmp(otaTargetDispId(), "st7796") == 0 ? "-st7796" : "";
+  return RP_CH_SUFFIX;
+}
 bool otaCrossDispOn() { return otaCrossDisp; }
 void otaDispLabel(char* out, int n) {
   snprintf(out, n, "%s", strcmp(otaTargetDispId(), "st7796") == 0 ? "7796" : "9341");
@@ -448,8 +454,13 @@ void otaCheckAndFill() {
   String ch = otaSel;
   // suffix channel mengikuti LAYAR TARGET (bukan layar build ini): st7796 -> channel-<branch>-st7796, ili9341 -> tanpa suffix
   const char* tgtDisp = otaTargetDispId();
-  const char* tgtSuffix = (strcmp(tgtDisp, "st7796") == 0) ? "-st7796" : "";
-  if (!ch.endsWith(tgtSuffix)) ch += tgtSuffix;
+  const char* tgtSuffix = otaTargetSuffix();   // OTA_CHSUFFIX_V1
+  {   // buang akhiran layar yg sudah menempel (channel kustom), lalu pasang akhiran board target
+    static const char* const known[] = { "-st7796", "-aether", "-accretion3" };
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++)
+      if (ch.endsWith(known[i])) { ch.remove(ch.length() - strlen(known[i])); break; }
+    ch += tgtSuffix;
+  }
 
   updBusy = true;
   updDrawBusy(RPTR("Memeriksa channel..."));
