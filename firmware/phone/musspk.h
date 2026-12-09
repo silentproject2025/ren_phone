@@ -25,6 +25,7 @@
 #include <ESP_I2S.h>
 #include <esp_heap_caps.h>
 #include "musfs.h"      // SPK_FFAT_V1: worker FFat + musRamLog
+#include "musEq.h"      // MUS_EQ_V1: equalizer 7 band
 #include "MP3DecoderHelix.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -132,6 +133,7 @@ static int16_t*          spkOut       = nullptr;   // PSRAM: SPK_OUT_FRAMES * 2 
 static MP3DecoderHelix*  spkDec       = nullptr;
 
 // ---------------------------------------------------------------------
+static MusEqDsp spkEq;   // MUS_EQ_V1 (dipakai spkTask saja)
 static bool spkEnsureBuf() {
   if (!spkOut) spkOut = (int16_t*)heap_caps_malloc(SPK_OUT_FRAMES * 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   return spkOut != nullptr;
@@ -163,6 +165,7 @@ static void spkWritePcm(const int16_t* in, size_t frames, int ch, uint32_t sr) {
   spkRate = sr;
   spkSpec.setRate(sr); spkSpec.push(in, (int)frames, ch);   // MUS_SPECTRUM_V1
   const int g = spkGainQ;
+  const bool useEq = spkEq.prepare(sr);   // MUS_EQ_V1: false = bypass penuh (jalur lama persis)
   size_t done = 0;
   while (done < frames) {
     size_t n = frames - done; if (n > SPK_OUT_FRAMES) n = SPK_OUT_FRAMES;
@@ -170,9 +173,13 @@ static void spkWritePcm(const int16_t* in, size_t frames, int ch, uint32_t sr) {
       int32_t l, r;
       if (ch == 1) { l = r = in[done + i]; }
       else         { l = in[2 * (done + i)]; r = in[2 * (done + i) + 1]; }
-      spkOut[2 * i]     = (int16_t)((l * g) >> 8);
-      spkOut[2 * i + 1] = (int16_t)((r * g) >> 8);
+      if (useEq) { spkOut[2 * i] = (int16_t)l; spkOut[2 * i + 1] = (int16_t)r; }   // EQ memberi volume sendiri
+      else {
+        spkOut[2 * i]     = (int16_t)((l * g) >> 8);
+        spkOut[2 * i + 1] = (int16_t)((r * g) >> 8);
+      }
     }
+    if (useEq) spkEq.process(spkOut, n, g);   // MUS_EQ_V1: 7 band + pre-gain + limiter + volume
     spkI2S.write((uint8_t*)spkOut, n * 4);
     done += n;
     spkFrames += (uint32_t)n;

@@ -1887,6 +1887,7 @@ static void musBegin() {
     if (musSkin < 0 || musSkin > 2) musSkin = 2;   // WINAMP_MODERN_V1
     if (musSkin) musSkinLast = musSkin;
     jamSetSource((uint8_t)p.getInt("jsrc", jamSrcDefault()));   // AUDIUS_V1
+    eqPrefsLoad(p);   // MUS_EQ_V1
     p.end();
   }
   spkSetVolume(musVol);
@@ -2331,6 +2332,7 @@ void musicLoopPoll() {
     p.putBool("spk", musOutSpk);
     p.putInt("skin", musSkin);   // WINAMP_SKIN_V1
     p.putInt("jsrc", (int)jamSrc);   // AUDIUS_V1
+    eqPrefsSave(p);   // MUS_EQ_V1
     p.end();
   }
 }
@@ -2659,6 +2661,12 @@ static bool musAmpChipRect(int* x, int* w) {
   int base = musJamChipRect(&jx, &jw) ? jx + jw + 6 : (ryvChipRect(&rx, &rw) ? rx + rw + 6 : mDafX + mDafW + 6);
   *x = base; *w = 40; return *x + *w + 6 <= mTwsX;
 }
+// MUS_EQ_V1: chip "EQ" di header pemutar lama (muncul kalau muat, setelah chip terakhir)
+static bool musEqChipRect(int* x, int* w) {
+  int ax, aw, jx, jw, rx, rw;
+  int base = musAmpChipRect(&ax, &aw) ? ax + aw + 6 : (musJamChipRect(&jx, &jw) ? jx + jw + 6 : (ryvChipRect(&rx, &rw) ? rx + rw + 6 : mDafX + mDafW + 6));
+  *x = base; *w = 32; return *x + *w + 6 <= mTwsX;
+}
 static void musDrawChips(LGFX_Sprite& s) {   // MUS_FLAT_V1: kotak berbingkai tipis
   musChip(s, mDafX, mHdrY, mDafW, mChipH);
   for (int i = 0; i < 3; i++) nyxAaRR(s, mDafX + 9, mHdrY + 5 + i * 4, 10, 2, 1, T().text);
@@ -2668,6 +2676,7 @@ static void musDrawChips(LGFX_Sprite& s) {   // MUS_FLAT_V1: kotak berbingkai ti
   { int jx, jw; if (musJamChipRect(&jx, &jw)) { musChip(s, jx, mHdrY, jw, mChipH); s.setTextColor(T().accent); s.setCursor(jx + (jw - 36) / 2, mHdrY + 5); s.print("Online"); s.setTextColor(T().text); } }   // JAM_UI_V1
   { int ax, aw; if (musAmpChipRect(&ax, &aw)) { musChip(s, ax, mHdrY, aw, mChipH); s.setTextColor(T().accent); s.setCursor(ax + (aw - 18) / 2, mHdrY + 5); s.print("Amp"); s.setTextColor(T().text); } }   // WINAMP_SKIN_V1
 
+  { int ex, ew; if (musEqChipRect(&ex, &ew)) { musChip(s, ex, mHdrY, ew, mChipH); s.setTextColor(eqOn ? T().accent2 : T().accent); s.setCursor(ex + (ew - 12) / 2, mHdrY + 5); s.print("EQ"); s.setTextColor(T().text); } }   // MUS_EQ_V1
   const char* st; uint16_t col;
   char spkTxt[24];
   if (musOutSpk) {   // SPK_FFAT_V1: RAM internal bebas / blok terbesar (KB) -- bandingkan saat idle vs lagu main
@@ -4066,7 +4075,8 @@ static const uint16_t WA_PRESS   = MUS_RGB(0, 70, 0);
 static const uint16_t WA_GROOVE  = MUS_RGB(10, 11, 16);
 
 static int  waX, waY, waW, waMainB, waTbH;
-static int  waTbBX[3], waTbBY, waTbBW, waTbBH;
+static int  waTbBX[4], waTbBY, waTbBW, waTbBH;   // MUS_EQ_V1: BT RY SK EQ
+static void musEqOpen();                          // MUS_EQ_V1 (definisi di blok UI EQ, dekat drawMusic)
 static int  waL1X, waL1Y, waL1W, waL1H, waDigW, waDigH, waDigT, waDigG, waDigX, waDigTot, waSpecH;
 static int  waL2X, waL2Y, waL2W, waL2H, waTitSz;
 static int  waVolX, waVolY, waVolW, waVolH, waVolLblW;
@@ -4086,7 +4096,7 @@ static void musWaLayout() {
   waTbH = waBig ? 18 : 14;
   int y = waY + waTbH + waP;
   waTbBW = waBig ? 30 : 26; waTbBH = waTbH - 4; waTbBY = waY + 2;
-  for (int i = 0; i < 3; i++) waTbBX[i] = waX + waW - 4 - (3 - i) * waTbBW - (2 - i) * 2;
+  for (int i = 0; i < 4; i++) waTbBX[i] = waX + waW - 4 - (4 - i) * waTbBW - (3 - i) * 2;   // MUS_EQ_V1
 
   waDigH = waBig ? 30 : 22; waDigW = waBig ? 17 : 12; waDigT = waBig ? 3 : 2; waDigG = waBig ? 3 : 2;
   waSpecH = waBig ? 16 : 12;
@@ -4353,6 +4363,7 @@ static void musWaDraw(LGFX_Sprite& s) {
   waTbBtn(s, 0, "BT", musWaPress == 9);
   waTbBtn(s, 1, "RY", musWaPress == 10);
   waTbBtn(s, 2, "SK", musWaPress == 11);
+  waTbBtn(s, 3, "EQ", musWaPress == 13);   // MUS_EQ_V1
 
   // LCD 1: waktu + spektrum
   s.fillRect(waL1X, waL1Y, waL1W, waL1H, WA_BLACK);
@@ -4481,11 +4492,12 @@ static void musWaTouch(int x, int y, bool held, bool isNew) {
   if (isBack(x, y)) { navBack(); return; }
 
   if (y >= waY - 2 && y <= waY + waTbH + 3) {                  // bilah judul: BT / RY / SK
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {   // MUS_EQ_V1: 4 tombol
       if (!musHit(x, y, waTbBX[i] - 2, waY - 2, waTbBW + 4, waTbH + 6)) continue;
-      vibTap(); needRedraw = true; musWaPress = 9 + i;
+      vibTap(); needRedraw = true; musWaPress = (i == 3) ? 13 : 9 + i;
       if (i == 0)      { musPage = 2; musPost('a', 0, nullptr); musWaPress = 0; }
       else if (i == 1) { musPage = 3; ryvTab = 0; ryvCell = -1; ryvInfo[0] = 0; musWaPress = 0; }
+      else if (i == 3) { musEqOpen(); }   // MUS_EQ_V1
       else             { musSkin = (musSkin == 1) ? 2 : (musSkin == 2 ? 0 : 1); if (musSkin) musSkinLast = musSkin; musPrefsDirty = true; musPrefsMs = millis(); musWaPress = 0; showToast(musSkin == 1 ? RPTR("Skin: Amp Klasik") : (musSkin == 2 ? RPTR("Skin: Amp Modern") : RPTR("Skin: Pemutar"))); }   // WINAMP_MODERN_V1
       return;
     }
@@ -4708,6 +4720,7 @@ static void musWaDrawM(LGFX_Sprite& s) {
   waTbBtnM(s, 0, "BT", musWaPress == 9);
   waTbBtnM(s, 1, "RY", musWaPress == 10);
   waTbBtnM(s, 2, "SK", musWaPress == 11);
+  waTbBtnM(s, 3, "EQ", musWaPress == 13);   // MUS_EQ_V1
 
   // panel 1: waktu + spektrum
   waPanelM(s, waL1X, waL1Y, waL1W, waL1H, 8, cPan);
@@ -5019,6 +5032,128 @@ static void musLyTouch(int x, int y, bool held, bool isNew) {
   }
 }
 
+// =====================================================================
+//  MUS_EQ_V1 -- halaman Equalizer (musPage == 7): 7 slider vertikal + preset.
+//  Dibuka dari tombol "EQ" di bilah judul skin Amp (atau chip "EQ" di pemutar lama).
+//  Hanya berlaku utk output SPK (audio BT lewat CAM tidak melewati musEq.h).
+// =====================================================================
+static int eqDrag  = -1;   // kolom slider yg sedang digeser (-1 = tidak ada)
+static int eqPress = -1;   // preset yg sedang ditekan (efek tekan), -1 = tidak ada
+static int eqX0, eqColW, eqTrkY0, eqTrkY1, eqChipY, eqChipW, eqChipH, eqPerRow, eqHdrY, eqHdrH, eqTgX, eqTgW;
+
+static void musEqLayout() {
+  const int W = SCR_W, H = SCR_H;
+  const int top = 26, bot = H - 30;                 // 30 px bawah = home bar (ketuk = kembali)
+  eqColW = (W - 24) / EQ_NB;
+  eqX0 = (W - eqColW * EQ_NB) / 2;
+  eqPerRow = (W >= 300) ? 5 : 3;
+  const int rows = (EQ_NPRE + eqPerRow - 1) / eqPerRow;
+  eqChipH = 20;
+  eqChipW = (W - 24 - (eqPerRow - 1) * 3) / eqPerRow;
+  eqChipY = bot - (rows * eqChipH + (rows - 1) * 3);
+  eqHdrY = top; eqHdrH = 20;
+  eqTgW = 50; eqTgX = W - 12 - eqTgW;
+  eqTrkY0 = top + eqHdrH + 4 + 18;                  // ruang label dB di atas jalur
+  eqTrkY1 = eqChipY - 8 - 20;                       // ruang label frekuensi di bawah jalur
+  if (eqTrkY1 - eqTrkY0 < 40) eqTrkY1 = eqTrkY0 + 40;
+}
+
+static void musEqOpen() {
+  musPage = 7; eqDrag = -1; eqPress = -1; musWaPress = 0; needRedraw = true;
+}
+
+static void musEqDraw(LGFX_Sprite& s) {
+  musEqLayout();
+  const uint16_t cTx = T().text, cSb = T().subtext, cAc = T().accent, cAc2 = T().accent2, cDv = T().divider, cS2 = T().surface2;
+  const bool on = eqOn;
+  s.setTextWrap(false, false);
+  s.setTextSize(1);
+
+  // header: judul + nama preset + saklar ON/OFF
+  s.setTextColor(cTx); s.setCursor(12, eqHdrY + 6); s.print("EQUALIZER");
+  { const char* nm = (eqPreset >= 0) ? EQ_PNAME[eqPreset] : "Custom";
+    s.setTextColor(on ? cAc2 : cSb); s.setCursor(12 + 9 * 6 + 8, eqHdrY + 6); s.print(nm); }
+  nyxAaRR(s, eqTgX, eqHdrY, eqTgW, eqHdrH - 2, (eqHdrH - 2) / 2, on ? cAc : cS2);
+  { const char* t = on ? "ON" : "OFF"; int tw = s.textWidth(t);
+    s.setTextColor(on ? T().bg : cSb); s.setCursor(eqTgX + (eqTgW - tw) / 2, eqHdrY + 5); s.print(t); }
+
+  // 7 slider vertikal
+  const int ym = (eqTrkY0 + eqTrkY1) / 2, half = (eqTrkY1 - eqTrkY0) / 2;
+  const uint16_t cTrack = blend565(T().bg, cTx, 40);
+  const uint16_t cFill  = on ? cAc : blend565(T().bg, cSb, 120);
+  for (int i = 0; i < EQ_NB; i++) {
+    const int cx = eqX0 + i * eqColW + eqColW / 2;
+    const int g = eqGain[i];
+    const int ty = ym - (g * half) / EQ_DBMAX;
+    s.fillRect(cx - 2, eqTrkY0, 4, eqTrkY1 - eqTrkY0 + 1, cTrack);
+    if (g > 0)      s.fillRect(cx - 2, ty, 4, ym - ty + 1, cFill);
+    else if (g < 0) s.fillRect(cx - 2, ym, 4, ty - ym + 1, cFill);
+    s.fillRect(cx - 8, ym, 17, 1, cSb);                                   // garis 0 dB
+    const bool dr = (eqDrag == i);
+    nyxAaCircle(s, cx, ty, dr ? 9 : 7, on ? cAc : cSb);
+    nyxAaCircle(s, cx, ty, dr ? 4 : 3, T().bg);
+    char b[8];
+    if (g == 0) { b[0] = '0'; b[1] = 0; } else snprintf(b, sizeof(b), "%+d", g);
+    int tw = s.textWidth(b);
+    s.setTextColor((g != 0 && on) ? cTx : cSb); s.setCursor(cx - tw / 2, eqTrkY0 - 18); s.print(b);
+    tw = s.textWidth(EQ_FLBL[i]);
+    s.setTextColor(cSb); s.setCursor(cx - tw / 2, eqTrkY1 + 11); s.print(EQ_FLBL[i]);
+  }
+
+  // preset
+  for (int p = 0; p < EQ_NPRE; p++) {
+    const int col = p % eqPerRow, row = p / eqPerRow;
+    const int x = 12 + col * (eqChipW + 3), y = eqChipY + row * (eqChipH + 3);
+    const bool sel = (eqPreset == p), dn = (eqPress == p);
+    nyxAaRR(s, x, y, eqChipW, eqChipH, eqChipH / 2, dn ? cDv : cS2);
+    if (sel) nyxAaRRRing(s, x, y, eqChipW, eqChipH, eqChipH / 2, on ? cAc2 : cSb);
+    const char* nm = EQ_PNAME[p]; int tw = s.textWidth(nm);
+    s.setTextColor((sel && on) ? cAc2 : cTx); s.setCursor(x + (eqChipW - tw) / 2, y + (eqChipH - 8) / 2); s.print(nm);
+  }
+
+  if (!musOutSpk) {                                                       // EQ tidak menyentuh jalur Bluetooth
+    const char* h = RPTR("EQ works on SPK output only");
+    int tw = s.textWidth(h);
+    s.setTextColor(T().danger); s.setCursor((SCR_W - tw) / 2, SCR_H - 24); s.print(h);
+  }
+}
+
+static void musEqPrefsMark() { musPrefsDirty = true; musPrefsMs = millis(); }
+
+static void musEqSetFromY(int i, int y) {
+  const int ym = (eqTrkY0 + eqTrkY1) / 2, half = (eqTrkY1 - eqTrkY0) / 2;
+  int g = (int)lroundf((float)(ym - y) * (float)EQ_DBMAX / (float)(half > 0 ? half : 1));
+  if (g < -EQ_DBMAX) g = -EQ_DBMAX;
+  if (g > EQ_DBMAX) g = EQ_DBMAX;
+  if (g == eqGain[i]) return;
+  eqSetGain(i, g);
+  if (!eqOn) { eqOn = true; eqSeq++; }                                    // menggeser slider = menyalakan EQ
+  if (g == 0) vibTap();                                                   // klik halus saat tepat di 0 dB
+  needRedraw = true; musEqPrefsMark();
+}
+
+static void musEqTouch(int x, int y, bool held, bool isNew) {
+  musEqLayout();
+  if (!isNew && !held) { eqDrag = -1; eqPress = -1; needRedraw = true; return; }     // jari diangkat
+  if (!isNew) { if (eqDrag >= 0) musEqSetFromY(eqDrag, y); return; }                 // geser
+  eqDrag = -1; eqPress = -1;
+  if (isBack(x, y)) { musPage = 0; needRedraw = true; return; }
+  if (musHit(x, y, eqTgX - 8, eqHdrY - 4, eqTgW + 16, eqHdrH + 8)) { eqToggle(); musEqPrefsMark(); vibTap(); needRedraw = true; return; }
+  if (y >= eqChipY - 3) {
+    for (int p = 0; p < EQ_NPRE; p++) {
+      const int col = p % eqPerRow, row = p / eqPerRow;
+      const int cx0 = 12 + col * (eqChipW + 3), cy0 = eqChipY + row * (eqChipH + 3);
+      if (!musHit(x, y, cx0 - 1, cy0 - 1, eqChipW + 2, eqChipH + 2)) continue;
+      eqApplyPreset(p); eqPress = p; musEqPrefsMark(); vibTap(); needRedraw = true; return;
+    }
+    return;
+  }
+  if (y >= eqTrkY0 - 22 && y <= eqTrkY1 + 22 && x >= eqX0) {
+    const int c = (x - eqX0) / eqColW;
+    if (c >= 0 && c < EQ_NB) { eqDrag = c; musEqSetFromY(c, y); needRedraw = true; }
+  }
+}
+
 void drawMusic(LGFX_Sprite& s) {
   musCalcLayout();
   if (musPage != 5) musGlassFree();   // MUS_GLASS_V2: cache kaca hanya hidup selama halaman cover besar terbuka
@@ -5029,6 +5164,7 @@ void drawMusic(LGFX_Sprite& s) {
   else if (musPage == 4) musDrawJam(s);          // JAM_UI_V1
   else if (musPage == 5) musDrawBig(s);          // MUS_COVER_V2
   else if (musPage == 6) musLyDraw(s);           // LYRICS_V1
+  else if (musPage == 7) musEqDraw(s);           // MUS_EQ_V1
   else if (musSkin == 1) musWaDraw(s);           // WINAMP_SKIN_V1
   else if (musSkin == 2) musWaDrawM(s);          // WINAMP_MODERN_V1
   else                   musDrawPlayer(s);
@@ -5039,6 +5175,7 @@ void drawMusic(LGFX_Sprite& s) {
 void musicTouch(int x, int y, bool held, bool isNew) {
   musCalcLayout();
   if (isNew) musUiTouch++;                          // sinyal 'interaksi' utk RYNE
+  if (musPage == 7) { musEqTouch(x, y, held, isNew); return; }   // MUS_EQ_V1
   if (musPage == 6) { musLyTouch(x, y, held, isNew); return; }   // LYRICS_V1: halaman lirik menangani semua sentuhan (termasuk jari diangkat)
   if (!isNew && !held) { musPtrUp(); return; }      // MUS_UX_V1: jari diangkat
 
@@ -5109,6 +5246,7 @@ void musicTouch(int x, int y, bool held, bool isNew) {
     if (vr || (ryvChipRect(&cx, &cw) && musHit(x, y, cx, mHdrY - 3, cw, mChipH + 6))) { musPage = 3; ryvTab = 0; ryvCell = -1; ryvInfo[0] = 0; vibTap(); needRedraw = true; return; } }
   { int jx, jw; if (musJamChipRect(&jx, &jw) && musHit(x, y, jx, mHdrY - 3, jw, mChipH + 6)) { musOpenJam(); vibTap(); needRedraw = true; return; } }   // JAM_UI_V1
   { int ax, aw; if (musAmpChipRect(&ax, &aw) && musHit(x, y, ax, mHdrY - 3, aw, mChipH + 6)) { musSkin = musSkinLast; musPrefsDirty = true; musPrefsMs = millis(); showToast(musSkin == 2 ? RPTR("Skin: Amp Modern") : RPTR("Skin: Amp Klasik")); vibTap(); needRedraw = true; return; } }   // WINAMP_SKIN_V1
+  { int ex, ew; if (musEqChipRect(&ex, &ew) && musHit(x, y, ex, mHdrY - 3, ew, mChipH + 6)) { musEqOpen(); vibTap(); return; } }   // MUS_EQ_V1
   if (musHit(x, y, mTwsX, mHdrY - 3, mTwsW, mChipH + 6)) { musPage = 2; musPost('a', 0, nullptr); vibTap(); needRedraw = true; return; }
 
   if (musHitC(x, y, mPlayX, mCtlCY, mPlayR + 6)) { musPost('u', 0, nullptr); musPressCtl = 1; vibTap(); needRedraw = true; return; }
