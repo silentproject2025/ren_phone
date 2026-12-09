@@ -2051,7 +2051,8 @@ void npxStep(){
 // Kalau modul TIDAK terpasang, firmware tetap jalan normal (I2S cuma dibuka
 // sebentar saat tombol ditekan). Semua pin bisa ditimpa lewat -DAUDIO_I2S_...
 // Default dipilih dari GPIO yg bebas di semua varian board:
-//   BCLK 16 | LRC (WS) 17 | DIN (DOUT dari S3) 8 (ILI9341) / 15 (ST7796 & Aether)
+//   BCLK 16 | LRC (WS) 17 | DIN (DOUT dari S3) 8 (ILI9341) / 15 (ST7796)
+//   Aether Board: BCLK 38 | LRC (WS) 40 | DIN (DOUT dari S3) 39 (AETHER_I2S_PINS_V1)
 // Wiring: VIN->5V, GND->GND, BCLK/LRC/DIN->pin di atas. SD/GAIN dibiarkan
 // (SD floating = mono (L+R)/2, GAIN floating = 9 dB).
 // DEVPINS_V1: nilai bawaan (termasuk -DAUDIO_I2S_...) kini dihitung di devpins.h; nilai AKTIF dibaca dari rpPinV[].

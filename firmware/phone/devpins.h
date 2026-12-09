@@ -46,14 +46,26 @@
 #define RP_TOUCH_SDA    6
 #define RP_TOUCH_SCL    7
 #endif
+// AETHER_I2S_PINS_V1: Aether Board (SD lewat SPI, jadi GPIO 38/39/40 bebas) -> BCLK 38, DIN 39, LRC 40.
+// Board lain tidak berubah. Semua nilai tetap bisa ditimpa lewat -DAUDIO_I2S_...
 #ifndef AUDIO_I2S_BCLK
-#define AUDIO_I2S_BCLK 16
+  #if defined(RP_BOARD_AETHER)
+  #define AUDIO_I2S_BCLK 38
+  #else
+  #define AUDIO_I2S_BCLK 16
+  #endif
 #endif
 #ifndef AUDIO_I2S_LRC
-#define AUDIO_I2S_LRC  17
+  #if defined(RP_BOARD_AETHER)
+  #define AUDIO_I2S_LRC  40
+  #else
+  #define AUDIO_I2S_LRC  17
+  #endif
 #endif
 #ifndef AUDIO_I2S_DOUT
-  #if defined(RP_DISPLAY_ST7796) || defined(RP_BOARD_AETHER)
+  #if defined(RP_BOARD_AETHER)
+  #define AUDIO_I2S_DOUT 39
+  #elif defined(RP_DISPLAY_ST7796)
   #define AUDIO_I2S_DOUT 15
   #else
   #define AUDIO_I2S_DOUT 8
