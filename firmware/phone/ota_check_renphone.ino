@@ -649,17 +649,50 @@ int otaSlotSizeKB() {
 
 // PROFILE_SWITCH_V1: profil library firmware di slot OTA lain (-1 = tak diketahui / build lama tanpa penanda)
 static_assert(sizeof(esp_app_desc_t) == 256, "esp_app_desc_t berubah ukuran");
+// PROFILE_DETECT_V2: sidik jari image = FNV-1a atas esp_app_desc_t (memuat sha256 ELF -> beda tiap build)
+static uint32_t otaDescFp(const esp_app_desc_t& a) {
+  const uint8_t* b = (const uint8_t*)&a; uint32_t h = 2166136261UL;
+  for (size_t i = 0; i < sizeof(a); i++) { h ^= b[i]; h *= 16777619UL; }
+  return h;
+}
+// Catat firmware yg SEDANG jalan: slot -> (sidik jari, profil). Tulis NVS hanya kalau berubah.
+static void otaProfRecordSelf() {
+  (void)*(volatile const uint8_t*)&rpProfDesc.prof;   // rujuk penanda -> tidak dibuang --gc-sections
+  const esp_partition_t* r = esp_ota_get_running_partition();
+  esp_app_desc_t a;
+  if (!r || esp_ota_get_partition_description(r, &a) != ESP_OK) return;
+  uint8_t rec[5]; uint32_t fp = otaDescFp(a);
+  memcpy(rec, &fp, 4); rec[4] = (uint8_t)RP_LIBS_PROFILE;
+  Preferences q;
+  if (!q.begin("otaprof", false)) return;
+  uint8_t old[5];
+  bool same = q.isKey(r->label) && q.getBytes(r->label, old, 5) == 5 && memcmp(old, rec, 5) == 0;
+  if (!same) q.putBytes(r->label, rec, 5);
+  q.end();
+}
 static int otaSlotProfile(const esp_partition_t* p) {
   if (!p) return -1;
   RpProfDesc d;
-  // esp_image_header_t (24) + esp_image_segment_header_t (8) + esp_app_desc_t (256)
-  if (esp_partition_read(p, 24 + 8 + 256, &d, sizeof(d)) != ESP_OK) return -1;
-  if (d.magic != RP_PROF_MAGIC || d.prof > 3) return -1;
-  return d.prof;
+  // 1) penanda di image: esp_image_header_t (24) + esp_image_segment_header_t (8) + esp_app_desc_t (256)
+  if (esp_partition_read(p, 24 + 8 + 256, &d, sizeof(d)) == ESP_OK && d.magic == RP_PROF_MAGIC && d.prof <= 3)
+    return d.prof;
+  // 2) cadangan: catatan NVS yg ditulis firmware di slot itu sendiri waktu ia jalan
+  esp_app_desc_t a;
+  if (esp_ota_get_partition_description(p, &a) != ESP_OK) return -1;
+  int prof = -1;
+  Preferences q;
+  if (q.begin("otaprof", true)) {
+    uint8_t rec[5]; uint32_t fp = otaDescFp(a);
+    if (q.isKey(p->label) && q.getBytes(p->label, rec, 5) == 5 && memcmp(rec, &fp, 4) == 0 && rec[4] <= 3)
+      prof = rec[4];
+    q.end();
+  }
+  return prof;
 }
 static bool otaRbReady = false;
 static int  otaRbProf  = -1;
 void otaRollbackRefresh() {
+  otaProfRecordSelf();   // PROFILE_DETECT_V2
   const esp_partition_t* o = nullptr;
   otaRbReady = otaOtherSlotValid(&o);
   otaRbProf  = otaRbReady ? otaSlotProfile(o) : -1;
@@ -749,6 +782,7 @@ void otaGuardArm() {
 
 // PALING AWAL di setup(): hitung boot firmware yg belum terbukti sehat; kalau kebanyakan -> rollback
 void otaGuardBoot() {
+  otaProfRecordSelf();   // PROFILE_DETECT_V2: catat profil firmware ini utk slot-nya
   Preferences p;
   if (!p.begin("otaguard", false)) return;
   if (p.getUChar("pend", 0)) {
