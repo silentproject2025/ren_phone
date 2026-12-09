@@ -244,3 +244,15 @@ The former Wallpaper app is now **Theme** with two tabs.
 - **Icons**: a catalogue of icon packs downloaded from the `iconpacks` GitHub release (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor Fill/Thin). Each row previews four icons. **Get** downloads and verifies the pack (SHA-256), **Use** applies it to the Home screen, Control Center and app switcher, **x** deletes it. The built-in Phosphor set is always available.
 
 Storage: packs live in `/iconpacks/<id>.icp` and the active choice in `/iconpack.cfg`, both on internal FFat (no NVS). A pack only overrides the symbols it has; anything missing falls back to built-in Phosphor. Needs WiFi for the catalogue and downloads. BETA: not yet tested on hardware.
+
+## Time Capsule, Rise Days and Night Sky (KAPSUL_V1, BANGKIT_V1, LANGIT_V1) `BETA`
+
+Not yet compiled on the real build or tested on a device.
+
+**Kapsul Waktu** keeps messages to your future self. Tap *+ Baru*, write the message, pick how long it stays locked (1 minute for testing, 7 days, 30 days, 3 months, 6 months, 1 year) and tap *Kunci kapsul*. Locked capsules show only a countdown; when the time comes you get a notice and can read the message. A synced clock is required to create or open a capsule. It is a promise lock, not a safe: the file `/kapsul.dat` on the SD card is plain text.
+
+**Hari Bangkit** tracks up to 6 daily habits. Tap the circle to check today, tap the row for streak, badges and a 12-week calendar. In *GitHub* you set a username; the habit marked *Centang otomatis dari GitHub* is then checked for every day with a public push (last 90 days). Private repositories do not appear in GitHub's public events.
+
+**Langit Malam** draws the sky above the city chosen in the Weather app. North is up, East is left. Tap a star or planet for its name, altitude and azimuth; the arrows shift time by 1 or 6 hours and *Sekarang* returns to now. Planet and Moon positions are accurate to about 1 degree, which is enough to answer "what is that bright star?", not for navigation.
+
+**Cloud storage for Kapsul and Hari Bangkit.** Both apps also keep their data in your Supabase project (table `device_vault`). Run `supabase/vault.sql` once in the SQL editor, after `setup.sql` and `backup.sql`. The data is encrypted on the phone with the same key as Cloud Backup, so the database only holds random bytes. Tap the status line at the bottom of an app to sync again. Without WiFi everything keeps working locally and syncs later; if both copies differ, the newer one wins.

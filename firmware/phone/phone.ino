@@ -673,7 +673,9 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               // Suara AI: percakapan suara (mic -> Gemini -> TTS -> speaker) -- lihat voiceai_renphone.ino  // VOICEAI_V1
               SCR_VOICEAI,
               // Gempa: info gempa bumi BMKG -- lihat gempa_renphone.ino + gempa_core.h  // GEMPA_APP_V1
-              SCR_GEMPA };
+              SCR_GEMPA,
+              // Kapsul Waktu / Hari Bangkit / Langit Malam -- lihat kapsul_renphone.ino, bangkit_renphone.ino, langit_renphone.ino  // KAPSUL_V1
+              SCR_KAPSUL, SCR_BANGKIT, SCR_LANGIT };
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -8115,6 +8117,25 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       s.fillCircle(cx, cy-rr*2/3, max(2,rr/8), ic);
       break;
     }
+    case '&': { // KAPSUL_V1: Kapsul Waktu: kapsul (pil) dua tone + jam kecil
+      int rr=max(8,r-5);
+      nyxAaRR(s, cx-rr, cy-rr/2, rr*2, rr, rr/2, ic);
+      s.fillRect(cx-1, cy-rr/2, 2, rr, bgCircle);
+      nyxAaCircle(s, cx+rr/2, cy, max(2,rr/5), bgCircle);
+      break;
+    }
+    case '^': { // BANGKIT_V1: Hari Bangkit: tiga batang yang menaik
+      int rr=max(8,r-6); int bw=max(4,rr*2/3); int gx=cx-(3*bw+4)/2;
+      for(int k=0;k<3;k++){ int h=rr*(k+2)/2; nyxAaRR(s, gx+k*(bw+2), cy+rr-h, bw, h, 2, ic); }
+      break;
+    }
+    case '%': { // LANGIT_V1: Langit Malam: bulan sabit + bintang
+      int rr=max(8,r-6);
+      nyxAaCircle(s, cx-rr/5, cy+rr/8, rr, ic);
+      nyxAaCircle(s, cx+rr/3, cy-rr/8, rr*4/5, bgCircle);
+      { int sx=cx+rr/2, sy=cy-rr*2/3, a=max(3,rr/3); s.drawLine(sx-a,sy,sx+a,sy,ic); s.drawLine(sx,sy-a,sx,sy+a,ic); s.fillCircle(sx,sy,1,ic); }
+      break;
+    }
     case 'e': { // GEMPA_APP_V1: Gempa: garis seismograf (zigzag)
       int rr=max(8,r-6);
       int xs[8]={cx-rr, cx-rr*2/3, cx-rr/3, cx-rr/8, cx+rr/5, cx+rr/2, cx+rr*3/4, cx+rr};
@@ -8421,6 +8442,9 @@ int icpInstall(const char* id, const uint8_t* data, size_t len, const char* shaH
 void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,int,bool,bool);   // WEATHER_APP_V1
 void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,int,bool,bool); void fltPoll();   // FLIGHT_APP_V1
 void gmpEnter(); void gmpExit(); void drawGmp(LGFX_Sprite&); void gmpTouch(int,int,bool,bool); void gmpPoll();   // GEMPA_APP_V1
+void ksEnter(); void ksExit(); void drawKs(LGFX_Sprite&); void ksTouch(int,int,bool,bool); void ksPoll();   // KAPSUL_V1
+void bgEnter(); void bgExit(); void drawBg(LGFX_Sprite&); void bgTouch(int,int,bool,bool); void bgPoll();   // BANGKIT_V1
+void lngEnter(); void lngExit(); void drawLng(LGFX_Sprite&); void lngTouch(int,int,bool,bool); void lngPoll();   // LANGIT_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
 void wcsiEnter(); void wcsiExit(); void drawWcsi(LGFX_Sprite&); void wcsiTouch(int,int,bool,bool); void wcsiPoll();   // WCSI_V1
 void vaiEnter(); void vaiExit(); void drawVoiceAi(LGFX_Sprite&); void vaiTouch(int,int,bool,bool);   // VOICEAI_V1
@@ -8523,8 +8547,14 @@ AppDef apps[] = {  // ukuran otomatis
   { "Suara AI", 'h', 0, vaiEnter, vaiExit, drawVoiceAi, vaiTouch, SCR_VOICEAI },
   // ---- Gempa: gempa terbaru / M5+ / dirasakan dari BMKG ----  // GEMPA_APP_V1
   { "Gempa", 'e', 0, gmpEnter, gmpExit, drawGmp, gmpTouch, SCR_GEMPA },
+  // ---- Kapsul Waktu: pesan untuk diri sendiri, terkunci sampai tanggal tertentu ----  // KAPSUL_V1
+  { "Kapsul Waktu", '&', 0, ksEnter, ksExit, drawKs, ksTouch, SCR_KAPSUL },
+  // ---- Hari Bangkit: pelacak kebiasaan + streak, bisa tertaut GitHub ----  // BANGKIT_V1
+  { "Hari Bangkit", '^', 0, bgEnter, bgExit, drawBg, bgTouch, SCR_BANGKIT },
+  // ---- Langit Malam: peta bintang, Bulan, dan planet di atas kotamu ----  // LANGIT_V1
+  { "Langit Malam", '%', 0, lngEnter, lngExit, drawLng, lngTouch, SCR_LANGIT },
 };
-#define APP_COUNT (53 - RP_NASA_N)   // NO_NASAAPPS_V1
+#define APP_COUNT (56 - RP_NASA_N)   // NO_NASAAPPS_V1
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
 // =============================================
