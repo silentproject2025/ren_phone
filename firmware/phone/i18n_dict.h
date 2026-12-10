@@ -1310,5 +1310,8 @@ static const I18nPair I18N_DICT[] = {
   { "Warna merahnya berasal dari karat (oksida besi) di permukaannya.", "Its red color comes from rust (iron oxide) on its surface." },
   { "Planet terbesar; Bintik Merah Besarnya adalah badai raksasa.", "The biggest planet; its Great Red Spot is a giant storm." },
   { "Cincinnya terbuat dari es dan batu, dan tampak miring berbeda tiap tahun.", "Its rings are made of ice and rock, and look tilted differently each year." },
+  { "Cari objek", "Find object" },
+  { "Ikuti tanda panah di layar", "Follow the arrow on screen" },
+  { "Sedang di bawah horizon", "Currently below the horizon" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

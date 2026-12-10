@@ -40,6 +40,8 @@ const char* ksDurName(int i);
 #define LNG_CARD_OBJ  1
 #define LNG_CARD_TON  2
 #define LNG_CARD_MSG  3
+#define LNG_CARD_LST  4                                  // daftar "Cari objek"
+#define LNG_LST_ROW   24
 
 // ---- keadaan tampilan
 static int      lngMode = LNG_M_MAP;
@@ -54,6 +56,10 @@ static bool     lngLines = true, lngBar = false, lngRotHeld = false, lngRotSaved
 static uint8_t  lngCard = LNG_CARD_NONE;
 static unsigned long lngTickMs = 0, lngEnterMs = 0;
 static LgCam    lngCam;                                        // kamera frame ini (mode Arahkan/Geser)
+static LgAhrs   lngViewA;                                      // orientasi yang digambar: prediksi + diredam dari lngAhrs (gerak halus)
+static bool     lngViewLive = false;
+static float    lngW[3] = { 0, 0, 0 };                         // laju sudut terkoreksi sampel terakhir (rad/s, sistem layar)
+static float    lngLstScroll = 0;
 static int      lngCx = 0, lngCy = 0, lngR = 0;                // lingkaran langit (mode Peta)
 
 // ---- posisi (dihitung ulang tiap ~1,5 detik atau saat waktu digeser; per frame hanya proyeksi)
@@ -184,8 +190,20 @@ static void lngCompute(int64_t t) {
 static void lngSetCam() {
   int cx = SCR_W / 2, cy = SCR_H / 2;
   float focal = lgFocalForFov(lngMinSide(), lngFov);
-  if (lngMode == LNG_M_AIM && lngAhrsLive) lngCam = lgAhrsCam(&lngAhrs, focal, cx, cy);
-  else lngCam = lgCamFromAzAlt(lngPanAz, lngPanAlt, 0, focal, cx, cy);
+  if (!lngAhrsLive) lngViewLive = false;
+  if (lngMode == LNG_M_AIM && lngAhrsLive) {
+    LgAhrs tmp = lngAhrs;                                                // maju sedikit mengikuti laju sudut sejak sampel terakhir (sensor 20 Hz, gambar lebih jarang)
+    float e = (float)(millis() - (unsigned long)mpuSeqMs) * 0.001f;
+    if (e < 0.0f) e = 0.0f;
+    if (e > 0.08f) e = 0.08f;
+    lgAhrsRotate(&tmp, lngW[0] * e, lngW[1] * e, lngW[2] * e);
+    if (!lngViewLive) { lngViewA = tmp; lngViewLive = true; }
+    else {                                                               // peredam getar ringan
+      for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) lngViewA.m[i][j] += (tmp.m[i][j] - lngViewA.m[i][j]) * 0.6f;
+      lgAhrsOrtho(&lngViewA);
+    }
+    lngCam = lgAhrsCam(&lngViewA, focal, cx, cy);
+  } else lngCam = lgCamFromAzAlt(lngPanAz, lngPanAlt, 0, focal, cx, cy);
 }
 static void lngLayoutMap() {
   lngR = lngMinSide() / 2 - 14;
@@ -270,7 +288,7 @@ static void lngPaintCamSky(LGFX_Sprite& s) {
     }
     return;
   }
-  const int BS = 8;                                                      // senja/siang: petak 8 px (gradasi + cahaya senja)
+  const int BS = (lngMode == LNG_M_AIM) ? 12 : 8;                        // senja/siang: petak (gradasi + cahaya senja); lebih kasar saat bergerak
   for (int by = 0; by < SCR_H; by += BS) {
     float v = -((by + BS / 2 - cy) / F);
     for (int bx = 0; bx < SCR_W; bx += BS) {
@@ -616,16 +634,19 @@ static void lngDrawTonightCard(LGFX_Sprite& s) {
 }
 
 // ---------------------------------------------------------------- bilah, tombol, HUD
-static int lngBarY() { return SCR_H - 36 - 2 * 30 - 6; }
+#define LNG_BAR_ROWS 3
+static int lngBarCols(int row) { return row == 0 ? 4 : (row == 1 ? 2 : 5); }
+static int lngBarY() { return SCR_H - 36 - LNG_BAR_ROWS * 30 - 6; }
 static void lngBarRect(int row, int i, int* x, int* y, int* w, int* h) {
-  int gap = 4, bw = (SCR_W - 20 - gap * 4) / 5;
+  int n = lngBarCols(row), gap = 4, bw = (SCR_W - 20 - gap * (n - 1)) / n;
   *x = 10 + i * (bw + gap); *y = lngBarY() + 6 + row * 30; *w = bw; *h = 26;
 }
 static void lngHandleRect(int* x, int* y, int* w, int* h) { *w = 28; *h = 28; *x = SCR_W - 34; *y = SCR_H - 36; }
 static void lngZoomRect(int i, int* x, int* y, int* w, int* h) { *w = 26; *h = 26; *x = SCR_W - 32; *y = SCR_H / 2 - 30 + i * 32; }
 static const char* lngModeName() { return lngMode == LNG_M_AIM ? RPTR("Arah") : (lngMode == LNG_M_PAN ? RPTR("Geser") : RPTR("Peta")); }
 static const char* lngBarLabel(int row, int i) {
-  if (row == 0) { switch (i) { case 0: return lngModeName(); case 1: return RPTR("Sejajar"); case 2: return RPTR("Balik"); case 3: return RPTR("Garis"); default: return RPTR("Malam ini"); } }
+  if (row == 0) { switch (i) { case 0: return lngModeName(); case 1: return RPTR("Sejajar"); case 2: return RPTR("Balik"); default: return RPTR("Garis"); } }
+  if (row == 1) return i == 0 ? RPTR("Cari objek") : RPTR("Malam ini");
   switch (i) { case 0: return "<<"; case 1: return "<"; case 2: return RPTR("Sekarang"); case 3: return ">"; default: return ">>"; }
 }
 static int lngBarDelta(int i) { static const int d[5] = { -360, -60, 0, 60, 360 }; return d[i]; }
@@ -644,11 +665,11 @@ static void lngDrawBar(LGFX_Sprite& s) {
     }
   }
   if (!lngBar) return;
-  drawGlassPanel(s, 4, lngBarY(), SCR_W - 8, 2 * 30 + 10, 14, T().surface, 225);
+  drawGlassPanel(s, 4, lngBarY(), SCR_W - 8, LNG_BAR_ROWS * 30 + 10, 14, T().surface, 225);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  for (int row = 0; row < 2; row++) for (int i = 0; i < 5; i++) {
+  for (int row = 0; row < LNG_BAR_ROWS; row++) for (int i = 0; i < lngBarCols(row); i++) {
     int x, y, w, h; lngBarRect(row, i, &x, &y, &w, &h);
-    bool on = (row == 1 && i == 2 && lngOffMin == 0) || (row == 0 && i == 3 && lngLines) || (row == 0 && i == 0);
+    bool on = (row == 2 && i == 2 && lngOffMin == 0) || (row == 0 && i == 3 && lngLines) || (row == 0 && i == 0);
     bool dis = (row == 0 && (i == 1 || i == 2) && lngMode != LNG_M_AIM);
     nyxAaRR(s, x, y, w, h, 13, on ? T().accent : blend565(T().bg, T().text, 28));
     const char* l = lngBarLabel(row, i);
@@ -741,6 +762,53 @@ static void lngSendMsg() {
   showToast(RPTR("Pesan dititipkan pada bintang"), 2200);
 }
 
+// ---------------------------------------------------------------- daftar "Cari objek"
+#define LNG_LST_N (LG_NBODY + LG_NSTARS)
+static int lngLstTop() { return 46; }
+static int lngLstBot() { return SCR_H - 34; }
+static float lngLstMax() { float m = (float)(LNG_LST_N * LNG_LST_ROW - (lngLstBot() - lngLstTop())); return m > 0 ? m : 0; }
+static void lngDrawList(LGFX_Sprite& s) {
+  s.fillRect(0, 0, SCR_W, SCR_H, lngRgb(4, 7, 22));
+  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+  drawGlassPanel(s, 4, 6, SCR_W - 8, 34, 12, T().surface, 200);
+  iosTitle(s, 10, 10, RPTR("Cari objek"));
+  const char* cl = RPTR("Tutup"); int cw0 = (int)s.textWidth(cl) + 20;
+  nyxAaRR(s, SCR_W - 10 - cw0, 13, cw0, 20, 10, T().accent);
+  s.setTextColor(T().bg); s.setCursor(SCR_W - 10 - cw0 + 10, 19); s.print(cl);
+  float mx = lngLstMax(); if (lngLstScroll > mx) lngLstScroll = mx; if (lngLstScroll < 0) lngLstScroll = 0;
+  int top = lngLstTop(), bot = lngLstBot();
+  s.setClipRect(4, top, SCR_W - 8, bot - top);
+  for (int k = 0; k < LNG_LST_N; k++) {
+    int y = top + k * LNG_LST_ROW - (int)lngLstScroll;
+    if (y + LNG_LST_ROW < top || y > bot) continue;
+    bool body = k < LG_NBODY; int idx = body ? k : k - LG_NBODY;
+    float alt = body ? lngBAlt[idx] : lngStAlt[idx];
+    const char* nm = body ? lngBodyName(idx) : LG_STARS[idx].name;
+    bool sel = (lngSelKind == (body ? 1 : 0) && lngSelIdx == idx);
+    drawGlassPanel(s, 8, y + 1, SCR_W - 16, LNG_LST_ROW - 3, 8, sel ? T().accent : T().surface, sel ? 120 : 170);
+    uint16_t tc = alt >= 0 ? T().text : T().subtext;
+    s.setTextColor(tc); s.setCursor(16, y + 8); s.print(nm);
+    if (!body) { s.setTextColor(T().subtext); s.setCursor(16 + (int)s.textWidth(nm) + 8, y + 8); s.print(RPTR(LG_CON_NAME[LG_STAR_CON[idx]])); }
+    char b[24];
+    if (alt >= 0) snprintf(b, sizeof(b), "%s %d (%s)", RPTR("tinggi"), (int)lround(alt), lgCompass8(body ? lngBAz[idx] : lngStAz[idx])); else snprintf(b, sizeof(b), "%s", RPTR("di bawah horizon"));
+    s.setTextColor(alt >= 0 ? T().accent : T().subtext); s.setCursor(SCR_W - 16 - (int)s.textWidth(b), y + 8); s.print(b);
+  }
+  s.clearClipRect();
+}
+static void lngListTap(int x, int y) {
+  if (y < 40) { if (x >= SCR_W / 2) { vibTap(); lngCard = LNG_CARD_NONE; needRedraw = true; } return; }
+  if (y < lngLstTop() || y >= lngLstBot()) return;
+  int k = (y - lngLstTop() + (int)lngLstScroll) / LNG_LST_ROW;
+  if (k < 0 || k >= LNG_LST_N) return;
+  vibTap();
+  bool body = k < LG_NBODY; int idx = body ? k : k - LG_NBODY;
+  lngSelKind = body ? 1 : 0; lngSelIdx = idx; lngRsKind = -1; lngCard = LNG_CARD_OBJ;
+  float alt = body ? lngBAlt[idx] : lngStAlt[idx];
+  if (alt < 0) showToast(RPTR("Sedang di bawah horizon"), 1500);
+  else if (lngMode != LNG_M_MAP) showToast(RPTR("Ikuti tanda panah di layar"), 1500);
+  needRedraw = true;
+}
+
 // ---------------------------------------------------------------- sensor gerak
 static void lngImuStep() {
   uint32_t seq = mpuSeq;
@@ -757,6 +825,8 @@ static void lngImuStep() {
   lgMapToDisplay(lngMapS, mpuGx * 0.0174533f, mpuGy * 0.0174533f, mpuGz * 0.0174533f, &gx, &gy, &gz);
   if (!lngAhrsLive) { lgAhrsReset(&lngAhrs); lgAhrsInitFromAccel(&lngAhrs, ax, ay, az, 0.0); lngAhrsLive = true; return; }
   lgAhrsUpdate(&lngAhrs, gx, gy, gz, ax, ay, az, dt);
+  if (lngAhrs.still > 3) { lngW[0] = lngW[1] = lngW[2] = 0; }
+  else { lngW[0] = gx - lngAhrs.bx; lngW[1] = gy - lngAhrs.by; lngW[2] = gz - lngAhrs.bz; }
 }
 static void lngAlign() {
   if (lngMode != LNG_M_AIM || !lngAhrsLive) { showToast(RPTR("Sejajar hanya untuk tampilan Arah")); return; }
@@ -819,6 +889,7 @@ void drawLng(LGFX_Sprite& s) {
   if (lngCompOff != lngOffMin || ms - lngCompMs > 1500UL) { lngCompute(t); lngCompOff = lngOffMin; lngCompMs = ms; }
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   if (lngCard == LNG_CARD_MSG) { lngDrawCompose(s); if (!kbVisible) drawBack(s); drawToast(s); return; }
+  if (lngCard == LNG_CARD_LST) { lngDrawList(s); drawBack(s); drawToast(s); return; }
 
   lngSkyBase(lngBAlt[LG_SUN]);
   if (lngMode == LNG_M_MAP) { lngLayoutMap(); lngPaintMapSky(s); }
@@ -871,11 +942,14 @@ static void lngTap(int x, int y) {
     }
   }
   if (lngBar && y >= lngBarY()) {
-    for (int row = 0; row < 2; row++) for (int i = 0; i < 5; i++) {
+    for (int row = 0; row < LNG_BAR_ROWS; row++) for (int i = 0; i < lngBarCols(row); i++) {
       int bx, by, bw, bh; lngBarRect(row, i, &bx, &by, &bw, &bh);
       if (!lngInRect(x, y, bx, by, bw, bh)) continue;
       vibTap();
       if (row == 1) {
+        if (i == 0) { lngCard = LNG_CARD_LST; lngBar = false; lngLstScroll = 0; }
+        else { lngCard = LNG_CARD_TON; lngBar = false; lngTnKey = -1; }
+      } else if (row == 2) {
         if (i == 2) lngOffMin = 0; else lngOffMin += lngBarDelta(i);
         if (lngOffMin > 60 * 24 * 30) lngOffMin = 60 * 24 * 30;
         if (lngOffMin < -60 * 24 * 30) lngOffMin = -60 * 24 * 30;
@@ -885,7 +959,6 @@ static void lngTap(int x, int y) {
       else if (i == 2) {
         if (lngMode == LNG_M_AIM) { lngMapS.ux = -lngMapS.ux; lngMapS.uy = -lngMapS.uy; lngMapFrozen = true; lngAhrsLive = false; showToast(RPTR("Arah dibalik"), 900); }
       } else if (i == 3) lngLines = !lngLines;
-      else { lngCard = LNG_CARD_TON; lngBar = false; lngTnKey = -1; }
       needRedraw = true; return;
     }
     return;
@@ -915,6 +988,20 @@ static void lngDrag(int dx, int dy) {
 }
 
 void lngTouch(int x, int y, bool held, bool isNew) {
+  if (lngCard == LNG_CARD_LST) {                                           // daftar Cari objek: geser = gulir, ketuk = pilih
+    if (isNew) {
+      if (isBack(x, y)) { lngCard = LNG_CARD_NONE; needRedraw = true; return; }
+      lngDown = true; lngMoved = false; lngX0 = lngLx = x; lngY0 = lngLy = y; return;
+    }
+    if (held) {
+      if (!lngDown) return;
+      if (!lngMoved && abs(y - lngY0) > 8) lngMoved = true;
+      if (lngMoved) { lngLstScroll -= (float)(y - lngLy); lngLy = y; needRedraw = true; }
+      return;
+    }
+    if (lngDown && !lngMoved) lngListTap(lngX0, lngY0);
+    lngDown = false; return;
+  }
   if (lngCard == LNG_CARD_MSG) {                                           // menulis pesan: seperti Kapsul Waktu (ketukan langsung)
     if (!isNew) return;
     if (kbVisible) {
@@ -953,7 +1040,7 @@ void lngPoll() {
   if (curScreen() != SCR_LANGIT || locked || gameModeActive) return;
   if (lngMode == LNG_M_AIM && mpuReady) lngImuStep();
   unsigned long ms = millis(), iv;
-  if (lngCard == LNG_CARD_MSG) iv = 60000UL;                               // menulis: tak perlu animasi
+  if (lngCard == LNG_CARD_MSG || lngCard == LNG_CARD_LST) iv = 60000UL;     // menulis / memilih: tak perlu animasi
   else if (lngMode == LNG_M_AIM && mpuReady) iv = (lngAhrs.still > 12 && !lngMetOn) ? 200UL : 90UL;
   else if (batSaverOn) iv = 15000UL;
   else iv = lngMetOn ? 70UL : 260UL;
