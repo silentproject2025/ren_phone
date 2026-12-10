@@ -1,29 +1,109 @@
 // =====================================================================
-// langit_renphone.ino -- app LANGIT MALAM (SCR_LANGIT, ikon '%').   // LANGIT_V1
-// Peta langit di atas kota pilihanmu (lokasi app Cuaca): bintang terang, garis rasi, Matahari, Bulan, dan planet.
+// langit_renphone.ino -- app LANGIT MALAM (SCR_LANGIT, ikon '%').   // LANGIT_V1 + LANGIT_V2
+// Peta langit di atas kota pilihanmu (lokasi app Cuaca): ~90 bintang terang, garis rasi, Matahari, Bulan, Merkurius..Saturnus, pita Bima Sakti.
 // Tanpa internet; semua dihitung di perangkat dari jam NTP (langit_core.h, teruji di PC: tests/langit/run.sh).
-//   * Utara di atas, TIMUR DI KIRI (seperti memandang ke atas). Pusat lingkaran = tepat di atas kepala, tepi = cakrawala.
-//   * Ketuk bintang/planet untuk melihat namanya, tinggi, dan arahnya. Tombol di bawah menggeser waktu (jam) untuk melihat
-//     langit nanti atau tadi; "Sekarang" kembali ke waktu nyata.
-//   * Ketelitian ~1 derajat untuk planet & Bulan (lihat langit_core.h). Cocok untuk menemukan "bintang terang itu apa?", bukan navigasi.
-// ATURAN PROYEK: fungsi publik hanya bertipe primitif; layout dari SCR_W/SCR_H (landscape & portrait).
+//   * Tiga tampilan (tombol di bilah bawah, ketuk "=" di pojok kanan bawah):
+//       Arahkan : layar penuh, peta mengikuti arah HP lewat sensor gerak (akselerometer + giro). Angkat HP ke langit sungguhan.
+//                 Naik/turun dan miring tepat dari gravitasi. Arah mata angin hanya dari giro (tak ada kompas) jadi pelan-pelan hanyut:
+//                 geser jari kiri/kanan untuk mengoreksi, atau pilih sebuah benda lalu arahkan tengah layar ke sana dan ketuk "Sejajar".
+//       Geser   : layar penuh, digeser dengan jari (tanpa sensor).
+//       Peta    : seluruh langit satu lingkaran: Utara di atas, TIMUR DI KIRI, pusat = tepat di atas kepala.
+//   * Langit hidup: bintang berkelip (mati saat Hemat Baterai), bintang jatuh sesekali, pita Bima Sakti, warna cakrawala berubah saat senja,
+//     Bulan digambar sesuai fasenya.
+//   * Ketuk benda: kartu kecil berisi jarak, rasi, terbit/terbenam, dan satu fakta. "Malam ini" merangkum apa yang terlihat.
+//   * "Bintang untuk seseorang": pilih satu bintang, tulis pesan, pesan tersimpan di Kapsul Waktu (kapsul biasa, awalnya "Untuk bintang <nama>").
+//   * Bilah bawah juga menggeser waktu (jam) untuk melihat langit nanti atau tadi; "Sekarang" kembali ke waktu nyata.
+//   * Ketelitian ~1 derajat untuk planet & Bulan (lihat langit_core.h). Cocok untuk "bintang terang itu apa?", bukan navigasi.
+// Auto-rotate dimatikan selama app terbuka (mendongak ke langit akan memutar layar) dan dikembalikan saat keluar.
+// ATURAN PROYEK: fungsi publik hanya bertipe primitif; tanda tangan fungsi tidak memakai tipe struct sendiri (pembuat prototipe Arduino);
+// layout dari SCR_W/SCR_H (landscape & portrait).
 // =====================================================================
 #include "langit_core.h"
 
-#define LNG_NBTN 5
+extern bool mpuReady;                                  // phone.ino
+extern float mpuAx, mpuAy, mpuAz, mpuGx, mpuGy, mpuGz;
+extern uint32_t mpuSeq, mpuSeqMs;                      // LANGIT_V2: nomor & waktu sampel sensor terakhir (diisi mpuUpdate)
+extern bool autoRotateEnabled;
+extern bool batSaverOn;
+int  ksAddForStar(const char* star, const char* msg, int durIdx);   // kapsul_renphone.ino
+int  ksStarMsgMax(const char* star);
+int  ksStarCount(const char* star);
+unsigned long ksStarNextOpen(const char* star);
+int  ksStarOpenCount(const char* star);
+const char* ksDurName(int i);
 
-static int    lngOffMin = 0;                       // geser waktu (menit)
-static int    lngSelKind = -1, lngSelIdx = -1;     // 0 bintang | 1 benda tata surya
-static unsigned long lngTickMs = 0;
-static int    lngCx = 0, lngCy = 0, lngR = 0;      // lingkaran langit
-static int    lngColX = 0, lngColW = 0, lngInfoY = 0, lngBtnY = 0;
-static int    lngSx[LG_NSTARS], lngSy[LG_NSTARS];
-static bool   lngSv[LG_NSTARS];
-static double lngStAlt[LG_NSTARS], lngStAz[LG_NSTARS];
+#define LNG_MW_N     72
+#define LNG_M_AIM    0
+#define LNG_M_PAN    1
+#define LNG_M_MAP    2
+#define LNG_CARD_NONE 0
+#define LNG_CARD_OBJ  1
+#define LNG_CARD_TON  2
+#define LNG_CARD_MSG  3
+
+// ---- keadaan tampilan
+static int      lngMode = LNG_M_MAP;
+static LgAhrs   lngAhrs;
+static LgMap    lngMapS;
+static bool     lngMapLand = false, lngAhrsLive = false, lngMapOkSeen = false, lngMapFrozen = false;
+static uint32_t lngSeen = 0, lngSampMs = 0;
+static float    lngPanAz = 0, lngPanAlt = 35, lngFov = 65;
+static int      lngOffMin = 0;
+static int      lngSelKind = -1, lngSelIdx = -1;               // 0 bintang | 1 benda tata surya
+static bool     lngLines = true, lngBar = false, lngRotHeld = false, lngRotSaved = true;
+static uint8_t  lngCard = LNG_CARD_NONE;
+static unsigned long lngTickMs = 0, lngEnterMs = 0;
+static LgCam    lngCam;                                        // kamera frame ini (mode Arahkan/Geser)
+static int      lngCx = 0, lngCy = 0, lngR = 0;                // lingkaran langit (mode Peta)
+
+// ---- posisi (dihitung ulang tiap ~1,5 detik atau saat waktu digeser; per frame hanya proyeksi)
+static LgV3   lngStV[LG_NSTARS] EXT_RAM_BSS_ATTR;
+static float  lngStAlt[LG_NSTARS] EXT_RAM_BSS_ATTR, lngStAz[LG_NSTARS] EXT_RAM_BSS_ATTR;
+static double lngStRa[LG_NSTARS] EXT_RAM_BSS_ATTR, lngStDec[LG_NSTARS] EXT_RAM_BSS_ATTR;
+static double lngPrecJd = 0;
+static LgV3   lngBV[LG_NBODY];
+static float  lngBAlt[LG_NBODY], lngBAz[LG_NBODY], lngBDist[LG_NBODY];
+static LgV3   lngMwV[LNG_MW_N] EXT_RAM_BSS_ATTR;
+static float  lngMwAlt[LNG_MW_N] EXT_RAM_BSS_ATTR, lngMwAz[LNG_MW_N] EXT_RAM_BSS_ATTR, lngMwB[LNG_MW_N] EXT_RAM_BSS_ATTR;
+static double lngMwRa[LNG_MW_N] EXT_RAM_BSS_ATTR, lngMwDec[LNG_MW_N] EXT_RAM_BSS_ATTR;
+static bool   lngMwOk = false;
+static double lngJd = 0, lngLat = -6.2, lngLon = 106.8;
+static int    lngCompOff = 0x7fffffff;
+static unsigned long lngCompMs = 0;
+static int32_t lngTodayDay = 0;
+
+// ---- titik layar frame ini (untuk memilih dengan ketukan)
+static int    lngSx[LG_NSTARS] EXT_RAM_BSS_ATTR, lngSy[LG_NSTARS] EXT_RAM_BSS_ATTR;
+static bool   lngSv[LG_NSTARS] EXT_RAM_BSS_ATTR;
 static int    lngBx[LG_NBODY], lngBy[LG_NBODY];
 static bool   lngBv[LG_NBODY];
-static double lngBAlt[LG_NBODY], lngBAz[LG_NBODY];
-static double lngLat = -6.2, lngLon = 106.8;
+
+// ---- warna langit frame ini
+static float    lngDay = 0;                                    // 0 malam .. 1 siang
+static uint16_t lngSkyC = 0;
+
+// ---- terbit/terbenam benda terpilih (cache)
+static int      lngRsKind = -1, lngRsIdx = -1, lngRsState = 0;
+static int64_t  lngRsKey = -1;
+static double   lngRsRise = 0, lngRsSet = 0;
+
+// ---- ringkasan "Malam ini"
+static char     lngTn[5][76];
+static int64_t  lngTnKey = -1;
+static char     lngTnWhen[16];
+
+// ---- bintang jatuh
+static bool     lngMetOn = false;
+static unsigned long lngMetT0 = 0, lngMetNext = 0;
+static float    lngMetX = 0, lngMetY = 0, lngMetDx = 0, lngMetDy = 0, lngMetLen = 0;
+
+// ---- sentuhan
+static bool     lngDown = false, lngMoved = false, lngDragOk = false;
+static int      lngX0 = 0, lngY0 = 0, lngLx = 0, lngLy = 0;
+
+// ---- pesan untuk bintang
+static String   lngDraft;
+static int      lngDur = 2;
 
 static uint16_t lngRgb(int r, int g, int b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
 static uint16_t lngMix(uint16_t a, uint16_t b, int t255) { return blend565(a, b, (uint8_t)(t255 < 0 ? 0 : (t255 > 255 ? 255 : t255))); }
@@ -33,42 +113,9 @@ static uint32_t lngNow() {
   time_t t = time(nullptr);
   return t > 1600000000 ? (uint32_t)t : 0;
 }
+static int lngMinSide() { return SCR_W < SCR_H ? SCR_W : SCR_H; }
 
-static void lngLayout() {
-  const bool land = SCR_W > SCR_H;
-  const int y0 = 62, y1 = backY() - 4;
-  lngBtnY = backY() - 34;
-  if (land) {
-    lngR = (y1 - y0 - 20) / 2;
-    if (lngR > (SCR_W / 2 - 150)) lngR = SCR_W / 2 - 150;
-    if (lngR < 40) lngR = 40;
-    lngCx = 14 + lngR; lngCy = (y0 + y1) / 2;
-    lngColX = lngCx + lngR + 18; lngColW = SCR_W - 8 - lngColX; lngInfoY = y0 + 6;
-  } else {
-    lngInfoY = lngBtnY - 52;
-    int availH = (lngInfoY - 4) - y0;
-    lngR = availH / 2 - 10;
-    if (lngR > (SCR_W - 28) / 2) lngR = (SCR_W - 28) / 2;
-    if (lngR < 40) lngR = 40;
-    lngCx = SCR_W / 2; lngCy = y0 + availH / 2;
-    lngColX = 8; lngColW = SCR_W - 16;
-  }
-}
-static void lngBtnRect(int i, int* x, int* y, int* w, int* h) {
-  int gap = 4, bw = (lngColW - gap * (LNG_NBTN - 1)) / LNG_NBTN;
-  *x = lngColX + i * (bw + gap); *y = lngBtnY; *w = bw; *h = 26;
-}
-static const char* lngBtnLabel(int i) {
-  switch (i) {
-    case 0:  return "<<";
-    case 1:  return "<";
-    case 2:  return RPTR("Sekarang");
-    case 3:  return ">";
-    default: return ">>";
-  }
-}
-static int lngBtnDelta(int i) { static const int d[LNG_NBTN] = { -360, -60, 0, 60, 360 }; return d[i]; }
-
+// ---------------------------------------------------------------- nama & warna benda
 static uint16_t lngBodyColor(int id) {
   switch (id) {
     case LG_SUN:     return lngRgb(255, 220, 90);
@@ -91,128 +138,675 @@ static const char* lngBodyName(int id) {
     default:         return RPTR("Saturnus");
   }
 }
-
-// Hitung posisi semua objek untuk waktu t (epoch UTC) dan simpan titik layarnya.
-static double lngCompute(int64_t t) {
-  double jd = lgJd(t);
-  for (int i = 0; i < LG_NSTARS; i++) {
-    double ra, dec;
-    lgPrecess(LG_STARS[i].ra, LG_STARS[i].dec, jd, &ra, &dec);
-    lgAltAz(ra, dec, lngLat, lngLon, jd, &lngStAlt[i], &lngStAz[i]);
-    lngSv[i] = lgProject(lngStAlt[i], lngStAz[i], 0.0, lngR, lngCx, lngCy, &lngSx[i], &lngSy[i]);
+// 0 putih, 1 kemerahan/oranye, 2 kebiruan (tebakan kasar, hanya untuk tampilan)
+static int lngStarTint(int i) {
+  switch (i) {
+    case 2: case 9: case 13: case 14: case 23: case 53: return 1;
+    case 4: case 6: case 15: case 19: case 21: case 25: case 28: case 30: case 44: case 66: case 68: case 69: return 2;
+    default: return 0;
   }
-  for (int b = 0; b < LG_NBODY; b++) {
-    double ra, dec, dist;
-    lgBody(b, jd, &ra, &dec, &dist);
-    lgAltAz(ra, dec, lngLat, lngLon, jd, &lngBAlt[b], &lngBAz[b]);
-    if (b == LG_MOON) lngBAlt[b] -= lgMoonParallaxDeg(dist, lngBAlt[b]);
-    lngBv[b] = lgProject(lngBAlt[b], lngBAz[b], -0.5, lngR, lngCx, lngCy, &lngBx[b], &lngBy[b]);
-  }
-  return jd;
 }
 
-static void lngDrawSky(LGFX_Sprite& s, double jd) {
-  double sunAlt = lngBAlt[LG_SUN];
-  double f = (sunAlt + 12.0) / 18.0; if (f < 0) f = 0; if (f > 1) f = 1;           // 0 malam .. 1 siang
+// ---------------------------------------------------------------- hitung posisi
+static void lngCompute(int64_t t) {
+  double jd = lgJd(t); lngJd = jd;
+  if (fabs(jd - lngPrecJd) > 20.0) {                                  // presesi berubah sangat pelan: hitung ulang tiap ~20 hari
+    for (int i = 0; i < LG_NSTARS; i++) lgPrecess(LG_STARS[i].ra, LG_STARS[i].dec, jd, &lngStRa[i], &lngStDec[i]);
+    lngPrecJd = jd;
+  }
+  for (int i = 0; i < LG_NSTARS; i++) {
+    double alt, az; lgAltAz(lngStRa[i], lngStDec[i], lngLat, lngLon, jd, &alt, &az);
+    lngStAlt[i] = (float)alt; lngStAz[i] = (float)az; lngStV[i] = lgAltAzVec(alt, az);
+  }
+  for (int b = 0; b < LG_NBODY; b++) {
+    double ra, dec, dist, alt, az;
+    lgBody(b, jd, &ra, &dec, &dist);
+    lgAltAz(ra, dec, lngLat, lngLon, jd, &alt, &az);
+    if (b == LG_MOON) alt -= lgMoonParallaxDeg(dist, alt);
+    lngBAlt[b] = (float)alt; lngBAz[b] = (float)az; lngBDist[b] = (float)dist; lngBV[b] = lgAltAzVec(alt, az);
+  }
+  if (!lngMwOk) {
+    for (int k = 0; k < LNG_MW_N; k++) {
+      double l = k * (360.0 / LNG_MW_N);
+      lgGalToEq(l, 0.0, &lngMwRa[k], &lngMwDec[k]);
+      lngMwB[k] = lgMwBright(l);
+    }
+    lngMwOk = true;
+  }
+  for (int k = 0; k < LNG_MW_N; k++) {
+    double alt, az; lgAltAz(lngMwRa[k], lngMwDec[k], lngLat, lngLon, jd, &alt, &az);
+    lngMwAlt[k] = (float)alt; lngMwAz[k] = (float)az; lngMwV[k] = lgAltAzVec(alt, az);
+  }
+  { int64_t loc = t + GMT_OFFSET + DST_OFFSET; lngTodayDay = dcDayOf(loc); }
+}
+
+// ---------------------------------------------------------------- proyeksi
+static void lngSetCam() {
+  int cx = SCR_W / 2, cy = SCR_H / 2;
+  float focal = lgFocalForFov(lngMinSide(), lngFov);
+  if (lngMode == LNG_M_AIM && lngAhrsLive) lngCam = lgAhrsCam(&lngAhrs, focal, cx, cy);
+  else lngCam = lgCamFromAzAlt(lngPanAz, lngPanAlt, 0, focal, cx, cy);
+}
+static void lngLayoutMap() {
+  lngR = lngMinSide() / 2 - 14;
+  lngCx = SCR_W / 2; lngCy = SCR_H / 2;
+}
+// v = vektor satuan (E,N,U); alt/az (derajat) dipakai mode Peta
+static bool lngProj(const LgV3& v, float alt, float az, double minAlt, int* x, int* y) {
+  if (lngMode == LNG_M_MAP) return lgProject(alt, az, minAlt, lngR, lngCx, lngCy, x, y);
+  return lgCamProject(lngCam, v, x, y);
+}
+
+// ---------------------------------------------------------------- teks
+static void lngText(LGFX_Sprite& s, int x, int y, const char* t, uint16_t c) {       // teks dengan bayangan (terbaca di langit terang)
+  s.setTextColor(0x0000); s.setCursor(x + 1, y + 1); s.print(t);
+  s.setTextColor(c); s.setCursor(x, y); s.print(t);
+}
+static int lngWrap(LGFX_Sprite& s, const char* text, int x, int y, int w, int maxLines, int lh, uint16_t col) {
+  s.setTextColor(col);
+  const char* p = text; int lines = 0;
+  while (*p && lines < maxLines) {
+    while (*p == ' ') p++;
+    if (!*p) break;
+    char line[84]; int n = 0, lastSp = -1, cut = -1;
+    for (; p[n] && n < 80; n++) {
+      line[n] = p[n]; line[n + 1] = 0;
+      if (p[n] == ' ') lastSp = n;
+      if ((int)s.textWidth(line) > w) { cut = (lastSp > 0) ? lastSp : (n > 0 ? n : 1); break; }
+    }
+    if (cut < 0) cut = n;
+    line[cut] = 0;
+    if (lines == maxLines - 1 && p[cut] && cut > 3) { line[cut - 2] = '.'; line[cut - 1] = '.'; line[cut] = 0; }
+    s.setCursor(x, y + lines * lh); s.print(line);
+    p += cut; lines++;
+  }
+  return lines;
+}
+static void lngFmtClock(double jd, char* out, size_t cap) {          // jam lokal; "+1" bila jatuh di hari berikutnya
+  int64_t epoch = (int64_t)floor((jd - 2440587.5) * 86400.0 + 0.5);
+  int64_t loc = epoch + GMT_OFFSET + DST_OFFSET;
+  int32_t day = dcDayOf(loc); int sec = (int)(loc - (int64_t)day * 86400);
+  snprintf(out, cap, "%02d:%02d%s", sec / 3600, (sec / 60) % 60, day > lngTodayDay ? "+1" : "");
+}
+
+// ---------------------------------------------------------------- warna langit
+static void lngSkyBase(double sunAlt) {
+  double f = (sunAlt + 12.0) / 18.0; if (f < 0) f = 0; if (f > 1) f = 1;
+  lngDay = (float)f;
   uint16_t night = lngRgb(4, 7, 22), twi = lngRgb(30, 50, 110), day = lngRgb(70, 130, 200);
-  uint16_t sky = (f < 0.5) ? lngMix(night, twi, (int)(f * 2 * 255)) : lngMix(twi, day, (int)((f - 0.5) * 2 * 255));
-  s.fillCircle(lngCx, lngCy, lngR, sky);
-  uint16_t ring = lngMix(sky, lngRgb(160, 180, 220), 70);
-  s.drawCircle(lngCx, lngCy, lngR * 2 / 3, ring);                                    // tinggi 30 derajat
-  s.drawCircle(lngCx, lngCy, lngR / 3, ring);                                        // tinggi 60 derajat
+  lngSkyC = (f < 0.5) ? lngMix(night, twi, (int)(f * 2 * 255)) : lngMix(twi, day, (int)((f - 0.5) * 2 * 255));
+}
+static uint16_t lngGroundColor() { return lngMix(lngRgb(3, 5, 9), lngRgb(34, 40, 34), (int)(lngDay * 255)); }
+// warna langit di arah dengan tinggi alt (derajat) dan cos sudut ke Matahari
+static uint16_t lngSkyColorAt(float alt, float cosSun, float sunAlt) {
+  float tw = 1.0f - fabsf(sunAlt + 3.0f) / 12.0f;                         // cahaya senja terkuat saat Matahari ~3 derajat di bawah horizon
+  if (tw < 0) tw = 0;
+  if (alt < 0) {
+    uint16_t g = lngGroundColor();
+    float hb = expf(alt * 0.35f);
+    return lngMix(g, lngRgb(150, 90, 60), (int)(tw * hb * 90));
+  }
+  float hb = expf(-alt * 0.07f);                                          // kabut terang dekat cakrawala
+  uint16_t c = lngMix(lngSkyC, lngRgb(120, 150, 200), (int)(hb * (30 + 90 * lngDay)));
+  if (tw > 0) {
+    float g = cosSun * 0.5f + 0.5f; g = g * g; g = g * g;
+    c = lngMix(c, lngRgb(255, 130, 70), (int)(tw * g * hb * 235));
+  }
+  return c;
+}
+static void lngPaintCamSky(LGFX_Sprite& s) {
+  const float F = lngCam.focal; const int cx = lngCam.cx, cy = lngCam.cy;
+  const float sunAlt = lngBAlt[LG_SUN];
+  if (sunAlt < -18.0f) {                                                 // malam: satu warna + bidang tanah (cepat)
+    s.fillRect(0, 0, SCR_W, SCR_H, lngSkyC);
+    uint16_t gc = lngGroundColor();
+    const float B = lngCam.r.z / F;
+    for (int py = 0; py < SCR_H; py += 2) {
+      float A = lngCam.f.z - ((py + 1 - cy) / F) * lngCam.u.z;           // komponen Z dunia sinar pada kolom cx
+      if (fabsf(B) < 1e-6f) { if (A < 0) s.fillRect(0, py, SCR_W, 2, gc); continue; }
+      float x0 = cx - A / B;
+      if (B > 0) { int w = (int)x0; if (w > SCR_W) w = SCR_W; if (w > 0) s.fillRect(0, py, w, 2, gc); }
+      else { int xs = (int)x0; if (xs < 0) xs = 0; if (xs < SCR_W) s.fillRect(xs, py, SCR_W - xs, 2, gc); }
+    }
+    return;
+  }
+  const int BS = 8;                                                      // senja/siang: petak 8 px (gradasi + cahaya senja)
+  for (int by = 0; by < SCR_H; by += BS) {
+    float v = -((by + BS / 2 - cy) / F);
+    for (int bx = 0; bx < SCR_W; bx += BS) {
+      float u = (bx + BS / 2 - cx) / F;
+      float dx = lngCam.f.x + u * lngCam.r.x + v * lngCam.u.x, dy = lngCam.f.y + u * lngCam.r.y + v * lngCam.u.y, dz = lngCam.f.z + u * lngCam.r.z + v * lngCam.u.z;
+      float inv = 1.0f / sqrtf(dx * dx + dy * dy + dz * dz);
+      dx *= inv; dy *= inv; dz *= inv;
+      float alt = asinf(dz > 1 ? 1 : (dz < -1 ? -1 : dz)) * 57.29578f;
+      float cs = dx * lngBV[LG_SUN].x + dy * lngBV[LG_SUN].y + dz * lngBV[LG_SUN].z;
+      s.fillRect(bx, by, BS, BS, lngSkyColorAt(alt, cs, sunAlt));
+    }
+  }
+}
+static void lngPaintMapSky(LGFX_Sprite& s) {
+  s.fillRect(0, 0, SCR_W, SCR_H, lngGroundColor());
+  s.fillCircle(lngCx, lngCy, lngR, lngSkyC);
+  uint16_t ring = lngMix(lngSkyC, lngRgb(160, 180, 220), 70);
+  s.drawCircle(lngCx, lngCy, lngR * 2 / 3, ring);                        // tinggi 30 derajat
+  s.drawCircle(lngCx, lngCy, lngR / 3, ring);                            // tinggi 60 derajat
   s.drawFastHLine(lngCx - lngR, lngCy, 2 * lngR, ring);
   s.drawFastVLine(lngCx, lngCy - lngR, 2 * lngR, ring);
-  s.drawCircle(lngCx, lngCy, lngR, lngMix(sky, lngRgb(200, 215, 255), 150));
+  s.drawCircle(lngCx, lngCy, lngR, lngMix(lngSkyC, lngRgb(200, 215, 255), 150));
   s.drawCircle(lngCx, lngCy, lngR + 1, T().divider);
-  // arah mata angin (Timur di kiri)
   s.setTextColor(T().subtext);
   s.setCursor(lngCx - 3, lngCy - lngR - 11); s.print("N");
   s.setCursor(lngCx - 3, lngCy + lngR + 4);  s.print("S");
   s.setCursor(lngCx - lngR - 10, lngCy - 3); s.print("E");
   s.setCursor(lngCx + lngR + 5, lngCy - 3);  s.print("W");
-  if (f > 0.9) return;                                                               // siang: bintang tak terlihat
-  uint16_t lineC = lngMix(sky, lngRgb(120, 150, 220), 90);
-  for (int i = 0; i < LG_NLINES; i++) {
-    int a = LG_LINES[i][0], b = LG_LINES[i][1];
-    if (lngSv[a] && lngSv[b]) s.drawLine(lngSx[a], lngSy[a], lngSx[b], lngSy[b], lineC);
+}
+// garis cakrawala + arah mata angin (mode kamera)
+static void lngDrawHorizon(LGFX_Sprite& s) {
+  uint16_t lc = lngMix(lngSkyC, lngRgb(190, 205, 240), 120);
+  int px = 0, py = 0; bool pv = false;
+  for (int a = 0; a <= 360; a += 6) {
+    int x = 0, y = 0; LgV3 v = lgAltAzVec(0.0, a);
+    bool vis = lgCamProject(lngCam, v, &x, &y);
+    if (vis && pv) s.drawLine(px, py, x, y, lc);
+    if (vis && a % 90 == 0 && a < 360 && x > 8 && x < SCR_W - 14 && y > 8 && y < SCR_H - 24) {
+      const char* nm = a == 0 ? "N" : (a == 90 ? "E" : (a == 180 ? "S" : "W"));
+      lngText(s, x - 2, y - 12, nm, lngRgb(255, 225, 140));
+    } else if (vis && a % 45 == 0 && a % 90 != 0) s.fillCircle(x, y, 1, lc);
+    px = x; py = y; pv = vis;
   }
-  double fade = f > 0.5 ? (1.5 - (f - 0.5) * 2) : 9.0;                               // senja: hanya bintang terang
+}
+
+// ---------------------------------------------------------------- Bima Sakti
+static void lngDrawMilkyWay(LGFX_Sprite& s) {
+  float sunAlt = lngBAlt[LG_SUN];
+  float vis = (-sunAlt - 14.0f) / 8.0f; if (vis > 1.0f) vis = 1.0f;
+  if (vis <= 0.0f) return;
+  float rpx = (lngMode == LNG_M_MAP) ? lngR * 0.075f : lngCam.focal * 0.095f;
+  if (rpx < 3.0f) rpx = 3.0f;
+  if (rpx > 56.0f) rpx = 56.0f;
+  uint16_t hi = lngRgb(150, 165, 215);
+  int px[LNG_MW_N], py[LNG_MW_N]; bool pv[LNG_MW_N];
+  for (int k = 0; k < LNG_MW_N; k++) { px[k] = py[k] = 0; pv[k] = lngMwAlt[k] > 3.0f && lngProj(lngMwV[k], lngMwAlt[k], lngMwAz[k], 3.0, &px[k], &py[k]); }
+  for (int pass = 0; pass < 3; pass++) {
+    float rr = pass == 0 ? rpx : (pass == 1 ? rpx * 0.62f : rpx * 0.3f);
+    int al = pass == 0 ? 16 : (pass == 1 ? 26 : 36);
+    for (int k = 0; k < LNG_MW_N; k++) {
+      if (!pv[k]) continue;
+      s.fillCircle(px[k], py[k], (int)rr, lngMix(lngSkyC, hi, (int)(al * vis * lngMwB[k])));
+    }
+  }
+  int span = (int)(rpx * 2) + 1;
+  for (int k = 0; k < LNG_MW_N; k++) {                                     // bintik halus di sepanjang pita
+    if (!pv[k]) continue;
+    for (int j = 0; j < 3; j++) {
+      uint32_t h = (uint32_t)k * 2654435761u + (uint32_t)j * 40503u;
+      int ox = (int)((h >> 3) % (uint32_t)span) - (int)rpx, oy = (int)((h >> 13) % (uint32_t)span) - (int)rpx;
+      if (ox * ox + oy * oy > rpx * rpx) continue;
+      s.drawPixel(px[k] + ox, py[k] + oy, lngMix(lngSkyC, hi, (int)(120 * vis * lngMwB[k])));
+    }
+  }
+}
+
+// ---------------------------------------------------------------- bintang
+static void lngDrawStars(LGFX_Sprite& s) {
+  if (lngDay > 0.9f) return;                                              // siang: bintang tak terlihat
+  uint16_t lineC = lngMix(lngSkyC, lngRgb(120, 150, 220), 90);
+  if (lngLines) {
+    for (int i = 0; i < LG_NLINES; i++) {
+      int a = LG_LINES[i][0], b = LG_LINES[i][1];
+      if (lngSv[a] && lngSv[b]) s.drawLine(lngSx[a], lngSy[a], lngSx[b], lngSy[b], lineC);
+    }
+  }
+  float fade = lngDay > 0.5f ? (1.5f - (lngDay - 0.5f) * 2.0f) : 9.0f;     // senja: hanya bintang terang
+  float labelMag = lngMode == LNG_M_MAP ? 1.3f : (lngFov >= 80 ? 0.9f : (lngFov >= 45 ? 1.4f : 2.1f));
+  bool twinkle = !batSaverOn;
+  unsigned long ms = millis();
+  int bump = (lngMode != LNG_M_MAP && lngFov < 40) ? 1 : 0;
   for (int i = 0; i < LG_NSTARS; i++) {
-    if (!lngSv[i] || LG_STARS[i].mag > fade + 1.5) continue;
+    if (!lngSv[i] || LG_STARS[i].mag > fade + 1.5f) continue;
     float m = LG_STARS[i].mag;
-    int inten = 255 - (int)((m + 1.5f) * 28); if (inten < 120) inten = 120;
-    uint16_t c = lngRgb(inten, inten, inten > 235 ? 255 : inten + 15);
-    if (i == 14 || i == 9) c = lngRgb(255, 170, 130);                                // Antares, Betelgeuse: kemerahan
+    float tw = 1.0f;
+    if (twinkle) {
+      float ph = ms * 0.0013f * (1.0f + (i % 5) * 0.37f) + i * 2.1f;
+      float amp = lngStAlt[i] < 20.0f ? 0.30f : 0.16f;
+      tw = 1.0f - amp * 0.5f * (1.0f + sinf(ph));
+    }
+    int inten = 255 - (int)((m + 1.5f) * 26.0f); if (inten < 110) inten = 110;
+    inten = (int)(inten * tw);
+    int tint = lngStarTint(i);
+    uint16_t c = tint == 1 ? lngRgb(inten, (int)(inten * 0.72f), (int)(inten * 0.55f))
+               : (tint == 2 ? lngRgb((int)(inten * 0.82f), (int)(inten * 0.9f), inten) : lngRgb(inten, inten, inten > 235 ? 255 : inten + 15));
     int x = lngSx[i], y = lngSy[i];
-    if (m < 0.5f) { s.fillCircle(x, y, 3, c); s.drawCircle(x, y, 4, lngMix(sky, c, 90)); }
-    else if (m < 1.5f) s.fillCircle(x, y, 2, c);
-    else if (m < 2.5f) s.fillCircle(x, y, 1, c);
-    else s.drawPixel(x, y, c);
-    if (m < 1.3f) { s.setTextColor(lngMix(sky, lngRgb(200, 215, 255), 190)); s.setCursor(x + 5, y - 3); s.print(LG_STARS[i].name); }
+    if (m < 0.3f)      { s.fillCircle(x, y, 3 + bump, c); s.drawCircle(x, y, 4 + bump, lngMix(lngSkyC, c, 90)); }
+    else if (m < 1.5f) s.fillCircle(x, y, 2 + bump, c);
+    else if (m < 2.5f) s.fillCircle(x, y, 1 + bump, c);
+    else               s.drawPixel(x, y, c);
+    if (m < labelMag) lngText(s, x + 5, y - 3, LG_STARS[i].name, lngMix(lngSkyC, lngRgb(200, 215, 255), 190));
+  }
+}
+
+// ---------------------------------------------------------------- Matahari, Bulan, planet
+// piringan Bulan dengan fase: lit = bagian terang (0..1); (bx,by) = arah sisi terang di layar (vektor satuan, y ke bawah)
+static void lngDrawMoonDisc(LGFX_Sprite& s, int cx, int cy, int r, float lit, float bx, float by) {
+  uint16_t bright = lngRgb(242, 240, 224), dark = lngMix(lngSkyC, lngRgb(70, 78, 100), 150);
+  float k = 1.0f - 2.0f * lit;
+  for (int dy = -r; dy <= r; dy++) for (int dx = -r; dx <= r; dx++) {
+    float d2 = (float)(dx * dx + dy * dy);
+    if (d2 > r * r + r) continue;
+    float xl = dx * bx + dy * by, yl = -dx * by + dy * bx;
+    float w2 = (float)(r * r) - yl * yl; float w = w2 > 0 ? sqrtf(w2) : 0.0f;
+    s.drawPixel(cx + dx, cy + dy, xl >= k * w ? bright : dark);
+  }
+}
+static void lngMoonLimbDir(int mx, int my, float* bx, float* by) {       // arah sisi terang di layar: ke arah Matahari sepanjang lingkaran besar
+  const LgV3 M = lngBV[LG_MOON], S = lngBV[LG_SUN];
+  float d = lgDot(S, M);
+  LgV3 t = lgNorm(lgV3(S.x - d * M.x, S.y - d * M.y, S.z - d * M.z));
+  LgV3 M2 = lgNorm(lgV3(M.x + 0.03f * t.x, M.y + 0.03f * t.y, M.z + 0.03f * t.z));
+  double alt, az; lgVecAltAz(M2, &alt, &az);
+  int x2 = 0, y2 = 0;
+  *bx = 0; *by = -1;
+  if (lngProj(M2, (float)alt, (float)az, -90.0, &x2, &y2)) {
+    float dx = (float)(x2 - mx), dy = (float)(y2 - my), n = sqrtf(dx * dx + dy * dy);
+    if (n > 0.01f) { *bx = dx / n; *by = dy / n; }
   }
 }
 static void lngDrawBodies(LGFX_Sprite& s) {
   for (int b = 0; b < LG_NBODY; b++) {
+    lngBx[b] = lngBy[b] = 0;
+    lngBv[b] = lngBAlt[b] >= -0.5f && lngProj(lngBV[b], lngBAlt[b], lngBAz[b], -0.5, &lngBx[b], &lngBy[b]);
     if (!lngBv[b]) continue;
     int x = lngBx[b], y = lngBy[b]; uint16_t c = lngBodyColor(b);
-    if (b == LG_SUN)       { s.fillCircle(x, y, 6, c); s.drawCircle(x, y, 8, lngMix(T().bg, c, 120)); }
-    else if (b == LG_MOON) { s.fillCircle(x, y, 5, c); s.drawCircle(x, y, 6, lngMix(T().bg, c, 100)); }
+    if (b == LG_SUN) { s.fillCircle(x, y, 9, lngMix(lngSkyC, c, 70)); s.fillCircle(x, y, 6, c); }
+    else if (b == LG_MOON) {
+      float bx, by; lngMoonLimbDir(x, y, &bx, &by);
+      lngDrawMoonDisc(s, x, y, 7, (float)lgMoonLit(lngJd), bx, by);
+    }
     else if (b == LG_MERCURY) s.fillCircle(x, y, 2, c);
-    else                   s.fillCircle(x, y, 3, c);
-    s.setTextColor(c); s.setCursor(x + 9, y - 3); s.print(lngBodyName(b));
-  }
-  if (lngSelKind >= 0) {
-    int x = 0, y = 0; bool ok = false;
-    if (lngSelKind == 0 && lngSelIdx >= 0 && lngSelIdx < LG_NSTARS && lngSv[lngSelIdx]) { x = lngSx[lngSelIdx]; y = lngSy[lngSelIdx]; ok = true; }
-    if (lngSelKind == 1 && lngSelIdx >= 0 && lngSelIdx < LG_NBODY && lngBv[lngSelIdx]) { x = lngBx[lngSelIdx]; y = lngBy[lngSelIdx]; ok = true; }
-    if (ok) s.drawCircle(x, y, 10, T().accent);
+    else s.fillCircle(x, y, 3, c);
+    lngText(s, x + 10, y - 3, lngBodyName(b), c);
   }
 }
+static void lngDrawSelection(LGFX_Sprite& s) {
+  if (lngSelKind < 0) return;
+  int x = 0, y = 0; bool ok = false;
+  if (lngSelKind == 0 && lngSelIdx >= 0 && lngSelIdx < LG_NSTARS && lngSv[lngSelIdx]) { x = lngSx[lngSelIdx]; y = lngSy[lngSelIdx]; ok = true; }
+  if (lngSelKind == 1 && lngSelIdx >= 0 && lngSelIdx < LG_NBODY && lngBv[lngSelIdx]) { x = lngBx[lngSelIdx]; y = lngBy[lngSelIdx]; ok = true; }
+  if (ok) { s.drawCircle(x, y, 12, T().accent); s.drawCircle(x, y, 13, T().accent); return; }
+  if (lngMode == LNG_M_MAP || lngSelIdx < 0) return;
+  // benda terpilih di luar layar / di bawah horizon: panah di tepi menunjuk arahnya
+  LgV3 p = lngSelKind == 0 ? lngStV[lngSelIdx] : lngBV[lngSelIdx];
+  float dr = lgDot(p, lngCam.r), du = lgDot(p, lngCam.u);
+  float n = sqrtf(dr * dr + du * du); if (n < 1e-4f) return;
+  dr /= n; du /= n;
+  float ex = SCR_W / 2 + dr * (SCR_W / 2 - 18), ey = SCR_H / 2 - du * (SCR_H / 2 - 40);
+  float ang = atan2f(-du, dr);
+  int ax = (int)ex, ay = (int)ey;
+  s.fillTriangle(ax + (int)(10 * cosf(ang)), ay + (int)(10 * sinf(ang)),
+                 ax + (int)(7 * cosf(ang + 2.4f)), ay + (int)(7 * sinf(ang + 2.4f)),
+                 ax + (int)(7 * cosf(ang - 2.4f)), ay + (int)(7 * sinf(ang - 2.4f)), T().accent);
+}
 
-static void lngDrawInfo(LGFX_Sprite& s, double jd, int64_t t) {
+// ---------------------------------------------------------------- bintang jatuh
+static void lngMeteor(LGFX_Sprite& s) {
+  unsigned long ms = millis();
+  if (!lngMetOn && !batSaverOn && lngOffMin == 0 && lngBAlt[LG_SUN] < -14.0f && ms >= lngMetNext) {
+    float ang = (25 + (int)random(40)) * 0.0174533f;
+    lngMetDx = cosf(ang) * (random(2) ? 1.0f : -1.0f); lngMetDy = sinf(ang);
+    lngMetLen = 70.0f + (float)random(70);
+    lngMetX = (float)random(SCR_W); lngMetY = (float)random(SCR_H / 2 > 8 ? SCR_H / 2 : 8);
+    lngMetT0 = ms; lngMetOn = true;
+    lngMetNext = ms + 18000UL + (unsigned long)random(45000);
+  }
+  if (!lngMetOn) return;
+  float e = (ms - lngMetT0) / 550.0f;
+  if (e >= 1.0f) { lngMetOn = false; return; }
+  float hx = lngMetX + lngMetDx * lngMetLen * e, hy = lngMetY + lngMetDy * lngMetLen * e;
+  float tl = lngMetLen * 0.35f; if (tl > lngMetLen * e) tl = lngMetLen * e;
+  float tx = hx - lngMetDx * tl, ty = hy - lngMetDy * tl;
+  float mx1 = tx + (hx - tx) * 0.5f, my1 = ty + (hy - ty) * 0.5f, mx2 = tx + (hx - tx) * 0.8f, my2 = ty + (hy - ty) * 0.8f;
+  s.drawLine((int)tx, (int)ty, (int)mx1, (int)my1, lngRgb(80, 90, 130));
+  s.drawLine((int)mx1, (int)my1, (int)mx2, (int)my2, lngRgb(170, 180, 220));
+  s.drawLine((int)mx2, (int)my2, (int)hx, (int)hy, lngRgb(255, 255, 255));
+  s.fillCircle((int)hx, (int)hy, 1, lngRgb(255, 255, 255));
+}
+
+// ---------------------------------------------------------------- terbit/terbenam & kartu
+static void lngRiseSetFor(int kind, int idx) {
+  int64_t key = (int64_t)(lngJd * 48.0);                                  // setengah jam
+  if (kind == lngRsKind && idx == lngRsIdx && key == lngRsKey) return;
+  LgTarget t; t.kind = kind; t.idx = idx; t.ra = t.dec = 0;
+  if (kind == 0) { t.ra = lngStRa[idx]; t.dec = lngStDec[idx]; }
+  double h0 = (kind == 1 && (idx == LG_SUN || idx == LG_MOON)) ? LG_H0_LIMB : LG_H0_STAR;
+  lngRsState = lgRiseSet(t, lngJd, lngLat, lngLon, h0, &lngRsRise, &lngRsSet);
+  lngRsKind = kind; lngRsIdx = idx; lngRsKey = key;
+}
+static void lngRsLine(char* out, size_t cap) {
+  if (lngRsState == 1) { snprintf(out, cap, "%s", RPTR("Selalu di atas horizon")); return; }
+  if (lngRsState == -1) { snprintf(out, cap, "%s", RPTR("Tidak terbit hari ini")); return; }
+  char a[14] = "--", b[14] = "--";
+  if (lngRsRise > 0) lngFmtClock(lngRsRise, a, sizeof(a));
+  if (lngRsSet > 0) lngFmtClock(lngRsSet, b, sizeof(b));
+  snprintf(out, cap, "%s %s   %s %s", RPTR("Terbit"), a, RPTR("Terbenam"), b);
+}
+static void lngDrawCardFrame(LGFX_Sprite& s, int y, int h) {
+  drawGlassPanel(s, 4, y, SCR_W - 8, h, 14, T().surface, 225);
+  int bx = SCR_W - 4 - 26, by = y + 4;                                     // tombol tutup (x)
+  s.drawLine(bx + 8, by + 8, bx + 16, by + 16, T().subtext); s.drawLine(bx + 16, by + 8, bx + 8, by + 16, T().subtext);
+}
+static int lngCardH() {
+  if (lngCard == LNG_CARD_TON) return 118;
+  if (lngCard == LNG_CARD_OBJ) return lngSelKind == 0 ? 138 : 112;
+  return 0;
+}
+static int lngCardY() { return SCR_H - 34 - lngCardH(); }
+static void lngStarMsgRect(int* x, int* y, int* w, int* h) { *x = 10; *w = SCR_W - 20; *h = 24; *y = lngCardY() + lngCardH() - 30; }
+
+static void lngDrawObjCard(LGFX_Sprite& s) {
+  if (lngSelKind < 0 || lngSelIdx < 0) return;
+  lngRiseSetFor(lngSelKind, lngSelIdx);
+  int h = lngCardH(), y = lngCardY(), x = 14, w = SCR_W - 28; char b[96], c[40], d[40];
+  lngDrawCardFrame(s, y, h);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  int x = lngColX + 2, y = lngInfoY; char b[96];
-  // baris 1: objek terpilih
-  if (lngSelKind == 0 && lngSelIdx >= 0 && lngSelIdx < LG_NSTARS) {
-    snprintf(b, sizeof(b), "%s  mag %.1f", LG_STARS[lngSelIdx].name, (double)LG_STARS[lngSelIdx].mag);
-    s.setTextColor(T().text); s.setCursor(x, y); s.print(b);
-    snprintf(b, sizeof(b), "%s %d  %s %d", RPTR("tinggi"), (int)lround(lngStAlt[lngSelIdx]), RPTR("azimut"), (int)lround(lngStAz[lngSelIdx]));
-    s.setTextColor(lngStAlt[lngSelIdx] >= 0 ? T().accent : T().subtext); s.setCursor(x, y + 11); s.print(b);
-  } else if (lngSelKind == 1 && lngSelIdx >= 0 && lngSelIdx < LG_NBODY) {
-    s.setTextColor(T().text); s.setCursor(x, y); s.print(lngBodyName(lngSelIdx));
-    snprintf(b, sizeof(b), "%s %d  %s %d", RPTR("tinggi"), (int)lround(lngBAlt[lngSelIdx]), RPTR("azimut"), (int)lround(lngBAz[lngSelIdx]));
-    s.setTextColor(lngBAlt[lngSelIdx] >= 0 ? T().accent : T().subtext); s.setCursor(x, y + 11); s.print(b);
+  float alt, az; const char* title; const char* fact = nullptr; char factBuf[96]; char l2[96];
+  if (lngSelKind == 0) {
+    int i = lngSelIdx; alt = lngStAlt[i]; az = lngStAz[i]; title = LG_STARS[i].name;
+    float ly = LG_STAR_LY[i];
+    if (ly < 20.0f) lgFmtNum(c, sizeof(c), ly, 1); else snprintf(c, sizeof(c), "%d", (int)(ly + 0.5f));
+    lgFmtNum(d, sizeof(d), LG_STARS[i].mag, 1);
+    snprintf(l2, sizeof(l2), "%s | %s %s | mag %s", RPTR(LG_CON_NAME[LG_STAR_CON[i]]), c, RPTR("tahun cahaya"), d);
+    const char* f = lgStarFact(i);
+    if (f) fact = RPTR(f);
+    else {
+      int yr = lgYearOf(lngJd) - (int)(ly + 0.5f);
+      if (yr >= 1) snprintf(factBuf, sizeof(factBuf), RPTR("Cahaya yang kamu lihat berangkat sekitar tahun %d."), yr);
+      else snprintf(factBuf, sizeof(factBuf), RPTR("Cahaya yang kamu lihat berangkat sekitar tahun %d SM."), 1 - yr);
+      fact = factBuf;
+    }
   } else {
-    s.setTextColor(T().text); s.setCursor(x, y); s.print(RPTR("Ketuk bintang atau planet"));
-    double sa = lngBAlt[LG_SUN];
-    s.setTextColor(T().subtext); s.setCursor(x, y + 11);
-    s.print(sa > 0 ? RPTR("Siang hari: bintang tidak terlihat") : (sa > -12 ? RPTR("Senja: hanya yang terang terlihat") : RPTR("Malam: langit gelap")));
+    int b2 = lngSelIdx; alt = lngBAlt[b2]; az = lngBAz[b2]; title = lngBodyName(b2);
+    fact = RPTR(LG_BODY_FACT[b2]);
+    if (b2 == LG_MOON) {
+      int pi = lgMoonPhaseIdx(lngJd);
+      snprintf(l2, sizeof(l2), "%s %d%% %s | %d km", RPTR(LG_PHASE_NAME[pi]), (int)lround(lgMoonLit(lngJd) * 100.0), RPTR("terang"), (int)(lngBDist[b2] * 6371.0f));
+    } else {
+      float lm = lngBDist[b2] * 8.317f;
+      lgFmtNum(c, sizeof(c), lngBDist[b2], 2); lgFmtNum(d, sizeof(d), lm, 1);
+      snprintf(l2, sizeof(l2), "%s AU | %s %s", c, d, RPTR("menit cahaya"));
+    }
   }
-  // baris 3: Bulan; baris 4: waktu & tagline
-  snprintf(b, sizeof(b), "%s %d%% %s", RPTR("Bulan"), (int)lround(lgMoonLit(jd) * 100.0), RPTR("terang"));
-  s.setTextColor(T().subtext); s.setCursor(x, y + 22); s.print(b);
-  s.setCursor(x, y + 33); s.print(RPTR("Langit yang sama di atas semua orang."));
-  (void)t;
+  s.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b)); s.setTextColor(T().text); s.setCursor(x, y + 8); s.print(title);
+  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+  s.setTextColor(T().accent); s.setCursor(x, y + 30); s.print(l2);
+  lngRsLine(b, sizeof(b)); s.setTextColor(T().subtext); s.setCursor(x, y + 43); s.print(b);
+  snprintf(b, sizeof(b), "%s %d  %s %d (%s)", RPTR("tinggi"), (int)lround(alt), RPTR("azimut"), (int)lround(az), lgCompass8(az));
+  s.setTextColor(alt >= 0 ? T().text : T().subtext); s.setCursor(x, y + 56); s.print(b);
+  lngWrap(s, fact, x, y + 71, w, 2, 11, T().subtext);
+  if (lngSelKind == 0) {                                                   // "Bintang untuk seseorang"
+    int bx, by, bw, bh; lngStarMsgRect(&bx, &by, &bw, &bh);
+    const char* nm = LG_STARS[lngSelIdx].name; int n = ksStarCount(nm);
+    nyxAaRR(s, bx, by, bw, bh, 12, T().accent);
+    s.setTextColor(T().bg);
+    const char* bl = RPTR("Titip pesan untuk bintang ini");
+    s.setCursor(bx + (bw - (int)s.textWidth(bl)) / 2, by + 8); s.print(bl);
+    if (n > 0) {
+      unsigned long nx = ksStarNextOpen(nm); uint32_t now = lngNow(); char rm[20];
+      int op = ksStarOpenCount(nm);
+      if (nx && now && nx > now) { ksFmtRemain(nx - now, rm, sizeof(rm)); snprintf(b, sizeof(b), "%s: %d (%s %s)", RPTR("Pesan di sini"), n, RPTR("terbuka dalam"), rm); }
+      else snprintf(b, sizeof(b), "%s: %d (%d %s)", RPTR("Pesan di sini"), n, op, RPTR("terbuka"));
+      s.setTextColor(T().good); s.setCursor(x, by - 12); s.print(b);
+    }
+  }
 }
 
+// ringkasan "Malam ini"
+static void lngTonight() {
+  int64_t key = (int64_t)(lngJd * 48.0);
+  if (key == lngTnKey) return;
+  lngTnKey = key;
+  for (int i = 0; i < 5; i++) lngTn[i][0] = 0;
+  char a[14], c[14];
+  LgTarget sun; sun.kind = 1; sun.idx = LG_SUN; sun.ra = sun.dec = 0;
+  double sr, ss; lgRiseSet(sun, lngJd, lngLat, lngLon, LG_H0_LIMB, &sr, &ss);
+  if (ss > 0) lngFmtClock(ss, a, sizeof(a)); else strcpy(a, "--");
+  if (sr > 0) lngFmtClock(sr, c, sizeof(c)); else strcpy(c, "--");
+  snprintf(lngTn[0], sizeof(lngTn[0]), "%s %s   %s %s", RPTR("Matahari terbenam"), a, RPTR("terbit"), c);
+  double tEval = lngJd;                                                    // siang/senja: pengamatan 1,5 jam setelah Matahari terbenam
+  if (lngBAlt[LG_SUN] > -6.0f && ss > 0) tEval = ss + 1.5 / 24.0;
+  lngFmtClock(tEval, lngTnWhen, sizeof(lngTnWhen));
+  int pi = lgMoonPhaseIdx(lngJd);
+  snprintf(lngTn[1], sizeof(lngTn[1]), "%s: %s, %d%% %s", RPTR("Bulan"), RPTR(LG_PHASE_NAME[pi]), (int)lround(lgMoonLit(lngJd) * 100.0), RPTR("terang"));
+  LgTarget mn; mn.kind = 1; mn.idx = LG_MOON; mn.ra = mn.dec = 0; double mr, ms2;
+  int mst = lgRiseSet(mn, lngJd, lngLat, lngLon, LG_H0_LIMB, &mr, &ms2);
+  if (mst == 0) {
+    if (mr > 0) lngFmtClock(mr, a, sizeof(a)); else strcpy(a, "--");
+    if (ms2 > 0) lngFmtClock(ms2, c, sizeof(c)); else strcpy(c, "--");
+    snprintf(lngTn[2], sizeof(lngTn[2]), "%s %s   %s %s", RPTR("Bulan terbit"), a, RPTR("terbenam"), c);
+  } else snprintf(lngTn[2], sizeof(lngTn[2]), "%s", mst > 0 ? RPTR("Bulan di atas horizon seharian") : RPTR("Bulan tidak terbit hari ini"));
+  { char pl[76]; pl[0] = 0; int np = 0;                                    // planet yang cukup tinggi pada waktu pengamatan
+    for (int p = LG_MERCURY; p <= LG_SATURN; p++) {
+      double ra, dec, dist, alt, az; lgBody(p, tEval, &ra, &dec, &dist); lgAltAz(ra, dec, lngLat, lngLon, tEval, &alt, &az);
+      if (alt < 8.0) continue;
+      char one[28]; snprintf(one, sizeof(one), "%s%s (%s)", np ? ", " : "", lngBodyName(p), lgCompass8(az));
+      if (strlen(pl) + strlen(one) < sizeof(pl) - 1) strcat(pl, one);
+      np++;
+    }
+    snprintf(lngTn[3], sizeof(lngTn[3]), "%s: %s", RPTR("Planet"), np ? pl : RPTR("tidak ada yang tinggi"));
+  }
+  { char st[76]; st[0] = 0; int ns = 0;                                    // tiga bintang paling terang di atas 12 derajat (tabel kira-kira urut terang)
+    for (int i = 0; i < LG_NSTARS && ns < 3; i++) {
+      double alt, az; lgAltAz(lngStRa[i], lngStDec[i], lngLat, lngLon, tEval, &alt, &az);
+      if (alt < 12.0) continue;
+      char one[28]; snprintf(one, sizeof(one), "%s%s", ns ? ", " : "", LG_STARS[i].name);
+      if (strlen(st) + strlen(one) < sizeof(st) - 1) strcat(st, one);
+      ns++;
+    }
+    snprintf(lngTn[4], sizeof(lngTn[4]), "%s: %s", RPTR("Bintang terang"), ns ? st : RPTR("tidak ada"));
+  }
+}
+static void lngDrawTonightCard(LGFX_Sprite& s) {
+  lngTonight();
+  int h = lngCardH(), y = lngCardY(), x = 14, w = SCR_W - 28;
+  lngDrawCardFrame(s, y, h);
+  s.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b)); s.setTextColor(T().text); s.setCursor(x, y + 8); s.print(RPTR("Malam ini"));
+  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+  char b[40]; snprintf(b, sizeof(b), "%s %s", RPTR("pukul"), lngTnWhen);
+  s.setTextColor(T().subtext); s.setCursor(x + 100, y + 12); s.print(b);
+  for (int i = 0; i < 5; i++) { s.setClipRect(x, y + 28 + i * 18 - 1, w, 18); lngWrap(s, lngTn[i], x, y + 28 + i * 18, w, 1, 11, i == 0 ? T().accent : T().text); s.clearClipRect(); }
+}
+
+// ---------------------------------------------------------------- bilah, tombol, HUD
+static int lngBarY() { return SCR_H - 36 - 2 * 30 - 6; }
+static void lngBarRect(int row, int i, int* x, int* y, int* w, int* h) {
+  int gap = 4, bw = (SCR_W - 20 - gap * 4) / 5;
+  *x = 10 + i * (bw + gap); *y = lngBarY() + 6 + row * 30; *w = bw; *h = 26;
+}
+static void lngHandleRect(int* x, int* y, int* w, int* h) { *w = 28; *h = 28; *x = SCR_W - 34; *y = SCR_H - 36; }
+static void lngZoomRect(int i, int* x, int* y, int* w, int* h) { *w = 26; *h = 26; *x = SCR_W - 32; *y = SCR_H / 2 - 30 + i * 32; }
+static const char* lngModeName() { return lngMode == LNG_M_AIM ? RPTR("Arah") : (lngMode == LNG_M_PAN ? RPTR("Geser") : RPTR("Peta")); }
+static const char* lngBarLabel(int row, int i) {
+  if (row == 0) { switch (i) { case 0: return lngModeName(); case 1: return RPTR("Sejajar"); case 2: return RPTR("Balik"); case 3: return RPTR("Garis"); default: return RPTR("Malam ini"); } }
+  switch (i) { case 0: return "<<"; case 1: return "<"; case 2: return RPTR("Sekarang"); case 3: return ">"; default: return ">>"; }
+}
+static int lngBarDelta(int i) { static const int d[5] = { -360, -60, 0, 60, 360 }; return d[i]; }
+
+static void lngDrawBar(LGFX_Sprite& s) {
+  int hx, hy, hw, hh; lngHandleRect(&hx, &hy, &hw, &hh);
+  nyxAaCircle(s, hx + hw / 2, hy + hh / 2, hw / 2, lngBar ? T().accent : blend565(T().bg, T().text, 50));
+  uint16_t gc = lngBar ? T().bg : T().text;
+  for (int k = -1; k <= 1; k++) s.drawFastHLine(hx + 8, hy + hh / 2 + k * 5, 12, gc);
+  if (lngMode != LNG_M_MAP) {                                                // tombol zoom
+    for (int i = 0; i < 2; i++) {
+      int zx, zy, zw, zh; lngZoomRect(i, &zx, &zy, &zw, &zh);
+      nyxAaCircle(s, zx + zw / 2, zy + zh / 2, zw / 2, blend565(T().bg, T().text, 50));
+      s.drawFastHLine(zx + 7, zy + zh / 2, 12, T().text);
+      if (i == 0) s.drawFastVLine(zx + zw / 2, zy + 7, 12, T().text);
+    }
+  }
+  if (!lngBar) return;
+  drawGlassPanel(s, 4, lngBarY(), SCR_W - 8, 2 * 30 + 10, 14, T().surface, 225);
+  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+  for (int row = 0; row < 2; row++) for (int i = 0; i < 5; i++) {
+    int x, y, w, h; lngBarRect(row, i, &x, &y, &w, &h);
+    bool on = (row == 1 && i == 2 && lngOffMin == 0) || (row == 0 && i == 3 && lngLines) || (row == 0 && i == 0);
+    bool dis = (row == 0 && (i == 1 || i == 2) && lngMode != LNG_M_AIM);
+    nyxAaRR(s, x, y, w, h, 13, on ? T().accent : blend565(T().bg, T().text, 28));
+    const char* l = lngBarLabel(row, i);
+    s.setTextColor(on ? T().bg : (dis ? T().subtext : T().text));
+    s.setCursor(x + (w - (int)s.textWidth(l)) / 2, y + 9); s.print(l);
+  }
+}
+static void lngDrawHud(LGFX_Sprite& s, int64_t t) {
+  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+  uint16_t hc = lngRgb(215, 225, 250);
+  char b[64];
+  if (lngMode == LNG_M_MAP) lngText(s, 6, 6, RPTR("Langit Malam"), hc);
+  else {
+    double fa, faz; lgVecAltAz(lngCam.f, &fa, &faz);
+    snprintf(b, sizeof(b), "%s %d  %s %+d", lgCompass8(faz), (int)lround(faz), RPTR("tinggi"), (int)lround(fa));
+    lngText(s, 6, 6, b, hc);
+    lngText(s, 6, 17, lngModeName(), lngMix(lngSkyC, hc, 150));
+    uint16_t xc = lngMix(lngSkyC, hc, 110);
+    s.drawCircle(SCR_W / 2, SCR_H / 2, 7, xc);                              // pusat bidik
+    s.drawFastHLine(SCR_W / 2 - 3, SCR_H / 2, 7, xc); s.drawFastVLine(SCR_W / 2, SCR_H / 2 - 3, 7, xc);
+  }
+  int64_t loc = t + GMT_OFFSET + DST_OFFSET; int32_t day = dcDayOf(loc); int sec = (int)(loc - (int64_t)day * 86400);
+  char hb[48], dd[12]; dcFmtDate(day, dd, sizeof(dd));
+  if (lngOffMin) snprintf(hb, sizeof(hb), "%s %02d:%02d %+dh", wxCity[0] ? wxCity : "", sec / 3600, (sec / 60) % 60, lngOffMin / 60);
+  else snprintf(hb, sizeof(hb), "%s %02d:%02d", wxCity[0] ? wxCity : "", sec / 3600, (sec / 60) % 60);
+  lngText(s, SCR_W - 6 - (int)s.textWidth(hb), 6, hb, hc);
+  lngText(s, SCR_W - 6 - (int)s.textWidth(dd), 17, dd, lngMix(lngSkyC, hc, 150));
+  if (lngMode == LNG_M_AIM && !lngBar && lngCard == LNG_CARD_NONE) {         // petunjuk
+    const char* h1 = nullptr; const char* h2 = nullptr;
+    if (!lngMapS.ok) h1 = RPTR("Tegakkan HP sebentar untuk kalibrasi arah");
+    else if (millis() - lngEnterMs < 9000UL) { h1 = RPTR("Geser jari kiri/kanan untuk koreksi arah"); h2 = RPTR("atau pilih benda, arahkan ke sana, ketuk Sejajar"); }
+    if (h1) lngText(s, (SCR_W - (int)s.textWidth(h1)) / 2, SCR_H - 66, h1, lngRgb(255, 225, 140));
+    if (h2) lngText(s, (SCR_W - (int)s.textWidth(h2)) / 2, SCR_H - 54, h2, lngRgb(255, 225, 140));
+  }
+}
+
+// ---------------------------------------------------------------- tulis pesan untuk bintang
+static int lngChipW() { return (SCR_W - 16 - 12) / 3; }
+static int lngChipTop() { return backY() - 100; }
+static int lngSendY() { return backY() - 36; }
+static void lngClampDraft() {
+  int mx = ksStarMsgMax(LG_STARS[lngSelIdx].name);
+  for (int g = 0; g < 96; g++) { String w = emjToWire(lngDraft); if ((int)w.length() <= mx) break; lngDraft.remove(lngDraft.length() - 1); }
+  while (lngDraft.length() && ((uint8_t)lngDraft[lngDraft.length() - 1] & 0xC0) == 0x80) lngDraft.remove(lngDraft.length() - 1);
+  if (lngDraft.length() && (uint8_t)lngDraft[lngDraft.length() - 1] >= 0xC0) lngDraft.remove(lngDraft.length() - 1);
+}
+static void lngDrawCompose(LGFX_Sprite& s) {
+  s.fillRect(0, 0, SCR_W, SCR_H, lngRgb(4, 7, 22));
+  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+  if (lngSelKind != 0 || lngSelIdx < 0) return;
+  const char* nm = LG_STARS[lngSelIdx].name; char b[64];
+  drawGlassPanel(s, 4, 6, SCR_W - 8, 34, 12, T().surface, 200);
+  snprintf(b, sizeof(b), RPTR("Pesan untuk %s"), nm);
+  iosTitle(s, 10, 10, b);
+  const char* cancel = RPTR("Batal"); int cw0 = (int)s.textWidth(cancel) + 20;
+  nyxAaRR(s, SCR_W - 10 - cw0, 13, cw0, 20, 10, T().accent);
+  s.setTextColor(T().bg); s.setCursor(SCR_W - 10 - cw0 + 10, 19); s.print(cancel);
+  int bot = kbVisible ? kbY() - 4 : lngChipTop() - 6;
+  drawGlassPanel(s, 8, 46, SCR_W - 16, bot - 46, 12, T().surface, 190);
+  s.setClipRect(10, 48, SCR_W - 20, bot - 50);
+  s.setTextColor(T().text); s.setTextWrap(true); s.setCursor(16, 54);
+  if (lngDraft.length() == 0 && !kbVisible) { s.setTextColor(T().subtext); s.print(RPTR("Ketuk untuk menulis pesanmu. Pesan ini akan terkunci di Kapsul Waktu.")); }
+  else s.print((lngDraft + "|").c_str());
+  s.setTextWrap(false); s.clearClipRect();
+  char cn[16]; snprintf(cn, sizeof(cn), "%d/%d", (int)emjToWire(lngDraft).length(), ksStarMsgMax(nm));
+  s.setTextColor(T().subtext); s.setCursor(SCR_W - 16 - (int)s.textWidth(cn), bot - 12); s.print(cn);
+  if (kbVisible) { drawKb(s); return; }
+  int cw = lngChipW(), top = lngChipTop();
+  s.setTextColor(T().subtext); s.setCursor(10, top); s.print(RPTR("Dibuka dalam:"));
+  for (int i = 0; i < 6; i++) {
+    int cx = 8 + (i % 3) * (cw + 6), cy = top + 10 + (i / 3) * 26; bool on = (i == lngDur);
+    nyxAaRR(s, cx, cy, cw, 22, 11, on ? T().accent : blend565(T().bg, T().text, 28));
+    const char* d = RPTR(ksDurName(i));
+    s.setTextColor(on ? T().bg : T().text); s.setCursor(cx + (cw - (int)s.textWidth(d)) / 2, cy + 7); s.print(d);
+  }
+  int by = lngSendY();
+  nyxAaRR(s, 8, by, SCR_W - 16, 30, 15, T().accent);
+  const char* kl = RPTR("Titipkan ke bintang");
+  s.setTextColor(T().bg); s.setCursor((SCR_W - (int)s.textWidth(kl)) / 2, by + 11); s.print(kl);
+}
+static void lngSendMsg() {
+  if (lngSelKind != 0 || lngSelIdx < 0) return;
+  String w = emjToWire(lngDraft);
+  int r = ksAddForStar(LG_STARS[lngSelIdx].name, w.c_str(), lngDur);
+  if (r == 1) { showToast(RPTR("Jam belum sinkron, sambungkan WiFi dulu")); return; }
+  if (r == 2) { showToast(RPTR("Kapsul penuh")); return; }
+  if (r == 3) { showToast(RPTR("Tulis pesannya dulu")); return; }
+  if (r != 0) { showToast(RPTR("Pesan terlalu panjang")); return; }
+  lngDraft = ""; kbVisible = false; kbTarget = nullptr; lngCard = LNG_CARD_OBJ;
+  showToast(RPTR("Pesan dititipkan pada bintang"), 2200);
+}
+
+// ---------------------------------------------------------------- sensor gerak
+static void lngImuStep() {
+  uint32_t seq = mpuSeq;
+  if (seq == lngSeen) return;
+  lngSeen = seq;
+  float dt = (float)(mpuSeqMs - lngSampMs) * 0.001f; lngSampMs = mpuSeqMs;
+  if (dt <= 0.0f || dt > 0.3f) dt = 0.05f;
+  bool land = SCR_W > SCR_H;
+  if (land != lngMapLand) { lngMapLand = land; lgMapReset(&lngMapS, land); lngMapFrozen = false; lngMapOkSeen = false; lngAhrsLive = false; }
+  if (!lngMapFrozen) lgMapLearn(&lngMapS, mpuAx, mpuAy, mpuAz);
+  if (lngMapS.ok && !lngMapOkSeen) { lngMapOkSeen = true; lngAhrsLive = false; }   // pemetaan baru dipelajari: mulai ulang dari sini
+  float ax, ay, az, gx, gy, gz;
+  lgMapToDisplay(lngMapS, mpuAx, mpuAy, mpuAz, &ax, &ay, &az);
+  lgMapToDisplay(lngMapS, mpuGx * 0.0174533f, mpuGy * 0.0174533f, mpuGz * 0.0174533f, &gx, &gy, &gz);
+  if (!lngAhrsLive) { lgAhrsReset(&lngAhrs); lgAhrsInitFromAccel(&lngAhrs, ax, ay, az, 0.0); lngAhrsLive = true; return; }
+  lgAhrsUpdate(&lngAhrs, gx, gy, gz, ax, ay, az, dt);
+}
+static void lngAlign() {
+  if (lngMode != LNG_M_AIM || !lngAhrsLive) { showToast(RPTR("Sejajar hanya untuk tampilan Arah")); return; }
+  double cur;
+  if (!lgAhrsHeading(&lngAhrs, &cur)) { showToast(RPTR("Arahkan HP lebih rendah dulu")); return; }
+  double target = 0.0; const char* nm = RPTR("Utara");
+  if (lngSelKind == 0 && lngSelIdx >= 0 && lngSelIdx < LG_NSTARS && lngStAlt[lngSelIdx] > -5.0f) { target = lngStAz[lngSelIdx]; nm = LG_STARS[lngSelIdx].name; }
+  if (lngSelKind == 1 && lngSelIdx >= 0 && lngSelIdx < LG_NBODY && lngBAlt[lngSelIdx] > -5.0f) { target = lngBAz[lngSelIdx]; nm = lngBodyName(lngSelIdx); }
+  lgAhrsTurn(&lngAhrs, target - cur);
+  char b[48]; snprintf(b, sizeof(b), "%s: %s", RPTR("Disejajarkan ke"), nm);
+  showToast(b);
+}
+static void lngCycleMode() {
+  if (lngMode == LNG_M_AIM) {
+    double fa, faz; lgVecAltAz(lngCam.f, &fa, &faz); lngPanAz = (float)faz; lngPanAlt = (float)(fa > 85 ? 85 : (fa < -5 ? -5 : fa)); lngMode = LNG_M_PAN;
+  } else if (lngMode == LNG_M_PAN) lngMode = LNG_M_MAP;
+  else if (mpuReady) { lngMode = LNG_M_AIM; lngAhrsLive = false; lngSeen = mpuSeq; lngSampMs = mpuSeqMs; lngEnterMs = millis(); }
+  else lngMode = LNG_M_PAN;
+  showToast(lngModeName(), 900);
+}
+
+// ---------------------------------------------------------------- siklus app
 void lngEnter() {
   wxLoadLoc();
-  lngOffMin = 0; lngSelKind = -1; lngSelIdx = -1;
+  lngOffMin = 0; lngSelKind = -1; lngSelIdx = -1; lngCard = LNG_CARD_NONE; lngBar = false;
+  lngDraft = ""; kbVisible = false; kbTarget = nullptr; lngDur = 2;
+  lngMapLand = SCR_W > SCR_H; lgMapReset(&lngMapS, lngMapLand); lngMapFrozen = false; lngMapOkSeen = false;
+  lngAhrsLive = false; lngSeen = mpuSeq; lngSampMs = mpuSeqMs;
+  lngMode = mpuReady ? LNG_M_AIM : LNG_M_MAP;
+  lngPanAz = 0; lngPanAlt = 35; lngFov = 65;
+  lngEnterMs = millis(); lngCompOff = 0x7fffffff; lngTnKey = -1; lngRsKind = -1;
+  lngDown = false; lngMetOn = false; lngMetNext = lngEnterMs + 8000UL + (unsigned long)random(20000);
+  if (!lngRotHeld) { lngRotSaved = autoRotateEnabled; lngRotHeld = true; }
+  autoRotateEnabled = false;                                               // mendongak ke langit tidak boleh memutar layar
   needRedraw = true;
 }
-void lngExit() {}
+void lngExit() {
+  if (lngRotHeld) { autoRotateEnabled = lngRotSaved; lngRotHeld = false; }
+  kbVisible = false; kbTarget = nullptr; lngDown = false;
+}
 
 void drawLng(LGFX_Sprite& s) {
-  if (wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s);
-  drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
-  lngLayout();
-  // header
-  drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
-  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  iosTitle(s, 10, 26, RPTR("Langit Malam"));
   uint32_t now = lngNow();
   if (!now) {
+    if (wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s);
+    drawStatusBar(s);
+    s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+    drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
+    iosTitle(s, 10, 26, RPTR("Langit Malam"));
     s.setTextColor(T().danger);
     const char* m = RPTR("Menunggu jam sinkron (WiFi)...");
     s.setCursor((SCR_W - (int)s.textWidth(m)) / 2, SCR_H / 2 - 4); s.print(m);
@@ -221,62 +815,147 @@ void drawLng(LGFX_Sprite& s) {
   }
   lngLat = atof(wxLat); lngLon = atof(wxLon);
   int64_t t = (int64_t)now + (int64_t)lngOffMin * 60;
-  double jd = lngCompute(t);
-  { // kota + jam lokal di kanan header
-    int64_t loc = t + GMT_OFFSET + DST_OFFSET; int32_t day = dcDayOf(loc); int sec = (int)(loc - (int64_t)day * 86400);
-    char hb[48], dd[12]; dcFmtDate(day, dd, sizeof(dd));
-    if (lngOffMin) snprintf(hb, sizeof(hb), "%s %02d:%02d %+dh", wxCity[0] ? wxCity : "", sec / 3600, (sec / 60) % 60, lngOffMin / 60);
-    else snprintf(hb, sizeof(hb), "%s %02d:%02d", wxCity[0] ? wxCity : "", sec / 3600, (sec / 60) % 60);
-    s.setTextColor(T().subtext); s.setCursor(SCR_W - 10 - (int)s.textWidth(hb), 28); s.print(hb);
-    s.setCursor(SCR_W - 10 - (int)s.textWidth(dd), 40); s.print(dd);
-  }
-  lngDrawSky(s, jd);
+  unsigned long ms = millis();
+  if (lngCompOff != lngOffMin || ms - lngCompMs > 1500UL) { lngCompute(t); lngCompOff = lngOffMin; lngCompMs = ms; }
+  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+  if (lngCard == LNG_CARD_MSG) { lngDrawCompose(s); if (!kbVisible) drawBack(s); drawToast(s); return; }
+
+  lngSkyBase(lngBAlt[LG_SUN]);
+  if (lngMode == LNG_M_MAP) { lngLayoutMap(); lngPaintMapSky(s); }
+  else { lngSetCam(); lngPaintCamSky(s); lngDrawHorizon(s); }
+  for (int i = 0; i < LG_NSTARS; i++) { lngSx[i] = lngSy[i] = 0; lngSv[i] = lngStAlt[i] >= 0.0f && lngProj(lngStV[i], lngStAlt[i], lngStAz[i], 0.0, &lngSx[i], &lngSy[i]); }
+  lngDrawMilkyWay(s);
+  lngDrawStars(s);
   lngDrawBodies(s);
-  lngDrawInfo(s, jd, t);
-  for (int i = 0; i < LNG_NBTN; i++) {
-    int x, y, w, h; lngBtnRect(i, &x, &y, &w, &h);
-    bool on = (i == 2 && lngOffMin == 0);
-    nyxAaRR(s, x, y, w, h, 13, on ? T().accent : blend565(T().bg, T().text, 28));
-    const char* l = lngBtnLabel(i);
-    s.setTextColor(on ? T().bg : T().text);
-    s.setCursor(x + (w - (int)s.textWidth(l)) / 2, y + 9); s.print(l);
-  }
+  lngMeteor(s);
+  lngDrawSelection(s);
+  lngDrawHud(s, t);
+  lngDrawBar(s);
+  if (lngCard == LNG_CARD_OBJ) lngDrawObjCard(s);
+  else if (lngCard == LNG_CARD_TON) lngDrawTonightCard(s);
   drawBack(s); drawToast(s);
 }
 
-void lngTouch(int x, int y, bool held, bool isNew) {
-  (void)held;
-  if (!isNew) return;
-  if (isBack(x, y)) { navBack(); return; }
-  lngLayout();
-  for (int i = 0; i < LNG_NBTN; i++) {
-    int bx, by, bw, bh; lngBtnRect(i, &bx, &by, &bw, &bh);
-    if (x >= bx && x < bx + bw && y >= by && y < by + bh) {
-      vibTap();
-      if (i == 2) lngOffMin = 0; else lngOffMin += lngBtnDelta(i);
-      if (lngOffMin > 60 * 24 * 30) lngOffMin = 60 * 24 * 30;
-      if (lngOffMin < -60 * 24 * 30) lngOffMin = -60 * 24 * 30;
-      needRedraw = true;
-      return;
+// ---------------------------------------------------------------- sentuhan
+static bool lngInRect(int x, int y, int rx, int ry, int rw, int rh) { return x >= rx && x < rx + rw && y >= ry && y < ry + rh; }
+static bool lngOnUi(int x, int y) {
+  int hx, hy, hw, hh; lngHandleRect(&hx, &hy, &hw, &hh);
+  if (lngInRect(x, y, hx - 4, hy - 4, hw + 8, hh + 8)) return true;
+  if (lngBar && y >= lngBarY()) return true;
+  if ((lngCard == LNG_CARD_OBJ || lngCard == LNG_CARD_TON) && y >= lngCardY()) return true;
+  if (lngMode != LNG_M_MAP) for (int i = 0; i < 2; i++) { int zx, zy, zw, zh; lngZoomRect(i, &zx, &zy, &zw, &zh); if (lngInRect(x, y, zx - 4, zy - 4, zw + 8, zh + 8)) return true; }
+  return false;
+}
+static void lngPick(int x, int y) {
+  int bestKind = -1, bestIdx = -1, bestD = 18 * 18;
+  for (int b = 0; b < LG_NBODY; b++) if (lngBv[b]) { int ex = x - lngBx[b], ey = y - lngBy[b], d = ex * ex + ey * ey; if (d < bestD) { bestD = d; bestKind = 1; bestIdx = b; } }
+  if (bestKind < 0) {
+    bestD = 14 * 14;
+    for (int i = 0; i < LG_NSTARS; i++) if (lngSv[i]) { int ex = x - lngSx[i], ey = y - lngSy[i], d = ex * ex + ey * ey; if (d < bestD) { bestD = d; bestKind = 0; bestIdx = i; } }
+  }
+  if (bestKind >= 0) { lngSelKind = bestKind; lngSelIdx = bestIdx; lngCard = LNG_CARD_OBJ; lngBar = false; lngRsKind = -1; vibTap(); }
+  else if (lngCard != LNG_CARD_NONE || lngSelKind >= 0) { lngCard = LNG_CARD_NONE; lngSelKind = -1; lngSelIdx = -1; }
+  else if (lngBar) lngBar = false;
+  needRedraw = true;
+}
+static void lngTap(int x, int y) {
+  int hx, hy, hw, hh; lngHandleRect(&hx, &hy, &hw, &hh);
+  if (lngInRect(x, y, hx - 4, hy - 4, hw + 8, hh + 8)) { vibTap(); lngBar = !lngBar; if (lngBar) lngCard = LNG_CARD_NONE; needRedraw = true; return; }
+  if (lngMode != LNG_M_MAP) for (int i = 0; i < 2; i++) {
+    int zx, zy, zw, zh; lngZoomRect(i, &zx, &zy, &zw, &zh);
+    if (lngInRect(x, y, zx - 4, zy - 4, zw + 8, zh + 8)) {
+      vibTap(); lngFov = i == 0 ? lngFov / 1.25f : lngFov * 1.25f;
+      if (lngFov < 15.0f) lngFov = 15.0f;
+      if (lngFov > 110.0f) lngFov = 110.0f;
+      needRedraw = true; return;
     }
   }
-  int dx = x - lngCx, dy = y - lngCy;
-  if (dx * dx + dy * dy <= (lngR + 10) * (lngR + 10)) {                      // ketuk di langit: pilih objek terdekat
-    int bestKind = -1, bestIdx = -1; int bestD = 15 * 15;
-    for (int b = 0; b < LG_NBODY; b++) if (lngBv[b]) { int ex = x - lngBx[b], ey = y - lngBy[b], d = ex * ex + ey * ey; if (d < bestD) { bestD = d; bestKind = 1; bestIdx = b; } }
-    if (bestKind < 0) {
-      bestD = 12 * 12;
-      for (int i = 0; i < LG_NSTARS; i++) if (lngSv[i]) { int ex = x - lngSx[i], ey = y - lngSy[i], d = ex * ex + ey * ey; if (d < bestD) { bestD = d; bestKind = 0; bestIdx = i; } }
+  if (lngBar && y >= lngBarY()) {
+    for (int row = 0; row < 2; row++) for (int i = 0; i < 5; i++) {
+      int bx, by, bw, bh; lngBarRect(row, i, &bx, &by, &bw, &bh);
+      if (!lngInRect(x, y, bx, by, bw, bh)) continue;
+      vibTap();
+      if (row == 1) {
+        if (i == 2) lngOffMin = 0; else lngOffMin += lngBarDelta(i);
+        if (lngOffMin > 60 * 24 * 30) lngOffMin = 60 * 24 * 30;
+        if (lngOffMin < -60 * 24 * 30) lngOffMin = -60 * 24 * 30;
+        lngRsKind = -1; lngTnKey = -1;
+      } else if (i == 0) lngCycleMode();
+      else if (i == 1) lngAlign();
+      else if (i == 2) {
+        if (lngMode == LNG_M_AIM) { lngMapS.ux = -lngMapS.ux; lngMapS.uy = -lngMapS.uy; lngMapFrozen = true; lngAhrsLive = false; showToast(RPTR("Arah dibalik"), 900); }
+      } else if (i == 3) lngLines = !lngLines;
+      else { lngCard = LNG_CARD_TON; lngBar = false; lngTnKey = -1; }
+      needRedraw = true; return;
     }
-    lngSelKind = bestKind; lngSelIdx = bestIdx;
-    if (bestKind >= 0) vibTap();
+    return;
+  }
+  if ((lngCard == LNG_CARD_OBJ || lngCard == LNG_CARD_TON) && y >= lngCardY()) {
+    int cy0 = lngCardY();
+    if (x >= SCR_W - 34 && y < cy0 + 30) { vibTap(); lngCard = LNG_CARD_NONE; needRedraw = true; return; }       // tutup
+    if (lngCard == LNG_CARD_OBJ && lngSelKind == 0) {
+      int bx, by, bw, bh; lngStarMsgRect(&bx, &by, &bw, &bh);
+      if (lngInRect(x, y, bx, by, bw, bh)) { vibTap(); lngCard = LNG_CARD_MSG; lngDraft = ""; kbVisible = false; kbTarget = nullptr; needRedraw = true; }
+    }
+    return;
+  }
+  lngPick(x, y);
+}
+static void lngDrag(int dx, int dy) {
+  float dpp = 57.29578f / lngCam.focal;                                    // derajat per piksel di tengah layar
+  if (lngMode == LNG_M_AIM && lngAhrsLive) { lgAhrsTurn(&lngAhrs, -dx * dpp); needRedraw = true; }
+  else if (lngMode == LNG_M_PAN) {
+    float ca = cosf(lngPanAlt * 0.0174533f); if (ca < 0.25f) ca = 0.25f;
+    lngPanAz = (float)lgRev(lngPanAz - dx * dpp / ca);
+    lngPanAlt += dy * dpp;
+    if (lngPanAlt > 90.0f) lngPanAlt = 90.0f;
+    if (lngPanAlt < -10.0f) lngPanAlt = -10.0f;
     needRedraw = true;
   }
 }
 
-// dipanggil tiap putaran loop dari featuresLoopPoll(): langit bergerak pelan, cukup segarkan tiap 15 detik saat app terbuka
+void lngTouch(int x, int y, bool held, bool isNew) {
+  if (lngCard == LNG_CARD_MSG) {                                           // menulis pesan: seperti Kapsul Waktu (ketukan langsung)
+    if (!isNew) return;
+    if (kbVisible) {
+      if (y < kbY() - 2) { kbVisible = false; kbTarget = nullptr; } else { kbTouch(x, y); lngClampDraft(); }
+      needRedraw = true; return;
+    }
+    if (y >= 6 && y < 40 && x >= SCR_W / 2) { vibTap(); lngCard = LNG_CARD_OBJ; needRedraw = true; return; }         // Batal
+    if (isBack(x, y)) { lngCard = LNG_CARD_OBJ; needRedraw = true; return; }
+    int top = lngChipTop();
+    if (y >= lngSendY() && y < lngSendY() + 30) { vibTap(); lngSendMsg(); needRedraw = true; return; }
+    if (y >= top + 10 && y < top + 62) {
+      int cw = lngChipW();
+      for (int i = 0; i < 6; i++) { int cx = 8 + (i % 3) * (cw + 6), cy = top + 10 + (i / 3) * 26; if (lngInRect(x, y, cx, cy, cw, 22)) { vibTap(); lngDur = i; needRedraw = true; return; } }
+    }
+    if (y >= 46 && y < top - 4) { kbTarget = &lngDraft; kbVisible = true; kbMode = KB_LOWER; needRedraw = true; }
+    return;
+  }
+  if (isNew) {
+    if (isBack(x, y)) { navBack(); return; }
+    lngDown = true; lngMoved = false; lngX0 = lngLx = x; lngY0 = lngLy = y; lngDragOk = !lngOnUi(x, y);
+    return;
+  }
+  if (held) {
+    if (!lngDown) return;
+    if (!lngMoved && abs(x - lngX0) + abs(y - lngY0) > 10) lngMoved = true;
+    if (lngMoved && lngDragOk) { int dx = x - lngLx, dy = y - lngLy; lngLx = x; lngLy = y; lngDrag(dx, dy); }
+    return;
+  }
+  // jari dilepas: ketukan bila tidak menggeser (butuh event lepas, lihat phone.ino)
+  if (lngDown && !lngMoved) lngTap(lngX0, lngY0);
+  lngDown = false;
+}
+
+// dipanggil tiap putaran loop dari featuresLoopPoll()
 void lngPoll() {
-  if (curScreen() != SCR_LANGIT || locked || gameModeActive || lngOffMin != 0) return;
-  unsigned long ms = millis();
-  if (ms - lngTickMs >= 15000UL) { lngTickMs = ms; needRedraw = true; }
+  if (curScreen() != SCR_LANGIT || locked || gameModeActive) return;
+  if (lngMode == LNG_M_AIM && mpuReady) lngImuStep();
+  unsigned long ms = millis(), iv;
+  if (lngCard == LNG_CARD_MSG) iv = 60000UL;                               // menulis: tak perlu animasi
+  else if (lngMode == LNG_M_AIM && mpuReady) iv = (lngAhrs.still > 12 && !lngMetOn) ? 200UL : 90UL;
+  else if (batSaverOn) iv = 15000UL;
+  else iv = lngMetOn ? 70UL : 260UL;
+  if (ms - lngTickMs >= iv) { lngTickMs = ms; needRedraw = true; }
 }

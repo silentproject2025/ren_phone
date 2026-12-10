@@ -190,6 +190,66 @@ static void ksDelete(int i) {
 }
 
 // ---------------------------------------------------------------------
+// LANGIT_V2: pesan untuk sebuah bintang (dipanggil dari app Langit Malam)
+// Kapsulnya kapsul biasa; teksnya diawali baris tanda "Untuk bintang <nama>" supaya daftar Kapsul tetap terbaca
+// dan Langit bisa mengenali kapsul milik bintang itu. Format berkas /kapsul.dat TIDAK berubah.
+// ---------------------------------------------------------------------
+#define KS_STAR_TAG "Untuk bintang "
+static bool ksIsForStar(const KsCap& c, const char* star) {
+  size_t tl = strlen(KS_STAR_TAG), sl = strlen(star);
+  return strncmp(c.text, KS_STAR_TAG, tl) == 0 && strncmp(c.text + tl, star, sl) == 0 && c.text[tl + sl] == '\n';
+}
+// maksimum panjang pesan (byte) untuk bintang bernama star
+int ksStarMsgMax(const char* star) {
+  int m = KS_TXT - (int)strlen(KS_STAR_TAG) - (int)strlen(star) - 1;
+  return m > 0 ? m : 0;
+}
+// 0 = tersimpan, 1 = jam belum sinkron, 2 = kapsul penuh, 3 = pesan kosong, 4 = pesan terlalu panjang
+int ksAddForStar(const char* star, const char* msg, int durIdx) {
+  if (!ksLoaded) { ksLoadLocal(); ksLoaded = true; }
+  uint32_t now = ksNow();
+  if (!now) return 1;
+  if (ksN >= KS_MAX) return 2;
+  String m = String(msg ? msg : ""); m.trim();
+  if (m.length() == 0) return 3;
+  if ((int)m.length() > ksStarMsgMax(star)) return 4;
+  if (durIdx < 0 || durIdx > 5) durIdx = 2;
+  KsCap& c = ksCaps[ksN];
+  memset(&c, 0, sizeof(c));
+  c.created = now; c.openAt = now + KS_PRESET_SEC[durIdx]; c.flags = 0;
+  snprintf(c.text, sizeof(c.text), "%s%s\n%s", KS_STAR_TAG, star, m.c_str());
+  ksCleanText(c.text);
+  ksN++;
+  ksChanged();
+  return 0;
+}
+// jumlah kapsul untuk bintang ini
+int ksStarCount(const char* star) {
+  if (!ksLoaded) { ksLoadLocal(); ksLoaded = true; }
+  int n = 0;
+  for (int i = 0; i < ksN; i++) if (ksIsForStar(ksCaps[i], star)) n++;
+  return n;
+}
+// epoch (detik UTC) pembukaan terdekat yang masih terkunci; 0 = tak ada yang terkunci
+unsigned long ksStarNextOpen(const char* star) {
+  if (!ksLoaded) { ksLoadLocal(); ksLoaded = true; }
+  uint32_t now = ksNow(), best = 0;
+  for (int i = 0; i < ksN; i++) {
+    if (!ksIsForStar(ksCaps[i], star) || ksUnlocked(ksCaps[i], now)) continue;
+    if (best == 0 || ksCaps[i].openAt < best) best = ksCaps[i].openAt;
+  }
+  return (unsigned long)best;
+}
+// jumlah kapsul bintang ini yang sudah terbuka
+int ksStarOpenCount(const char* star) {
+  if (!ksLoaded) { ksLoadLocal(); ksLoaded = true; }
+  uint32_t now = ksNow(); int n = 0;
+  for (int i = 0; i < ksN; i++) if (ksIsForStar(ksCaps[i], star) && ksUnlocked(ksCaps[i], now)) n++;
+  return n;
+}
+const char* ksDurName(int i) { return ksPresetName(i < 0 ? 0 : (i > 5 ? 5 : i)); }
+
+// ---------------------------------------------------------------------
 // Gambar
 // ---------------------------------------------------------------------
 static float ksMaxScroll(int listH) {

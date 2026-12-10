@@ -89,6 +89,117 @@ int main() {
     CHECK(sepBodies(LG_VENUS, LG_SUN, jd) < 48.5 && sepBodies(LG_MERCURY, LG_SUN, jd) < 28.5); }
   // semua nilai terbatas (tidak NaN) sepanjang beberapa abad
   for (int k = 0; k < 200; k++) for (int b = 0; b < LG_NBODY; b++) { double ra, dec, r; lgBody(b, 2451545.0 + k * 700.0, &ra, &dec, &r); CHECK(ra >= 0 && ra < 24 && dec >= -90 && dec <= 90 && r > 0 && r == r); }
+
+  // =================== LANGIT_V2 ===================
+  // --- data kartu: tiap bintang punya jarak & rasi; rasi sesuai
+  for (int i = 0; i < LG_NSTARS; i++) { CHECK(LG_STAR_LY[i] > 3.0f && LG_STAR_LY[i] < 3000.0f); CHECK(LG_STAR_CON[i] < LG_NCON); }
+  for (int i = 0; i < LG_NCON; i++) CHECK(LG_CON_NAME[i] && LG_CON_NAME[i][0]);
+  for (int i = 0; i < LG_NFACTS; i++) CHECK(LG_FACTS[i].star < LG_NSTARS && LG_FACTS[i].text && strlen(LG_FACTS[i].text) < 90);
+  CHECK(lgStarFact(0) && !lgStarFact(8) && lgStarFact(43) && lgStarFact(86));
+  CHECK(fabsf(LG_STAR_LY[0] - 8.6f) < 0.01f && strcmp(LG_CON_NAME[LG_STAR_CON[0]], "Anjing Besar") == 0);
+  { const int orion[] = { 6, 9, 25, 28, 30, 54, 68 }; for (int k = 0; k < 7; k++) CHECK(strcmp(LG_CON_NAME[LG_STAR_CON[orion[k]]], "Orion") == 0); }
+  { const int dipper[] = { 31, 32, 38, 57, 62, 63, 64 }; for (int k = 0; k < 7; k++) CHECK(strcmp(LG_CON_NAME[LG_STAR_CON[dipper[k]]], "Biduk") == 0); }
+  CHECK(strcmp(LG_CON_NAME[LG_STAR_CON[14]], "Kalajengking") == 0 && strcmp(LG_CON_NAME[LG_STAR_CON[18]], "Angsa") == 0 && strcmp(LG_CON_NAME[LG_STAR_CON[43]], "Beruang Kecil") == 0);
+  // bintang yang terhubung garis rasi harus satu rasi (kecuali penunjuk lintas rasi)
+  { int cross = 0; for (int i = 0; i < LG_NLINES; i++) if (LG_STAR_CON[LG_LINES[i][0]] != LG_STAR_CON[LG_LINES[i][1]]) cross++; CHECK(cross <= 6); }
+
+  // --- Bima Sakti
+  { double ra, dec; lgGalToEq(0, 0, &ra, &dec); CHECK(fabs(ra - 17.76) < 0.05 && fabs(dec + 28.94) < 0.1);      // pusat galaksi
+    lgGalToEq(0, 90, &ra, &dec); CHECK(fabs(ra - 12.857) < 0.01 && fabs(dec - 27.128) < 0.01);                    // kutub utara galaksi
+    lgGalToEq(180, 0, &ra, &dec); CHECK(fabs(ra - 5.76) < 0.05 && fabs(dec - 28.94) < 0.1);                       // anti-pusat (Auriga/Taurus)
+    CHECK(lgMwBright(0) > lgMwBright(180) && lgMwBright(0) <= 1.001f); }
+
+  // --- kamera
+  { LgCam c = lgCamFromAzAlt(0, 0, 0, 200, 120, 160); int x, y;
+    CHECK(lgCamProject(c, lgAltAzVec(0, 0), &x, &y) && x == 120 && y == 160);                                    // arah pandang = pusat
+    CHECK(lgCamProject(c, lgAltAzVec(0, 20), &x, &y) && x > 120 && y == 160);                                    // Timur di KANAN saat menghadap Utara
+    CHECK(lgCamProject(c, lgAltAzVec(20, 0), &x, &y) && x == 120 && y < 160);                                    // atas = ke atas layar
+    CHECK(!lgCamProject(c, lgAltAzVec(0, 180), &x, &y));                                                         // belakang kamera
+    LgCam e = lgCamFromAzAlt(90, 0, 0, 200, 120, 160);
+    CHECK(lgCamProject(e, lgAltAzVec(0, 90), &x, &y) && x == 120);                                               // menghadap Timur, Timur di tengah
+    CHECK(lgCamProject(e, lgAltAzVec(0, 120), &x, &y) && x > 120);                                               // Tenggara di kanan saat menghadap Timur
+    LgCam z = lgCamFromAzAlt(0, 89.9, 0, 200, 120, 160);
+    CHECK(lgCamProject(z, lgAltAzVec(80, 180), &x, &y) && y < 160);                                              // menatap zenit (menghadap Utara): atas layar = Selatan
+    CHECK(lgCamProject(z, lgAltAzVec(80, 90), &x, &y) && x > 120);                                               // Timur tetap di kanan
+    LgCam r = lgCamFromAzAlt(0, 0, 90, 200, 120, 160);
+    CHECK(lgCamProject(r, lgAltAzVec(20, 0), &x, &y) && x > 120 && y == 160);                                    // layar diputar 90 derajat: atas dunia ke kanan layar
+    CHECK(fabsf(lgFocalForFov(240, 60) - 207.8f) < 0.5f); }
+
+  // --- pemetaan sumbu
+  { LgMap m; lgMapReset(&m, false); CHECK(!m.ok && m.ux == 1.0f);
+    CHECK(!lgMapLearn(&m, 0.2f, 0.1f, 0.97f));                                                                   // HP rata: tidak belajar
+    CHECK(lgMapLearn(&m, 0.0f, -0.98f, 0.1f) && m.ok && fabsf(m.uy + 1.0f) < 1e-5f);                             // tegak, atas layar = -Y sensor
+    float dx, dy, dz; lgMapToDisplay(m, 0.0f, -1.0f, 0.0f, &dx, &dy, &dz); CHECK(fabsf(dx) < 1e-5f && fabsf(dy - 1.0f) < 1e-5f);   // gravitasi (atas) -> atas layar
+    lgMapToDisplay(m, -1.0f, 0.0f, 0.0f, &dx, &dy, &dz); CHECK(fabsf(dx - 1.0f) < 1e-5f);                       // -X sensor = kanan layar (atas = -Y)
+    // determinan +1: bukan cermin
+    float a1x, a1y, a1z, a2x, a2y, a2z, a3x, a3y, a3z; lgMapToDisplay(m, 1, 0, 0, &a1x, &a1y, &a1z); lgMapToDisplay(m, 0, 1, 0, &a2x, &a2y, &a2z); lgMapToDisplay(m, 0, 0, 1, &a3x, &a3y, &a3z);
+    float det = a1x * (a2y * a3z - a2z * a3y) - a1y * (a2x * a3z - a2z * a3x) + a1z * (a2x * a3y - a2y * a3x); CHECK(fabsf(det - 1.0f) < 1e-5f); }
+
+  // --- filter arah: HP tegak menghadap Utara lalu didongakkan 30 derajat, lalu diputar ke Timur
+  { LgAhrs a; lgAhrsReset(&a); lgAhrsInitFromAccel(&a, 0, 1, 0, 0);
+    LgCam c = lgAhrsCam(&a, 200, 120, 160); int x, y;
+    double az; CHECK(lgAhrsHeading(&a, &az) && (az < 0.5 || az > 359.5));
+    CHECK(lgCamProject(c, lgAltAzVec(0, 0), &x, &y) && abs(x - 120) <= 1 && abs(y - 160) <= 1);                  // menghadap Utara di horizon
+    CHECK(lgCamProject(c, lgAltAzVec(0, 30), &x, &y) && x > 120);                                                // Timur di kanan
+    for (int i = 1; i <= 20; i++) { float ph = 0.5236f * i / 20.0f; lgAhrsUpdate(&a, 0.5236f, 0, 0, 0, cosf(ph), -sinf(ph), 0.05f); }   // atas HP ke arah kita 30 derajat (kamera belakang menengadah)
+    c = lgAhrsCam(&a, 200, 120, 160);
+    double fa, faz; LgV3 f = c.f; lgVecAltAz(f, &fa, &faz); CHECK(fabs(fa - 30.0) < 1.0 && (faz < 1.0 || faz > 359.0));
+    CHECK(lgCamProject(c, lgAltAzVec(30, 0), &x, &y) && abs(x - 120) <= 2 && abs(y - 160) <= 2);
+    CHECK(lgCamProject(c, lgAltAzVec(10, 0), &x, &y) && y > 160);                                                // objek lebih rendah muncul di bawah pusat
+    // turun lagi, lalu putar ke kanan (searah jarum jam dari atas) 90 derajat
+    for (int i = 1; i <= 20; i++) { float ph = 0.5236f * (1.0f - i / 20.0f); lgAhrsUpdate(&a, -0.5236f, 0, 0, 0, cosf(ph), -sinf(ph), 0.05f); }
+    for (int i = 0; i < 20; i++) lgAhrsUpdate(&a, 0, -1.5708f, 0, 0, 1, 0, 0.05f);
+    CHECK(lgAhrsHeading(&a, &az) && fabs(az - 90.0) < 1.5);
+    lgAhrsTurn(&a, -90.0); CHECK(lgAhrsHeading(&a, &az) && (az < 1.5 || az > 358.5));                              // Sejajarkan: geser azimut
+    // matriks tetap ortonormal
+    for (int j = 0; j < 3; j++) { float n = a.m[0][j] * a.m[0][j] + a.m[1][j] * a.m[1][j] + a.m[2][j] * a.m[2][j]; CHECK(fabsf(n - 1.0f) < 1e-4f); } }
+  // tilt salah di awal -> pulih oleh gravitasi dalam ~2 detik
+  { LgAhrs a; lgAhrsReset(&a); lgAhrsInitFromAccel(&a, 0, 0, 1, 0);                                              // awalnya rata
+    for (int i = 0; i < 100; i++) lgAhrsUpdate(&a, 0, 0, 0, 0, 0.8f, -0.6f, 0.05f);                             // sebenarnya miring
+    LgV3 up = lgAhrsUpInDisplay(&a); CHECK(fabsf(up.y - 0.8f) < 0.05f && fabsf(up.z + 0.6f) < 0.05f); }
+  // bias giro konstan saat diam tidak membuat azimut hanyut
+  { LgAhrs a; lgAhrsReset(&a); lgAhrsInitFromAccel(&a, 0, 1, 0, 0); double az0, az1; lgAhrsHeading(&a, &az0);
+    for (int i = 0; i < 1200; i++) lgAhrsUpdate(&a, 0.004f, 0.006f, -0.005f, 0, 1, 0, 0.05f);                    // 60 detik, bias ~0.4 derajat/detik
+    lgAhrsHeading(&a, &az1); double d = fabs(lgRev(az1 - az0 + 180.0) - 180.0); CHECK(d < 1.0); }
+  // putaran cepat dengan akselerasi tak andal (goyang): gravitasi diabaikan, tidak meledak
+  { LgAhrs a; lgAhrsReset(&a); lgAhrsInitFromAccel(&a, 0, 1, 0, 0);
+    for (int i = 0; i < 100; i++) lgAhrsUpdate(&a, 1.0f, 0.5f, -0.7f, 2.5f, -1.5f, 3.0f, 0.05f);
+    for (int j = 0; j < 3; j++) { float n = a.m[0][j] * a.m[0][j] + a.m[1][j] * a.m[1][j] + a.m[2][j] * a.m[2][j]; CHECK(fabsf(n - 1.0f) < 1e-3f); } }
+
+  // --- terbit / terbenam
+  { double ra, dec; lgBody(LG_SUN, 1, &ra, &dec, 0); (void)ra; (void)dec; }
+  { LgTarget t; t.kind = 1; t.idx = LG_SUN; t.ra = t.dec = 0; double rise, set;
+    double j0 = jdOf(2026, 12, 9, 17, 0);                                                                         // 00:00 WIB 2026-12-10
+    int st = lgRiseSet(t, j0, -6.2, 106.8, LG_H0_LIMB, &rise, &set);
+    CHECK(st == 0 && rise > j0 && set > j0);
+    double dayH = (set - rise) * 24.0; CHECK(dayH > 12.2 && dayH < 12.6);                                         // panjang siang Jakarta Desember ~12,4 jam
+    double mid = (rise + set) / 2.0; double midUtc = (mid - jdOf(2026, 12, 10, 0, 0)) * 24.0; CHECK(fabs(midUtc - 4.77) < 0.1);   // tengah hari matahari ~11:46 WIB
+    double riseWib = (rise - jdOf(2026, 12, 9, 17, 0)) * 24.0; CHECK(riseWib > 5.4 && riseWib < 6.0); }          // matahari terbit sekitar 05:40-05:50
+  { LgTarget t; t.kind = 0; t.idx = 0; lgPrecess(LG_STARS[0].ra, LG_STARS[0].dec, jdOf(2026, 12, 10, 0, 0), &t.ra, &t.dec); double rise, set;
+    int st = lgRiseSet(t, jdOf(2026, 12, 9, 17, 0), -6.2, 106.8, LG_H0_STAR, &rise, &set);
+    CHECK(st == 0 && rise > 0 && set > 0);
+    double gap = fabs(set - rise) * 24.0; CHECK(gap > 11.5 && gap < 12.5); }                                    // busur siang Sirius ~12 jam di lintang -6
+  { LgTarget t; t.kind = 0; t.idx = 43; lgPrecess(LG_STARS[43].ra, LG_STARS[43].dec, jdOf(2026, 12, 10, 0, 0), &t.ra, &t.dec); double rise, set;
+    CHECK(lgRiseSet(t, jdOf(2026, 12, 10, 0, 0), 40.0, -75.0, LG_H0_STAR, &rise, &set) == 1 && rise == 0 && set == 0);   // sirkumpolar di 40 LU
+    CHECK(lgRiseSet(t, jdOf(2026, 12, 10, 0, 0), -30.0, 150.0, LG_H0_STAR, &rise, &set) == -1); }                // tak pernah terbit di 30 LS
+  { LgTarget t; t.kind = 1; t.idx = LG_MOON; t.ra = t.dec = 0; double rise, set;
+    int st = lgRiseSet(t, jdOf(2026, 12, 9, 17, 0), -6.2, 106.8, LG_H0_LIMB, &rise, &set);
+    CHECK(st == 0 || st == 1 || st == -1); CHECK(!(st == 0) || rise > 0 || set > 0); }
+  // Bulan baru ~2026-12-09 23:52 UT: terbit & terbenam mendekati Matahari (selisih < 1,5 jam)
+  { LgTarget m, s; m.kind = s.kind = 1; m.idx = LG_MOON; s.idx = LG_SUN; m.ra = m.dec = s.ra = s.dec = 0; double mr, ms2, sr, ss;
+    double j0 = jdOf(2026, 12, 9, 17, 0); lgRiseSet(m, j0, -6.2, 106.8, LG_H0_LIMB, &mr, &ms2); lgRiseSet(s, j0, -6.2, 106.8, LG_H0_LIMB, &sr, &ss);
+    CHECK(mr > 0 && sr > 0 && fabs(mr - sr) * 24.0 < 1.6); }
+
+  // --- fase Bulan
+  CHECK(lgMoonPhaseIdx(jdOf(2000, 1, 6, 18, 14)) == 0 && lgMoonPhaseIdx(jdOf(2000, 1, 21, 4, 40)) == 4);
+  CHECK(lgMoonPhaseIdx(jdOf(2000, 1, 14, 13, 34)) == 2 && lgMoonWaxing(jdOf(2000, 1, 14, 13, 34)));
+  CHECK(lgMoonPhaseIdx(jdOf(2000, 1, 28, 7, 57)) == 6 && !lgMoonWaxing(jdOf(2000, 1, 28, 7, 57)));          // perempat akhir 2000-01-28
+  CHECK(lgMoonPhaseIdx(jdOf(2000, 1, 10, 0, 0)) == 1 || lgMoonPhaseIdx(jdOf(2000, 1, 10, 0, 0)) == 2);
+
+  // --- format
+  { char b[24]; lgFmtNum(b, sizeof(b), 8.6, 1); CHECK(strcmp(b, "8,6") == 0); lgFmtNum(b, sizeof(b), 1234.0, 0); CHECK(strcmp(b, "1234") == 0);
+    CHECK(lgYearOf(jdOf(2026, 12, 10, 0, 0)) == 2026 && lgYearOf(2451545.0) == 2000);
+    CHECK(strcmp(lgCompass8(0), "U") == 0 && strcmp(lgCompass8(90), "T") == 0 && strcmp(lgCompass8(225), "BD") == 0 && strcmp(lgCompass8(350), "U") == 0 && strcmp(lgCompass8(180), "S") == 0); }
   if (fails == 0) printf("langit: semua tes lulus\n");
   return fails ? 1 : 0;
 }

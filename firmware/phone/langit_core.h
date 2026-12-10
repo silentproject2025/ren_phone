@@ -1,15 +1,18 @@
 // =====================================================================
-// langit_core.h -- inti app LANGIT MALAM (C++ murni, tanpa Arduino; diuji di PC: tests/langit/run.sh)   // LANGIT_V1
+// langit_core.h -- inti app LANGIT MALAM (C++ murni, tanpa Arduino; diuji di PC: tests/langit/run.sh)   // LANGIT_V1 + LANGIT_V2
 // Peta langit di atas kota (lokasi app Cuaca): ~90 bintang terang (katalog J2000, tabel di bawah), garis rasi bintang,
 // Matahari, Bulan, dan planet Merkurius..Saturnus. Tanpa internet.
 //   * Bintang: koordinat J2000 -> dipresesi ke tanggal -> tinggi/azimut. Ketelitian ~0.1 derajat (cukup utk peta layar).
 //   * Matahari/Bulan/planet: elemen orbit sederhana (Paul Schlyter, "How to compute planetary positions") + gangguan
 //     utama Bulan, Jupiter dan Saturnus. Ketelitian sekitar 0.3-1 derajat; BUKAN untuk navigasi/astrofotografi.
 //   * Azimut diukur dari Utara ke Timur. Peta menghadap ke atas: Utara di atas, TIMUR DI KIRI.
+//   * LANGIT_V2 (bagian bawah berkas): vektor & kamera (mode Arahkan/Geser), filter arah HP dari akselerometer+giro (LgAhrs),
+//     pemetaan sumbu sensor ke layar (LgMap), terbit/terbenam, Bima Sakti, fase Bulan, data kartu (jarak, rasi, fakta).
 // =====================================================================
 #pragma once
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #define LG_PI   3.14159265358979323846
@@ -236,3 +239,352 @@ static inline double lgMoonLit(double jd) {
 }
 // Paralaks Bulan (tinggi tampak dari permukaan Bumi lebih rendah ~1 derajat). distEr = jarak dalam radius Bumi.
 static inline double lgMoonParallaxDeg(double distEr, double altDeg) { return asin(1.0 / distEr) * LG_R2D * cos(altDeg * LG_D2R); }
+
+// =====================================================================
+// LANGIT_V2 -- arahkan HP ke langit, kartu objek, Bima Sakti, terbit/terbenam
+// =====================================================================
+
+// ---------------------------------------------------------------- vektor 3D (E, N, U)
+struct LgV3 { float x, y, z; };
+static inline LgV3 lgV3(float x, float y, float z) { LgV3 v; v.x = x; v.y = y; v.z = z; return v; }
+static inline float lgDot(const LgV3& a, const LgV3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline LgV3 lgCross(const LgV3& a, const LgV3& b) { return lgV3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+static inline LgV3 lgNorm(const LgV3& a) {
+  float n = sqrtf(a.x * a.x + a.y * a.y + a.z * a.z);
+  return n > 1e-9f ? lgV3(a.x / n, a.y / n, a.z / n) : lgV3(0, 0, 1);
+}
+// tinggi/azimut (derajat) -> vektor satuan (x = Timur, y = Utara, z = Atas)
+static inline LgV3 lgAltAzVec(double altD, double azD) {
+  double ca = cos(altD * LG_D2R);
+  return lgV3((float)(ca * sin(azD * LG_D2R)), (float)(ca * cos(azD * LG_D2R)), (float)sin(altD * LG_D2R));
+}
+static inline void lgVecAltAz(const LgV3& v, double* alt, double* az) {
+  double z = v.z; if (z > 1) z = 1; if (z < -1) z = -1;
+  *alt = asin(z) * LG_R2D;
+  *az = lgRev(atan2((double)v.x, (double)v.y) * LG_R2D);
+}
+
+// ---------------------------------------------------------------- kamera (pinhole, proyeksi gnomonik)
+// r = kanan layar, u = atas layar, f = arah pandang (semuanya vektor satuan di sistem E,N,U); focal dalam piksel.
+struct LgCam { LgV3 r, u, f; float focal; int cx, cy; };
+static inline LgCam lgCamFromAzAlt(double az0, double alt0, double rollD, float focal, int cx, int cy) {
+  LgCam c;
+  LgV3 F = lgAltAzVec(alt0, az0);
+  LgV3 R0 = lgV3((float)cos(az0 * LG_D2R), (float)-sin(az0 * LG_D2R), 0.0f);
+  LgV3 U0 = lgCross(R0, F);
+  float cr = (float)cos(rollD * LG_D2R), sr = (float)sin(rollD * LG_D2R);
+  c.r = lgV3(R0.x * cr + U0.x * sr, R0.y * cr + U0.y * sr, R0.z * cr + U0.z * sr);
+  c.u = lgV3(U0.x * cr - R0.x * sr, U0.y * cr - R0.y * sr, U0.z * cr - R0.z * sr);
+  c.f = F; c.focal = focal; c.cx = cx; c.cy = cy;
+  return c;
+}
+// false bila titik di belakang kamera / terlalu jauh dari layar
+static inline bool lgCamProject(const LgCam& c, const LgV3& p, int* x, int* y) {
+  float d = lgDot(p, c.f);
+  if (d < 0.08f) return false;
+  float sx = lgDot(p, c.r) / d, sy = lgDot(p, c.u) / d;
+  if (sx > 12.0f || sx < -12.0f || sy > 12.0f || sy < -12.0f) return false;
+  *x = c.cx + (int)lroundf(c.focal * sx);
+  *y = c.cy - (int)lroundf(c.focal * sy);
+  return true;
+}
+// fokus (piksel) agar sisi terpendek layar (minSide piksel) mencakup fovDeg derajat
+static inline float lgFocalForFov(int minSide, double fovDeg) { return (float)((minSide / 2.0) / tan(fovDeg * 0.5 * LG_D2R)); }
+
+// ---------------------------------------------------------------- pemetaan sumbu sensor -> layar
+// Sensor gerak terpasang beda-beda tiap papan. Dipelajari dari gravitasi: saat HP ditegakkan (layar menghadap kita, atas layar ke atas)
+// gravitasi di bidang layar menunjuk ke "atas layar". (ux, uy) = arah atas layar di sumbu sensor; kanan layar = (uy, -ux); sumbu Z = keluar layar.
+struct LgMap { float ux, uy; bool ok; };
+static inline void lgMapReset(LgMap* m, bool landscape) { m->ux = landscape ? 0.0f : 1.0f; m->uy = landscape ? 1.0f : 0.0f; m->ok = false; }
+// true bila contoh dipakai (HP cukup tegak).
+static inline bool lgMapLearn(LgMap* m, float ax, float ay, float az) {
+  float h = sqrtf(ax * ax + ay * ay);
+  if (h < 0.7f || fabsf(az) > 0.72f) return false;
+  float cx = ax / h, cy = ay / h;
+  if (!m->ok) { m->ux = cx; m->uy = cy; m->ok = true; return true; }
+  float nx = m->ux * 0.85f + cx * 0.15f, ny = m->uy * 0.85f + cy * 0.15f, n = sqrtf(nx * nx + ny * ny);
+  if (n > 0.2f) { m->ux = nx / n; m->uy = ny / n; }
+  else { m->ux = cx; m->uy = cy; }
+  return true;
+}
+static inline void lgMapToDisplay(const LgMap& m, float sx, float sy, float sz, float* dx, float* dy, float* dz) {
+  *dx = sx * m.uy - sy * m.ux;
+  *dy = sx * m.ux + sy * m.uy;
+  *dz = sz;
+}
+
+// ---------------------------------------------------------------- filter arah HP (akselerometer + giro, tanpa kompas)
+// m[baris][kolom] memetakan vektor sistem LAYAR (kanan, atas, keluar) ke sistem DUNIA (Timur, Utara, Atas).
+// Kolom 0 = kanan layar di dunia, kolom 1 = atas layar, kolom 2 = keluar layar (arah pandang kamera belakang = -kolom 2).
+// Kemiringan (naik/turun, miring) tepat dari gravitasi; arah mata angin (azimut) hanya dari giro, jadi hanyut pelan dan perlu "Sejajarkan".
+struct LgAhrs {
+  float m[3][3];
+  float bx, by, bz;       // bias giro (rad/s) dipelajari saat HP diam
+  int   still;            // jumlah sampel berturut-turut yang diam
+  bool  ok;
+};
+static inline void lgAhrsReset(LgAhrs* a) {
+  memset(a, 0, sizeof(*a));
+  a->m[0][0] = 1; a->m[1][1] = 1; a->m[2][2] = 1;
+}
+static inline void lgAhrsOrtho(LgAhrs* a) {      // Gram-Schmidt pada kolom
+  LgV3 c0 = lgV3(a->m[0][0], a->m[1][0], a->m[2][0]);
+  LgV3 c1 = lgV3(a->m[0][1], a->m[1][1], a->m[2][1]);
+  c0 = lgNorm(c0);
+  float d = lgDot(c0, c1);
+  c1 = lgNorm(lgV3(c1.x - d * c0.x, c1.y - d * c0.y, c1.z - d * c0.z));
+  LgV3 c2 = lgCross(c0, c1);
+  a->m[0][0] = c0.x; a->m[1][0] = c0.y; a->m[2][0] = c0.z;
+  a->m[0][1] = c1.x; a->m[1][1] = c1.y; a->m[2][1] = c1.z;
+  a->m[0][2] = c2.x; a->m[1][2] = c2.y; a->m[2][2] = c2.z;
+}
+// arah "atas dunia" dilihat dari sistem layar = baris ke-3 matriks
+static inline LgV3 lgAhrsUpInDisplay(const LgAhrs* a) { return lgV3(a->m[2][0], a->m[2][1], a->m[2][2]); }
+static inline LgCam lgAhrsCam(const LgAhrs* a, float focal, int cx, int cy) {
+  LgCam c;
+  c.r = lgV3(a->m[0][0], a->m[1][0], a->m[2][0]);
+  c.u = lgV3(a->m[0][1], a->m[1][1], a->m[2][1]);
+  c.f = lgV3(-a->m[0][2], -a->m[1][2], -a->m[2][2]);
+  c.focal = focal; c.cx = cx; c.cy = cy;
+  return c;
+}
+// Mulai dari satu pembacaan akselerometer (sistem layar, satuan g). Azimut awal: atas layar menghadap Utara (atau arah pandang bila condong).
+static inline void lgAhrsInitFromAccel(LgAhrs* a, float dx, float dy, float dz, double headingDeg) {
+  LgV3 up = lgNorm(lgV3(dx, dy, dz));
+  LgV3 t = fabsf(up.y) < 0.9f ? lgV3(0, 1, 0) : lgV3(0, 0, -1);
+  float d = lgDot(t, up);
+  LgV3 north = lgNorm(lgV3(t.x - d * up.x, t.y - d * up.y, t.z - d * up.z));
+  LgV3 east = lgCross(north, up);
+  // baris dunia: Timur, Utara, Atas (masing-masing dalam koordinat layar)
+  a->m[0][0] = east.x;  a->m[0][1] = east.y;  a->m[0][2] = east.z;
+  a->m[1][0] = north.x; a->m[1][1] = north.y; a->m[1][2] = north.z;
+  a->m[2][0] = up.x;    a->m[2][1] = up.y;    a->m[2][2] = up.z;
+  lgAhrsOrtho(a);
+  a->ok = true; a->still = 0;
+  (void)headingDeg;
+}
+// geser semua azimut dunia sebesar dAzDeg (positif = searah jarum jam dilihat dari atas)
+static inline void lgAhrsTurn(LgAhrs* a, double dAzDeg) {
+  double c = cos(dAzDeg * LG_D2R), s = sin(dAzDeg * LG_D2R);
+  for (int j = 0; j < 3; j++) {
+    double e = a->m[0][j], n = a->m[1][j];
+    a->m[0][j] = (float)(e * c + n * s);
+    a->m[1][j] = (float)(n * c - e * s);
+  }
+}
+// azimut arah pandang (derajat); false bila terlalu mendekati zenit/nadir
+static inline bool lgAhrsHeading(const LgAhrs* a, double* azDeg) {
+  float fx = -a->m[0][2], fy = -a->m[1][2];
+  if (sqrtf(fx * fx + fy * fy) < 0.3f) return false;
+  *azDeg = lgRev(atan2((double)fx, (double)fy) * LG_R2D);
+  return true;
+}
+// rotasi kecil mengikuti sumbu layar: M <- M * exp([t]x), t = vektor putar (rad)
+static inline void lgAhrsRotate(LgAhrs* a, float tx, float ty, float tz) {
+  float th = sqrtf(tx * tx + ty * ty + tz * tz);
+  if (th < 1e-7f) return;
+  float kx = tx / th, ky = ty / th, kz = tz / th, c = cosf(th), s = sinf(th), v = 1.0f - c;
+  float Rm[3][3] = {
+    { c + kx * kx * v,      kx * ky * v - kz * s,  kx * kz * v + ky * s },
+    { ky * kx * v + kz * s, c + ky * ky * v,       ky * kz * v - kx * s },
+    { kz * kx * v - ky * s, kz * ky * v + kx * s,  c + kz * kz * v }
+  };
+  float n[3][3];
+  for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) n[i][j] = a->m[i][0] * Rm[0][j] + a->m[i][1] * Rm[1][j] + a->m[i][2] * Rm[2][j];
+  memcpy(a->m, n, sizeof(n));
+  lgAhrsOrtho(a);
+}
+// Satu langkah: gx..gz = laju sudut sistem layar (rad/s), ax..az = akselerometer sistem layar (g), dt detik.
+static inline void lgAhrsUpdate(LgAhrs* a, float gx, float gy, float gz, float ax, float ay, float az, float dt) {
+  if (!a->ok) return;
+  if (dt < 0.002f) dt = 0.002f;
+  if (dt > 0.25f) dt = 0.25f;
+  float gm = sqrtf(ax * ax + ay * ay + az * az);
+  bool gOk = gm > 0.75f && gm < 1.25f;
+  // bias giro: dipelajari saat diam (laju sudut < ~1.5 derajat/detik)
+  float rawMag = sqrtf(gx * gx + gy * gy + gz * gz);
+  if (rawMag < 0.026f && gOk) {
+    if (a->still < 1000) a->still++;
+    if (a->still > 6) {
+      a->bx += (gx - a->bx) * 0.04f; a->by += (gy - a->by) * 0.04f; a->bz += (gz - a->bz) * 0.04f;
+      const float L = 0.0175f;
+      a->bx = a->bx > L ? L : (a->bx < -L ? -L : a->bx);
+      a->by = a->by > L ? L : (a->by < -L ? -L : a->by);
+      a->bz = a->bz > L ? L : (a->bz < -L ? -L : a->bz);
+    }
+  } else a->still = 0;
+  float wx = gx - a->bx, wy = gy - a->by, wz = gz - a->bz;
+  if (a->still > 3) { wx = 0; wy = 0; wz = 0; }            // diam: jangan integrasikan derau (hanyut azimut)
+  lgAhrsRotate(a, wx * dt, wy * dt, wz * dt);
+  if (gOk) {                                               // koreksi kemiringan dari gravitasi (setelah giro, supaya tidak ketinggalan)
+    LgV3 meas = lgNorm(lgV3(ax, ay, az));
+    LgV3 pred = lgAhrsUpInDisplay(a);
+    LgV3 e = lgCross(meas, pred);
+    const float kp = 1.6f;
+    lgAhrsRotate(a, kp * e.x * dt, kp * e.y * dt, kp * e.z * dt);
+  }
+}
+
+// ---------------------------------------------------------------- Bima Sakti: bidang galaksi (l, b) -> RA/Dec J2000
+static inline void lgGalToEq(double lDeg, double bDeg, double* raH, double* decD) {
+  const double raG = 192.85948 * LG_D2R, decG = 27.12825 * LG_D2R, lN = 122.93192 * LG_D2R;
+  double l = lDeg * LG_D2R, b = bDeg * LG_D2R;
+  double sd = sin(b) * sin(decG) + cos(b) * cos(decG) * cos(lN - l);
+  sd = sd > 1 ? 1 : (sd < -1 ? -1 : sd);
+  double dec = asin(sd);
+  double y = cos(b) * sin(lN - l), x = sin(b) * cos(decG) - cos(b) * sin(decG) * cos(lN - l);
+  *raH = lgRev((raG + atan2(y, x)) * LG_R2D) / 15.0;
+  *decD = dec * LG_R2D;
+}
+// terang relatif pita pada bujur galaksi l (puncak di inti, l = 0)
+static inline float lgMwBright(double lDeg) {
+  double d = lDeg; while (d > 180) d -= 360; while (d < -180) d += 360;
+  double w = 0.35 + 0.65 * exp(-(d * d) / (2.0 * 55.0 * 55.0));
+  return (float)w;
+}
+
+// ---------------------------------------------------------------- terbit / terbenam
+struct LgTarget { int kind; int idx; double ra, dec; };            // kind 0 = bintang (ra/dec sudah dipresesi), 1 = benda tata surya (idx = LG_*)
+static inline double lgTargetAlt(const LgTarget& t, double jd, double latD, double lonD) {
+  double ra = t.ra, dec = t.dec, dist = 1.0, alt, az;
+  if (t.kind == 1) lgBody(t.idx, jd, &ra, &dec, &dist);
+  lgAltAz(ra, dec, latD, lonD, jd, &alt, &az);
+  if (t.kind == 1 && t.idx == LG_MOON) alt -= lgMoonParallaxDeg(dist, alt);
+  return alt;
+}
+// Cari kejadian pertama terbit & terbenam dalam 24 jam dari jd0. riseJd/setJd = 0 bila tak ada.
+// Hasil: +1 = sepanjang jendela di atas ambang h0, -1 = di bawah, 0 = biasa.
+static inline int lgRiseSet(const LgTarget& t, double jd0, double latD, double lonD, double h0, double* riseJd, double* setJd) {
+  *riseJd = 0; *setJd = 0;
+  const int N = 144; const double step = 1.0 / 144.0;
+  double pj = jd0, pa = lgTargetAlt(t, pj, latD, lonD);
+  bool above0 = pa >= h0, anyAbove = above0, anyBelow = !above0;
+  for (int i = 1; i <= N; i++) {
+    double j = jd0 + i * step, a = lgTargetAlt(t, j, latD, lonD);
+    bool ab = a >= h0;
+    if (ab) anyAbove = true; else anyBelow = true;
+    if (ab != (pa >= h0)) {
+      double lo = pj, hi = j;
+      for (int k = 0; k < 9; k++) {
+        double mid = (lo + hi) * 0.5, am = lgTargetAlt(t, mid, latD, lonD);
+        if ((am >= h0) == (pa >= h0)) lo = mid; else hi = mid;
+      }
+      double ev = (lo + hi) * 0.5;
+      if (ab) { if (*riseJd == 0) *riseJd = ev; } else { if (*setJd == 0) *setJd = ev; }
+    }
+    pj = j; pa = a;
+  }
+  if (!anyBelow) return 1;
+  if (!anyAbove) return -1;
+  return 0;
+}
+#define LG_H0_STAR  (-0.567)
+#define LG_H0_LIMB  (-0.833)
+
+// ---------------------------------------------------------------- fase Bulan
+static const char* const LG_PHASE_NAME[8] = { "Bulan baru", "Sabit awal", "Separuh awal", "Cembung awal", "Purnama", "Cembung akhir", "Separuh akhir", "Sabit akhir" };
+static inline int lgMoonPhaseIdx(double jd) {
+  double rs, ds, rm, dm; lgBody(LG_SUN, jd, &rs, &ds, 0); lgBody(LG_MOON, jd, &rm, &dm, 0);
+  double D = lgRev((rm - rs) * 15.0);
+  return ((int)floor((D + 22.5) / 45.0)) % 8;
+}
+static inline bool lgMoonWaxing(double jd) {
+  double rs, ds, rm, dm; lgBody(LG_SUN, jd, &rs, &ds, 0); lgBody(LG_MOON, jd, &rm, &dm, 0);
+  return lgRev((rm - rs) * 15.0) < 180.0;
+}
+
+// ---------------------------------------------------------------- format angka & tahun
+static inline void lgFmtNum(char* out, size_t cap, double v, int dec) {     // koma desimal ala Indonesia
+  snprintf(out, cap, "%.*f", dec, v);
+  for (char* p = out; *p; p++) if (*p == '.') *p = ',';
+}
+static inline int lgYearOf(double jd) { return (int)floor(2000.0 + (jd - 2451545.0) / 365.2425); }
+// kompas 8 arah (huruf Indonesia): U TL T TG S BD B BL
+static inline const char* lgCompass8(double azDeg) {
+  static const char* const n[8] = { "U", "TL", "T", "TG", "S", "BD", "B", "BL" };
+  return n[((int)floor((lgRev(azDeg) + 22.5) / 45.0)) & 7];
+}
+
+// ---------------------------------------------------------------- data kartu: jarak, rasi, fakta (urutan = LG_STARS)
+static const float LG_STAR_LY[] = {
+  /*  0*/ 8.6f, 310, 37, 4.4f, 25, 43, 860, 11.5f, 139, 550, 390, 17, 320, 65, 550, 250, 34, 25, 2600, 280,
+  /* 20*/ 79, 430, 51, 88, 570, 250, 130, 111, 2000, 101, 1260, 83, 123, 510, 1800, 270, 143, 630, 104, 82,
+  /* 40*/ 415, 109, 180, 433, 500, 177, 66, 96, 228, 59, 197, 97, 49, 130, 650, 36, 130, 79, 154, 65,
+  /* 60*/ 1800, 228, 83, 84, 81, 345, 400, 530, 1200, 2000, 75, 306, 78, 89, 120, 580, 72, 150, 500, 75,
+  /* 80*/ 90, 49, 690, 133, 200, 390, 430, 72, 165, 460, 45, 58
+};
+#define LG_NCON 36
+static const char* const LG_CON_NAME[LG_NCON] = {
+  "Orion", "Anjing Besar", "Anjing Kecil", "Carina", "Bootes", "Centaurus", "Lyra", "Auriga", "Eridanus", "Elang",
+  "Banteng", "Virgo", "Si Kembar", "Ikan Selatan", "Angsa", "Salib Selatan", "Singa", "Kalajengking", "Pemanah", "Biduk",
+  "Perseus", "Hydra", "Domba", "Paus", "Andromeda", "Pegasus", "Cepheus", "Beruang Kecil", "Segitiga Selatan", "Merak",
+  "Bangau", "Pawang Ular", "Naga", "Cassiopeia", "Timbangan", "Mahkota Utara"
+};
+static const uint8_t LG_STAR_CON[] = {
+  /*  0*/ 1, 3, 4, 5, 6, 7, 0, 2, 8, 0, 5, 9, 15, 10, 17, 11, 12, 13, 14, 15,
+  /* 20*/ 16, 1, 12, 15, 17, 0, 10, 3, 0, 30, 0, 19, 19, 20, 1, 17, 18, 3, 19, 7,
+  /* 40*/ 28, 12, 29, 27, 1, 21, 22, 23, 18, 5, 24, 24, 31, 27, 0, 16, 16, 19, 32, 17,
+  /* 60*/ 14, 33, 19, 19, 19, 15, 17, 17, 0, 1, 34, 18, 18, 18, 18, 17, 17, 17, 17, 35,
+  /* 80*/ 20, 26, 25, 25, 25, 25, 14, 14, 14, 9, 9, 16
+};
+static_assert(sizeof(LG_STAR_LY) / sizeof(LG_STAR_LY[0]) == LG_NSTARS, "LG_STAR_LY harus sebanyak LG_STARS");
+static_assert(sizeof(LG_STAR_CON) / sizeof(LG_STAR_CON[0]) == LG_NSTARS, "LG_STAR_CON harus sebanyak LG_STARS");
+// satu fakta singkat per bintang terkenal (pasangan indeks LG_STARS + teks); bintang lain memakai baris "cahaya berangkat tahun ..."
+struct LgFact { uint8_t star; const char* text; };
+static const LgFact LG_FACTS[] = {
+  {  0, "Bintang paling terang di langit malam; kawannya, Sirius B, adalah katai putih." },
+  {  1, "Terang nomor dua di langit; dipakai wahana antariksa untuk mencari arah." },
+  {  2, "Raksasa oranye. Ikuti lengkung gagang Biduk untuk menemukannya." },
+  {  3, "Bagian dari Alpha Centauri, sistem bintang terdekat dari Matahari." },
+  {  4, "Sekitar tahun 13.700 Vega akan menjadi bintang kutub utara." },
+  {  5, "Ternyata sistem empat bintang; dua raksasa kuning saling mengorbit." },
+  {  6, "Supergiant biru-putih, lebih dari 100.000 kali lebih terang dari Matahari." },
+  {  7, "Namanya berarti 'sebelum anjing': terbit sebelum Sirius." },
+  {  9, "Raksasa merah di bahu Orion; suatu hari akan meledak sebagai supernova." },
+  { 10, "Bersama Rigil Kentaurus, jadi 'penunjuk' ke Salib Selatan." },
+  { 11, "Berputar sangat cepat: satu putaran kurang dari 10 jam, jadi agak gepeng." },
+  { 12, "Bintang paling selatan di Salib Selatan; sebenarnya beberapa bintang." },
+  { 13, "Mata merah Banteng; tampak di depan gugus Hyades tetapi bukan anggotanya." },
+  { 14, "Raksasa merah; namanya berarti 'tandingan Mars' karena warnanya." },
+  { 15, "Sepasang bintang biru yang begitu dekat hingga bentuknya agak lonjong." },
+  { 16, "Punya planet raksasa yang mengorbitnya." },
+  { 17, "Dikelilingi cakram debu yang terlihat di foto Teleskop Hubble." },
+  { 18, "Sangat jauh tetapi tetap terang, karena cahayanya luar biasa kuat." },
+  { 20, "Berputar cepat dan dekat jalur Matahari, jadi kadang tertutup Bulan." },
+  { 22, "Ternyata sistem enam bintang." },
+  { 24, "Ujung 'ekor' Kalajengking; namanya berarti 'ekor yang terangkat'." },
+  { 28, "Bintang tengah sabuk Orion; sangat jauh dan sangat terang." },
+  { 30, "Di ujung sabuk Orion, dekat Nebula Kepala Kuda." },
+  { 31, "Bintang paling terang di Biduk." },
+  { 32, "Bersama Merak, 'penunjuk' ke Polaris." },
+  { 36, "Bintang paling terang di Pemanah." },
+  { 38, "Ujung gagang Biduk." },
+  { 39, "Dua bintang yang saling menggerhanai tiap sekitar 4 hari." },
+  { 43, "Bintang kutub utara: nyaris diam, sementara bintang lain berputar." },
+  { 45, "Namanya berarti 'yang menyendiri' karena sepi di sekitarnya." },
+  { 50, "Penunjuk jalan ke Galaksi Andromeda." },
+  { 53, "Sekitar 3.000 tahun lalu, Kochab dekat dengan kutub utara langit." },
+  { 57, "Bersama Dubhe, 'penunjuk' ke Polaris." },
+  { 60, "Pusat Salib Utara (Angsa), dikelilingi awan gas bercahaya." },
+  { 62, "Mizar dan Alcor di gagang Biduk dulu dipakai menguji ketajaman mata." },
+  { 68, "Bintang barat sabuk Orion, hampir tepat di ekuator langit." },
+  { 79, "Permata di Mahkota Utara." },
+  { 80, "'Bintang Iblis': cahayanya meredup tiap sekitar 2,9 hari." },
+  { 81, "Sekitar tahun 7500 Alderamin akan menjadi bintang kutub utara." },
+  { 86, "Lewat teleskop kecil tampak ganda: emas dan biru." },
+};
+#define LG_NFACTS ((int)(sizeof(LG_FACTS) / sizeof(LG_FACTS[0])))
+static inline const char* lgStarFact(int star) {
+  for (int i = 0; i < LG_NFACTS; i++) if (LG_FACTS[i].star == star) return LG_FACTS[i].text;
+  return nullptr;
+}
+// fakta Matahari, Bulan, planet (urutan LG_SUN..LG_SATURN)
+static const char* const LG_BODY_FACT[LG_NBODY] = {
+  "Bintang kita sendiri; cahayanya perlu sekitar 8 menit untuk sampai ke Bumi.",
+  "Selalu menghadapkan wajah yang sama ke Bumi.",
+  "Planet terkecil, paling dekat Matahari; sulit terlihat karena selalu dekat Matahari.",
+  "Planet terpanas; sering disebut Bintang Kejora saat pagi dan bintang senja saat petang.",
+  "Warna merahnya berasal dari karat (oksida besi) di permukaannya.",
+  "Planet terbesar; Bintik Merah Besarnya adalah badai raksasa.",
+  "Cincinnya terbuat dari es dan batu, dan tampak miring berbeda tiap tahun."
+};

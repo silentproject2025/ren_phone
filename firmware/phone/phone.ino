@@ -17720,6 +17720,7 @@ uint8_t mpuWho  = 0;      // isi register WHO_AM_I yang terbaca (info Opsi Devel
 const char* mpuName(){ return dpImuName(devImuType); }   // "MPU6050" / "LSM6DS3"
 
 bool  mpuReady   = false;
+uint32_t mpuSeq = 0, mpuSeqMs = 0;   // LANGIT_V2: nomor & waktu sampel terakhir (app Langit Malam mengintegrasikan giro per sampel)
 float mpuAx=0, mpuAy=0, mpuAz=1.0f;      // percepatan, satuan g (sudah dikoreksi offset)
 float mpuGx=0, mpuGy=0, mpuGz=0;         // kecepatan sudut, derajat/detik (sudah dikoreksi offset)
 float mpuTempC   = 0;
@@ -17979,6 +17980,7 @@ void shakeCheck(){
 void mpuUpdate(){
   if(!mpuReady) return;
   if(!mpuReadRaw()) return;
+  mpuSeq++; mpuSeqMs=millis();   // LANGIT_V2
   float rollRaw  = atan2f(mpuAy, mpuAz) * 180.0f/PI;
   float pitchRaw = atan2f(-mpuAx, sqrtf(mpuAy*mpuAy+mpuAz*mpuAz)) * 180.0f/PI;
   smoothRoll  += (rollRaw  - smoothRoll)  * 0.25f;
@@ -26042,7 +26044,7 @@ void loop(){
         if(newT) apps[idx].touch(tx,ty,false,true);
         else if(touched && held) apps[idx].touch(tx,ty,true,false);
         else if(!touched && wasTouched) apps[idx].touch(tx,ty,false,false);
-      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT || curScreen()==SCR_WCSI || curScreen()==SCR_THEME || curScreen()==SCR_ABOUT){   // NYXSCORE_REL_V1: About butuh event lepas (kartu Nyx Score + momentum scroll)
+      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT || curScreen()==SCR_WCSI || curScreen()==SCR_THEME || curScreen()==SCR_ABOUT || curScreen()==SCR_LANGIT){   // LANGIT_V2: ketukan dieksekusi saat jari dilepas (geser = koreksi arah/pan)  // NYXSCORE_REL_V1: About butuh event lepas (kartu Nyx Score + momentum scroll)
         //   // THEME_REL_V1: tab Icons tap-saat-lepas (Get/Use/hapus)
           // DEVOPT_REL_V1: Opsi Developer juga tap-saat-lepas (tab/Terapkan/Reset/Sembunyikan)  // MUS_UX_V1: Musik juga butuh event lepas   // UI-REVAMP: Profil juga tap-saat-lepas
         // FIX Backup: ketukan baru dieksekusi saat JARI DILEPAS (supaya geser-scroll tdk memicu tombol),
