@@ -17,6 +17,7 @@
 // ATURAN PROYEK: fungsi publik hanya bertipe primitif; tanda tangan fungsi tidak memakai tipe struct sendiri (pembuat prototipe Arduino);
 // layout dari SCR_W/SCR_H (landscape & portrait).
 // =====================================================================
+#include "daycal_core.h"
 #include "langit_core.h"
 
 extern bool mpuReady;                                  // phone.ino
