@@ -8444,7 +8444,7 @@ void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,i
 void gmpEnter(); void gmpExit(); void drawGmp(LGFX_Sprite&); void gmpTouch(int,int,bool,bool); void gmpPoll();   // GEMPA_APP_V1
 void ksEnter(); void ksExit(); void drawKs(LGFX_Sprite&); void ksTouch(int,int,bool,bool); void ksPoll();   // KAPSUL_V1
 void bgEnter(); void bgExit(); void drawBg(LGFX_Sprite&); void bgTouch(int,int,bool,bool); void bgPoll();   // BANGKIT_V1
-void lngEnter(); void lngExit(); void drawLng(LGFX_Sprite&); void lngTouch(int,int,bool,bool); void lngPoll();   // LANGIT_V1
+void lngEnter(); void lngExit(); void drawLng(LGFX_Sprite&); void lngTouch(int,int,bool,bool); void lngTouch2(int,int,bool,bool); void lngPoll();   // LANGIT_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
 void wcsiEnter(); void wcsiExit(); void drawWcsi(LGFX_Sprite&); void wcsiTouch(int,int,bool,bool); void wcsiPoll();   // WCSI_V1
 void vaiEnter(); void vaiExit(); void drawVoiceAi(LGFX_Sprite&); void vaiTouch(int,int,bool,bool);   // VOICEAI_V1
@@ -26066,6 +26066,8 @@ void loop(){
         if(curScreen()==SCR_NES)       nesTouch2(x2,y2,held2,new2);   // dipanggil terus (utk melepas tombol)
         else if(curScreen()==SCR_DOOM) doomTouch2(x2,y2,held2,new2);  // idem
         else if(curScreen()==SCR_INF){ if(new2) infTouch2(x2,y2,false,true); else if(held2) infTouch2(x2,y2,true,false); }
+        else if(curScreen()==SCR_LANGIT) lngTouch2(x2,y2,held2,new2);   // LANGIT_PINCH_V1: cubit 2 jari = zoom
+
         prev2=d2; }
 #endif
     }

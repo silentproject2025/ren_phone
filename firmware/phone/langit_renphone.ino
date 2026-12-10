@@ -105,6 +105,9 @@ static float    lngMetX = 0, lngMetY = 0, lngMetDx = 0, lngMetDy = 0, lngMetLen 
 
 // ---- sentuhan
 static bool     lngDown = false, lngMoved = false, lngDragOk = false;
+static int      lngP0x = 0, lngP0y = 0;                                // LANGIT_PINCH_V1: posisi jari pertama
+static bool     lngPinch = false;                                      // LANGIT_PINCH_V1: sedang cubit 2 jari
+static float    lngPinchD0 = 1, lngPinchFov0 = 65;                     // LANGIT_PINCH_V1: jarak & FOV saat cubit mulai
 static int      lngX0 = 0, lngY0 = 0, lngLx = 0, lngLy = 0;
 
 // ---- pesan untuk bintang
@@ -988,6 +991,7 @@ static void lngDrag(int dx, int dy) {
 }
 
 void lngTouch(int x, int y, bool held, bool isNew) {
+  lngP0x = x; lngP0y = y;                                                  // LANGIT_PINCH_V1: posisi jari pertama, dipakai handler jari kedua
   if (lngCard == LNG_CARD_LST) {                                           // daftar Cari objek: geser = gulir, ketuk = pilih
     if (isNew) {
       if (isBack(x, y)) { lngCard = LNG_CARD_NONE; needRedraw = true; return; }
@@ -1032,7 +1036,26 @@ void lngTouch(int x, int y, bool held, bool isNew) {
   }
   // jari dilepas: ketukan bila tidak menggeser (butuh event lepas, lihat phone.ino)
   if (lngDown && !lngMoved) lngTap(lngX0, lngY0);
-  lngDown = false;
+  lngDown = false; lngPinch = false;                                       // LANGIT_PINCH_V1
+}
+
+// LANGIT_PINCH_V1: cubit 2 jari = zoom (FOV). Jari kedua dikirim phone.ino tiap loop (juga saat tidak menyentuh).
+// Jari menjauh -> FOV mengecil (zoom in). Hanya tampilan Arah/Geser (Peta tidak memakai FOV) dan hanya saat tidak ada kartu input.
+void lngTouch2(int x2, int y2, bool held2, bool new2) {
+  if (curScreen() != SCR_LANGIT) { lngPinch = false; return; }
+  bool okCard = (lngCard == LNG_CARD_NONE || lngCard == LNG_CARD_OBJ || lngCard == LNG_CARD_TON);
+  if (lngMode == LNG_M_MAP || !okCard || !lngDown || (!held2 && !new2)) { lngPinch = false; return; }
+  float dx = (float)(x2 - lngP0x), dy = (float)(y2 - lngP0y);
+  float d = sqrtf(dx * dx + dy * dy); if (d < 1.0f) d = 1.0f;
+  if (!lngPinch) {                                                         // awal cubit: simpan jarak & FOV awal, batalkan geser/ketuk jari pertama
+    lngPinch = true; lngPinchD0 = d; lngPinchFov0 = lngFov;
+    lngMoved = true; lngDragOk = false;
+    return;
+  }
+  float f = lngPinchFov0 * lngPinchD0 / d;
+  if (f < 15.0f) f = 15.0f;
+  if (f > 110.0f) f = 110.0f;
+  if (fabsf(f - lngFov) > 0.25f) { lngFov = f; needRedraw = true; }
 }
 
 // dipanggil tiap putaran loop dari featuresLoopPoll()
