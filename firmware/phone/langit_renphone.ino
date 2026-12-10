@@ -192,9 +192,9 @@ static void lngLayoutMap() {
   lngCx = SCR_W / 2; lngCy = SCR_H / 2;
 }
 // v = vektor satuan (E,N,U); alt/az (derajat) dipakai mode Peta
-static bool lngProj(const LgV3& v, float alt, float az, double minAlt, int* x, int* y) {
+static bool lngProj(float vx, float vy, float vz, float alt, float az, double minAlt, int* x, int* y) {
   if (lngMode == LNG_M_MAP) return lgProject(alt, az, minAlt, lngR, lngCx, lngCy, x, y);
-  return lgCamProject(lngCam, v, x, y);
+  return lgCamProject(lngCam, lgV3(vx, vy, vz), x, y);
 }
 
 // ---------------------------------------------------------------- teks
@@ -326,7 +326,7 @@ static void lngDrawMilkyWay(LGFX_Sprite& s) {
   if (rpx > 56.0f) rpx = 56.0f;
   uint16_t hi = lngRgb(150, 165, 215);
   int px[LNG_MW_N], py[LNG_MW_N]; bool pv[LNG_MW_N];
-  for (int k = 0; k < LNG_MW_N; k++) { px[k] = py[k] = 0; pv[k] = lngMwAlt[k] > 3.0f && lngProj(lngMwV[k], lngMwAlt[k], lngMwAz[k], 3.0, &px[k], &py[k]); }
+  for (int k = 0; k < LNG_MW_N; k++) { px[k] = py[k] = 0; pv[k] = lngMwAlt[k] > 3.0f && lngProj(lngMwV[k].x, lngMwV[k].y, lngMwV[k].z, lngMwAlt[k], lngMwAz[k], 3.0, &px[k], &py[k]); }
   for (int pass = 0; pass < 3; pass++) {
     float rr = pass == 0 ? rpx : (pass == 1 ? rpx * 0.62f : rpx * 0.3f);
     int al = pass == 0 ? 16 : (pass == 1 ? 26 : 36);
@@ -406,7 +406,7 @@ static void lngMoonLimbDir(int mx, int my, float* bx, float* by) {       // arah
   double alt, az; lgVecAltAz(M2, &alt, &az);
   int x2 = 0, y2 = 0;
   *bx = 0; *by = -1;
-  if (lngProj(M2, (float)alt, (float)az, -90.0, &x2, &y2)) {
+  if (lngProj(M2.x, M2.y, M2.z, (float)alt, (float)az, -90.0, &x2, &y2)) {
     float dx = (float)(x2 - mx), dy = (float)(y2 - my), n = sqrtf(dx * dx + dy * dy);
     if (n > 0.01f) { *bx = dx / n; *by = dy / n; }
   }
@@ -414,7 +414,7 @@ static void lngMoonLimbDir(int mx, int my, float* bx, float* by) {       // arah
 static void lngDrawBodies(LGFX_Sprite& s) {
   for (int b = 0; b < LG_NBODY; b++) {
     lngBx[b] = lngBy[b] = 0;
-    lngBv[b] = lngBAlt[b] >= -0.5f && lngProj(lngBV[b], lngBAlt[b], lngBAz[b], -0.5, &lngBx[b], &lngBy[b]);
+    lngBv[b] = lngBAlt[b] >= -0.5f && lngProj(lngBV[b].x, lngBV[b].y, lngBV[b].z, lngBAlt[b], lngBAz[b], -0.5, &lngBx[b], &lngBy[b]);
     if (!lngBv[b]) continue;
     int x = lngBx[b], y = lngBy[b]; uint16_t c = lngBodyColor(b);
     if (b == LG_SUN) { s.fillCircle(x, y, 9, lngMix(lngSkyC, c, 70)); s.fillCircle(x, y, 6, c); }
@@ -823,7 +823,7 @@ void drawLng(LGFX_Sprite& s) {
   lngSkyBase(lngBAlt[LG_SUN]);
   if (lngMode == LNG_M_MAP) { lngLayoutMap(); lngPaintMapSky(s); }
   else { lngSetCam(); lngPaintCamSky(s); lngDrawHorizon(s); }
-  for (int i = 0; i < LG_NSTARS; i++) { lngSx[i] = lngSy[i] = 0; lngSv[i] = lngStAlt[i] >= 0.0f && lngProj(lngStV[i], lngStAlt[i], lngStAz[i], 0.0, &lngSx[i], &lngSy[i]); }
+  for (int i = 0; i < LG_NSTARS; i++) { lngSx[i] = lngSy[i] = 0; lngSv[i] = lngStAlt[i] >= 0.0f && lngProj(lngStV[i].x, lngStV[i].y, lngStV[i].z, lngStAlt[i], lngStAz[i], 0.0, &lngSx[i], &lngSy[i]); }
   lngDrawMilkyWay(s);
   lngDrawStars(s);
   lngDrawBodies(s);

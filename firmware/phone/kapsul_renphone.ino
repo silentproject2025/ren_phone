@@ -195,7 +195,8 @@ static void ksDelete(int i) {
 // dan Langit bisa mengenali kapsul milik bintang itu. Format berkas /kapsul.dat TIDAK berubah.
 // ---------------------------------------------------------------------
 #define KS_STAR_TAG "Untuk bintang "
-static bool ksIsForStar(const KsCap& c, const char* star) {
+static bool ksIsForStar(int idx, const char* star) {
+  const KsCap& c = ksCaps[idx];
   size_t tl = strlen(KS_STAR_TAG), sl = strlen(star);
   return strncmp(c.text, KS_STAR_TAG, tl) == 0 && strncmp(c.text + tl, star, sl) == 0 && c.text[tl + sl] == '\n';
 }
@@ -227,7 +228,7 @@ int ksAddForStar(const char* star, const char* msg, int durIdx) {
 int ksStarCount(const char* star) {
   if (!ksLoaded) { ksLoadLocal(); ksLoaded = true; }
   int n = 0;
-  for (int i = 0; i < ksN; i++) if (ksIsForStar(ksCaps[i], star)) n++;
+  for (int i = 0; i < ksN; i++) if (ksIsForStar(i, star)) n++;
   return n;
 }
 // epoch (detik UTC) pembukaan terdekat yang masih terkunci; 0 = tak ada yang terkunci
@@ -235,7 +236,7 @@ unsigned long ksStarNextOpen(const char* star) {
   if (!ksLoaded) { ksLoadLocal(); ksLoaded = true; }
   uint32_t now = ksNow(), best = 0;
   for (int i = 0; i < ksN; i++) {
-    if (!ksIsForStar(ksCaps[i], star) || ksUnlocked(ksCaps[i], now)) continue;
+    if (!ksIsForStar(i, star) || ksUnlocked(ksCaps[i], now)) continue;
     if (best == 0 || ksCaps[i].openAt < best) best = ksCaps[i].openAt;
   }
   return (unsigned long)best;
@@ -244,7 +245,7 @@ unsigned long ksStarNextOpen(const char* star) {
 int ksStarOpenCount(const char* star) {
   if (!ksLoaded) { ksLoadLocal(); ksLoaded = true; }
   uint32_t now = ksNow(); int n = 0;
-  for (int i = 0; i < ksN; i++) if (ksIsForStar(ksCaps[i], star) && ksUnlocked(ksCaps[i], now)) n++;
+  for (int i = 0; i < ksN; i++) if (ksIsForStar(i, star) && ksUnlocked(ksCaps[i], now)) n++;
   return n;
 }
 const char* ksDurName(int i) { return ksPresetName(i < 0 ? 0 : (i > 5 ? 5 : i)); }
