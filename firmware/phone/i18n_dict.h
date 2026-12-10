@@ -1313,5 +1313,16 @@ static const I18nPair I18N_DICT[] = {
   { "Cari objek", "Find object" },
   { "Ikuti tanda panah di layar", "Follow the arrow on screen" },
   { "Sedang di bawah horizon", "Currently below the horizon" },
+  { "Kunci auto", "Auto lock" },
+  { "Batal kunci", "Cancel lock" },
+  { "Kunci otomatis dibatalkan", "Auto lock cancelled" },
+  { "Kunci otomatis habis waktu", "Auto lock timed out" },
+  { "Benda belum terbit atau terlalu rendah", "Object is below the horizon or too low" },
+  { "Benda terlalu tinggi, pilih yang lebih rendah", "Object is too high, pick a lower one" },
+  { "Bidik benda aslinya, tahan diam", "Aim at the real object and hold still" },
+  { "Bidik di langit asli:", "Aim in the real sky:" },
+  { "Tengah layar ke benda itu, tahan diam", "Screen centre on it, hold still" },
+  { "Terkunci ke", "Locked to" },
+  { "atau pilih benda, ketuk Kunci auto lalu bidik", "or pick an object, tap Auto lock, then aim" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

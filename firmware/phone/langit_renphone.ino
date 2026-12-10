@@ -38,6 +38,10 @@ extern bool batSaverOn;
 // ---- keadaan tampilan
 static int      lngMode = LNG_M_MAP;
 static LgAhrs   lngAhrs;
+static bool     lngAutoOn = false;                             // LANGIT_AUTOALIGN_V1: menunggu HP diam menghadap benda terpilih
+static int      lngAutoSteady = 0;
+static uint32_t lngAutoSeq = 0;
+static unsigned long lngAutoMs = 0;
 static LgMap    lngMapS;
 static bool     lngMapLand = false, lngAhrsLive = false, lngMapOkSeen = false, lngMapFrozen = false;
 static uint32_t lngSeen = 0, lngSampMs = 0;
@@ -763,6 +767,18 @@ static void lngDrawTonightCard(LGFX_Sprite& s) {
   for (int i = 0; i < 5; i++) { s.setClipRect(x, y + 28 + i * 18 - 1, w, 18); lngWrap(s, lngTn[i], x, y + 28 + i * 18, w, 1, 11, i == 0 ? T().accent : T().text); s.clearClipRect(); }
 }
 
+// ---------------------------------------------------------------- LANGIT_AUTOALIGN_V1: benda terpilih
+static const char* lngSelName() {
+  if (lngSelKind == 0 && lngSelIdx >= 0 && lngSelIdx < LG_NSTARS) return LG_STARS[lngSelIdx].name;
+  if (lngSelKind == 1 && lngSelIdx >= 0 && lngSelIdx < LG_NBODY) return lngBodyName(lngSelIdx);
+  return "";
+}
+static bool lngSelAltAz(float* alt, float* az) {                         // tinggi & azimut benda terpilih (derajat)
+  if (lngSelKind == 0 && lngSelIdx >= 0 && lngSelIdx < LG_NSTARS) { *alt = lngStAlt[lngSelIdx]; *az = lngStAz[lngSelIdx]; return true; }
+  if (lngSelKind == 1 && lngSelIdx >= 0 && lngSelIdx < LG_NBODY) { *alt = lngBAlt[lngSelIdx]; *az = lngBAz[lngSelIdx]; return true; }
+  return false;
+}
+
 // ---------------------------------------------------------------- bilah, tombol, HUD
 #define LNG_BAR_ROWS 3
 static int lngBarCols(int row) { return row == 0 ? 4 : (row == 1 ? 2 : 5); }
@@ -775,7 +791,7 @@ static void lngHandleRect(int* x, int* y, int* w, int* h) { *w = 28; *h = 28; *x
 static void lngZoomRect(int i, int* x, int* y, int* w, int* h) { *w = 26; *h = 26; *x = SCR_W - 32; *y = SCR_H / 2 - 30 + i * 32; }
 static const char* lngModeName() { return lngMode == LNG_M_AIM ? RPTR("Arah") : (lngMode == LNG_M_PAN ? RPTR("Geser") : RPTR("Peta")); }
 static const char* lngBarLabel(int row, int i) {
-  if (row == 0) { switch (i) { case 0: return lngModeName(); case 1: return RPTR("Sejajar"); case 2: return RPTR("Balik"); default: return RPTR("Garis"); } }
+  if (row == 0) { switch (i) { case 0: return lngModeName(); case 1: return lngAutoOn ? RPTR("Batal kunci") : (lngSelKind >= 0 ? RPTR("Kunci auto") : RPTR("Sejajar")); case 2: return RPTR("Balik"); default: return RPTR("Garis"); } }
   if (row == 1) return i == 0 ? RPTR("Cari objek") : RPTR("Malam ini");
   switch (i) { case 0: return "<<"; case 1: return "<"; case 2: return RPTR("Sekarang"); case 3: return ">"; default: return ">>"; }
 }
@@ -828,9 +844,10 @@ static void lngDrawHud(LGFX_Sprite& s, int64_t t) {
   lngText(s, SCR_W - 6 - (int)s.textWidth(hb), 6, hb, hc);
   lngText(s, SCR_W - 6 - (int)s.textWidth(dd), 17, dd, lngMix(lngSkyC, hc, 150));
   if (lngMode == LNG_M_AIM && !lngBar && lngCard == LNG_CARD_NONE) {         // petunjuk
-    const char* h1 = nullptr; const char* h2 = nullptr;
-    if (!lngMapS.ok) h1 = RPTR("Tegakkan HP sebentar untuk kalibrasi arah");
-    else if (millis() - lngEnterMs < 9000UL) { h1 = RPTR("Geser jari kiri/kanan untuk koreksi arah"); h2 = RPTR("atau pilih benda, arahkan ke sana, ketuk Sejajar"); }
+    const char* h1 = nullptr; const char* h2 = nullptr; char ah[56];
+    if (lngAutoOn) { snprintf(ah, sizeof(ah), "%s %s", RPTR("Bidik di langit asli:"), lngSelName()); h1 = ah; h2 = RPTR("Tengah layar ke benda itu, tahan diam"); }
+    else if (!lngMapS.ok) h1 = RPTR("Tegakkan HP sebentar untuk kalibrasi arah");
+    else if (millis() - lngEnterMs < 9000UL) { h1 = RPTR("Geser jari kiri/kanan untuk koreksi arah"); h2 = RPTR("atau pilih benda, ketuk Kunci auto lalu bidik"); }
     if (h1) lngText(s, (SCR_W - (int)s.textWidth(h1)) / 2, SCR_H - 66, h1, lngRgb(255, 225, 140));
     if (h2) lngText(s, (SCR_W - (int)s.textWidth(h2)) / 2, SCR_H - 54, h2, lngRgb(255, 225, 140));
   }
@@ -911,6 +928,38 @@ static void lngAlign() {
   if (lngSelKind == 1 && lngSelIdx >= 0 && lngSelIdx < LG_NBODY && lngBAlt[lngSelIdx] > -5.0f) { target = lngBAz[lngSelIdx]; nm = lngBodyName(lngSelIdx); }
   lgAhrsTurn(&lngAhrs, target - cur);
   char b[48]; snprintf(b, sizeof(b), "%s: %s", RPTR("Disejajarkan ke"), nm);
+  showToast(b);
+}
+// LANGIT_AUTOALIGN_V1: Kunci auto. Tinggi arah pandang tepat (gravitasi); azimut dikunci ke benda terpilih begitu HP diam & tinggi cocok.
+static void lngAutoToggle() {
+  if (lngAutoOn) { lngAutoOn = false; showToast(RPTR("Kunci otomatis dibatalkan"), 1200); return; }
+  float alt, az;
+  if (!lngSelAltAz(&alt, &az)) { lngAlign(); return; }                    // tak ada benda terpilih: seperti dulu (sejajar ke Utara)
+  if (lngMode != LNG_M_AIM || !lngAhrsLive) { showToast(RPTR("Sejajar hanya untuk tampilan Arah")); return; }
+  if (alt < 2.0f) { showToast(RPTR("Benda belum terbit atau terlalu rendah")); return; }
+  if (alt > 65.0f) { showToast(RPTR("Benda terlalu tinggi, pilih yang lebih rendah")); return; }
+  lngAutoOn = true; lngAutoMs = millis(); lngAutoSteady = 0; lngAutoSeq = mpuSeq;
+  lngBar = false; lngCard = LNG_CARD_NONE;
+  showToast(RPTR("Bidik benda aslinya, tahan diam"), 2500);
+}
+static void lngAutoStep() {
+  if (!lngAutoOn) return;
+  float alt, az;
+  if (lngMode != LNG_M_AIM || !lngAhrsLive || !lngSelAltAz(&alt, &az)) { lngAutoOn = false; needRedraw = true; return; }
+  if (millis() - lngAutoMs > 60000UL) { lngAutoOn = false; needRedraw = true; showToast(RPTR("Kunci otomatis habis waktu"), 1500); return; }
+  if (mpuSeq == lngAutoSeq) return;                                        // satu hitungan per sampel sensor
+  lngAutoSeq = mpuSeq;
+  float w = sqrtf(lngW[0] * lngW[0] + lngW[1] * lngW[1] + lngW[2] * lngW[2]);   // laju sudut (rad/s), 0 bila diam
+  if (w < 0.07f) { if (lngAutoSteady < 1000) lngAutoSteady++; } else lngAutoSteady = 0;
+  if (lngAutoSteady < 20) return;                                          // ~0,5 dtk diam
+  float sf = -lngAhrs.m[2][2]; if (sf > 1.0f) sf = 1.0f; if (sf < -1.0f) sf = -1.0f;
+  float fa = asinf(sf) * 57.29578f;                                        // tinggi arah pandang (tepat, dari gravitasi)
+  if (fabsf(fa - alt) > 8.0f) return;                                      // belum menghadap benda itu
+  double cur;
+  if (!lgAhrsHeading(&lngAhrs, &cur)) return;
+  lgAhrsTurn(&lngAhrs, (double)az - cur);
+  lngAutoOn = false; lngAutoSteady = 0; needRedraw = true; vibTap();
+  char b[48]; snprintf(b, sizeof(b), "%s: %s", RPTR("Terkunci ke"), lngSelName());
   showToast(b);
 }
 static void lngCycleMode() {
@@ -1040,7 +1089,7 @@ static void lngTap(int x, int y) {
         if (lngOffMin < -60 * 24 * 30) lngOffMin = -60 * 24 * 30;
         lngRsKind = -1; lngTnKey = -1;
       } else if (i == 0) lngCycleMode();
-      else if (i == 1) lngAlign();
+      else if (i == 1) lngAutoToggle();
       else if (i == 2) {
         if (lngMode == LNG_M_AIM) { lngMapS.ux = -lngMapS.ux; lngMapS.uy = -lngMapS.uy; lngMapFrozen = true; lngAhrsLive = false; showToast(RPTR("Arah dibalik"), 900); }
       } else if (i == 3) lngLines = !lngLines;
@@ -1138,6 +1187,7 @@ void lngPoll() {
   if (lngMode == LNG_M_AIM && mpuReady) {
     if (ms - (unsigned long)mpuSeqMs >= 24UL && mpuReadRaw()) { mpuSeq++; mpuSeqMs = ms; }   // LANGIT_SMOOTH_V1: sampel ekstra, ~40 Hz (loop utama hanya 20 Hz)
     lngImuStep();
+    lngAutoStep();
   }
   bool easing = lngMode != LNG_M_MAP && fabsf(lngFovT - lngFov) > 0.05f;
   bool moving = lngInOn || easing || lngMetOn;
