@@ -105,6 +105,116 @@ static int      lngX0 = 0, lngY0 = 0, lngLx = 0, lngLy = 0;
 static uint16_t lngRgb(int r, int g, int b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
 static uint16_t lngMix(uint16_t a, uint16_t b, int t255) { return blend565(a, b, (uint8_t)(t255 < 0 ? 0 : (t255 > 255 ? 255 : t255))); }
 
+// ---------------------------------------------------------------- LANGIT_AA_V1 / LANGIT_SMOOTH_V1: anti-alias & gerak halus
+// LANGIT_AA_V1 helpers begin
+bool mpuReadRaw();                                                     // phone.ino
+static float    lngCost = 0.0f;                                        // rata-rata ms menggambar satu frame (tanpa pushSprite)
+static bool     lngLite = false;                                       // frame terlalu berat: AA garis & cahaya lembut dimatikan sementara
+static float    lngStXf[LG_NSTARS], lngStYf[LG_NSTARS];                // posisi bintang sub-piksel frame ini
+static float    lngBXf[LG_NBODY], lngBYf[LG_NBODY];                    // posisi benda tata surya sub-piksel frame ini
+static float    lngFovT = 65.0f;                                       // FOV tujuan: zoom tombol +/- berlari halus menuju nilai ini
+static bool     lngInOn = false;                                       // inersia geser (mode Geser)
+static float    lngInVx = 0, lngInVy = 0, lngDVx = 0, lngDVy = 0;      // kecepatan jari (px/detik)
+static unsigned long lngDragMs = 0;
+
+// campur satu piksel dengan alpha a (0..255) di atas isi sprite
+static inline void lngPx(LGFX_Sprite& s, int x, int y, uint16_t c, int a) {
+  if (a <= 0 || x < 0 || y < 0 || x >= SCR_W || y >= SCR_H) return;
+  if (a >= 255) { s.drawPixel(x, y, c); return; }
+  s.drawPixel(x, y, blend565((uint16_t)s.readPixel(x, y), c, (uint8_t)a));
+}
+// piringan dengan tepi halus di titik desimal (cx,cy); a = kepekatan maksimum
+static void lngDisc(LGFX_Sprite& s, float cx, float cy, float r, uint16_t c, int a) {
+  if (a <= 0 || r <= 0.0f) return;
+  int x0 = (int)floorf(cx - r - 1.0f), x1 = (int)ceilf(cx + r + 1.0f);
+  int y0 = (int)floorf(cy - r - 1.0f), y1 = (int)ceilf(cy + r + 1.0f);
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 >= SCR_W) x1 = SCR_W - 1;
+  if (y1 >= SCR_H) y1 = SCR_H - 1;
+  float rin = r - 0.5f, rin2 = rin > 0.0f ? rin * rin : -1.0f;
+  for (int y = y0; y <= y1; y++) {
+    float dy = (float)y - cy, dy2 = dy * dy;
+    for (int x = x0; x <= x1; x++) {
+      float dx = (float)x - cx, d2 = dx * dx + dy2;
+      if (d2 <= rin2) { lngPx(s, x, y, c, a); continue; }
+      float cov = r + 0.5f - sqrtf(d2);
+      if (cov <= 0.0f) continue;
+      if (cov > 1.0f) cov = 1.0f;
+      lngPx(s, x, y, c, (int)(cov * (float)a));
+    }
+  }
+}
+// titik kecil sub-piksel: cahayanya dibagi ke 4 piksel sekitar (gerak mengalir, tidak melompat per piksel)
+static void lngDot(LGFX_Sprite& s, float x, float y, uint16_t c, float k) {
+  int ix = (int)floorf(x), iy = (int)floorf(y);
+  float fx = x - (float)ix, fy = y - (float)iy;
+  float w[4] = { (1.0f - fx) * (1.0f - fy), fx * (1.0f - fy), (1.0f - fx) * fy, fx * fy };
+  for (int j = 0; j < 4; j++) { int a = (int)(w[j] * k * 255.0f); lngPx(s, ix + (j & 1), iy + (j >> 1), c, a > 255 ? 255 : a); }
+}
+// cincin halus (tebal w) di titik desimal
+static void lngRing(LGFX_Sprite& s, float cx, float cy, float r, float w, uint16_t c) {
+  float ro = r + w * 0.5f + 1.0f;
+  int x0 = (int)floorf(cx - ro), x1 = (int)ceilf(cx + ro), y0 = (int)floorf(cy - ro), y1 = (int)ceilf(cy + ro);
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 >= SCR_W) x1 = SCR_W - 1;
+  if (y1 >= SCR_H) y1 = SCR_H - 1;
+  for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+    float dx = (float)x - cx, dy = (float)y - cy;
+    float cov = w * 0.5f + 0.5f - fabsf(sqrtf(dx * dx + dy * dy) - r);
+    if (cov <= 0.0f) continue;
+    if (cov > 1.0f) cov = 1.0f;
+    lngPx(s, x, y, c, (int)(cov * 255.0f));
+  }
+}
+// garis anti-alias (Wu) dengan titik ujung desimal, dipotong ke layar; mode ringan = drawLine biasa
+static void lngLineAA(LGFX_Sprite& s, float x0, float y0, float x1, float y1, uint16_t c, int a) {
+  if (lngLite) { s.drawLine((int)lroundf(x0), (int)lroundf(y0), (int)lroundf(x1), (int)lroundf(y1), c); return; }
+  float dx = x1 - x0, dy = y1 - y0, t0 = 0.0f, t1 = 1.0f;
+  const float p[4] = { -dx, dx, -dy, dy };
+  const float q[4] = { x0, (float)(SCR_W - 1) - x0, y0, (float)(SCR_H - 1) - y0 };
+  for (int i = 0; i < 4; i++) {
+    if (p[i] == 0.0f) { if (q[i] < 0.0f) return; }
+    else {
+      float r = q[i] / p[i];
+      if (p[i] < 0.0f) { if (r > t1) return; if (r > t0) t0 = r; }
+      else { if (r < t0) return; if (r < t1) t1 = r; }
+    }
+  }
+  float ax = x0 + t0 * dx, ay = y0 + t0 * dy, bx = x0 + t1 * dx, by = y0 + t1 * dy, tmp;
+  bool steep = fabsf(by - ay) > fabsf(bx - ax);
+  if (steep) { tmp = ax; ax = ay; ay = tmp; tmp = bx; bx = by; by = tmp; }
+  if (ax > bx) { tmp = ax; ax = bx; bx = tmp; tmp = ay; ay = by; by = tmp; }
+  float gdx = bx - ax, grad = gdx < 1e-4f ? 0.0f : (by - ay) / gdx;
+  int xs = (int)lroundf(ax), xe = (int)lroundf(bx);
+  float yy = ay + grad * ((float)xs - ax);
+  for (int x = xs; x <= xe; x++) {
+    int iy = (int)floorf(yy); float f = yy - (float)iy;
+    int a0 = (int)((1.0f - f) * (float)a), a1 = (int)(f * (float)a);
+    if (steep) { lngPx(s, iy, x, c, a0); lngPx(s, iy + 1, x, c, a1); }
+    else       { lngPx(s, x, iy, c, a0); lngPx(s, x, iy + 1, c, a1); }
+    yy += grad;
+  }
+}
+// proyeksi dengan hasil desimal (sama seperti lngProj, tanpa pembulatan)
+static bool lngProjF(float vx, float vy, float vz, float alt, float az, double minAlt, float* x, float* y) {
+  if (lngMode == LNG_M_MAP) {
+    if (alt < minAlt) return false;
+    double r = (90.0 - alt) / 90.0 * lngR, a = az * LG_D2R;
+    *x = (float)(lngCx - r * sin(a)); *y = (float)(lngCy - r * cos(a));
+    return true;
+  }
+  LgV3 p = lgV3(vx, vy, vz);
+  float d = lgDot(p, lngCam.f);
+  if (d < 0.08f) return false;
+  float sx = lgDot(p, lngCam.r) / d, sy = lgDot(p, lngCam.u) / d;
+  if (sx > 12.0f || sx < -12.0f || sy > 12.0f || sy < -12.0f) return false;
+  *x = (float)lngCam.cx + lngCam.focal * sx; *y = (float)lngCam.cy - lngCam.focal * sy;
+  return true;
+}
+// LANGIT_AA_V1 helpers end
+
 static uint32_t lngNow() {
   if (!ntpSynced) return 0;
   time_t t = time(nullptr);
@@ -190,7 +300,12 @@ static void lngSetCam() {
     lgAhrsRotate(&tmp, lngW[0] * e, lngW[1] * e, lngW[2] * e);
     if (!lngViewLive) { lngViewA = tmp; lngViewLive = true; }
     else {                                                               // peredam getar ringan
-      for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) lngViewA.m[i][j] += (tmp.m[i][j] - lngViewA.m[i][j]) * 0.6f;
+      static unsigned long vMs = 0;                                      // LANGIT_SMOOTH_V1: redaman berbasis waktu (sama halusnya di fps berapa pun)
+      unsigned long nowV = millis(); float dtv = (float)(nowV - vMs) * 0.001f; vMs = nowV;
+      if (dtv < 0.005f) dtv = 0.005f;
+      if (dtv > 0.2f) dtv = 0.2f;
+      float al = 1.0f - expf(-dtv / 0.030f);
+      for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) lngViewA.m[i][j] += (tmp.m[i][j] - lngViewA.m[i][j]) * al;
       lgAhrsOrtho(&lngViewA);
     }
     lngCam = lgAhrsCam(&lngViewA, focal, cx, cy);
@@ -263,6 +378,16 @@ static uint16_t lngSkyColorAt(float alt, float cosSun, float sunAlt) {
   }
   return c;
 }
+// LANGIT_AA_V1: warna langit di satu titik layar (simpul gradasi)
+static uint16_t lngSkyNode(int px, int py, float F, int cx, int cy, float sunAlt) {
+  float u = (float)(px - cx) / F, v = -((float)(py - cy) / F);
+  float dx = lngCam.f.x + u * lngCam.r.x + v * lngCam.u.x, dy = lngCam.f.y + u * lngCam.r.y + v * lngCam.u.y, dz = lngCam.f.z + u * lngCam.r.z + v * lngCam.u.z;
+  float inv = 1.0f / sqrtf(dx * dx + dy * dy + dz * dz);
+  dx *= inv; dy *= inv; dz *= inv;
+  float alt = asinf(dz > 1 ? 1 : (dz < -1 ? -1 : dz)) * 57.29578f;
+  float cs = dx * lngBV[LG_SUN].x + dy * lngBV[LG_SUN].y + dz * lngBV[LG_SUN].z;
+  return lngSkyColorAt(alt, cs, sunAlt);
+}
 static void lngPaintCamSky(LGFX_Sprite& s) {
   const float F = lngCam.focal; const int cx = lngCam.cx, cy = lngCam.cy;
   const float sunAlt = lngBAlt[LG_SUN];
@@ -279,20 +404,34 @@ static void lngPaintCamSky(LGFX_Sprite& s) {
     }
     return;
   }
-  const int BS = (lngMode == LNG_M_AIM) ? 12 : 8;                        // senja/siang: petak (gradasi + cahaya senja); lebih kasar saat bergerak
-  for (int by = 0; by < SCR_H; by += BS) {
-    float v = -((by + BS / 2 - cy) / F);
-    for (int bx = 0; bx < SCR_W; bx += BS) {
-      float u = (bx + BS / 2 - cx) / F;
-      float dx = lngCam.f.x + u * lngCam.r.x + v * lngCam.u.x, dy = lngCam.f.y + u * lngCam.r.y + v * lngCam.u.y, dz = lngCam.f.z + u * lngCam.r.z + v * lngCam.u.z;
-      float inv = 1.0f / sqrtf(dx * dx + dy * dy + dz * dz);
-      dx *= inv; dy *= inv; dz *= inv;
-      float alt = asinf(dz > 1 ? 1 : (dz < -1 ? -1 : dz)) * 57.29578f;
-      float cs = dx * lngBV[LG_SUN].x + dy * lngBV[LG_SUN].y + dz * lngBV[LG_SUN].z;
-      s.fillRect(bx, by, BS, BS, lngSkyColorAt(alt, cs, sunAlt));
+  const bool aim = (lngMode == LNG_M_AIM);                               // senja/siang: gradasi
+  if (lngLite) {                                                         // beban berat: petak datar seperti dulu
+    const int BS = aim ? 12 : 8;
+    for (int by = 0; by < SCR_H; by += BS) for (int bx = 0; bx < SCR_W; bx += BS)
+      s.fillRect(bx, by, BS, BS, lngSkyNode(bx + BS / 2, by + BS / 2, F, cx, cy, sunAlt));
+    return;
+  }
+  const int BX = aim ? 14 : 10, BY = aim ? 14 : 10, SH = aim ? 3 : 2;   // simpul tiap BX x BY; ke bawah diinterpolasi per SH piksel
+  const int nc = SCR_W / BX + 2;
+  uint16_t rowA[96], rowB[96];
+  if (nc > 96) return;
+  for (int i = 0; i < nc; i++) rowA[i] = lngSkyNode(i * BX, 0, F, cx, cy, sunAlt);
+  for (int by = 0; by < SCR_H; by += BY) {
+    for (int i = 0; i < nc; i++) rowB[i] = lngSkyNode(i * BX, by + BY, F, cx, cy, sunAlt);
+    for (int i = 0; i * BX < SCR_W; i++) {
+      int x = i * BX, w = (SCR_W - x < BX) ? (SCR_W - x) : BX;
+      for (int yy = 0; yy < BY && by + yy < SCR_H; yy += SH) {
+        int h = (BY - yy < SH) ? (BY - yy) : SH;
+        if (by + yy + h > SCR_H) h = SCR_H - by - yy;
+        int tt = ((2 * yy + h) * 255) / (2 * BY);
+        uint16_t l = lngMix(rowA[i], rowB[i], tt), r = lngMix(rowA[i + 1], rowB[i + 1], tt);
+        s.fillRect(x, by + yy, w, h, lngMix(l, r, 128));
+      }
     }
+    for (int i = 0; i < nc; i++) rowA[i] = rowB[i];
   }
 }
+
 static void lngPaintMapSky(LGFX_Sprite& s) {
   s.fillRect(0, 0, SCR_W, SCR_H, lngGroundColor());
   s.fillCircle(lngCx, lngCy, lngR, lngSkyC);
@@ -311,16 +450,18 @@ static void lngPaintMapSky(LGFX_Sprite& s) {
 }
 // garis cakrawala + arah mata angin (mode kamera)
 static void lngDrawHorizon(LGFX_Sprite& s) {
-  uint16_t lc = lngMix(lngSkyC, lngRgb(190, 205, 240), 120);
-  int px = 0, py = 0; bool pv = false;
-  for (int a = 0; a <= 360; a += 6) {
-    int x = 0, y = 0; LgV3 v = lgAltAzVec(0.0, a);
-    bool vis = lgCamProject(lngCam, v, &x, &y);
-    if (vis && pv) s.drawLine(px, py, x, y, lc);
-    if (vis && a % 90 == 0 && a < 360 && x > 8 && x < SCR_W - 14 && y > 8 && y < SCR_H - 24) {
+  uint16_t lc = lngMix(lngSkyC, lngRgb(190, 205, 240), 140);
+  float px = 0, py = 0; bool pv = false;
+  const int step = lngFov < 35.0f ? 3 : 6;
+  for (int a = 0; a <= 360; a += step) {
+    float x = 0, y = 0; LgV3 v = lgAltAzVec(0.0, a);
+    bool vis = lngProjF(v.x, v.y, v.z, 0.0f, 0.0f, 0.0, &x, &y);
+    if (vis && pv) lngLineAA(s, px, py, x, y, lc, 255);
+    int xi = (int)lroundf(x), yi = (int)lroundf(y);
+    if (vis && a % 90 == 0 && a < 360 && xi > 8 && xi < SCR_W - 14 && yi > 8 && yi < SCR_H - 24) {
       const char* nm = a == 0 ? "N" : (a == 90 ? "E" : (a == 180 ? "S" : "W"));
-      lngText(s, x - 2, y - 12, nm, lngRgb(255, 225, 140));
-    } else if (vis && a % 45 == 0 && a % 90 != 0) s.fillCircle(x, y, 1, lc);
+      lngText(s, xi - 2, yi - 12, nm, lngRgb(255, 225, 140));
+    } else if (vis && a % 45 == 0 && a % 90 != 0) lngDisc(s, x, y, 1.3f, lc, 255);
     px = x; py = y; pv = vis;
   }
 }
@@ -359,18 +500,18 @@ static void lngDrawMilkyWay(LGFX_Sprite& s) {
 // ---------------------------------------------------------------- bintang
 static void lngDrawStars(LGFX_Sprite& s) {
   if (lngDay > 0.9f) return;                                              // siang: bintang tak terlihat
-  uint16_t lineC = lngMix(lngSkyC, lngRgb(120, 150, 220), 90);
+  uint16_t lineC = lngMix(lngSkyC, lngRgb(120, 150, 220), 120);
   if (lngLines) {
     for (int i = 0; i < LG_NLINES; i++) {
       int a = LG_LINES[i][0], b = LG_LINES[i][1];
-      if (lngSv[a] && lngSv[b]) s.drawLine(lngSx[a], lngSy[a], lngSx[b], lngSy[b], lineC);
+      if (lngSv[a] && lngSv[b]) lngLineAA(s, lngStXf[a], lngStYf[a], lngStXf[b], lngStYf[b], lineC, 255);
     }
   }
   float fade = lngDay > 0.5f ? (1.5f - (lngDay - 0.5f) * 2.0f) : 9.0f;     // senja: hanya bintang terang
   float labelMag = lngMode == LNG_M_MAP ? 1.3f : (lngFov >= 80 ? 0.9f : (lngFov >= 45 ? 1.4f : 2.1f));
   bool twinkle = !batSaverOn;
   unsigned long ms = millis();
-  int bump = (lngMode != LNG_M_MAP && lngFov < 40) ? 1 : 0;
+  float bump = (lngMode != LNG_M_MAP && lngFov < 40) ? 1.0f : 0.0f;
   for (int i = 0; i < LG_NSTARS; i++) {
     if (!lngSv[i] || LG_STARS[i].mag > fade + 1.5f) continue;
     float m = LG_STARS[i].mag;
@@ -385,63 +526,76 @@ static void lngDrawStars(LGFX_Sprite& s) {
     int tint = lngStarTint(i);
     uint16_t c = tint == 1 ? lngRgb(inten, (int)(inten * 0.72f), (int)(inten * 0.55f))
                : (tint == 2 ? lngRgb((int)(inten * 0.82f), (int)(inten * 0.9f), inten) : lngRgb(inten, inten, inten > 235 ? 255 : inten + 15));
-    int x = lngSx[i], y = lngSy[i];
-    if (m < 0.3f)      { s.fillCircle(x, y, 3 + bump, c); s.drawCircle(x, y, 4 + bump, lngMix(lngSkyC, c, 90)); }
-    else if (m < 1.5f) s.fillCircle(x, y, 2 + bump, c);
-    else if (m < 2.5f) s.fillCircle(x, y, 1 + bump, c);
-    else               s.drawPixel(x, y, c);
-    if (m < labelMag) lngText(s, x + 5, y - 3, LG_STARS[i].name, lngMix(lngSkyC, lngRgb(200, 215, 255), 190));
+    float x = lngStXf[i], y = lngStYf[i];
+    if (m < 0.3f)      { if (!lngLite) lngDisc(s, x, y, 6.0f + bump, c, 40); lngDisc(s, x, y, 3.0f + bump, c, 255); }
+    else if (m < 1.5f) { if (!lngLite) lngDisc(s, x, y, 4.0f + bump, c, 28); lngDisc(s, x, y, 2.0f + bump, c, 255); }
+    else if (m < 2.5f) lngDisc(s, x, y, 1.2f + bump, c, 255);
+    else               lngDot(s, x, y, c, 1.6f);
+    if (m < labelMag) lngText(s, (int)lroundf(x) + 5, (int)lroundf(y) - 3, LG_STARS[i].name, lngMix(lngSkyC, lngRgb(200, 215, 255), 190));
   }
 }
 
 // ---------------------------------------------------------------- Matahari, Bulan, planet
 // piringan Bulan dengan fase: lit = bagian terang (0..1); (bx,by) = arah sisi terang di layar (vektor satuan, y ke bawah)
-static void lngDrawMoonDisc(LGFX_Sprite& s, int cx, int cy, int r, float lit, float bx, float by) {
+static void lngDrawMoonDisc(LGFX_Sprite& s, float cx, float cy, float r, float lit, float bx, float by) {
   uint16_t bright = lngRgb(242, 240, 224), dark = lngMix(lngSkyC, lngRgb(70, 78, 100), 150);
   float k = 1.0f - 2.0f * lit;
-  for (int dy = -r; dy <= r; dy++) for (int dx = -r; dx <= r; dx++) {
-    float d2 = (float)(dx * dx + dy * dy);
-    if (d2 > r * r + r) continue;
+  int x0 = (int)floorf(cx - r - 1.0f), x1 = (int)ceilf(cx + r + 1.0f), y0 = (int)floorf(cy - r - 1.0f), y1 = (int)ceilf(cy + r + 1.0f);
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 >= SCR_W) x1 = SCR_W - 1;
+  if (y1 >= SCR_H) y1 = SCR_H - 1;
+  for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+    float dx = (float)x - cx, dy = (float)y - cy;
+    float cov = r + 0.5f - sqrtf(dx * dx + dy * dy);                      // tepi piringan halus
+    if (cov <= 0.0f) continue;
+    if (cov > 1.0f) cov = 1.0f;
     float xl = dx * bx + dy * by, yl = -dx * by + dy * bx;
-    float w2 = (float)(r * r) - yl * yl; float w = w2 > 0 ? sqrtf(w2) : 0.0f;
-    s.drawPixel(cx + dx, cy + dy, xl >= k * w ? bright : dark);
+    float w2 = r * r - yl * yl, w = w2 > 0.0f ? sqrtf(w2) : 0.0f;
+    float tt = (xl - k * w) * 0.6f + 0.5f;                                // terminator lembut (~2 px)
+    if (tt < 0.0f) tt = 0.0f;
+    if (tt > 1.0f) tt = 1.0f;
+    lngPx(s, x, y, lngMix(dark, bright, (int)(tt * 255.0f)), (int)(cov * 255.0f));
   }
 }
-static void lngMoonLimbDir(int mx, int my, float* bx, float* by) {       // arah sisi terang di layar: ke arah Matahari sepanjang lingkaran besar
+static void lngMoonLimbDir(float mx, float my, float* bx, float* by) {       // arah sisi terang di layar: ke arah Matahari sepanjang lingkaran besar
   const LgV3 M = lngBV[LG_MOON], S = lngBV[LG_SUN];
   float d = lgDot(S, M);
   LgV3 t = lgNorm(lgV3(S.x - d * M.x, S.y - d * M.y, S.z - d * M.z));
   LgV3 M2 = lgNorm(lgV3(M.x + 0.03f * t.x, M.y + 0.03f * t.y, M.z + 0.03f * t.z));
   double alt, az; lgVecAltAz(M2, &alt, &az);
-  int x2 = 0, y2 = 0;
+  float x2 = 0, y2 = 0;
   *bx = 0; *by = -1;
-  if (lngProj(M2.x, M2.y, M2.z, (float)alt, (float)az, -90.0, &x2, &y2)) {
-    float dx = (float)(x2 - mx), dy = (float)(y2 - my), n = sqrtf(dx * dx + dy * dy);
+  if (lngProjF(M2.x, M2.y, M2.z, (float)alt, (float)az, -90.0, &x2, &y2)) {
+    float dx = x2 - mx, dy = y2 - my, n = sqrtf(dx * dx + dy * dy);
     if (n > 0.01f) { *bx = dx / n; *by = dy / n; }
   }
 }
 static void lngDrawBodies(LGFX_Sprite& s) {
   for (int b = 0; b < LG_NBODY; b++) {
-    lngBx[b] = lngBy[b] = 0;
-    lngBv[b] = lngBAlt[b] >= -0.5f && lngProj(lngBV[b].x, lngBV[b].y, lngBV[b].z, lngBAlt[b], lngBAz[b], -0.5, &lngBx[b], &lngBy[b]);
+    lngBx[b] = lngBy[b] = 0; lngBXf[b] = lngBYf[b] = 0.0f;
+    lngBv[b] = lngBAlt[b] >= -0.5f && lngProjF(lngBV[b].x, lngBV[b].y, lngBV[b].z, lngBAlt[b], lngBAz[b], -0.5, &lngBXf[b], &lngBYf[b]);
     if (!lngBv[b]) continue;
-    int x = lngBx[b], y = lngBy[b]; uint16_t c = lngBodyColor(b);
-    if (b == LG_SUN) { s.fillCircle(x, y, 9, lngMix(lngSkyC, c, 70)); s.fillCircle(x, y, 6, c); }
+    float fx = lngBXf[b], fy = lngBYf[b];
+    int x = (int)lroundf(fx), y = (int)lroundf(fy); lngBx[b] = x; lngBy[b] = y;
+    uint16_t c = lngBodyColor(b);
+    if (b == LG_SUN) { if (!lngLite) lngDisc(s, fx, fy, 15.0f, c, 22); lngDisc(s, fx, fy, 9.0f, c, 70); lngDisc(s, fx, fy, 6.0f, c, 255); }
     else if (b == LG_MOON) {
-      float bx, by; lngMoonLimbDir(x, y, &bx, &by);
-      lngDrawMoonDisc(s, x, y, 7, (float)lgMoonLit(lngJd), bx, by);
+      float bx, by; lngMoonLimbDir(fx, fy, &bx, &by);
+      if (!lngLite) lngDisc(s, fx, fy, 11.0f, lngRgb(242, 240, 224), 22);
+      lngDrawMoonDisc(s, fx, fy, 7.0f, (float)lgMoonLit(lngJd), bx, by);
     }
-    else if (b == LG_MERCURY) s.fillCircle(x, y, 2, c);
-    else s.fillCircle(x, y, 3, c);
+    else if (b == LG_MERCURY) lngDisc(s, fx, fy, 2.0f, c, 255);
+    else { if (!lngLite) lngDisc(s, fx, fy, 6.0f, c, 40); lngDisc(s, fx, fy, 3.0f, c, 255); }
     lngText(s, x + 10, y - 3, lngBodyName(b), c);
   }
 }
 static void lngDrawSelection(LGFX_Sprite& s) {
   if (lngSelKind < 0) return;
-  int x = 0, y = 0; bool ok = false;
-  if (lngSelKind == 0 && lngSelIdx >= 0 && lngSelIdx < LG_NSTARS && lngSv[lngSelIdx]) { x = lngSx[lngSelIdx]; y = lngSy[lngSelIdx]; ok = true; }
-  if (lngSelKind == 1 && lngSelIdx >= 0 && lngSelIdx < LG_NBODY && lngBv[lngSelIdx]) { x = lngBx[lngSelIdx]; y = lngBy[lngSelIdx]; ok = true; }
-  if (ok) { s.drawCircle(x, y, 12, T().accent); s.drawCircle(x, y, 13, T().accent); return; }
+  float x = 0, y = 0; bool ok = false;
+  if (lngSelKind == 0 && lngSelIdx >= 0 && lngSelIdx < LG_NSTARS && lngSv[lngSelIdx]) { x = lngStXf[lngSelIdx]; y = lngStYf[lngSelIdx]; ok = true; }
+  if (lngSelKind == 1 && lngSelIdx >= 0 && lngSelIdx < LG_NBODY && lngBv[lngSelIdx]) { x = lngBXf[lngSelIdx]; y = lngBYf[lngSelIdx]; ok = true; }
+  if (ok) { lngRing(s, x, y, 12.5f, 2.0f, T().accent); return; }
   if (lngMode == LNG_M_MAP || lngSelIdx < 0) return;
   // benda terpilih di luar layar / di bawah horizon: panah di tepi menunjuk arahnya
   LgV3 p = lngSelKind == 0 ? lngStV[lngSelIdx] : lngBV[lngSelIdx];
@@ -474,10 +628,11 @@ static void lngMeteor(LGFX_Sprite& s) {
   float tl = lngMetLen * 0.35f; if (tl > lngMetLen * e) tl = lngMetLen * e;
   float tx = hx - lngMetDx * tl, ty = hy - lngMetDy * tl;
   float mx1 = tx + (hx - tx) * 0.5f, my1 = ty + (hy - ty) * 0.5f, mx2 = tx + (hx - tx) * 0.8f, my2 = ty + (hy - ty) * 0.8f;
-  s.drawLine((int)tx, (int)ty, (int)mx1, (int)my1, lngRgb(80, 90, 130));
-  s.drawLine((int)mx1, (int)my1, (int)mx2, (int)my2, lngRgb(170, 180, 220));
-  s.drawLine((int)mx2, (int)my2, (int)hx, (int)hy, lngRgb(255, 255, 255));
-  s.fillCircle((int)hx, (int)hy, 1, lngRgb(255, 255, 255));
+  lngLineAA(s, tx, ty, mx1, my1, lngRgb(80, 90, 130), 255);
+  lngLineAA(s, mx1, my1, mx2, my2, lngRgb(170, 180, 220), 255);
+  lngLineAA(s, mx2, my2, hx, hy, lngRgb(255, 255, 255), 255);
+  if (!lngLite) lngDisc(s, hx, hy, 3.2f, lngRgb(255, 255, 255), 60);
+  lngDisc(s, hx, hy, 1.4f, lngRgb(255, 255, 255), 255);
 }
 
 // ---------------------------------------------------------------- terbit/terbenam & kartu
@@ -759,6 +914,7 @@ static void lngAlign() {
   showToast(b);
 }
 static void lngCycleMode() {
+  lngInOn = false;
   if (lngMode == LNG_M_AIM) {
     double fa, faz; lgVecAltAz(lngCam.f, &fa, &faz); lngPanAz = (float)faz; lngPanAlt = (float)(fa > 85 ? 85 : (fa < -5 ? -5 : fa)); lngMode = LNG_M_PAN;
   } else if (lngMode == LNG_M_PAN) lngMode = LNG_M_MAP;
@@ -774,7 +930,7 @@ void lngEnter() {
   lngMapLand = SCR_W > SCR_H; lgMapReset(&lngMapS, lngMapLand); lngMapFrozen = false; lngMapOkSeen = false;
   lngAhrsLive = false; lngSeen = mpuSeq; lngSampMs = mpuSeqMs;
   lngMode = mpuReady ? LNG_M_AIM : LNG_M_MAP;
-  lngPanAz = 0; lngPanAlt = 35; lngFov = 65;
+  lngPanAz = 0; lngPanAlt = 35; lngFov = 65; lngFovT = 65.0f; lngInOn = false;
   lngEnterMs = millis(); lngCompOff = 0x7fffffff; lngTnKey = -1; lngRsKind = -1;
   lngDown = false; lngMetOn = false; lngMetNext = lngEnterMs + 8000UL + (unsigned long)random(20000);
   if (!lngRotHeld) { lngRotSaved = autoRotateEnabled; lngRotHeld = true; }
@@ -786,7 +942,7 @@ void lngExit() {
   kbVisible = false; kbTarget = nullptr; lngDown = false;
 }
 
-void drawLng(LGFX_Sprite& s) {
+static void lngDrawImpl(LGFX_Sprite& s) {
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   uint32_t now = lngNow();
   if (!now) {
@@ -811,7 +967,11 @@ void drawLng(LGFX_Sprite& s) {
   lngSkyBase(lngBAlt[LG_SUN]);
   if (lngMode == LNG_M_MAP) { lngLayoutMap(); lngPaintMapSky(s); }
   else { lngSetCam(); lngPaintCamSky(s); lngDrawHorizon(s); }
-  for (int i = 0; i < LG_NSTARS; i++) { lngSx[i] = lngSy[i] = 0; lngSv[i] = lngStAlt[i] >= 0.0f && lngProj(lngStV[i].x, lngStV[i].y, lngStV[i].z, lngStAlt[i], lngStAz[i], 0.0, &lngSx[i], &lngSy[i]); }
+  for (int i = 0; i < LG_NSTARS; i++) {
+    lngSx[i] = lngSy[i] = 0; lngStXf[i] = lngStYf[i] = 0.0f;
+    lngSv[i] = lngStAlt[i] >= 0.0f && lngProjF(lngStV[i].x, lngStV[i].y, lngStV[i].z, lngStAlt[i], lngStAz[i], 0.0, &lngStXf[i], &lngStYf[i]);
+    if (lngSv[i]) { lngSx[i] = (int)lroundf(lngStXf[i]); lngSy[i] = (int)lroundf(lngStYf[i]); }
+  }
   lngDrawMilkyWay(s);
   lngDrawStars(s);
   lngDrawBodies(s);
@@ -822,6 +982,14 @@ void drawLng(LGFX_Sprite& s) {
   if (lngCard == LNG_CARD_OBJ) lngDrawObjCard(s);
   else if (lngCard == LNG_CARD_TON) lngDrawTonightCard(s);
   drawBack(s); drawToast(s);
+}
+
+void drawLng(LGFX_Sprite& s) {                                          // LANGIT_SMOOTH_V1: ukur beban menggambar, matikan AA berat bila perlu
+  unsigned long t0 = millis();
+  lngDrawImpl(s);
+  float c = (float)(millis() - t0);
+  lngCost += (c - lngCost) * 0.2f;
+  lngLite = lngLite ? (lngCost > 32.0f) : (lngCost > 48.0f);
 }
 
 // ---------------------------------------------------------------- sentuhan
@@ -852,9 +1020,9 @@ static void lngTap(int x, int y) {
   if (lngMode != LNG_M_MAP) for (int i = 0; i < 2; i++) {
     int zx, zy, zw, zh; lngZoomRect(i, &zx, &zy, &zw, &zh);
     if (lngInRect(x, y, zx - 4, zy - 4, zw + 8, zh + 8)) {
-      vibTap(); lngFov = i == 0 ? lngFov / 1.25f : lngFov * 1.25f;
-      if (lngFov < 15.0f) lngFov = 15.0f;
-      if (lngFov > 110.0f) lngFov = 110.0f;
+      vibTap(); lngFovT = i == 0 ? lngFovT / 1.25f : lngFovT * 1.25f;                // LANGIT_SMOOTH_V1: zoom berlari halus ke tujuan (lngPoll)
+      if (lngFovT < 15.0f) lngFovT = 15.0f;
+      if (lngFovT > 110.0f) lngFovT = 110.0f;
       needRedraw = true; return;
     }
   }
@@ -887,16 +1055,23 @@ static void lngTap(int x, int y) {
   }
   lngPick(x, y);
 }
+static void lngPanPx(float dx, float dy) {                                // geser tampilan Geser sebesar (dx,dy) piksel
+  float dpp = 57.29578f / lngCam.focal;                                    // derajat per piksel di tengah layar
+  float ca = cosf(lngPanAlt * 0.0174533f); if (ca < 0.25f) ca = 0.25f;
+  lngPanAz = (float)lgRev(lngPanAz - dx * dpp / ca);
+  lngPanAlt += dy * dpp;
+  if (lngPanAlt > 90.0f) lngPanAlt = 90.0f;
+  if (lngPanAlt < -10.0f) lngPanAlt = -10.0f;
+  needRedraw = true;
+}
 static void lngDrag(int dx, int dy) {
   float dpp = 57.29578f / lngCam.focal;                                    // derajat per piksel di tengah layar
   if (lngMode == LNG_M_AIM && lngAhrsLive) { lgAhrsTurn(&lngAhrs, -dx * dpp); needRedraw = true; }
   else if (lngMode == LNG_M_PAN) {
-    float ca = cosf(lngPanAlt * 0.0174533f); if (ca < 0.25f) ca = 0.25f;
-    lngPanAz = (float)lgRev(lngPanAz - dx * dpp / ca);
-    lngPanAlt += dy * dpp;
-    if (lngPanAlt > 90.0f) lngPanAlt = 90.0f;
-    if (lngPanAlt < -10.0f) lngPanAlt = -10.0f;
-    needRedraw = true;
+    unsigned long ms = millis(); float dts = (float)(ms - lngDragMs) * 0.001f;   // kecepatan jari (rata-rata bergerak) untuk inersia
+    if (lngDragMs && dts > 0.004f && dts < 0.2f) { lngDVx = lngDVx * 0.5f + ((float)dx / dts) * 0.5f; lngDVy = lngDVy * 0.5f + ((float)dy / dts) * 0.5f; }
+    lngDragMs = ms;
+    lngPanPx((float)dx, (float)dy);
   }
 }
 
@@ -919,6 +1094,7 @@ void lngTouch(int x, int y, bool held, bool isNew) {
   if (isNew) {
     if (isBack(x, y)) { navBack(); return; }
     lngDown = true; lngMoved = false; lngX0 = lngLx = x; lngY0 = lngLy = y; lngDragOk = !lngOnUi(x, y);
+    lngInOn = false; lngDVx = lngDVy = 0.0f; lngDragMs = 0;                  // LANGIT_SMOOTH_V1: sentuhan baru menghentikan inersia
     return;
   }
   if (held) {
@@ -928,6 +1104,10 @@ void lngTouch(int x, int y, bool held, bool isNew) {
     return;
   }
   // jari dilepas: ketukan bila tidak menggeser (butuh event lepas, lihat phone.ino)
+  if (lngDown && lngMoved && lngDragOk && !lngPinch && lngMode == LNG_M_PAN && millis() - lngDragMs < 90UL && fabsf(lngDVx) + fabsf(lngDVy) > 60.0f) {
+    float sp = fabsf(lngDVx) + fabsf(lngDVy), kk = sp > 2500.0f ? 2500.0f / sp : 1.0f;   // lepas jari sambil bergerak: lanjut meluncur
+    lngInVx = lngDVx * kk; lngInVy = lngDVy * kk; lngInOn = true;
+  }
   if (lngDown && !lngMoved) lngTap(lngX0, lngY0);
   lngDown = false; lngPinch = false;                                       // LANGIT_PINCH_V1
 }
@@ -941,24 +1121,46 @@ void lngTouch2(int x2, int y2, bool held2, bool new2) {
   float dx = (float)(x2 - lngP0x), dy = (float)(y2 - lngP0y);
   float d = sqrtf(dx * dx + dy * dy); if (d < 1.0f) d = 1.0f;
   if (!lngPinch) {                                                         // awal cubit: simpan jarak & FOV awal, batalkan geser/ketuk jari pertama
-    lngPinch = true; lngPinchD0 = d; lngPinchFov0 = lngFov;
+    lngPinch = true; lngPinchD0 = d; lngPinchFov0 = lngFov; lngFovT = lngFov;
     lngMoved = true; lngDragOk = false;
     return;
   }
   float f = lngPinchFov0 * lngPinchD0 / d;
   if (f < 15.0f) f = 15.0f;
   if (f > 110.0f) f = 110.0f;
-  if (fabsf(f - lngFov) > 0.25f) { lngFov = f; needRedraw = true; }
+  if (fabsf(f - lngFov) > 0.1f) { lngFov = f; lngFovT = f; needRedraw = true; }
 }
 
 // dipanggil tiap putaran loop dari featuresLoopPoll()
 void lngPoll() {
   if (curScreen() != SCR_LANGIT || locked || gameModeActive) return;
-  if (lngMode == LNG_M_AIM && mpuReady) lngImuStep();
   unsigned long ms = millis(), iv;
-  if (lngCard == LNG_CARD_LST) iv = 60000UL;     // menulis / memilih: tak perlu animasi
-  else if (lngMode == LNG_M_AIM && mpuReady) iv = (lngAhrs.still > 12 && !lngMetOn) ? 200UL : 90UL;
+  if (lngMode == LNG_M_AIM && mpuReady) {
+    if (ms - (unsigned long)mpuSeqMs >= 24UL && mpuReadRaw()) { mpuSeq++; mpuSeqMs = ms; }   // LANGIT_SMOOTH_V1: sampel ekstra, ~40 Hz (loop utama hanya 20 Hz)
+    lngImuStep();
+  }
+  bool easing = lngMode != LNG_M_MAP && fabsf(lngFovT - lngFov) > 0.05f;
+  bool moving = lngInOn || easing || lngMetOn;
+  if (lngCard == LNG_CARD_LST) iv = 60000UL;     // memilih: tak perlu animasi
+  else if (lngMode == LNG_M_AIM && mpuReady) iv = (lngAhrs.still > 12 && !moving) ? (batSaverOn ? 250UL : 120UL) : (batSaverOn ? 66UL : 33UL);
+  else if (moving) iv = 33UL;
   else if (batSaverOn) iv = 15000UL;
-  else iv = lngMetOn ? 70UL : 260UL;
-  if (ms - lngTickMs >= iv) { lngTickMs = ms; needRedraw = true; }
+  else iv = 140UL;
+  if (iv < 1000UL && lngCost > (float)iv - 4.0f) iv = (unsigned long)lngCost + 4UL;   // frame berat: jangan menumpuk
+  if (ms - lngTickMs >= iv) {
+    float dt = (float)(ms - lngTickMs) * 0.001f; if (dt > 0.25f) dt = 0.25f;
+    lngTickMs = ms; needRedraw = true;
+    if (easing) {                                                           // zoom tombol: mendekati tujuan secara eksponensial
+      lngFov += (lngFovT - lngFov) * (1.0f - expf(-dt / 0.09f));
+      if (fabsf(lngFovT - lngFov) < 0.05f) lngFov = lngFovT;
+    }
+    if (lngInOn) {                                                          // inersia geser
+      if (lngMode != LNG_M_PAN || lngDown) lngInOn = false;
+      else {
+        lngPanPx(lngInVx * dt, lngInVy * dt);
+        float kd = expf(-3.0f * dt); lngInVx *= kd; lngInVy *= kd;
+        if (fabsf(lngInVx) + fabsf(lngInVy) < 12.0f) lngInOn = false;
+      }
+    }
+  }
 }
