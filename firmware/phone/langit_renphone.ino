@@ -11,7 +11,6 @@
 //   * Langit hidup: bintang berkelip (mati saat Hemat Baterai), bintang jatuh sesekali, pita Bima Sakti, warna cakrawala berubah saat senja,
 //     Bulan digambar sesuai fasenya.
 //   * Ketuk benda: kartu kecil berisi jarak, rasi, terbit/terbenam, dan satu fakta. "Malam ini" merangkum apa yang terlihat.
-//   * "Bintang untuk seseorang": pilih satu bintang, tulis pesan, pesan tersimpan di Kapsul Waktu (kapsul biasa, awalnya "Untuk bintang <nama>").
 //   * Bilah bawah juga menggeser waktu (jam) untuk melihat langit nanti atau tadi; "Sekarang" kembali ke waktu nyata.
 //   * Ketelitian ~1 derajat untuk planet & Bulan (lihat langit_core.h). Cocok untuk "bintang terang itu apa?", bukan navigasi.
 // Auto-rotate dimatikan selama app terbuka (mendongak ke langit akan memutar layar) dan dikembalikan saat keluar.
@@ -25,12 +24,6 @@ extern float mpuAx, mpuAy, mpuAz, mpuGx, mpuGy, mpuGz;
 extern uint32_t mpuSeq, mpuSeqMs;                      // LANGIT_V2: nomor & waktu sampel sensor terakhir (diisi mpuUpdate)
 extern bool autoRotateEnabled;
 extern bool batSaverOn;
-int  ksAddForStar(const char* star, const char* msg, int durIdx);   // kapsul_renphone.ino
-int  ksStarMsgMax(const char* star);
-int  ksStarCount(const char* star);
-unsigned long ksStarNextOpen(const char* star);
-int  ksStarOpenCount(const char* star);
-const char* ksDurName(int i);
 
 #define LNG_MW_N     72
 #define LNG_M_AIM    0
@@ -39,7 +32,6 @@ const char* ksDurName(int i);
 #define LNG_CARD_NONE 0
 #define LNG_CARD_OBJ  1
 #define LNG_CARD_TON  2
-#define LNG_CARD_MSG  3
 #define LNG_CARD_LST  4                                  // daftar "Cari objek"
 #define LNG_LST_ROW   24
 
@@ -109,10 +101,6 @@ static int      lngP0x = 0, lngP0y = 0;                                // LANGIT
 static bool     lngPinch = false;                                      // LANGIT_PINCH_V1: sedang cubit 2 jari
 static float    lngPinchD0 = 1, lngPinchFov0 = 65;                     // LANGIT_PINCH_V1: jarak & FOV saat cubit mulai
 static int      lngX0 = 0, lngY0 = 0, lngLx = 0, lngLy = 0;
-
-// ---- pesan untuk bintang
-static String   lngDraft;
-static int      lngDur = 2;
 
 static uint16_t lngRgb(int r, int g, int b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
 static uint16_t lngMix(uint16_t a, uint16_t b, int t255) { return blend565(a, b, (uint8_t)(t255 < 0 ? 0 : (t255 > 255 ? 255 : t255))); }
@@ -517,11 +505,10 @@ static void lngDrawCardFrame(LGFX_Sprite& s, int y, int h) {
 }
 static int lngCardH() {
   if (lngCard == LNG_CARD_TON) return 118;
-  if (lngCard == LNG_CARD_OBJ) return lngSelKind == 0 ? 138 : 112;
+  if (lngCard == LNG_CARD_OBJ) return 112;
   return 0;
 }
 static int lngCardY() { return SCR_H - 34 - lngCardH(); }
-static void lngStarMsgRect(int* x, int* y, int* w, int* h) { *x = 10; *w = SCR_W - 20; *h = 24; *y = lngCardY() + lngCardH() - 30; }
 
 static void lngDrawObjCard(LGFX_Sprite& s) {
   if (lngSelKind < 0 || lngSelIdx < 0) return;
@@ -563,21 +550,6 @@ static void lngDrawObjCard(LGFX_Sprite& s) {
   snprintf(b, sizeof(b), "%s %d  %s %d (%s)", RPTR("tinggi"), (int)lround(alt), RPTR("azimut"), (int)lround(az), lgCompass8(az));
   s.setTextColor(alt >= 0 ? T().text : T().subtext); s.setCursor(x, y + 56); s.print(b);
   lngWrap(s, fact, x, y + 71, w, 2, 11, T().subtext);
-  if (lngSelKind == 0) {                                                   // "Bintang untuk seseorang"
-    int bx, by, bw, bh; lngStarMsgRect(&bx, &by, &bw, &bh);
-    const char* nm = LG_STARS[lngSelIdx].name; int n = ksStarCount(nm);
-    nyxAaRR(s, bx, by, bw, bh, 12, T().accent);
-    s.setTextColor(T().bg);
-    const char* bl = RPTR("Titip pesan untuk bintang ini");
-    s.setCursor(bx + (bw - (int)s.textWidth(bl)) / 2, by + 8); s.print(bl);
-    if (n > 0) {
-      unsigned long nx = ksStarNextOpen(nm); uint32_t now = lngNow(); char rm[20];
-      int op = ksStarOpenCount(nm);
-      if (nx && now && nx > now) { ksFmtRemain(nx - now, rm, sizeof(rm)); snprintf(b, sizeof(b), "%s: %d (%s %s)", RPTR("Pesan di sini"), n, RPTR("terbuka dalam"), rm); }
-      else snprintf(b, sizeof(b), "%s: %d (%d %s)", RPTR("Pesan di sini"), n, op, RPTR("terbuka"));
-      s.setTextColor(T().good); s.setCursor(x, by - 12); s.print(b);
-    }
-  }
 }
 
 // ringkasan "Malam ini"
@@ -709,62 +681,6 @@ static void lngDrawHud(LGFX_Sprite& s, int64_t t) {
   }
 }
 
-// ---------------------------------------------------------------- tulis pesan untuk bintang
-static int lngChipW() { return (SCR_W - 16 - 12) / 3; }
-static int lngChipTop() { return backY() - 100; }
-static int lngSendY() { return backY() - 36; }
-static void lngClampDraft() {
-  int mx = ksStarMsgMax(LG_STARS[lngSelIdx].name);
-  for (int g = 0; g < 96; g++) { String w = emjToWire(lngDraft); if ((int)w.length() <= mx) break; lngDraft.remove(lngDraft.length() - 1); }
-  while (lngDraft.length() && ((uint8_t)lngDraft[lngDraft.length() - 1] & 0xC0) == 0x80) lngDraft.remove(lngDraft.length() - 1);
-  if (lngDraft.length() && (uint8_t)lngDraft[lngDraft.length() - 1] >= 0xC0) lngDraft.remove(lngDraft.length() - 1);
-}
-static void lngDrawCompose(LGFX_Sprite& s) {
-  s.fillRect(0, 0, SCR_W, SCR_H, lngRgb(4, 7, 22));
-  s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  if (lngSelKind != 0 || lngSelIdx < 0) return;
-  const char* nm = LG_STARS[lngSelIdx].name; char b[64];
-  drawGlassPanel(s, 4, 6, SCR_W - 8, 34, 12, T().surface, 200);
-  snprintf(b, sizeof(b), RPTR("Pesan untuk %s"), nm);
-  iosTitle(s, 10, 10, b);
-  const char* cancel = RPTR("Batal"); int cw0 = (int)s.textWidth(cancel) + 20;
-  nyxAaRR(s, SCR_W - 10 - cw0, 13, cw0, 20, 10, T().accent);
-  s.setTextColor(T().bg); s.setCursor(SCR_W - 10 - cw0 + 10, 19); s.print(cancel);
-  int bot = kbVisible ? kbY() - 4 : lngChipTop() - 6;
-  drawGlassPanel(s, 8, 46, SCR_W - 16, bot - 46, 12, T().surface, 190);
-  s.setClipRect(10, 48, SCR_W - 20, bot - 50);
-  s.setTextColor(T().text); s.setTextWrap(true); s.setCursor(16, 54);
-  if (lngDraft.length() == 0 && !kbVisible) { s.setTextColor(T().subtext); s.print(RPTR("Ketuk untuk menulis pesanmu. Pesan ini akan terkunci di Kapsul Waktu.")); }
-  else s.print((lngDraft + "|").c_str());
-  s.setTextWrap(false); s.clearClipRect();
-  char cn[16]; snprintf(cn, sizeof(cn), "%d/%d", (int)emjToWire(lngDraft).length(), ksStarMsgMax(nm));
-  s.setTextColor(T().subtext); s.setCursor(SCR_W - 16 - (int)s.textWidth(cn), bot - 12); s.print(cn);
-  if (kbVisible) { drawKb(s); return; }
-  int cw = lngChipW(), top = lngChipTop();
-  s.setTextColor(T().subtext); s.setCursor(10, top); s.print(RPTR("Dibuka dalam:"));
-  for (int i = 0; i < 6; i++) {
-    int cx = 8 + (i % 3) * (cw + 6), cy = top + 10 + (i / 3) * 26; bool on = (i == lngDur);
-    nyxAaRR(s, cx, cy, cw, 22, 11, on ? T().accent : blend565(T().bg, T().text, 28));
-    const char* d = RPTR(ksDurName(i));
-    s.setTextColor(on ? T().bg : T().text); s.setCursor(cx + (cw - (int)s.textWidth(d)) / 2, cy + 7); s.print(d);
-  }
-  int by = lngSendY();
-  nyxAaRR(s, 8, by, SCR_W - 16, 30, 15, T().accent);
-  const char* kl = RPTR("Titipkan ke bintang");
-  s.setTextColor(T().bg); s.setCursor((SCR_W - (int)s.textWidth(kl)) / 2, by + 11); s.print(kl);
-}
-static void lngSendMsg() {
-  if (lngSelKind != 0 || lngSelIdx < 0) return;
-  String w = emjToWire(lngDraft);
-  int r = ksAddForStar(LG_STARS[lngSelIdx].name, w.c_str(), lngDur);
-  if (r == 1) { showToast(RPTR("Jam belum sinkron, sambungkan WiFi dulu")); return; }
-  if (r == 2) { showToast(RPTR("Kapsul penuh")); return; }
-  if (r == 3) { showToast(RPTR("Tulis pesannya dulu")); return; }
-  if (r != 0) { showToast(RPTR("Pesan terlalu panjang")); return; }
-  lngDraft = ""; kbVisible = false; kbTarget = nullptr; lngCard = LNG_CARD_OBJ;
-  showToast(RPTR("Pesan dititipkan pada bintang"), 2200);
-}
-
 // ---------------------------------------------------------------- daftar "Cari objek"
 #define LNG_LST_N (LG_NBODY + LG_NSTARS)
 static int lngLstTop() { return 46; }
@@ -855,7 +771,6 @@ static void lngCycleMode() {
 void lngEnter() {
   wxLoadLoc();
   lngOffMin = 0; lngSelKind = -1; lngSelIdx = -1; lngCard = LNG_CARD_NONE; lngBar = false;
-  lngDraft = ""; kbVisible = false; kbTarget = nullptr; lngDur = 2;
   lngMapLand = SCR_W > SCR_H; lgMapReset(&lngMapS, lngMapLand); lngMapFrozen = false; lngMapOkSeen = false;
   lngAhrsLive = false; lngSeen = mpuSeq; lngSampMs = mpuSeqMs;
   lngMode = mpuReady ? LNG_M_AIM : LNG_M_MAP;
@@ -891,7 +806,6 @@ void drawLng(LGFX_Sprite& s) {
   unsigned long ms = millis();
   if (lngCompOff != lngOffMin || ms - lngCompMs > 1500UL) { lngCompute(t); lngCompOff = lngOffMin; lngCompMs = ms; }
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  if (lngCard == LNG_CARD_MSG) { lngDrawCompose(s); if (!kbVisible) drawBack(s); drawToast(s); return; }
   if (lngCard == LNG_CARD_LST) { lngDrawList(s); drawBack(s); drawToast(s); return; }
 
   lngSkyBase(lngBAlt[LG_SUN]);
@@ -969,10 +883,6 @@ static void lngTap(int x, int y) {
   if ((lngCard == LNG_CARD_OBJ || lngCard == LNG_CARD_TON) && y >= lngCardY()) {
     int cy0 = lngCardY();
     if (x >= SCR_W - 34 && y < cy0 + 30) { vibTap(); lngCard = LNG_CARD_NONE; needRedraw = true; return; }       // tutup
-    if (lngCard == LNG_CARD_OBJ && lngSelKind == 0) {
-      int bx, by, bw, bh; lngStarMsgRect(&bx, &by, &bw, &bh);
-      if (lngInRect(x, y, bx, by, bw, bh)) { vibTap(); lngCard = LNG_CARD_MSG; lngDraft = ""; kbVisible = false; kbTarget = nullptr; needRedraw = true; }
-    }
     return;
   }
   lngPick(x, y);
@@ -1005,23 +915,6 @@ void lngTouch(int x, int y, bool held, bool isNew) {
     }
     if (lngDown && !lngMoved) lngListTap(lngX0, lngY0);
     lngDown = false; return;
-  }
-  if (lngCard == LNG_CARD_MSG) {                                           // menulis pesan: seperti Kapsul Waktu (ketukan langsung)
-    if (!isNew) return;
-    if (kbVisible) {
-      if (y < kbY() - 2) { kbVisible = false; kbTarget = nullptr; } else { kbTouch(x, y); lngClampDraft(); }
-      needRedraw = true; return;
-    }
-    if (y >= 6 && y < 40 && x >= SCR_W / 2) { vibTap(); lngCard = LNG_CARD_OBJ; needRedraw = true; return; }         // Batal
-    if (isBack(x, y)) { lngCard = LNG_CARD_OBJ; needRedraw = true; return; }
-    int top = lngChipTop();
-    if (y >= lngSendY() && y < lngSendY() + 30) { vibTap(); lngSendMsg(); needRedraw = true; return; }
-    if (y >= top + 10 && y < top + 62) {
-      int cw = lngChipW();
-      for (int i = 0; i < 6; i++) { int cx = 8 + (i % 3) * (cw + 6), cy = top + 10 + (i / 3) * 26; if (lngInRect(x, y, cx, cy, cw, 22)) { vibTap(); lngDur = i; needRedraw = true; return; } }
-    }
-    if (y >= 46 && y < top - 4) { kbTarget = &lngDraft; kbVisible = true; kbMode = KB_LOWER; needRedraw = true; }
-    return;
   }
   if (isNew) {
     if (isBack(x, y)) { navBack(); return; }
@@ -1063,7 +956,7 @@ void lngPoll() {
   if (curScreen() != SCR_LANGIT || locked || gameModeActive) return;
   if (lngMode == LNG_M_AIM && mpuReady) lngImuStep();
   unsigned long ms = millis(), iv;
-  if (lngCard == LNG_CARD_MSG || lngCard == LNG_CARD_LST) iv = 60000UL;     // menulis / memilih: tak perlu animasi
+  if (lngCard == LNG_CARD_LST) iv = 60000UL;     // menulis / memilih: tak perlu animasi
   else if (lngMode == LNG_M_AIM && mpuReady) iv = (lngAhrs.still > 12 && !lngMetOn) ? 200UL : 90UL;
   else if (batSaverOn) iv = 15000UL;
   else iv = lngMetOn ? 70UL : 260UL;

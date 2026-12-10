@@ -400,14 +400,9 @@ jobs:
           cp firmware/phone/sat_renphone.ino build_sketch/   # SAT_APP_V1: app Satelit
           cp firmware/phone/gempa_core.h build_sketch/        # GEMPA_APP_V1: parser app Gempa
           cp firmware/phone/gempa_renphone.ino build_sketch/   # GEMPA_APP_V1: app Gempa
-          cp firmware/phone/daycal_core.h build_sketch/   # KAPSUL_V1: kalender sipil bersama
-          cp firmware/phone/kapsul_core.h build_sketch/   # KAPSUL_V1: inti Kapsul Waktu
-          cp firmware/phone/kapsul_renphone.ino build_sketch/   # KAPSUL_V1: app Kapsul Waktu
-          cp firmware/phone/bangkit_core.h build_sketch/   # KAPSUL_V1: inti Hari Bangkit
-          cp firmware/phone/bangkit_renphone.ino build_sketch/   # KAPSUL_V1: app Hari Bangkit
-          cp firmware/phone/langit_core.h build_sketch/   # KAPSUL_V1: inti Langit Malam
-          cp firmware/phone/langit_renphone.ino build_sketch/   # KAPSUL_V1: app Langit Malam
-          cp firmware/phone/backup_vault_renphone.ino build_sketch/   # KAPSUL_V1: vault: data app terenkripsi di Supabase
+          cp firmware/phone/daycal_core.h build_sketch/   # LANGIT_V1: kalender sipil bersama
+          cp firmware/phone/langit_core.h build_sketch/   # LANGIT_V1: inti Langit Malam
+          cp firmware/phone/langit_renphone.ino build_sketch/   # LANGIT_V1: app Langit Malam
           cp firmware/phone/wificsi_core.h build_sketch/        # WCSI_V1: pemrosesan sinyal app WiFi CSI
           cp firmware/phone/wificsi_renphone.ino build_sketch/   # WCSI_V1: app WiFi CSI
           cp firmware/phone/voiceai_renphone.ino build_sketch/   # VOICEAI_V1: app Suara AI (percakapan suara)

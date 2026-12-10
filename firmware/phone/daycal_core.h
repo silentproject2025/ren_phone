@@ -1,6 +1,6 @@
 // =====================================================================
-// daycal_core.h -- kalender sipil murni (tanpa Arduino), dipakai Kapsul Waktu & Hari Bangkit.   // KAPSUL_V1 BANGKIT_V1
-// Hari = jumlah hari sejak 1970-01-01 (hari lokal bila epoch sudah digeser zona waktu). Diuji di PC: tests/kapsul, tests/bangkit.
+// daycal_core.h -- kalender sipil murni (tanpa Arduino), dipakai Langit Malam.   // LANGIT_V1
+// Hari = jumlah hari sejak 1970-01-01 (hari lokal bila epoch sudah digeser zona waktu). Diuji di PC: tests/langit.
 // Algoritma sipil dari Howard Hinnant (domain publik).
 // =====================================================================
 #pragma once
