@@ -457,6 +457,9 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 // HARUS dikenal SEBELUM fungsi-ber-body paling awal di file.
 // =================================================================
 #include <LovyanGFX.hpp>
+#if RP_PANEL_ST77922
+#include "lgfx_st77922.h"   // ES3C35P_V1: Panel_ST77922 (QSPI) untuk board ES3C35P
+#endif
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -1470,7 +1473,9 @@ static portMUX_TYPE rpTouchMux = portMUX_INITIALIZER_UNLOCKED;
 #endif
 
 class LGFX : public lgfx::LGFX_Device {
-#if defined(RP_DISPLAY_ST7796)
+#if RP_PANEL_ST77922
+  lgfx::Panel_ST77922 _panel_instance;   // ES3C35P_V1
+#elif defined(RP_DISPLAY_ST7796)
   lgfx::Panel_ST7796  _panel_instance;
 #else
   lgfx::Panel_ILI9341 _panel_instance;
@@ -1495,17 +1500,24 @@ public:
       cfg.freq_write=DISPLAY_SPI_FREQ_EXPERIMENTAL; cfg.freq_read=16000000;
       cfg.spi_3wire=false; cfg.use_lock=true;
       cfg.dma_channel=SPI_DMA_CH_AUTO;
+#if RP_PANEL_ST77922
+      // ES3C35P_V1: QSPI (1 jalur perintah, 4 jalur piksel). Tidak ada pin DC/MISO/MOSI terpisah.
+      cfg.pin_sclk=RP_PIN_SCLK; cfg.pin_io0=RP_PIN_MOSI; cfg.pin_io1=RP_PIN_MISO;
+      cfg.pin_io2=RP_PIN_TFT_DC; cfg.pin_io3=RP_PIN_QSPI_IO3;
+      cfg.pin_mosi=-1; cfg.pin_miso=-1; cfg.pin_dc=-1;
+#else
       cfg.pin_sclk=RP_PIN_SCLK; cfg.pin_mosi=RP_PIN_MOSI;
       cfg.pin_miso=RP_PIN_MISO; cfg.pin_dc=RP_PIN_TFT_DC;
+#endif
       _bus_instance.config(cfg);
       _panel_instance.setBus(&_bus_instance); }
     { auto cfg = _panel_instance.config();
       cfg.pin_cs=RP_PIN_TFT_CS; cfg.pin_rst=RP_PIN_TFT_RST; cfg.pin_busy=-1;
       cfg.memory_width=RP_DISP_NATIVE_W; cfg.memory_height=RP_DISP_NATIVE_H;
       cfg.panel_width=RP_DISP_NATIVE_W;  cfg.panel_height=RP_DISP_NATIVE_H;
-      cfg.offset_x=0; cfg.offset_y=0; cfg.offset_rotation=0;
+      cfg.offset_x=0; cfg.offset_y=0; cfg.offset_rotation=RP_DISP_OFFSET_ROT;
       cfg.dummy_read_pixel=8; cfg.dummy_read_bits=1;
-      cfg.readable=true;
+      cfg.readable=(RP_PANEL_ST77922==0);   // ST77922 QSPI: tidak ada baca balik
 #if defined(RP_DISPLAY_ST7796)
       cfg.invert=(RP_ST7796_INVERT!=0); cfg.rgb_order=(RP_ST7796_RGB_ORDER!=0);
 #else
@@ -1614,9 +1626,17 @@ public:
     _tBusy=false;
   }
   void touchPollInner(){
+#if RP_TOUCH_ST77922
+    // ES3C35P_V1: sentuh menyatu di ST77922 (Sitronix, I2C 0x55, alamat register 16 bit, MSB dulu).
+    // 0x0010 = info lanjut | 0x0014.. = laporan sentuh 7 byte per jari: [valid(7) rsv x_h(5:0)] x_l y_h y_l luas intensitas rsv.
+    uint8_t b[4+7*2];
+    Wire.beginTransmission(RP_TOUCH_ADDR); Wire.write((uint8_t)0x00); Wire.write((uint8_t)0x10);
+    bool ok = (Wire.endTransmission(false)==0) && (Wire.requestFrom((int)RP_TOUCH_ADDR,(int)sizeof(b))==(int)sizeof(b));
+#else
     uint8_t b[13];
     Wire.beginTransmission(RP_TOUCH_ADDR); Wire.write((uint8_t)0x02);
     bool ok = (Wire.endTransmission(false)==0) && (Wire.requestFrom((int)RP_TOUCH_ADDR,13)==13);
+#endif
     if(!ok){
       while(Wire.available()) Wire.read();
       // gagal baca sesaat BUKAN "jari diangkat": pertahankan keadaan terakhir (maks 5x berturut-turut)
@@ -1625,6 +1645,17 @@ public:
     } else _tFail=0;
     int n=0; int rid[2]={0,1}, rx[2]={0,0}, ry[2]={0,0};
     if(ok){
+#if RP_TOUCH_ST77922
+      for(int i=0;i<(int)sizeof(b);i++) b[i]=Wire.read();
+      for(int i=0;i<2;i++){
+        const uint8_t* q=b+4+i*7;              // slot i: bit7 = valid
+        if(!(q[0]&0x80)) continue;
+        rx[n]=((q[0]&0x3F)<<8)|q[1];
+        ry[n]=((q[2]&0x3F)<<8)|q[3];
+        rid[n]=i;                              // chip tidak memberi ID jari: pakai nomor slot
+        n++;
+      }
+#else
       for(int i=0;i<13;i++) b[i]=Wire.read();
       n=b[0]&0x0F; if(n>2) n=0;
       for(int i=0;i<n;i++){
@@ -1634,6 +1665,7 @@ public:
         rid[i]=(q[2]>>4)&0x0F;
       }
       if(n==2 && rid[0]==rid[1]) rid[1]=rid[0]^1;
+#endif
     }
 #if !RP_MULTITOUCH
     if(n>1) n=1;
@@ -1691,6 +1723,9 @@ public:
   // ulang config bus yg SUDAH di-set constructor, timpa cuma freq_write-nya,
   // lalu re-attach ke panel -- pola yg sama persis dgn config asli di atas.
   void setSpiFreqMHz(int mhz){
+#ifdef RP_DISP_SPI_MAX_MHZ
+    if(mhz > RP_DISP_SPI_MAX_MHZ) mhz = RP_DISP_SPI_MAX_MHZ;   // ES3C35P_V1: QSPI ST77922 rusak di atas 60 MHz
+#endif
     auto cfg = _bus_instance.config();
     cfg.freq_write = (uint32_t)mhz * 1000000UL;
     _bus_instance.config(cfg);
@@ -1700,8 +1735,14 @@ public:
   // Dipanggil di setup() SESUDAH devpinsBoot() dan SEBELUM display.init().
   void applyPins(){
     { auto cfg = _bus_instance.config();
+#if RP_PANEL_ST77922
+      cfg.pin_sclk=rpPinV[DP_SCLK]; cfg.pin_io0=rpPinV[DP_MOSI]; cfg.pin_io1=rpPinV[DP_MISO];
+      cfg.pin_io2=rpPinV[DP_TFT_DC]; cfg.pin_io3=RP_PIN_QSPI_IO3;
+      cfg.pin_mosi=-1; cfg.pin_miso=-1; cfg.pin_dc=-1;
+#else
       cfg.pin_sclk=rpPinV[DP_SCLK]; cfg.pin_mosi=rpPinV[DP_MOSI];
       cfg.pin_miso=rpPinV[DP_MISO]; cfg.pin_dc=rpPinV[DP_TFT_DC];
+#endif
       _bus_instance.config(cfg); }
     { auto cfg = _panel_instance.config();
       cfg.pin_cs=rpPinV[DP_TFT_CS]; cfg.pin_rst=rpPinV[DP_TFT_RST];

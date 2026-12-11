@@ -75,6 +75,29 @@
 #define RP_PIN_SD_CS    (-1)           // build SDMMC: tidak dipakai
 #endif
 
+// ES3C35P_V1: pin yang dulu tertulis langsung di DP_LIST dijadikan macro (nilai bawaan LAMA tidak berubah);
+// profil RP_BOARD_ES3C35P (display_conf.h) menimpanya.
+#ifndef RP_PIN_SD_CLK
+#define RP_PIN_SD_CLK   39
+#define RP_PIN_SD_CMD   38
+#define RP_PIN_SD_D0    40
+#endif
+#ifndef RP_PIN_NPX
+#define RP_PIN_NPX      48
+#endif
+#ifndef RP_PIN_VIB
+#define RP_PIN_VIB      18
+#endif
+#ifndef RP_PIN_MIC_SCK
+#define RP_PIN_MIC_SCK  47
+#define RP_PIN_MIC_WS   46
+#define RP_PIN_MIC_SD   45
+#endif
+#ifndef RP_PIN_UART_RX
+#define RP_PIN_UART_RX  42
+#define RP_PIN_UART_TX  41
+#endif
+
 // ---- ketersediaan pin di build ini (0/1) ----
 #if RP_SD_SPI
   #define DPA_SD_SPI 1
@@ -109,9 +132,9 @@
   X(TFT_RST,  "Reset layar",      "Layar (SPI)",            RP_PIN_TFT_RST, 1,           DPF_OPT | DPF_LOCK) \
   X(TFT_BL,   "Lampu latar",      "Layar (SPI)",            RP_PIN_TFT_BL,  1,           DPF_OPT | DPF_LOCK) \
   X(SD_CS,    "CS kartu SD",      "Kartu SD",               RP_PIN_SD_CS,   DPA_SD_SPI,  0)       \
-  X(SD_CLK,   "SD CLK",           "Kartu SD",               39,             DPA_SD_MMC,  0)       \
-  X(SD_CMD,   "SD CMD",           "Kartu SD",               38,             DPA_SD_MMC,  0)       \
-  X(SD_D0,    "SD D0",            "Kartu SD",               40,             DPA_SD_MMC,  0)       \
+  X(SD_CLK,   "SD CLK",           "Kartu SD",               RP_PIN_SD_CLK,             DPA_SD_MMC,  0)       \
+  X(SD_CMD,   "SD CMD",           "Kartu SD",               RP_PIN_SD_CMD,             DPA_SD_MMC,  0)       \
+  X(SD_D0,    "SD D0",            "Kartu SD",               RP_PIN_SD_D0,             DPA_SD_MMC,  0)       \
   X(TCH_SDA,  "Sentuh SDA",       "Sentuh",                 RP_TOUCH_SDA,   DPA_TCH_I2C, DPF_LOCK)       \
   X(TCH_SCL,  "Sentuh SCL",       "Sentuh",                 RP_TOUCH_SCL,   DPA_TCH_I2C, DPF_LOCK)       \
   X(TCH_RST,  "Sentuh RST",       "Sentuh",                 RP_TOUCH_RST,   DPA_TCH_I2C, DPF_OPT | DPF_LOCK) \
@@ -123,16 +146,16 @@
   X(SENS_SCL, "Sensor SCL",       "Bus sensor (IMU / INA219)", RP_SENS_SCL, 1,       0)       \
   X(BATT_ADC, "ADC baterai",      "Sensor analog (ADC)",    DP_D_BATT_ADC,  1,           DPF_OPT | DPF_ADC) \
   X(NTC,      "ADC suhu NTC",     "Sensor analog (ADC)",    DP_D_NTC,       1,           DPF_OPT | DPF_ADC) \
-  X(VIB,      "Motor getar",      "Keluaran",               18,             1,           DPF_OPT) \
-  X(NPX,      "Neopixel",         "Keluaran",               48,             1,           DPF_OPT) \
-  X(MIC_SCK,  "Mic SCK",          "Mikrofon (I2S)",         47,             1,           0)       \
-  X(MIC_WS,   "Mic WS",           "Mikrofon (I2S)",         46,             1,           0)       \
-  X(MIC_SD,   "Mic SD",           "Mikrofon (I2S)",         45,             1,           0)       \
+  X(VIB,      "Motor getar",      "Keluaran",               RP_PIN_VIB,             1,           DPF_OPT) \
+  X(NPX,      "Neopixel",         "Keluaran",               RP_PIN_NPX,             1,           DPF_OPT) \
+  X(MIC_SCK,  "Mic SCK",          "Mikrofon (I2S)",         RP_PIN_MIC_SCK,             1,           0)       \
+  X(MIC_WS,   "Mic WS",           "Mikrofon (I2S)",         RP_PIN_MIC_WS,             1,           0)       \
+  X(MIC_SD,   "Mic SD",           "Mikrofon (I2S)",         RP_PIN_MIC_SD,             1,           0)       \
   X(I2S_BCLK, "Speaker BCLK",     "Speaker (I2S)",          AUDIO_I2S_BCLK, 1,           0)       \
   X(I2S_LRC,  "Speaker LRC",      "Speaker (I2S)",          AUDIO_I2S_LRC,  1,           0)       \
   X(I2S_DOUT, "Speaker DOUT",     "Speaker (I2S)",          AUDIO_I2S_DOUT, 1,           0)       \
-  X(UART_RX,  "ESP32-CAM RX",     "ESP32-CAM (UART)",       42,             1,           0)       \
-  X(UART_TX,  "ESP32-CAM TX",     "ESP32-CAM (UART)",       41,             1,           0)       \
+  X(UART_RX,  "ESP32-CAM RX",     "ESP32-CAM (UART)",       RP_PIN_UART_RX,             1,           0)       \
+  X(UART_TX,  "ESP32-CAM TX",     "ESP32-CAM (UART)",       RP_PIN_UART_TX,             1,           0)       \
   X(LFX_CLK,  "Luckfox CLK",      "Luckfox (SPI link)",     RP_LFX_PIN_CLK, RP_LFX_LINK, DPF_OPT | DPF_LOCK) \
   X(LFX_MOSI, "Luckfox MOSI",     "Luckfox (SPI link)",     RP_LFX_PIN_MOSI,RP_LFX_LINK, DPF_OPT | DPF_LOCK) \
   X(LFX_MISO, "Luckfox MISO",     "Luckfox (SPI link)",     RP_LFX_PIN_MISO,RP_LFX_LINK, DPF_OPT | DPF_LOCK) \

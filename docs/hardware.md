@@ -6,6 +6,7 @@
 - [3.5″ ST7796 display variant](#35-st7796-display-variant)
 - [Aether Board variant](#aether-board-variant)
 - [Accretion v3 variant](#accretion-v3-variant)
+- [ES3C35P variant](#es3c35p-variant)
 
 ## Components
 
@@ -120,3 +121,48 @@ Selected with `-DRP_BOARD_ACCRETION_V3` (profile in `display_conf.h`). Display i
 GPIO 38/39/40 are the old SDMMC pins and GPIO 9 was the unused XPT2046 CS, which is why v3 only exists as a separate profile. Override with `-DRP_LFX_PIN_CLK / _MOSI / _MISO / _CS / _HS / _AUX`; the build stops with an error if a link pin collides with a display, touch, sensor, microphone, ESP32-CAM, vibration or Neopixel pin.
 
 **SD card (`RP_SD_REMOTE=1`).** The S3 no longer mounts an SD card. Until the file RPC to the Luckfox exists, the phone behaves like a v2 without an SD card (FFat and NVS fallbacks). The link test lives in [`firmware/spi_link`](../firmware/spi_link/README.md).
+
+## ES3C35P variant
+
+Build flag `-DRP_BOARD_ES3C35P` (CI variant `es3c35p`, OTA channel suffix `-es3c35p`, release tag `es3c35p-N`, merged image `ren_phone_s3_es3c35p_merged.bin`). **Experimental: written from the vendor documentation and open reference projects, not yet compiled or tested on a device.**
+
+The board is the 3.5″ ESP32-S3 display sold as **Elecrow ES3C35P / LCDwiki ES3C35P** (`ES3C35P-NS` = without speaker), also found rebadged as "Hosyond ESP32-S3 Touchscreen Module". Not to be confused with the Waveshare ESP32-S3-Touch-LCD-3.5 (ST7796) or -3.5B (AXS15231B): those are different boards.
+
+| Part | Specification |
+|---|---|
+| Brain | ESP32-S3 N16R8 (16 MB flash, 8 MB OPI PSRAM), same `app3M_fat9M_16MB` scheme as the other S3 builds |
+| Display | 3.5″ IPS 320×480, **ST77922 over QSPI** (not SPI like ST7796). Run as 480×320 landscape through the existing ST7796 code paths |
+| Touch | Built into the ST77922 (Sitronix ST7123 family), I2C **0x55**, 16-bit register addresses, up to 2 fingers used |
+| Storage | microSD on SDMMC (4-bit wired; the firmware uses 1-bit: CLK/CMD/D0) + internal FFat |
+| Audio | ES8311 codec (I2C 0x18) + speaker amplifier + microphone. **Not supported yet** (see below) |
+| Extras | WS2812 RGB LED, battery charger with ADC sense, expansion header IO45/IO46, UART0 header |
+
+| Block | Signal → GPIO |
+|---|---|
+| LCD QSPI | CS 10, SCLK 12, D0 11, D1 13, D2 14, D3 9, backlight 41 (active HIGH), reset = board EN |
+| Touch | SDA 38, SCL 39, RST 48, INT 47 (not used, polled) |
+| SD (SDMMC) | CLK 5, CMD 4, D0 6, D1 7, D2 2, D3 3 |
+| Audio (documented, unused) | PA enable 1 (active LOW), MCLK 17, BCLK 18, WS 21, DOUT 15, DIN 16 |
+| Other | RGB LED 40, battery ADC 8, sensor bus (Wire1) 45/46, ESP32-CAM link UART 44/43 |
+
+**What differs from the other ST7796 builds**
+
+- The panel driver is `lgfx::Panel_ST77922` (`firmware/phone/lgfx_st77922.h`): LovyanGFX's `Panel_ST77916` (QSPI) with the ST77922 vendor init table (56 entries, checked byte-for-byte against the LCDwiki example table). Needs LovyanGFX with `Panel_ST77916` (1.3.0 or newer).
+- **Column-pair rule:** the panel writes columns in pairs, so every window must start at an even x and have an even width. The firmware always draws into full-screen sprites and pushes them, which is safe; small direct writes to the panel with odd x or width come out garbled.
+- Maximum QSPI clock is 60 MHz (80 MHz corrupts data); `RP_DISP_SPI_MAX_MHZ` clamps the *SPI overclock* setting. Default start is 40 MHz.
+- The LCD reset is tied to the chip's EN pin: after flashing from other firmware the screen can stay black until the board has had **one real power cycle** (unplug USB, plug it in again).
+- The USB-C connector goes straight to the S3's native USB, so the build uses `CDCOnBoot=cdc` (serial log over USB-C). UART0 (GPIO43/44) is therefore free and used for the ESP32-CAM link.
+- Hardware scroll is off (`RP_HW_SCROLL=0`) because ST7796's vertical scroll registers were not verified on ST77922. Row-diff push stays on (`RP_PUSH_DIFF`), because it only sends full-width bands.
+- No IMU, RTC or camera on the board. Motor (vibration) is disabled (GPIO18 is the audio BCLK). The battery ADC divider ratio is unknown: calibrate it in *Developer options*.
+
+**Audio is not included.** The ES8311 needs an I2C configuration sequence and an MCLK on GPIO17 before I2S carries any sound, and the amplifier enable (GPIO1, active LOW) must be driven. The default I2S pins in `devpins.h` already point to the board's wiring (BCLK 18, LRC 21, DOUT 15, mic BCLK 18, WS 21, DIN 16), but nothing initialises the codec yet, so the speaker and microphone stay silent.
+
+**First bring-up checklist** (do these in order, they tell you which part is wrong)
+
+1. Power-cycle the board once after flashing, then check that something appears on the screen. Black screen + log line `[touch] ... TERDETEKSI`: the panel init or the QSPI wiring/driver is the problem, not the touch.
+2. Colors negative or pale: set `-DRP_ST7796_INVERT=0`. Red and blue swapped: `-DRP_ST7796_RGB_ORDER=1`.
+3. Picture mirrored or upside down in landscape: try `-DRP_DISP_OFFSET_ROT=1..7` (the panel honours the row/column exchange bit but not every mirror bit, so a few values will look wrong).
+4. Touch lands in the wrong place or mirrored: fix the picture first, then adjust `-DRP_TOUCH_SWAP_XY`, `-DRP_TOUCH_FLIP_X`, `-DRP_TOUCH_FLIP_Y`.
+5. Torn or striped picture: lower *SPI overclock* in Settings (or `-DRP_DISP_SPI_FREQ=30000000`).
+6. No SD: check the card is FAT32; the log prints the SD result at boot.
+

@@ -52,12 +52,13 @@ jobs:
     #   st7796  = layar 3,5" ST7796 480x320 + FT6236 (-DRP_DISPLAY_ST7796)
     #   aether  = Aether Board: ST7796 + FT6336U + SD lewat SPI berbagi bus (-DRP_BOARD_AETHER)
     #   accretion3 = Accretion v3: turunan v2 + coprocessor Luckfox lewat SPI, SD di Luckfox (-DRP_BOARD_ACCRETION_V3)
+    #   es3c35p = Elecrow/LCDwiki ES3C35P 3,5" ESP32-S3: ST77922 QSPI + sentuh 0x55 + SD 4-bit (-DRP_BOARD_ES3C35P, CDCOnBoot=cdc)
     name: Build (${{ matrix.variant }}, ${{ matrix.libsp }})   # LIBS_PROFILE_BOTH_V1
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        variant: [ ili9341, st7796, aether, accretion3 ]
+        variant: [ ili9341, st7796, aether, accretion3, es3c35p ]
         libsp: ${{ fromJSON(inputs.libs_profile == 'both' && '["hemat-ram","high-performance"]' || format('["{0}"]', inputs.libs_profile || 'custom')) }}
     env:
       VARIANT: ${{ matrix.variant }}
@@ -235,6 +236,7 @@ jobs:
           if [ "$VARIANT" = "st7796" ]; then RP_BRANCH="${RP_BRANCH}-st7796"; fi
           if [ "$VARIANT" = "aether" ]; then RP_BRANCH="${RP_BRANCH}-aether"; fi
           if [ "$VARIANT" = "accretion3" ]; then RP_BRANCH="${RP_BRANCH}-accretion3"; fi
+          if [ "$VARIANT" = "es3c35p" ]; then RP_BRANCH="${RP_BRANCH}-es3c35p"; fi
           echo "RP_BRANCH=$RP_BRANCH" >> "$GITHUB_ENV"
           echo "RP_BASE_REV=$MY_BASE" >> "$GITHUB_ENV"
 
@@ -385,6 +387,7 @@ jobs:
           cp firmware/phone/perf_conf.h       build_sketch/   # LIBS_PERF_UI_V1
           cp firmware/phone/boot_logo.h   build_sketch/   # BOOT_LOGO
           cp firmware/phone/display_conf.h    build_sketch/
+          cp firmware/phone/lgfx_st77922.h    build_sketch/   # ES3C35P_V1: Panel_ST77922 (di-include phone.ino bila RP_PANEL_ST77922)
           cp firmware/phone/devreg_conf.h     build_sketch/
           cp firmware/phone/creator_conf.h     build_sketch/
           cp firmware/phone/creator_core.h     build_sketch/
@@ -465,6 +468,7 @@ jobs:
           [ "$VARIANT" = "st7796" ] && DISP_FLAG="-DRP_DISPLAY_ST7796"
           [ "$VARIANT" = "aether" ] && DISP_FLAG="-DRP_BOARD_AETHER"
           [ "$VARIANT" = "accretion3" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3"
+          [ "$VARIANT" = "es3c35p" ] && DISP_FLAG="-DRP_BOARD_ES3C35P"
           # LIBS_PERF_UI_V1: tandai profil library HANYA bila library kustom benar-benar terpasang
           LIBP_FLAG=""
           if [ "${LIBS_INSTALLED:-0}" = "1" ]; then
@@ -484,10 +488,12 @@ jobs:
               JAM_FLAG=" -DJAM_CLIENT_ID_RAW=${JAM_ID_SECRET}"; echo "::add-mask::${JAM_ID_SECRET}"; echo "Jamendo client_id: dari secret (disembunyikan)"
             else echo "::warning::secret JAM_CLIENT_ID formatnya tidak valid (harus huruf/angka saja) -> diabaikan"; fi
           else echo "Jamendo client_id: tidak ada secret -> placeholder"; fi
+          CDC_OPT=""   # ES3C35P_V1: USB-C langsung ke USB native S3 -> Serial harus lewat USB CDC
+          [ "$VARIANT" = "es3c35p" ] && CDC_OPT=",CDCOnBoot=cdc"
           echo "Varian layar: $VARIANT ${DISP_FLAG}${PD_FLAG} (push_diff input: '${PUSH_DIFF_IN:-default}')"
           arduino-cli compile --fqbn esp32:esp32:esp32s3 \
             --build-property "upload.maximum_size=3670016" \
-          --board-options "FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB${LOOP_OPT}" \
+          --board-options "FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB${LOOP_OPT}${CDC_OPT}" \
             --build-property "compiler.cpp.extra_flags=-DWSENSE_FORCE=1 -DRP_BUILD_NUM=${{ github.run_number }} -DRP_BRANCH=${RP_BRANCH} -DRP_VERSION=${RP_VERSION} ${DISP_FLAG}${PD_FLAG}${LIBP_FLAG}${CHS_FLAGS}${JAM_FLAG} -I${NOF_INCLUDE}" \
             --build-property "compiler.c.extra_flags=-I${NOF_INCLUDE}" \
             build_sketch --output-dir build 2>&1 | tee compile.log
@@ -566,6 +572,7 @@ jobs:
           [ "$VARIANT" = "st7796" ] && DISP_FLAG="-DRP_DISPLAY_ST7796"
           [ "$VARIANT" = "aether" ] && DISP_FLAG="-DRP_BOARD_AETHER"
           [ "$VARIANT" = "accretion3" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3"
+          [ "$VARIANT" = "es3c35p" ] && DISP_FLAG="-DRP_BOARD_ES3C35P"
           arduino-cli compile --fqbn esp32:esp32:esp32s3 \
             --build-property "upload.maximum_size=3670016" \
           --board-options "FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB" \
@@ -601,6 +608,7 @@ jobs:
           [ "$VARIANT" = "st7796" ] && MERGED=ren_phone_s3_st7796_merged.bin
           [ "$VARIANT" = "aether" ] && MERGED=ren_phone_s3_aether_merged.bin
           [ "$VARIANT" = "accretion3" ] && MERGED=ren_phone_s3_accretion3_merged.bin
+          [ "$VARIANT" = "es3c35p" ] && MERGED=ren_phone_s3_es3c35p_merged.bin
           MERGED="${MERGED%_merged.bin}${LIBS_SFX//-/_}_merged.bin"   # LIBS_PROFILE_BOTH_V1
           cp build/build_sketch.ino.merged.bin "$MERGED"
           echo "MERGED=$MERGED" >> "$GITHUB_ENV"
@@ -680,6 +688,13 @@ jobs:
             PRE="--prerelease"
             cp firmware.bin firmware-accretion3.bin
             FILES="firmware-accretion3.bin $MERGED"
+          fi
+          if [ "$VARIANT" = "es3c35p" ]; then
+            TAG="es3c35p-${{ github.run_number }}"
+            TITLE="Firmware v${VER} ES3C35P (build ${{ github.run_number }})"
+            PRE="--prerelease"
+            cp firmware.bin firmware-es3c35p.bin
+            FILES="firmware-es3c35p.bin $MERGED"
           fi
           # LIBS_PROFILE_BOTH_V1: mode both -> tag/berkas diberi akhiran, selalu prerelease (tidak menimpa rilis biasa)
           if [ -n "$LIBS_SFX" ]; then
