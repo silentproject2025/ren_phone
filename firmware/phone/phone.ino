@@ -457,9 +457,6 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 // HARUS dikenal SEBELUM fungsi-ber-body paling awal di file.
 // =================================================================
 #include <LovyanGFX.hpp>
-#if RP_PANEL_ST77922
-#include "lgfx_st77922.h"   // ES3C35P_V1: Panel_ST77922 (QSPI) untuk board ES3C35P
-#endif
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -479,6 +476,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <math.h>     // dipakai boot sequence (cosf/sinf utk animasi logo) + sensor 3D
 #include <Wire.h>     // I2C utk MPU6050 (accel+gyro)
 #include "display_conf.h"
+#include "lgfx_st77922.h"   // ES3C35P_V1: Panel_ST77922 (QSPI); isinya aktif hanya bila RP_PANEL_ST77922 (tanpa #if di sini: blok ini di-hoist CI ke rp_types.h)
 #include "perf_conf.h"   // LIBS_PERF_UI_V1: RP_LIBS_PROFILE / tampilan high-performance
 #include "icons_data.h"   // NYX_ICONS_V1: mask ikon Phosphor (dihasilkan tools/gen_icons.py)
 #include "iconpack_core.h"   // UI_ICONS_V1: simbol UIC_* (ikon UI dari Icon Pack)

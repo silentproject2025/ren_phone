@@ -1,4 +1,6 @@
 #pragma once
+#include "display_conf.h"   // RP_PANEL_ST77922 (0/1) ditentukan di sana
+#if RP_PANEL_ST77922
 // =====================================================================
 // lgfx_st77922.h -- ES3C35P_V1: panel ST77922 (QSPI, 320x480) untuk LovyanGFX.
 //
@@ -102,3 +104,4 @@ protected:
 
 }  // namespace v1
 }  // namespace lgfx
+#endif  // RP_PANEL_ST77922
