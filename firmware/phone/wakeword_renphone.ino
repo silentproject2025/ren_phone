@@ -337,6 +337,9 @@ static void wwHandleUtt(int n){
 static bool wwMicBusy(){
   if(micRecording||micTranscribing||micTaskHandle!=NULL) return true; // dictation AI Chat
   if(millis()<wkYieldUntil) return true;                               // dipinjem sesaat
+#if RP_CODEC_ES8311
+  if(rpSpkBusy()) return true;   // ES3C35P_AUDIO_V1: speaker & mic berbagi BCLK/WS lewat ES8311 -> mic dilepas selama speaker dipakai
+#endif
   Screen sc=curScreen();
   return (sc==SCR_NES||sc==SCR_DOOM);               // NES/DOOM: hemat CPU
 }

@@ -71,13 +71,15 @@
 // Dianggap panel 480x320 landscape (jalur kode kapasitif/ST7796 dipakai ulang). Semua nilai bisa ditimpa lewat -D...
 //
 // Tidak ada di board ini: IMU, RTC, kamera. Hardware scroll ST7796 DIMATIKAN (RP_HW_SCROLL=0): tidak diverifikasi di ST77922.
-// Audio (ES8311 lewat I2C + MCLK) BELUM didukung di patch ini; pin sudah dicatat di bawah.
+// Audio: ES8311 (I2C 0x18 di bus sentuh) + MCLK 256*fs dari GPIO17 + amplifier speaker (PA) di GPIO1. Driver: es8311_core.h /
+// es8311_codec.h (ES3C35P_AUDIO_V1). Mic dan speaker BERBAGI BCLK/WS, jadi tidak boleh terbuka bersamaan sbg dua objek I2S
+// (lihat docs/hardware.md); telepon memakai satu objek duplex 16 kHz.
 //
 // Peta pin (sumber: wiki LCDwiki 3.5inch_ESP32-S3_Display):
 //   LCD QSPI : CS 10 | SCLK 12 | D0 11 | D1 13 | D2 14 | D3 9 | RST = EN (bersama reset ESP32) | BL 41 (aktif HIGH)
 //   Sentuh   : SDA 38 | SCL 39 | RST 48 | INT 47 | alamat 0x55   (I2C yang sama dipakai codec ES8311 @0x18 + konektor IIC)
 //   SD (SDMMC): CLK 5 | CMD 4 | D0 6 | D1 7 | D2 2 | D3 3   (proyek memakai mode 1-bit: CLK/CMD/D0)
-//   Audio    : PA enable 1 (aktif LOW) | MCLK 17 | BCLK 18 | WS 21 | DOUT 15 | DIN(mic) 16   (belum dipakai)
+//   Audio    : PA enable 1 (aktif LOW) | MCLK 17 | BCLK 18 | WS 21 | DOUT 15 | DIN(mic) 16   (ES8311 @0x18, dipakai ES3C35P_AUDIO_V1)
 //   Lain     : LED RGB (WS2812) 40 | ADC baterai 8 | konektor ekspansi IO45/IO46 | konektor serial UART0 RX44/TX43
 // =====================================================================
 #if defined(RP_BOARD_ES3C35P)
@@ -136,7 +138,20 @@
   // ---- UART ke ESP32-CAM / koprosesor: konektor serial UART0 (Serial lewat USB-C, jadi UART0 bebas; build wajib CDCOnBoot=cdc) ----
   #define RP_PIN_UART_RX      44
   #define RP_PIN_UART_TX      43
-  // ---- audio ES8311 (pin dicatat; driver codec menyusul) ----
+  // ---- audio ES8311 (ES3C35P_AUDIO_V1) ----
+  #define RP_CODEC_ES8311     1
+  #ifndef RP_CODEC_ADDR
+  #define RP_CODEC_ADDR       0x18   // alamat I2C ES8311 (pin CE rendah)
+  #endif
+  #ifndef RP_PA_ACTIVE_LEVEL
+  #define RP_PA_ACTIVE_LEVEL  0      // GPIO1: 0 = amplifier menyala saat LOW (sesuai wiki). Speaker diam padahal codec OK -> coba 1
+  #endif
+  #ifndef RP_ES8311_DAC_VOL
+  #define RP_ES8311_DAC_VOL   0xBF   // reg 0x32: 0xBF = 0 dB (0xFF = +32 dB). Volume musik diatur lewat gain software
+  #endif
+  #ifndef RP_ES8311_MIC_GAIN
+  #define RP_ES8311_MIC_GAIN  4      // reg 0x16: 0..7 = 0,6,..,42 dB (di atas PGA analog 30 dB). Rekaman terlalu keras/pecah -> turunkan
+  #endif
   #define RP_PIN_I2S_MCLK     17
   #define RP_PIN_PA_EN        1
   #define AUDIO_I2S_BCLK      18
@@ -155,6 +170,15 @@
 #endif
 #ifndef RP_TOUCH_ST77922
 #define RP_TOUCH_ST77922    0
+#endif
+#ifndef RP_CODEC_ES8311
+#define RP_CODEC_ES8311     0
+#endif
+// ES3C35P_AUDIO_V1: pin MCLK untuk setPins() ESP_I2S (-1 = tanpa MCLK, perilaku lama semua board lain)
+#if RP_CODEC_ES8311
+#define RP_I2S_MCLK         RP_PIN_I2S_MCLK
+#else
+#define RP_I2S_MCLK         (-1)
 #endif
 
 // =====================================================================

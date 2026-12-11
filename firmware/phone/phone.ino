@@ -476,6 +476,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <math.h>     // dipakai boot sequence (cosf/sinf utk animasi logo) + sensor 3D
 #include <Wire.h>     // I2C utk MPU6050 (accel+gyro)
 #include "display_conf.h"
+#include "es8311_codec.h"   // ES3C35P_AUDIO_V1: kunci bus I2C bersama + codec ES8311 (kosong di board lain)
 #include "lgfx_st77922.h"   // ES3C35P_V1: Panel_ST77922 (QSPI); isinya aktif hanya bila RP_PANEL_ST77922 (tanpa #if di sini: blok ini di-hoist CI ke rp_types.h)
 #include "perf_conf.h"   // LIBS_PERF_UI_V1: RP_LIBS_PROFILE / tampilan high-performance
 #include "icons_data.h"   // NYX_ICONS_V1: mask ikon Phosphor (dihasilkan tools/gen_icons.py)
@@ -1548,6 +1549,7 @@ public:
   // ke base), jadi semua pemanggil display.getTouch(&tp) otomatis pakai ini. Output:
   // koordinat layar pada rotasi aktif (sama seperti hasil getTouch XPT2046 terkalibrasi).
   bool touchBegin(){
+    rpI2cInit();   // ES3C35P_AUDIO_V1: mutex bus Wire (sentuh + codec); kosong di board lain
     if(rpPinV[DP_TCH_RST]>=0){ pinMode(rpPinV[DP_TCH_RST],OUTPUT); digitalWrite(rpPinV[DP_TCH_RST],LOW); delay(10); digitalWrite(rpPinV[DP_TCH_RST],HIGH); delay(60); }
     Wire.begin(rpPinV[DP_TCH_SDA], rpPinV[DP_TCH_SCL]);
     Wire.setClock(RP_TOUCH_I2C_HZ);
@@ -1620,7 +1622,7 @@ public:
     portENTER_CRITICAL(&_tMux); bool busy=_tBusy; _tBusy=true; portEXIT_CRITICAL(&_tMux);
     if(busy) return;                           // sedang dibaca konteks lain
     _tPollMs=now;
-    touchPollInner();
+    if(rpI2cTake(0)){ touchPollInner(); rpI2cGive(); }   // ES3C35P_AUDIO_V1: dilewati sesaat bila codec sedang menulis register
     _tBusy=false;
   }
   void touchPollInner(){
@@ -24286,6 +24288,33 @@ bool micTranscribing=false;
 TaskHandle_t micTaskHandle=NULL;
 static StackType_t* micTaskStack=nullptr; static StaticTask_t* micTaskTCB = nullptr; // v104: stack di PSRAM
 
+#if RP_CODEC_ES8311
+// ES3C35P_AUDIO_V1: mic dan speaker berbagi BCLK/WS lewat codec ES8311, jadi cuma SATU objek I2S yg boleh memegang
+// pin itu. micI2S dibuka DUPLEX (TX nganggur = senyap): telepon menumpangkan speaker-nya di objek yg sama (musspk.h,
+// spkDuplex). Musik/TTS biasa (spkI2S) tidak boleh terbuka bersamaan dgn mic. Jembatan ke musspk.h: musicbt_renphone.ino.
+bool rpSpkEvictForMic();
+void rpSpkAfterMicOpen(bool ok);
+bool rpSpkMicReleasing();
+void rpSpkMicReleased(bool wasDuplex);
+bool rpSpkBusy();
+void micEnsureI2S(){
+  if(micI2SReady) return;
+  if(!rpSpkEvictForMic()){ Serial.println("[audio] mic ditolak: speaker sedang dipakai (TTS)"); return; }
+  micI2S.setPins(MIC_I2S_SCK, MIC_I2S_WS, AUDIO_I2S_DOUT, MIC_I2S_SD, RP_I2S_MCLK);
+  bool ok = micI2S.begin(I2S_MODE_STD, (uint32_t)MIC_SAMPLE_RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO);
+  if(ok) rpCodecClockUp(); else Serial.println("[audio] micI2S.begin GAGAL");
+  micI2SReady = ok;
+  rpSpkAfterMicOpen(ok);
+}
+void micReleaseI2S(){
+  if(!micI2SReady) return;
+  bool wasDup = rpSpkMicReleasing();   // speaker telepon yg menumpang berhenti menulis ke micI2S
+  rpCodecClockDown();
+  micI2S.end();
+  micI2SReady=false;
+  rpSpkMicReleased(wasDup);            // ...lalu dipindah kembali ke spkI2S
+}
+#else
 void micEnsureI2S(){
   if(micI2SReady) return;
   micI2S.setPins(MIC_I2S_SCK, MIC_I2S_WS, -1, MIC_I2S_SD, -1);
@@ -24297,6 +24326,7 @@ void micReleaseI2S(){
   micI2S.end();
   micI2SReady=false;
 }
+#endif
 void micWriteWavHeader(uint8_t* buf, uint32_t dataLen, uint32_t sampleRate){
   uint32_t byteRate = sampleRate*2; // mono 16-bit -> 2 byte/sample
   uint32_t chunkSize = 36+dataLen;
@@ -24544,8 +24574,13 @@ bool hwmonPlayTestTone(){
   const int N = (int)(SR * MS / 1000);
   const int FADE = (int)(SR * 20 / 1000);
   const int CH = 256;            // frame per tulisan
-  testToneI2S.setPins(AUDIO_I2S_BCLK, AUDIO_I2S_LRC, AUDIO_I2S_DOUT, -1, -1);
+  testToneI2S.setPins(AUDIO_I2S_BCLK, AUDIO_I2S_LRC, AUDIO_I2S_DOUT, -1, RP_I2S_MCLK);
+#if RP_CODEC_ES8311
+  if(micI2SReady) wakeYieldMic(1500);                 // ES3C35P_AUDIO_V1: wake word melepas mic dulu
+  if(micI2SReady || rpSpkBusy()){ Serial.println("[audio] tes nada ditolak: mic/speaker sedang dipakai"); return false; }
+#endif
   if(!testToneI2S.begin(I2S_MODE_STD, SR, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) return false;
+  rpCodecClockUp(); rpCodecPa(true);                  // ES3C35P_AUDIO_V1: init codec + amplifier (kosong di board lain)
   int16_t buf[CH*2];
   const float w = 2.0f * (float)PI * FREQ / (float)SR;
   for(int i=0; i<N; i+=CH){
@@ -24563,6 +24598,7 @@ bool hwmonPlayTestTone(){
   memset(buf, 0, sizeof(buf));   // diam sebentar biar buffer DMA kosong sebelum ditutup
   testToneI2S.write((uint8_t*)buf, sizeof(buf));
   delay(30);
+  rpCodecPa(false); rpCodecClockDown();
   testToneI2S.end();
   return true;
 }

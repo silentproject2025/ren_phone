@@ -5341,6 +5341,52 @@ void aiStreamEnd() { musRamOpen = false; }
 #define CALL_SPK_FALLBACK 1
 #endif
 bool callSpkSelected()                     { return musOutSpk || (CALL_SPK_FALLBACK && !(musCamAlive && musBtConn)); }
+#if RP_CODEC_ES8311
+bool callSpkBegin()                        { spkLiveCall = true; if (spkLiveBegin(8000)) return true; spkLiveCall = false; return false; }
+#else
 bool callSpkBegin()                        { return spkLiveBegin(8000); }
+#endif
 void callSpkWrite(const int16_t* pcm, int n) { spkLiveWrite(pcm, n); }
 void callSpkEnd()                          { spkLiveEnd(); }
+
+#if RP_CODEC_ES8311
+// ---- ES3C35P_AUDIO_V1: jembatan untuk phone.ino (micEnsureI2S/micReleaseI2S), wakeword_renphone.ino, tes nada ----
+// Mic & speaker berbagi BCLK/WS lewat ES8311 -> hanya satu objek I2S boleh memegang pin. Aturannya:
+//  * mic dibuka -> musik/TTS-nya dihentikan dulu; TTS live (Suara AI) tidak diganggu (mic ditolak);
+//  * telepon: speaker live berpindah ke micI2S (duplex) selama mic terbuka, kembali ke spkI2S saat mic ditutup;
+//  * speaker non-live ditolak (spkOpenI2S) selama mic terbuka.
+bool rpSpkBusy() { return spkI2SOpen || spkDuplex || spkLive || !spkIdleF; }
+bool rpSpkEvictForMic() {
+  spkLiveParked = false;
+  if (spkLive) {
+    if (!spkLiveCall) return false;                           // TTS: mic tidak boleh menyela
+    if (spkI2SOpen) { spkSilence(); spkCloseI2S(); spkLiveParked = true; }   // telepon: tutup sementara, pindah ke micI2S
+    spkMicClaim = true;
+    return true;
+  }
+  if (spkTaskH && (spkI2SOpen || !spkIdleF)) {                // musik: hentikan & tunggu spkTask melepas I2S
+    spkStopPlay();
+    uint32_t t0 = millis();
+    while (!(spkSeenSeq == spkCmdSeq && spkIdleF) && millis() - t0 < 600) vTaskDelay(pdMS_TO_TICKS(5));
+    spkPreemptF = true;
+    if (!(spkSeenSeq == spkCmdSeq && spkIdleF)) return false;
+  }
+  spkMicClaim = true;
+  return true;
+}
+void rpSpkAfterMicOpen(bool ok) {
+  spkMicClaim = false;
+  if (!spkLiveParked) return;
+  spkLiveParked = false;
+  if (ok) { spkDuplex = true; rpCodecPa(true); }
+  else if (spkLive && spkOpenI2S(spkRate)) spkI2S.setTimeout(10);   // mic gagal: telepon tetap lewat spkI2S
+}
+bool rpSpkMicReleasing() {
+  bool w = spkDuplex;
+  if (w) { spkDuplex = false; rpCodecPa(false); }
+  return w;
+}
+void rpSpkMicReleased(bool wasDuplex) {
+  if (wasDuplex && spkLive && spkOpenI2S(spkRate)) spkI2S.setTimeout(10);
+}
+#endif

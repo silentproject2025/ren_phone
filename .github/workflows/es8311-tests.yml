@@ -1,0 +1,13 @@
+name: es8311-tests
+on:
+  push:
+    paths: ['firmware/phone/es8311_*.h', 'firmware/phone/display_conf.h', 'tests/es8311/**']
+  pull_request:
+    paths: ['firmware/phone/es8311_*.h', 'firmware/phone/display_conf.h', 'tests/es8311/**']
+jobs:
+  pc-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tes PC codec ES8311 (urutan register, lem Arduino dgn stub, 3 profil board)
+        run: sh tests/es8311/run.sh

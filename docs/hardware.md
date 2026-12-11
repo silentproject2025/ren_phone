@@ -134,7 +134,7 @@ The board is the 3.5″ ESP32-S3 display sold as **Elecrow ES3C35P / LCDwiki ES3
 | Display | 3.5″ IPS 320×480, **ST77922 over QSPI** (not SPI like ST7796). Run as 480×320 landscape through the existing ST7796 code paths |
 | Touch | Built into the ST77922 (Sitronix ST7123 family), I2C **0x55**, 16-bit register addresses, up to 2 fingers used |
 | Storage | microSD on SDMMC (4-bit wired; the firmware uses 1-bit: CLK/CMD/D0) + internal FFat |
-| Audio | ES8311 codec (I2C 0x18) + speaker amplifier + microphone. **Not supported yet** (see below) |
+| Audio | ES8311 codec (I2C 0x18) + speaker amplifier + analog microphone. Supported since ES3C35P_AUDIO_V1, **not yet tested on a device** (see below) |
 | Extras | WS2812 RGB LED, battery charger with ADC sense, expansion header IO45/IO46, UART0 header |
 
 | Block | Signal → GPIO |
@@ -142,7 +142,7 @@ The board is the 3.5″ ESP32-S3 display sold as **Elecrow ES3C35P / LCDwiki ES3
 | LCD QSPI | CS 10, SCLK 12, D0 11, D1 13, D2 14, D3 9, backlight 41 (active HIGH), reset = board EN |
 | Touch | SDA 38, SCL 39, RST 48, INT 47 (not used, polled) |
 | SD (SDMMC) | CLK 5, CMD 4, D0 6, D1 7, D2 2, D3 3 |
-| Audio (documented, unused) | PA enable 1 (active LOW), MCLK 17, BCLK 18, WS 21, DOUT 15, DIN 16 |
+| Audio | PA enable 1 (active LOW), MCLK 17, BCLK 18, WS 21, DOUT 15, DIN 16; ES8311 on the touch I2C bus (SDA 38, SCL 39) |
 | Other | RGB LED 40, battery ADC 8, sensor bus (Wire1) 45/46, ESP32-CAM link UART 44/43 |
 
 **What differs from the other ST7796 builds**
@@ -155,7 +155,17 @@ The board is the 3.5″ ESP32-S3 display sold as **Elecrow ES3C35P / LCDwiki ES3
 - Hardware scroll is off (`RP_HW_SCROLL=0`) because ST7796's vertical scroll registers were not verified on ST77922. Row-diff push stays on (`RP_PUSH_DIFF`), because it only sends full-width bands.
 - No IMU, RTC or camera on the board. Motor (vibration) is disabled (GPIO18 is the audio BCLK). The battery ADC divider ratio is unknown: calibrate it in *Developer options*.
 
-**Audio is not included.** The ES8311 needs an I2C configuration sequence and an MCLK on GPIO17 before I2S carries any sound, and the amplifier enable (GPIO1, active LOW) must be driven. The default I2S pins in `devpins.h` already point to the board's wiring (BCLK 18, LRC 21, DOUT 15, mic BCLK 18, WS 21, DIN 16), but nothing initialises the codec yet, so the speaker and microphone stay silent.
+**Audio (ES3C35P_AUDIO_V1).** Speaker and microphone go through the ES8311 codec: `es8311_core.h` holds the register sequence (slave, I2S, 16-bit words, MCLK = 256 x fs from GPIO17, so the clock dividers are the same for every sample rate; checked against Espressif's coefficient table) and `es8311_codec.h` the Arduino glue (I2C at 0x18, amplifier enable on GPIO1). The codec is initialised each time an I2S channel opens, with the DAC muted; the amplifier is switched on only while the speaker plays, so a microphone-only session does not hiss. Tests: `sh tests/es8311/run.sh`.
+
+The microphone and the speaker **share BCLK and WS**, and ESP_I2S tears down the first object when a second one claims the same pins, so only one I2S object may hold them at a time:
+
+- The microphone is opened as a duplex `micI2S` (16 kHz, 32-bit slots; the idle transmit side is silent). Opening it stops music that is playing (the Music app shows the usual "stopped" state). The microphone is refused while Voice AI is speaking.
+- Music, text-to-speech and the speaker test refuse to start while the microphone is open (the wake-word task is asked to let go first; it stays off while the speaker is busy).
+- A phone call plays its 8 kHz audio through the same duplex object (doubled to 16 kHz with linear interpolation) while the microphone is open, and moves back to the normal speaker output when the microphone closes.
+
+Tunables (build flags or `display_conf.h`): `RP_PA_ACTIVE_LEVEL` (default 0, the amplifier is on when GPIO1 is LOW; try 1 if the codec answers but the speaker is silent), `RP_ES8311_DAC_VOL` (0xBF = 0 dB), `RP_ES8311_MIC_GAIN` (0..7, steps of 6 dB on top of the 30 dB analog stage; lower it if recordings clip), `RP_CODEC_ADDR`. The first lines on the serial console after a speaker or microphone starts are `[codec] ES8311 @0x18 menjawab ... init OK`; if it says it does not answer, check the I2C bus first.
+
+Bring-up order for audio: (1) *Test Speaker* in the hardware monitor, (2) the Music app on a file from the SD card, (3) the microphone level meter, (4) a call. Untested hardware assumptions: the amplifier polarity above, the analog gain staging, and the 16-bit codec word inside a 32-bit slot (the existing 16-bit shift in the microphone code relies on it).
 
 **First bring-up checklist** (do these in order, they tell you which part is wrong)
 

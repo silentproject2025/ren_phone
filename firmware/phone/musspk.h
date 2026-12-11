@@ -125,6 +125,11 @@ static volatile uint32_t spkSeenSeq   = 0;      // perintah terakhir yg sudah di
 static volatile bool     spkIdleF     = true;   // true = spkTask tidak sedang memutar & I2S sudah ditutup
 static volatile bool     spkLive      = false;  // true = telepon memakai I2S (mode "live"); musik tidak boleh jalan
 static volatile bool     spkPreemptF  = false;  // musik dihentikan krn telepon
+// ES3C35P_AUDIO_V1 (board dgn codec ES8311: mic & speaker berbagi BCLK/WS -> hanya satu objek I2S boleh memegang pin):
+static volatile bool     spkLiveCall  = false;  // mode live dibuka TELEPON (boleh menumpang di micI2S); TTS Suara AI = false
+static volatile bool     spkDuplex    = false;  // speaker live menulis ke micI2S (duplex 16 kHz / slot 32 bit), bukan ke spkI2S
+static bool              spkLiveParked = false; // speaker live ditutup sementara sambil menunggu micI2S dibuka
+static volatile bool     spkMicClaim  = false;  // mic sedang mengklaim I2S (antara pengusiran musik dan micI2S.begin)
 
 static TaskHandle_t      spkTaskH     = nullptr;
 static StackType_t*      spkStack     = nullptr;
@@ -140,9 +145,15 @@ static bool spkEnsureBuf() {
 }
 static bool spkOpenI2S(uint32_t rate) {
   if (spkI2SOpen && spkI2SRate == rate) return true;
-  if (spkI2SOpen) { spkI2S.end(); spkI2SOpen = false; }
-  spkI2S.setPins(AUDIO_I2S_BCLK, AUDIO_I2S_LRC, AUDIO_I2S_DOUT, -1, -1);
+  if (spkI2SOpen) { rpCodecClockDown(); spkI2S.end(); spkI2SOpen = false; }
+#if RP_CODEC_ES8311
+  // ES3C35P_AUDIO_V1: BCLK/WS dipakai bersama mic. Membuka objek I2S kedua di pin itu akan mematikan micI2S, jadi tolak.
+  if (micI2SReady && !spkMicClaim) wakeYieldMic(1500);   // wake word melepas mic dulu
+  if (micI2SReady || spkMicClaim) { Serial.println("[audio] speaker ditolak: mic memegang clock I2S"); return false; }
+#endif
+  spkI2S.setPins(AUDIO_I2S_BCLK, AUDIO_I2S_LRC, AUDIO_I2S_DOUT, -1, RP_I2S_MCLK);
   if (!spkI2S.begin(I2S_MODE_STD, rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) return false;
+  rpCodecClockUp(); rpCodecPa(true);               // ES3C35P_AUDIO_V1: init ES8311 + amplifier (kosong di board lain)
   spkI2S.setTimeout(1000);                         // tulisan musik boleh menunggu DMA (jadi pengatur tempo)
   spkI2SOpen = true; spkI2SRate = rate;
   musRamLog("i2s");
@@ -150,6 +161,7 @@ static bool spkOpenI2S(uint32_t rate) {
 }
 static void spkCloseI2S() {
   if (!spkI2SOpen) return;
+  rpCodecClockDown();                              // ES3C35P_AUDIO_V1: amplifier mati sebelum MCLK berhenti
   spkI2S.end(); spkI2SOpen = false; spkI2SRate = 0;
 }
 // Tulis keheningan: DMA I2S mengulang buffer terakhir kalau kehabisan data -> bisa berdengung saat pause/stop.
@@ -444,13 +456,48 @@ static bool spkLiveBegin(uint32_t sr) {
     if (!(spkSeenSeq == spkCmdSeq && spkIdleF)) { spkLive = false; return false; }   // spkTask belum melepas I2S: jangan dipaksa
     if (wasBusy) spkPreemptF = true;
   }
+#if RP_CODEC_ES8311
+  if (spkLiveCall) {                                 // telepon di board ES3C35P
+    if (micI2SReady) wakeYieldMic(4000);             // wake word melepas mic dulu
+    if (micI2SReady) {                               // micI2S (duplex) sudah terbuka: speaker telepon menumpang di sana
+      if (spkI2SOpen) { spkSilence(); spkCloseI2S(); }
+      spkDuplex = true; spkRate = sr; rpCodecPa(true);
+      return true;
+    }
+  }
+#endif
   if (spkI2SOpen) { spkSilence(); spkCloseI2S(); }
   if (!spkOpenI2S(sr)) { spkLive = false; return false; }
   spkI2S.setTimeout(10);
   spkRate = sr;
   return true;
 }
+#if RP_CODEC_ES8311
+// Duplex: PCM mono 8 kHz -> micI2S yg berjalan 16 kHz, slot stereo 32 bit (data 16 bit di bagian atas; ES8311 membaca
+// 16 bit pertama tiap slot). Penggandaan 2x dgn interpolasi linier; tulisan parsial = sisa dibuang.
+static void spkLiveWriteDuplex(const int16_t* pcm, int n) {
+  if (!micI2SReady || !spkOut || n <= 0) return;
+  static int16_t prev = 0;
+  const int g = spkGainQ;
+  int32_t* o = (int32_t*)spkOut;                     // SPK_OUT_FRAMES*4 byte = 576 frame stereo 32 bit
+  while (n > 0) {
+    int c = n > 256 ? 256 : n;                       // 256 sampel -> 512 frame (4096 byte) <= buffer
+    for (int i = 0; i < c; i++) {
+      int16_t v = (int16_t)(((int32_t)pcm[i] * g) >> 8);
+      int32_t a = ((int32_t)((prev + v) >> 1)) << 16;
+      int32_t b = ((int32_t)v) << 16;
+      o[4 * i] = a; o[4 * i + 1] = a; o[4 * i + 2] = b; o[4 * i + 3] = b;
+      prev = v;
+    }
+    micI2S.write((uint8_t*)spkOut, (size_t)c * 16);
+    pcm += c; n -= c;
+  }
+}
+#endif
 static void spkLiveWrite(const int16_t* pcm, int n) {
+#if RP_CODEC_ES8311
+  if (spkLive && spkDuplex) { spkLiveWriteDuplex(pcm, n); return; }
+#endif
   if (!spkLive || !spkI2SOpen || !spkOut || n <= 0) return;
   const int g = spkGainQ;
   while (n > 0) {
@@ -465,8 +512,13 @@ static void spkLiveWrite(const int16_t* pcm, int n) {
 }
 static void spkLiveEnd() {
   if (!spkLive) return;
+#if RP_CODEC_ES8311
+  if (spkDuplex) { spkDuplex = false; rpCodecPa(false); }   // micI2S tetap milik pemakai mic
+  spkLiveParked = false;
+#endif
   if (spkI2SOpen) { spkSilence(); spkCloseI2S(); }
   spkLive = false;
+  spkLiveCall = false;
 }
 
 // Jembatan untuk call_renphone.ino: file itu digabung SEBELUM musicbt_renphone.ino (urutan abjad), jadi ia
