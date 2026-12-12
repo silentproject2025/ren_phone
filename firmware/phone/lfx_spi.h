@@ -5,6 +5,7 @@
 #include "driver/spi_slave.h"
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
+#include "splfs_client.h"   // fs_client_t harus dikenal sebelum lfxCli
 
 static fs_client_t lfxCli;
 static SemaphoreHandle_t lfxMux = nullptr;
