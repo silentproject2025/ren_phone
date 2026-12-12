@@ -39,7 +39,7 @@ int main() {
     assert(call(&c, FS_MKDIR, "/d", 0, 0, 0, 0, &r) == FS_OK);
     for (int i = 0; i < 20; i++) {
       memset(buf, i, sizeof buf);
-      assert(call(&c, FS_WRITE, "/d/a", i * FS_CHUNK, 0, buf, FS_CHUNK, &r) == FS_OK);
+      assert(call(&c, FS_WRITE, "/d/a", i * FS_CHUNK, i == 0, buf, FS_CHUNK, &r) == FS_OK);
     }
     for (int i = 0; i < 20; i++) {
       assert(call(&c, FS_READ, "/d/a", i * FS_CHUNK, FS_CHUNK, 0, 0, &r) == FS_OK);

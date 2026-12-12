@@ -387,6 +387,7 @@ jobs:
           cp firmware/phone/perf_conf.h       build_sketch/   # LIBS_PERF_UI_V1
           cp firmware/phone/boot_logo.h   build_sketch/   # BOOT_LOGO
           cp firmware/phone/display_conf.h    build_sketch/
+          cp firmware/phone/splink.h firmware/phone/splfs.h firmware/phone/splfs_client.h firmware/phone/lfx_fs.h firmware/phone/lfx_spi.h build_sketch/   # LFX_FS_V1
           cp firmware/phone/lgfx_st77922.h    build_sketch/   # ES3C35P_V1: Panel_ST77922 (di-include phone.ino; aktif bila RP_PANEL_ST77922)
           cp firmware/phone/es8311_core.h     build_sketch/   # ES3C35P_AUDIO_V1: urutan register codec ES8311 (logika murni)
           cp firmware/phone/es8311_codec.h    build_sketch/   # ES3C35P_AUDIO_V1: lem Arduino codec + kunci bus I2C (di-include phone.ino)

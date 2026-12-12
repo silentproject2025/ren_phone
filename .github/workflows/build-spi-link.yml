@@ -3,9 +3,9 @@ name: Build SPI Link (Luckfox <-> ESP32-S3)
 on:
   push:
     branches: [ "main", "master", "remote-control", "accretion-v3" ]
-    paths: [ "firmware/spi_link/**", "tests/splink/**", ".github/workflows/build-spi-link.yml" ]
+    paths: [ "firmware/spi_link/**", "firmware/phone/spl*.h", "tests/splink/**", ".github/workflows/build-spi-link.yml" ]
   pull_request:
-    paths: [ "firmware/spi_link/**", "tests/splink/**" ]
+    paths: [ "firmware/spi_link/**", "firmware/phone/spl*.h", "tests/splink/**" ]
   workflow_dispatch:
 
 jobs:
@@ -19,6 +19,11 @@ jobs:
         run: |
           cmp firmware/spi_link/luckfox/splink.h firmware/spi_link/s3_fs_test/splink.h
           cmp firmware/spi_link/luckfox/splfs.h firmware/spi_link/s3_fs_test/splfs.h
+      - name: Salinan header di firmware HP harus identik
+        run: |
+          cmp firmware/spi_link/luckfox/splink.h firmware/phone/splink.h
+          cmp firmware/spi_link/luckfox/splfs.h firmware/phone/splfs.h
+          cmp firmware/spi_link/s3_fs_test/splfs_client.h firmware/phone/splfs_client.h
       - name: Tes PC RPC file
         run: |
           g++ -std=c++11 -O1 -Wall -Wextra -fsanitize=address,undefined \

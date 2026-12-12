@@ -69,4 +69,5 @@ Extra wire: **ATTN**, S3 GPIO 1 -> Luckfox GPIO1_C7 (gpio55). It is optional (`-
 /root/splfsd -g 54 -a 55 -r /userdata/accretion -s 40000000
 ```
 Flash `s3_fs_test`, open the Serial Monitor (115200). Send any key to run the test again.
-Not yet part of the phone firmware.
+In the phone firmware (accretion3) the folder appears as the SD card (`lfx_fs.h`).
+Autostart: copy `luckfox/S99splfsd` to `/etc/init.d/` and `chmod +x` it.

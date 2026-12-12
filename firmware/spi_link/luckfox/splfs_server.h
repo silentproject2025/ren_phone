@@ -79,8 +79,8 @@ static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t in
       else { r.dlen = (uint16_t)n; r.arg = (uint32_t)st.st_size; }
       close(fd);
     } break;
-    case FS_WRITE: {                         // off = 0 berarti mulai file baru
-      int fd = open(path, O_WRONLY | O_CREAT | (q.off == 0 ? O_TRUNC : 0), 0644);
+    case FS_WRITE: {                         // arg bit0 = kosongkan file dulu
+      int fd = open(path, O_WRONLY | O_CREAT | ((q.arg & 1) ? O_TRUNC : 0), 0644);
       if (fd < 0) { r.status = fs_err(); break; }
       errno = 0;
       if (pwrite(fd, q.data, q.dlen, (off_t)q.off) != (ssize_t)q.dlen) r.status = errno ? fs_err() : (uint8_t)FS_ENOSPC;

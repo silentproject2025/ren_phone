@@ -786,6 +786,11 @@ struct Theme {
 static SPIClass rpSdSpi(FSPI);   // SPI2 = host yg sama dgn layar (LGFX spi_host=SPI2_HOST), bus_shared=true
 #define SD_MMC SD
 #endif
+#if RP_SD_REMOTE
+// ACCRETION V3 (LFX_FS_V1): "kartu SD" = folder di Luckfox lewat link SPI. API-nya sama dgn SD_MMC.
+#include "lfx_spi.h"
+#define SD_MMC lfxSD
+#endif
 // NO_NASAAPPS_V1: 1 = NEO Asteroid, Bumi EPIC & Galeri NASA tidak ikut di-build (hemat flash+RAM). 0 = hidupkan lagi. APOD tidak terpengaruh.
 #ifndef RP_NO_NASAAPPS
 #define RP_NO_NASAAPPS 1
@@ -2121,9 +2126,10 @@ String geminiApiKey = "";
 void initSD(){
   if(sdReady) return; // PREFS_SD_V1: bisa dipanggil lebih awal oleh SdPrefs; jangan mount dua kali
 #if RP_SD_REMOTE
-  // ACCRETION V3: kartu SD ada di slot TF Luckfox. RPC file ke Luckfox belum ada -> jangan menyentuh pin S3 apa pun
-  // (38/39/40 dipakai link SPI). sdReady tetap false: semua fitur memakai fallback FFat / NVS seperti HP tanpa SD.
-  Serial.println("[sd] remote (Luckfox): RPC file belum tersedia -> tanpa SD, pakai FFat");
+  // ACCRETION V3: 38/39/40 dipakai link SPI. Kalau Luckfox belum selesai boot, lfxTick() menyambung belakangan.
+  sdReady=lfxSD.begin(rpPinV[DP_LFX_CLK],rpPinV[DP_LFX_MOSI],rpPinV[DP_LFX_MISO],
+                      rpPinV[DP_LFX_CS],rpPinV[DP_LFX_HS],rpPinV[DP_LFX_AUX]);
+  Serial.printf("[sd] Luckfox -> %s\n",sdReady?"OK":"belum tersambung");
 #elif RP_SD_SPI
   // Pastikan CS layar & CS SD sama-sama HIGH sebelum bus dipakai (initSD bisa jalan sebelum display.init()).
   pinMode(rpPinV[DP_TFT_CS],OUTPUT); digitalWrite(rpPinV[DP_TFT_CS],HIGH);
@@ -2152,6 +2158,16 @@ void initFfat(){
   ffatReady = FFat.begin(true);
 }
 String noteText="";
+void loadNote();
+#if RP_SD_REMOTE
+// LFX_FS_V1: sambung otomatis saat Luckfox baru siap (dicek tiap 3 detik selama belum tersambung).
+static void lfxTick(){
+  static uint32_t last=0;
+  if(sdReady || millis()-last<3000) return;
+  last=millis();
+  if(lfxSD.ping()){ sdReady=true; loadNote(); Serial.println("[sd] Luckfox tersambung"); }
+}
+#endif
 void loadNote(){
   if(!sdReady) return;
   File f=SD_MMC.open(NOTE_FILE,FILE_READ);
@@ -25454,6 +25470,9 @@ void homeWarmMarkReady(){
 
 void loop(){
   rpHLLoopPoll();
+#if RP_SD_REMOTE
+  lfxTick();
+#endif
   { static Screen s_hePrev=SCR_HOME; Screen s_heC=curScreen();   // v130: home anim -- catat saat masuk Home
     if(s_heC!=s_hePrev){ if(s_heC==SCR_HOME) homeEnterMs=millis(); s_hePrev=s_heC; } }
   unsigned long nowMs=millis();

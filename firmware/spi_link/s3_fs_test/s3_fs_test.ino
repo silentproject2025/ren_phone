@@ -60,7 +60,7 @@ static void runTest() {
     uint16_t n = min((uint32_t)FS_CHUNK, TEST_BYTES - off);
     sl_fill_pattern(chunk, n, (uint16_t)off, 'F');
     crcW = sl_crc_upd(crcW, chunk, n);
-    CHECK(rpc(FS_WRITE, "/tes/a.bin", off, 0, chunk, n, &r));
+    CHECK(rpc(FS_WRITE, "/tes/a.bin", off, off == 0, chunk, n, &r));
     off += n;
   }
   uint32_t tw = millis() - t0; t0 = millis();

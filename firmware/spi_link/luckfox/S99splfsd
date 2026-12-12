@@ -1,0 +1,6 @@
+#!/bin/sh
+# Jalankan splfsd otomatis saat Luckfox boot (restart sendiri kalau berhenti).
+case "$1" in
+  start|"") (while true; do /userdata/splfsd -g 54 -a 55 >/tmp/splfsd.log 2>&1; sleep 3; done) & ;;
+  stop) killall S99splfsd splfsd 2>/dev/null ;;
+esac
