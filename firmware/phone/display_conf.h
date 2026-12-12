@@ -219,7 +219,7 @@
   #define RP_LFX_PIN_HS       8        // S3 -> Luckfox: "slave siap" (data-ready)
   #endif
   #ifndef RP_LFX_PIN_AUX
-  #define RP_LFX_PIN_AUX      1        // cadangan: ATTN (S3 punya data) atau enable daya Luckfox
+  #define RP_LFX_PIN_AUX      1        // ATTN: S3 punya permintaan (v3 tanpa pembagi tegangan baterai)
   #endif
 #endif
 

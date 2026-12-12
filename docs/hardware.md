@@ -116,7 +116,7 @@ Selected with `-DRP_BOARD_ACCRETION_V3` (profile in `display_conf.h`). Display i
 |---|---|
 | Link to Luckfox (SPI3, S3 = slave) | CLK 39 · MOSI 38 (master→slave) · MISO 40 (slave→master) · CS 9 |
 | Handshake | HS 8 (S3 → Luckfox, "slave armed") |
-| Spare | AUX 1 (planned: ATTN "S3 has data" or Luckfox power enable) |
+| ATTN | AUX 1 (S3 -> Luckfox "request pending"; used by the file RPC test, not yet by the phone firmware) |
 
 GPIO 38/39/40 are the old SDMMC pins and GPIO 9 was the unused XPT2046 CS, which is why v3 only exists as a separate profile. Override with `-DRP_LFX_PIN_CLK / _MOSI / _MISO / _CS / _HS / _AUX`; the build stops with an error if a link pin collides with a display, touch, sensor, microphone, ESP32-CAM, vibration or Neopixel pin.
 

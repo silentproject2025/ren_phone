@@ -15,6 +15,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: splink.h harus identik di dua sisi
         run: cmp firmware/spi_link/luckfox/splink.h firmware/spi_link/s3_link_test/splink.h
+      - name: Header RPC file harus identik
+        run: |
+          cmp firmware/spi_link/luckfox/splink.h firmware/spi_link/s3_fs_test/splink.h
+          cmp firmware/spi_link/luckfox/splfs.h firmware/spi_link/s3_fs_test/splfs.h
+      - name: Tes PC RPC file
+        run: |
+          g++ -std=c++11 -O1 -Wall -Wextra -fsanitize=address,undefined \
+              -Ifirmware/spi_link/luckfox -o /tmp/test_splfs tests/splink/test_splfs.cpp
+          /tmp/test_splfs
       - name: Tes PC protokol (framing, CRC, frame rusak) + ASan/UBSan
         run: |
           g++ -std=c++11 -O1 -Wall -Wextra -fsanitize=address,undefined \
@@ -47,6 +56,15 @@ jobs:
         with:
           name: s3-link-test-binaries
           path: build_s3_link/*.bin
+      - name: Compile sketsa tes RPC file
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 \
+            --board-options "FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB" \
+            firmware/spi_link/s3_fs_test --output-dir build_s3_fs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s3-fs-test-binaries
+          path: build_s3_fs/*.bin
 
   luckfox-master:
     runs-on: ubuntu-latest
@@ -57,8 +75,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-arm-linux-gnueabihf
           make -C firmware/spi_link/luckfox CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
-          file firmware/spi_link/luckfox/spi_master_test
+          file firmware/spi_link/luckfox/spi_master_test firmware/spi_link/luckfox/splfsd
       - uses: actions/upload-artifact@v4
         with:
           name: luckfox-spi-master-test
           path: firmware/spi_link/luckfox/spi_master_test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luckfox-splfsd
+          path: firmware/spi_link/luckfox/splfsd

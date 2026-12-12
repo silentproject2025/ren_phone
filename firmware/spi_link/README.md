@@ -60,3 +60,13 @@ Counters: `sof` slave not ready / noise, `crc` corrupted data, `gap` lost or dup
   (CRC + refill ~0.2 ms). If throughput is limited by that, the next step is a 2-deep queue.
 - `Serial.printf` on the S3 every 2 s steals a few ms (~1 %) from the measurement.
 - Flow control, message types (file RPC, camera) are not here yet; `SL_T_*` has room for them.
+
+## File RPC (`splfsd` + `s3_fs_test`)
+The S3 is the file client, the Luckfox serves one folder (default `/userdata/accretion`).
+Extra wire: **ATTN**, S3 GPIO 1 -> Luckfox GPIO1_C7 (gpio55). It is optional (`-a`).
+
+```bash
+/root/splfsd -g 54 -a 55 -r /userdata/accretion -s 40000000
+```
+Flash `s3_fs_test`, open the Serial Monitor (115200). Send any key to run the test again.
+Not yet part of the phone firmware.
