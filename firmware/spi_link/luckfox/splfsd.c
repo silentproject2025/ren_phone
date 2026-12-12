@@ -50,10 +50,11 @@ static int gpio_wait_high(gpio_t* g, int ms) {
 
 // LFX_POWER_V1: dipanggil setelah balasan FS_POWEROFF terkirim. Tidak kembali.
 static void do_poweroff(void) {
-  printf("splfsd: S3 minta shutdown -> sync + poweroff\n");
+  printf("splfsd: S3 minta shutdown -> sync + halt\n");
   fflush(stdout);
   sync();
-  if (system("poweroff") != 0) { sync(); reboot(RB_POWER_OFF); }
+  // Urutan: halt (ada di semua busybox), lalu poweroff, lalu panggilan sistem langsung (tanpa unmount rapi).
+  if (system("halt") != 0 && system("poweroff") != 0) { sync(); reboot(RB_HALT_SYSTEM); }
   for (;;) sleep(60);                    // jangan keluar: pembungkus S99splfsd akan menjalankan daemon lagi
 }
 
