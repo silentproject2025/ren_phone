@@ -24691,72 +24691,96 @@ uint16_t hwmonLoadColor(int pct){
   return (pct>=85)?T().danger : (pct>=55)?T().accent : T().good;
 }
 
-// ===== HWMON_UX_V2 BEGIN =====
-// Tampilan baru HWmonitor: kartu per core (persen besar + bar + grafik gaya terminal), kartu Memori,
-// dan 4 chip info (CPU / Suhu / Uptime / Baterai). Cara hitung beban CPU, RAM, PSRAM dan area sentuh
-// tombol (Reset, Tes Speaker) tidak berubah.
+// ===== HWMON_UX_V3 BEGIN =====
+// Tampilan HWmonitor gaya iOS (bulat-lembut): kartu tanpa garis tepi, cincin persen per core dengan grafik riwayat halus,
+// bar memori berbentuk pil, daftar dengan pemisah tipis, dan 4 ubin info. Cara hitung beban CPU, RAM, PSRAM, tab Luckfox dan
+// area sentuh (Reset, Tes Speaker, strip tab) tidak berubah.
+static uint16_t hwmonCardC()  { return blend565(T().surface2, 0xFFFF, 10); }
+static uint16_t hwmonTrackC() { return blend565(hwmonCardC(), 0xFFFF, 38); }
+
 static void hwmonCard(LGFX_Sprite& s, int x, int y, int w, int h) {
-  uint16_t c = blend565(T().surface2, 0xFFFF, 14);
-  nyxAaRR(s, x, y, w, h, 9, c);
-  nyxAaRRRing(s, x, y, w, h, 9, blend565(c, 0xFFFF, 34));
+  nyxAaRR(s, x, y, w, h, 16, hwmonCardC());
 }
 
 static void hwmonBar(LGFX_Sprite& s, int x, int y, int w, int h, int pct, uint16_t col) {
-  nyxAaRR(s, x, y, w, h, h / 2, blend565(T().surface, 0xFFFF, 34));
+  nyxAaRR(s, x, y, w, h, h / 2, hwmonTrackC());
   int fw = constrain((w * pct) / 100, 0, w);
   if (fw > 0) nyxAaRR(s, x, y, fw < h ? h : fw, h, h / 2, col);
 }
 
-// kartu 1 core; tinggi total = 58 + gh (dikembalikan)
-static int hwmonCoreCard(LGFX_Sprite& s, int x, int y, int w, int gh, const char* label, int usage, int mn, int mx, uint8_t* hist) {
-  const int pad = 9, ih = 58 + gh;
-  hwmonCard(s, x, y, w, ih);
-  const int ix = x + pad, iw = w - 2 * pad;
-  const uint16_t lc = hwmonLoadColor(usage);
-  s.setTextSize(1); s.setTextColor(T().subtext); s.setCursor(ix, y + 9); s.print(label);
-  char pb[8]; snprintf(pb, sizeof(pb), "%d%%", usage);
-  s.setTextSize(2); s.setTextColor(lc);
-  s.setCursor(ix + iw - (int)s.textWidth(pb), y + 5); s.print(pb);
-  s.setTextSize(1);
-  hwmonBar(s, ix, y + 26, iw, 8, usage, lc);
-
-  // grafik gaya monitor sistem Linux (v50): latar pekat, garis hijau neon, area gelap di bawah garis
-  const int gy = y + 40;
-  s.fillRect(ix, gy, iw, gh, 0x0000);
-  for (int q = 1; q < 4; q++) {
-    int yy = gy + (gh * q) / 4;
-    for (int gx = ix; gx < ix + iw; gx += (q == 2 ? 4 : 8)) s.drawPixel(gx, yy, T().divider);
+// cincin persen dengan ujung membulat (pola sama dgn kartu baterai di Home); mulai dari jam 12, searah jarum jam
+static void hwmonRing(LGFX_Sprite& s, int cx, int cy, int ro, int th, int pct, uint16_t col, uint16_t track) {
+  const int ri = ro - th;
+  s.fillArc(cx, cy, ri, ro, 0.0f, 180.0f, track);
+  s.fillArc(cx, cy, ri, ro, 180.0f, 360.0f, track);
+  if (pct < 1) return;
+  const float a1 = 270.0f + constrain(pct, 0, 100) * 3.6f;
+  if (a1 <= 360.0f) s.fillArc(cx, cy, ri, ro, 270.0f, a1, col);
+  else { s.fillArc(cx, cy, ri, ro, 270.0f, 360.0f, col); s.fillArc(cx, cy, ri, ro, 0.0f, a1 - 360.0f, col); }
+  if (pct < 100) {
+    const int cr = th / 2, rm = (ri + ro) / 2; const float er = a1 * 0.0174532925f;
+    nyxAaCircle(s, cx, cy - rm, cr, col);
+    nyxAaCircle(s, cx + (int)lroundf(cosf(er) * rm), cy + (int)lroundf(sinf(er) * rm), cr, col);
   }
-  const uint16_t lineCol = 0x07E0;
-  const uint16_t areaCol = blend565(0x0000, lineCol, 60);
+}
+
+// kartu 1 core: cincin di kiri, nama + grafik riwayat + min/maks di kanan. Tinggi total dikembalikan.
+// gh >= 40 (layar portrait besar) -> cincin 64 px; gh < 28 (layar 320x240) -> cincin 48 px.
+static int hwmonCoreCard(LGFX_Sprite& s, int x, int y, int w, int gh, const char* label, int usage, int mn, int mx, uint8_t* hist) {
+  const int D = gh >= 40 ? 64 : (gh >= 28 ? 56 : 48), ih = D + 20, pad = 12;
+  hwmonCard(s, x, y, w, ih);
+  const uint16_t lc = hwmonLoadColor(usage);
+  const int cx = x + pad + D / 2, cy = y + ih / 2;
+  hwmonRing(s, cx, cy, D / 2, 7, usage, lc, hwmonTrackC());
+  char pb[8]; snprintf(pb, sizeof(pb), "%d", usage);
+  s.setTextSize(usage >= 100 ? 1 : 2); s.setTextColor(T().text);
+  s.setCursor(cx - (int)s.textWidth(pb) / 2, cy - (usage >= 100 ? 4 : 8)); s.print(pb);
+  s.setTextSize(1);
+
+  const int rx = x + pad + D + 14, rw = x + w - pad - rx;
+  s.setTextColor(T().text); s.setCursor(rx, y + 10); s.print(label);
+
+  // grafik riwayat: kotak gelap lembut, garis tebal 2 px, area di bawah garis memudar ke warna kotak
+  const int gy = y + 24, sh = ih - 24 - 22;
+  const uint16_t bgc = blend565(hwmonCardC(), 0x0000, 70);
+  nyxAaRR(s, rx, gy, rw, sh, 7, bgc);
+  const int px0 = rx + 4, pw = rw - 8, py0 = gy + 4, ph = sh - 8;
+  const uint16_t areaCol = blend565(bgc, lc, 70);
   int prevPx = -1, prevPy = -1;
   for (int i = 0; i < HWMON_HIST_LEN; i++) {
-    int hgt = (gh * hist[i]) / 100; if (hgt < 1) hgt = 1;
-    int px = ix + (i * (iw - 1)) / (HWMON_HIST_LEN - 1), py = gy + gh - hgt;
+    int hgt = (ph * hist[i]) / 100; if (hgt < 1) hgt = 1;
+    int px = px0 + (i * (pw - 1)) / (HWMON_HIST_LEN - 1), py = py0 + ph - hgt;
     if (prevPx >= 0) {
       for (int xi = prevPx; xi <= px; xi++) {
         float t = (px == prevPx) ? 0.0f : (float)(xi - prevPx) / (float)(px - prevPx);
         int yi = (int)(prevPy + t * (py - prevPy));
-        s.drawFastVLine(xi, yi, gy + gh - yi, areaCol);
+        s.drawFastVLine(xi, yi, py0 + ph - yi, areaCol);
       }
-      s.drawLine(prevPx, prevPy, px, py, lineCol);
+      s.drawLine(prevPx, prevPy, px, py, lc);
+      s.drawLine(prevPx, prevPy + 1, px, py + 1, lc);
     }
     prevPx = px; prevPy = py;
   }
-  s.drawRect(ix, gy, iw, gh, T().divider);
 
   s.setTextColor(T().subtext);
-  s.setCursor(ix, gy + gh + 5);
+  s.setCursor(rx, y + ih - 16);
   char mm[28]; snprintf(mm, sizeof(mm), "min %d%%  maks %d%%", mn, mx);
   s.print(mm);
   return ih;
 }
 
+// ubin info: label kecil di atas, nilai di bawah, keduanya di tengah
 static void hwmonChip(LGFX_Sprite& s, int x, int y, int w, int h, const char* k, const char* v, uint16_t vc) {
   hwmonCard(s, x, y, w, h);
   s.setTextSize(1);
-  s.setTextColor(T().subtext); s.setCursor(x + (w - (int)s.textWidth(k)) / 2, y + 6); s.print(k);
-  s.setTextColor(vc);          s.setCursor(x + (w - (int)s.textWidth(v)) / 2, y + h - 14); s.print(v);
+  s.setTextColor(T().subtext); s.setCursor(x + (w - (int)s.textWidth(k)) / 2, y + 6);      s.print(k);
+  s.setTextColor(vc);          s.setCursor(x + (w - (int)s.textWidth(v)) / 2, y + h - 15); s.print(v);
+}
+
+// baris daftar: label di kiri, nilai di kanan (tinggi 8 px; bar digambar pemanggil di y + 14)
+static void hwmonRowText(LGFX_Sprite& s, int ix, int iw, int y, const char* label, const char* val, uint16_t vc) {
+  s.setTextColor(T().text); s.setCursor(ix, y); s.print(label);
+  s.setTextColor(vc);       s.setCursor(ix + iw - (int)s.textWidth(val), y); s.print(val);
 }
 
 #if RP_LFX_LINK
@@ -24765,20 +24789,18 @@ static void hwmonFmtKB(char* o, size_t cap, uint32_t kb) {
   if (kb >= 10u * 1024u * 1024u) snprintf(o, cap, "%.1f GB", kb / (1024.0f * 1024.0f));
   else                           snprintf(o, cap, "%u MB", (unsigned)(kb / 1024u));
 }
-// satu baris "label ........ nilai" + bar (tinggi 24), dipakai kartu memori Luckfox
+// satu baris "label ... nilai" + bar pil (tinggi baris 25), dipakai kartu memori Luckfox
 static void hwmonLfxRow(LGFX_Sprite& s, int ix, int iw, int y, const char* label, uint32_t usedKB, uint32_t totKB, bool have) {
-  s.setTextColor(T().text); s.setCursor(ix, y); s.print(label);
   if (!have || totKB == 0) {
-    s.setTextColor(T().subtext); const char* d = "-";
-    s.setCursor(ix + iw - (int)s.textWidth(d), y); s.print(d);
-    hwmonBar(s, ix, y + 13, iw, 9, 0, T().good);
+    hwmonRowText(s, ix, iw, y, label, "-", T().subtext);
+    hwmonBar(s, ix, y + 14, iw, 10, 0, T().good);
     return;
   }
   int pct = (int)((uint64_t)usedKB * 100u / totKB);
   char u[16], t[16], v[48]; hwmonFmtKB(u, sizeof u, usedKB); hwmonFmtKB(t, sizeof t, totKB);
   snprintf(v, sizeof v, "%d%%  (%s / %s)", pct, u, t);
-  s.setTextColor(hwmonLoadColor(pct)); s.setCursor(ix + iw - (int)s.textWidth(v), y); s.print(v);
-  hwmonBar(s, ix, y + 13, iw, 9, pct, hwmonLoadColor(pct));
+  hwmonRowText(s, ix, iw, y, label, v, T().subtext);
+  hwmonBar(s, ix, y + 14, iw, 10, pct, hwmonLoadColor(pct));
 }
 
 static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
@@ -24787,18 +24809,18 @@ static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
   top += hwmonCoreCard(s, 6, top, SCR_W - 12, gh, ok ? "Luckfox CPU" : "Luckfox: tidak terhubung",
                        hwmonLfxUsage, hwmonLfxMin, hwmonLfxMax, hwmonLfxHist) + 6;
 
-  const int memH = 9 + 24 + 8 + 24 + 7;
+  const int memH = 11 + 25 + 10 + 25 + 11;
   hwmonCard(s, 6, top, SCR_W - 12, memH);
-  const int ix = 15, iw = SCR_W - 30;
-  int y = top + 9;
+  const int ix = 18, iw = SCR_W - 36;
+  int y = top + 11;
   uint32_t ramUsed = L.memTotKB > L.memFreeKB ? L.memTotKB - L.memFreeKB : 0;
   hwmonLfxRow(s, ix, iw, y, "RAM Luckfox", ramUsed, L.memTotKB, ok && L.memTotKB > 0);
-  y += 24 + 8;
+  y += 25 + 10;
   uint32_t dUsed = L.diskTotKB > L.diskFreeKB ? L.diskTotKB - L.diskFreeKB : 0;
   hwmonLfxRow(s, ix, iw, y, "Penyimpanan", dUsed, L.diskTotKB, ok && L.diskTotKB > 0);
   top += memH + 6;
 
-  if (top + 30 <= SCR_H - 4) {
+  if (top + 32 <= SCR_H - 8) {
     char c0[12], c1[12], c2[12], c3[14];
     if (ok && L.tempC10 > -1000) snprintf(c0, sizeof c0, "%.1fC", L.tempC10 / 10.0f); else strcpy(c0, "-");
     if (ok) { unsigned u = L.uptimeS; snprintf(c1, sizeof c1, "%02u:%02u:%02u", u / 3600, (u % 3600) / 60, u % 60); } else strcpy(c1, "-");
@@ -24807,17 +24829,17 @@ static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
     const int cw = (SCR_W - 12 - 3 * 6) / 4;
     const float tc = L.tempC10 / 10.0f;
     const uint16_t tcol = !ok ? T().text : tc >= 80.0f ? T().danger : tc >= 65.0f ? (uint16_t)0xFD20 : T().text;
-    hwmonChip(s, 6,                top, cw, 30, "Suhu",   c0, tcol);
-    hwmonChip(s, 6 + (cw + 6),     top, cw, 30, "Uptime", c1, T().text);
-    hwmonChip(s, 6 + 2 * (cw + 6), top, cw, 30, "Load",   c2, T().text);
-    hwmonChip(s, 6 + 3 * (cw + 6), top, cw, 30, "Link",   c3, ok ? T().good : T().danger);
+    hwmonChip(s, 6,                top, cw, 32, "Suhu",   c0, tcol);
+    hwmonChip(s, 6 + (cw + 6),     top, cw, 32, "Uptime", c1, T().text);
+    hwmonChip(s, 6 + 2 * (cw + 6), top, cw, 32, "Load",   c2, T().text);
+    hwmonChip(s, 6 + 3 * (cw + 6), top, cw, 32, "Link",   c3, ok ? T().good : T().danger);
   }
 }
 
 // strip tab "ESP32 | Luckfox" (y 46..66); area sentuh sama persis di hwmonTouch
 static void hwmonTabStrip(LGFX_Sprite& s) {
   const int x = 6, y = 46, w = SCR_W - 12, h = 20, half = w / 2;
-  nyxAaRR(s, x, y, w, h, 10, blend565(T().surface2, 0xFFFF, 14));
+  nyxAaRR(s, x, y, w, h, 10, hwmonCardC());
   const char* nm[2] = { "ESP32", "Luckfox" };
   for (int i = 0; i < 2; i++) {
     const int sx = x + i * half, sw = i == 0 ? half : w - half;
@@ -24841,8 +24863,8 @@ void drawHwmon(LGFX_Sprite& s) {
     for (int k = 0; k < 3; k++) { int px = 11 + k * 4; s.drawFastVLine(px, 23, 3, cc); s.drawFastVLine(px, 38, 3, cc); }
     iosTitle(s, 28, 26, "HWmonitor");
   }
-  {   // tombol (area sentuh sama persis dgn hwmonTouch)
-    const uint16_t pc = blend565(T().surface2, 0xFFFF, 14);
+  {   // tombol pil (area sentuh sama persis dgn hwmonTouch)
+    const uint16_t pc = hwmonCardC();
     const char* rs = "Reset";
     nyxAaRR(s, SCR_W - 84, 24, 78, 18, 9, pc);
     s.setTextColor(T().accent); s.setCursor(SCR_W - 84 + (78 - (int)s.textWidth(rs)) / 2, 29); s.print(rs);
@@ -24852,7 +24874,8 @@ void drawHwmon(LGFX_Sprite& s) {
   }
 
   const bool land = SCR_W > SCR_H;
-  const int gh = !land ? 40 : (SCR_H >= 300 ? 28 : 18);
+  const bool compact = (long)SCR_W * SCR_H <= 76800L;      // layar 320x240 (Accretion v1): jarak lebih rapat
+  const int gh = compact ? 18 : (!land ? 40 : 28);
   int top = 50;
 #if RP_LFX_LINK
   hwmonTabStrip(s);
@@ -24861,15 +24884,13 @@ void drawHwmon(LGFX_Sprite& s) {
 #endif
   if (land) {
     int colW = (SCR_W - 12 - 6) / 2;
-    hwmonCoreCard(s, 6,            top, colW, gh, "Core 0", hwmonUsage0, hwmonMinUsage0, hwmonMaxUsage0, hwmonHist0);
+    int ih = hwmonCoreCard(s, 6,            top, colW, gh, "Core 0", hwmonUsage0, hwmonMinUsage0, hwmonMaxUsage0, hwmonHist0);
     hwmonCoreCard(s, 6 + colW + 6, top, colW, gh, "Core 1", hwmonUsage1, hwmonMinUsage1, hwmonMaxUsage1, hwmonHist1);
-    top += 58 + gh + 6;
+    top += ih + 6;
   } else {
     int colW = SCR_W - 12;
-    hwmonCoreCard(s, 6, top, colW, gh, "Core 0", hwmonUsage0, hwmonMinUsage0, hwmonMaxUsage0, hwmonHist0);
-    top += 58 + gh + 6;
-    hwmonCoreCard(s, 6, top, colW, gh, "Core 1", hwmonUsage1, hwmonMinUsage1, hwmonMaxUsage1, hwmonHist1);
-    top += 58 + gh + 6;
+    top += hwmonCoreCard(s, 6, top, colW, gh, "Core 0", hwmonUsage0, hwmonMinUsage0, hwmonMaxUsage0, hwmonHist0) + 6;
+    top += hwmonCoreCard(s, 6, top, colW, gh, "Core 1", hwmonUsage1, hwmonMinUsage1, hwmonMaxUsage1, hwmonHist1) + 6;
   }
 
   // ---- kartu Memori ----
@@ -24885,54 +24906,55 @@ void drawHwmon(LGFX_Sprite& s) {
   size_t lbEff = hwmonHeapLargestBlock > lbHold ? hwmonHeapLargestBlock : lbHold;
   bool lbLow = lbEff < 20000;
   bool hint = lbLow || lbHold;
-  const int memH = 9 + 24 + 8 + 12 + (hint ? 12 : 0) + 8 + (hwmonPsramTotal > 0 ? 24 : 12) + 7;
+  const int psH = hwmonPsramTotal > 0 ? 25 : 12;
+  const int padV = compact ? 8 : 11, gapV = compact ? 8 : 10;
+  const int memH = padV + 25 + gapV + psH + 5 + 1 + 6 + 12 + (hint ? 12 : 0) + padV;
   hwmonCard(s, 6, top, SCR_W - 12, memH);
-  const int ix = 15, iw = SCR_W - 30;
-  int y = top + 9;
+  const int ix = 18, iw = SCR_W - 36;
+  int y = top + padV;
 
-  s.setTextColor(T().text); s.setCursor(ix, y); s.print(RPTR("RAM Internal"));
   char ramBuf[40]; snprintf(ramBuf, sizeof(ramBuf), "%d%%  (%u / %u KB)", ramPct, (unsigned)(ramUsed / 1024), (unsigned)(hwmonHeapTotal / 1024));
-  s.setTextColor(hwmonLoadColor(ramPct)); s.setCursor(ix + iw - (int)s.textWidth(ramBuf), y); s.print(ramBuf);
-  hwmonBar(s, ix, y + 13, iw, 9, ramPct, hwmonLoadColor(ramPct));
+  hwmonRowText(s, ix, iw, y, RPTR("RAM Internal"), ramBuf, T().subtext);
+  hwmonBar(s, ix, y + 14, iw, 10, ramPct, hwmonLoadColor(ramPct));
   if (ramHold > 0 && hwmonHeapTotal > 0) {   // FRAG_V3: segmen cadangan (warna beda, bukan merah)
     int fillW = constrain((iw * ramPct) / 100, 0, iw);
-    if (ramPct > 0 && fillW < 9) fillW = 9;
+    if (ramPct > 0 && fillW < 10) fillW = 10;
     int holdW = (int)((unsigned long)iw * (unsigned long)ramHold / hwmonHeapTotal);
     if (holdW < 4) holdW = 4;
     if (fillW + holdW > iw) holdW = iw - fillW;
-    if (holdW > 0) nyxAaRR(s, ix + fillW, y + 13, holdW, 9, holdW < 9 ? holdW / 2 : 4, T().accent2);
+    if (holdW > 0) nyxAaRR(s, ix + fillW, y + 14, holdW, 10, holdW < 10 ? holdW / 2 : 5, T().accent2);
   }
-  y += 24 + 8;
-
-  // "Blok Terbesar" = blok kosong BERSAMBUNG terbesar. Ini yg menentukan sukses/gagalnya koneksi TLS (HTTPS),
-  // yg butuh SATU blok ~20-30 KB -- RAM bisa terlihat longgar tapi terfragmentasi (lihat catatan v60).
-  s.setTextColor(T().text); s.setCursor(ix, y); s.print(RPTR("Blok Terbesar"));
-  char lbBuf[32];
-  if (lbHold) snprintf(lbBuf, sizeof(lbBuf), "%u KB + %uK", (unsigned)(hwmonHeapLargestBlock / 1024), (unsigned)(lbHold / 1024));
-  else        snprintf(lbBuf, sizeof(lbBuf), "%u KB", (unsigned)(hwmonHeapLargestBlock / 1024));
-  s.setTextColor(lbLow ? T().danger : T().good); s.setCursor(ix + iw - (int)s.textWidth(lbBuf), y); s.print(lbBuf);
-  y += 12;
-  if (lbLow) {
-    s.setTextColor(T().subtext); s.setCursor(ix, y); s.print(RPTR("(<20KB -> app internet bs gagal HTTP -1)")); y += 12;
-  } else if (lbHold) {
-    nyxAaRR(s, ix, y + 1, 7, 7, 2, T().accent2);
-    s.setTextColor(T().subtext); s.setCursor(ix + 12, y); s.print(RPTR("Cadangan, dilepas otomatis")); y += 12;
-  }
-  y += 8;
+  y += 25 + gapV;
 
   if (hwmonPsramTotal > 0) {
     int psPct = (int)(100 - (hwmonPsramFree * 100UL / hwmonPsramTotal));
-    s.setTextColor(T().text); s.setCursor(ix, y); s.print("PSRAM");
     char psBuf[40]; snprintf(psBuf, sizeof(psBuf), "%d%%  (%u / %u KB)", psPct, (unsigned)((hwmonPsramTotal - hwmonPsramFree) / 1024), (unsigned)(hwmonPsramTotal / 1024));
-    s.setTextColor(hwmonLoadColor(psPct)); s.setCursor(ix + iw - (int)s.textWidth(psBuf), y); s.print(psBuf);
-    hwmonBar(s, ix, y + 13, iw, 9, psPct, hwmonLoadColor(psPct));
+    hwmonRowText(s, ix, iw, y, "PSRAM", psBuf, T().subtext);
+    hwmonBar(s, ix, y + 14, iw, 10, psPct, hwmonLoadColor(psPct));
   } else {
     s.setTextColor(T().subtext); s.setCursor(ix, y); s.print(RPTR("PSRAM: tidak terdeteksi"));
   }
+  y += psH + 5;
+  s.drawFastHLine(ix, y, iw, T().divider);   // pemisah tipis ala daftar iOS
+  y += 1 + 6;
+
+  // "Blok Terbesar" = blok kosong BERSAMBUNG terbesar. Ini yg menentukan sukses/gagalnya koneksi TLS (HTTPS),
+  // yg butuh SATU blok ~20-30 KB -- RAM bisa terlihat longgar tapi terfragmentasi (lihat catatan v60).
+  char lbBuf[32];
+  if (lbHold) snprintf(lbBuf, sizeof(lbBuf), "%u KB + %uK", (unsigned)(hwmonHeapLargestBlock / 1024), (unsigned)(lbHold / 1024));
+  else        snprintf(lbBuf, sizeof(lbBuf), "%u KB", (unsigned)(hwmonHeapLargestBlock / 1024));
+  hwmonRowText(s, ix, iw, y, RPTR("Blok Terbesar"), lbBuf, lbLow ? T().danger : T().good);
+  y += 12;
+  if (lbLow) {
+    s.setTextColor(T().subtext); s.setCursor(ix, y); s.print(RPTR("(<20KB -> app internet bs gagal HTTP -1)"));
+  } else if (lbHold) {
+    nyxAaRR(s, ix, y + 1, 7, 7, 3, T().accent2);
+    s.setTextColor(T().subtext); s.setCursor(ix + 12, y); s.print(RPTR("Cadangan, dilepas otomatis"));
+  }
   top += memH + 6;
 
-  // ---- chip info: CPU, suhu on-die, uptime, baterai ----
-  if (top + 30 <= SCR_H - 4) {
+  // ---- ubin info: CPU, suhu on-die, uptime, baterai ----
+  if (top + 32 <= SCR_H - 8) {
     unsigned long upS = millis() / 1000;
     int uh = upS / 3600, um = (upS % 3600) / 60, us = upS % 60;
     float tc = temperatureRead();
@@ -24943,16 +24965,16 @@ void drawHwmon(LGFX_Sprite& s) {
     snprintf(c3, sizeof(c3), "%d%%", battPercent);
     const int cw = (SCR_W - 12 - 3 * 6) / 4;
     const uint16_t tcol = tc >= 80.0f ? T().danger : tc >= 65.0f ? (uint16_t)0xFD20 : T().text;
-    hwmonChip(s, 6,               top, cw, 30, "CPU",    c0, T().text);
-    hwmonChip(s, 6 + (cw + 6),    top, cw, 30, "Suhu",   c1, tcol);
-    hwmonChip(s, 6 + 2 * (cw + 6), top, cw, 30, "Uptime", c2, T().text);
-    hwmonChip(s, 6 + 3 * (cw + 6), top, cw, 30, "Baterai", c3, battColor());
+    hwmonChip(s, 6,                top, cw, 32, "CPU",    c0, T().text);
+    hwmonChip(s, 6 + (cw + 6),     top, cw, 32, "Suhu",   c1, tcol);
+    hwmonChip(s, 6 + 2 * (cw + 6), top, cw, 32, "Uptime", c2, T().text);
+    hwmonChip(s, 6 + 3 * (cw + 6), top, cw, 32, "Baterai", c3, battColor());
   }
 
   drawBack(s);
   drawToast(s);
 }
-// ===== HWMON_UX_V2 END =====
+// ===== HWMON_UX_V3 END =====
 
 void hwmonTouch(int x,int y,bool held,bool isNew){
   if(!isNew) return;
