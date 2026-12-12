@@ -1,6 +1,7 @@
 #pragma once
 // Logika server file (POSIX), dipisah dari SPI supaya bisa dites di PC.
 #include <stdio.h>
+#include <stdlib.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -22,6 +23,55 @@ static inline int fs_path(const char* root, const uint8_t* p, size_t n, char* ou
   return (w < 0 || (size_t)w >= cap) ? -1 : 0;
 }
 
+// LFX_POWER_V1: diset oleh FS_POWEROFF. Daemon baru boleh mematikan Linux SETELAH balasan OK terkirim ke S3.
+static volatile int fs_poweroff_pending = 0;
+
+// LFX_HWMON_V1: statistik untuk app HWmonitor di HP. Semua dari /proc dan /sys; yang tidak ada diisi FS_SI_NONE.
+static inline int fs_read_text(const char* path, char* buf, size_t cap) {
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return -1;
+  ssize_t n = read(fd, buf, cap - 1);
+  close(fd);
+  if (n < 0) return -1;
+  buf[n] = 0;
+  return (int)n;
+}
+static inline uint32_t fs_meminfo_kb(const char* txt, const char* key) {
+  const char* p = strstr(txt, key);
+  return p ? (uint32_t)strtoul(p + strlen(key), NULL, 10) : FS_SI_NONE;
+}
+static inline void fs_sysinfo(const char* root, uint8_t* out) {
+  static uint64_t prevBusy = 0, prevTotal = 0;
+  char b[2048]; uint32_t v[8];
+  for (int i = 0; i < 8; i++) v[i] = FS_SI_NONE;
+
+  if (fs_read_text("/proc/stat", b, sizeof b) > 0 && !strncmp(b, "cpu ", 4)) {   // user nice system idle iowait irq softirq steal
+    unsigned long long u = 0, n = 0, sy = 0, id = 0, io = 0, ir = 0, si = 0, st = 0;
+    if (sscanf(b + 4, "%llu %llu %llu %llu %llu %llu %llu %llu", &u, &n, &sy, &id, &io, &ir, &si, &st) >= 4) {
+      uint64_t total = u + n + sy + id + io + ir + si + st, busy = total - id - io;
+      if (prevTotal && total > prevTotal) {
+        uint64_t pm = (busy - prevBusy) * 1000ull / (total - prevTotal);
+        v[0] = (uint32_t)(pm > 1000 ? 1000 : pm);
+      }
+      prevBusy = busy; prevTotal = total;
+    }
+  }
+  if (fs_read_text("/sys/class/thermal/thermal_zone0/temp", b, sizeof b) > 0) v[1] = (uint32_t)(int32_t)strtol(b, NULL, 10);
+  if (fs_read_text("/proc/meminfo", b, sizeof b) > 0) {
+    v[2] = fs_meminfo_kb(b, "MemTotal:");
+    v[3] = fs_meminfo_kb(b, "MemAvailable:");
+    if (v[3] == FS_SI_NONE) v[3] = fs_meminfo_kb(b, "MemFree:");
+  }
+  if (fs_read_text("/proc/uptime", b, sizeof b) > 0) v[4] = (uint32_t)strtod(b, NULL);
+  if (fs_read_text("/proc/loadavg", b, sizeof b) > 0) v[5] = (uint32_t)(strtod(b, NULL) * 100.0);
+  struct statvfs sv;
+  if (statvfs(root, &sv) == 0) {
+    v[6] = (uint32_t)((uint64_t)sv.f_blocks * sv.f_frsize / 1024);
+    v[7] = (uint32_t)((uint64_t)sv.f_bavail * sv.f_frsize / 1024);
+  }
+  for (int i = 0; i < 8; i++) sl_put32(out + i * 4, v[i]);
+}
+
 // Memproses satu permintaan, menulis balasan ke out (SL_PAYLOAD byte). Mengembalikan panjang balasan.
 static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t inlen, uint8_t* out) {
   fs_msg_t q, r; memset(&r, 0, sizeof r);
@@ -35,6 +85,15 @@ static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t in
       r.off = (uint32_t)((uint64_t)v.f_blocks * v.f_frsize / 1024);
       r.arg = (uint32_t)((uint64_t)v.f_bavail * v.f_frsize / 1024);
     }
+    return fs_pack(out, &r);
+  }
+  if (q.op == FS_POWEROFF) {                 // balasan OK dulu; daemon mematikan Linux sesudah balasan terkirim
+    fs_poweroff_pending = 1;
+    return fs_pack(out, &r);
+  }
+  if (q.op == FS_SYSINFO) {
+    fs_sysinfo(root, out + FS_HDR);
+    r.dlen = FS_SYSINFO_LEN; r.data = out + FS_HDR;
     return fs_pack(out, &r);
   }
 

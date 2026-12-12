@@ -70,4 +70,5 @@ Extra wire: **ATTN**, S3 GPIO 1 -> Luckfox GPIO1_C7 (gpio55). It is optional (`-
 ```
 Flash `s3_fs_test`, open the Serial Monitor (115200). Send any key to run the test again.
 In the phone firmware (accretion3) the folder appears as the SD card (`lfx_fs.h`).
+Two ops besides the file ones: `FS_SYSINFO` (CPU, temperature, RAM, uptime, load, storage; used by the HWmonitor Luckfox tab) and `FS_POWEROFF` (the daemon sends the OK reply, then runs `sync` and `poweroff`; used by *Daya > Matikan* in the phone firmware). The ATTN wire must match on both sides: `splfsd -a 55` waits for ATTN, so the phone build needs `RP_LFX_PIN_AUX` set to the S3 pin wired to it (default is `-1`, no ATTN), or start the daemon without `-a`.
 Autostart: copy `luckfox/S99splfsd` to `/etc/init.d/` and `chmod +x` it.

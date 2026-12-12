@@ -9,6 +9,7 @@
 //    - Neopixel mati, WiFi mati, layar tidur, backlight/motor/neopixel
 //      DITAHAN LOW (gpio_hold) supaya tidak menyala sendiri
 //    - ESP32-CAM (modul BT) disuruh deep sleep juga (perintah RP_POWEROFF)
+//    - Accretion v3: Luckfox disuruh shutdown lebih dulu lewat link SPI (FS_POWEROFF, LFX_POWER_V1)
 //    - bangun: tekan tombol BOOT (GPIO0), atau tombol RST/EN
 //      (RST selalu bisa, bahkan tanpa kode apa pun)
 //
@@ -110,10 +111,24 @@ void powerShutdownNow() {
   npxOff();
   pwrSaveAll();
 
+#if RP_LFX_LINK
+  // LFX_POWER_V1 (Accretion v3): suruh Luckfox shutdown dulu (sync + poweroff di Linux-nya) SEBELUM S3 deep sleep,
+  // supaya kartu SD / filesystem-nya tidak terputus mendadak. Perintah lewat link SPI yang sama dengan file RPC.
+  unsigned long lfxT0 = 0; bool lfxAsked = false;
+  lfxAsked = lfxSD.poweroff();                         // Luckfox tidak menjawab -> gagal cepat (< 1 dtk), tidak menunggu sia-sia
+  lfxT0 = millis();
+  Serial.printf("[lfx] shutdown Luckfox: %s\n", lfxAsked ? "diminta" : "tidak menjawab, dilewati");
+#endif
+
   // suruh ESP32-CAM (BT) tidur juga, tunggu sebentar supaya TWS sempat diputus rapi
   rpSend(Serial1, RP_POWEROFF, nullptr, 0);
   Serial1.flush();
   delay(900);
+
+#if RP_LFX_LINK
+  // beri Luckfox waktu menyelesaikan shutdown (menunggu bersama jeda CAM di atas)
+  if (lfxAsked) { while (millis() - lfxT0 < (unsigned long)RP_LFX_HALT_MS) delay(50); }
+#endif
 
   WiFi.disconnect(true, false);
   WiFi.mode(WIFI_OFF);

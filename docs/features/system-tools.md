@@ -111,6 +111,8 @@ The scores are only comparable between runs of the same build and the same condi
 
 Live monitoring on the device: per-core load, internal RAM, PSRAM and the *largest free block*. The main tool for diagnosing memory problems.
 
+**Accretion v3 `BETA`.** A strip under the title switches between **ESP32** and **Luckfox**. The Luckfox tab asks the Luckfox for its statistics over the SPI link once a second (`FS_SYSINFO`, only while that tab is on screen): CPU load with the same history graph as the cores, RAM, the served storage, temperature, uptime, load average and the link state with its retry count. If the Luckfox does not answer, the tab says so and shows dashes. Other boards have no strip and look as before. Not tested on a device yet.
+
 The **Test Speaker** button plays a short 1 kHz tone through an optional MAX98357A module (wiring in [Hardware](../hardware.md)). Without the module nothing happens, and the rest of the phone is unaffected.
 
 ## WiFi Sensing `OK`

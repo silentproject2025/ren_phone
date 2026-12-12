@@ -51,6 +51,16 @@ int main() {
     assert(call(&c, FS_READ, "/../etc/passwd", 0, 10, 0, 0, &r) == FS_EBADPATH);
     assert(call(&c, FS_REMOVE, "/d/b", 0, 0, 0, 0, &r) == FS_OK);
     assert(call(&c, FS_REMOVE, "/d", 0, 0, 0, 0, &r) == FS_OK);
+    // LFX_HWMON_V1: statistik Luckfox (di PC: dari /proc host). Dua panggilan supaya CPU% punya pembanding.
+    assert(call(&c, FS_SYSINFO, "", 0, 0, 0, 0, &r) == FS_OK && r.dlen == FS_SYSINFO_LEN);
+    assert(call(&c, FS_SYSINFO, "", 0, 0, 0, 0, &r) == FS_OK && r.dlen == FS_SYSINFO_LEN);
+    assert(sl_get32(r.data + 8) != FS_SI_NONE && sl_get32(r.data + 8) > 0);     // RAM total
+    assert(sl_get32(r.data + 24) != FS_SI_NONE);                                // penyimpanan total
+    assert(sl_get32(r.data + 0) == FS_SI_NONE || sl_get32(r.data + 0) <= 1000); // CPU permil
+    // LFX_POWER_V1: server hanya menandai permintaan; yang mematikan Linux adalah daemon, setelah balasan terkirim.
+    assert(!fs_poweroff_pending);
+    assert(call(&c, FS_POWEROFF, "", 0, 0, 0, 0, &r) == FS_OK && fs_poweroff_pending);
+    fs_poweroff_pending = 0;
     if (br) assert(c.retries > 0);
     printf("ok (rusak tiap %u): retries=%u\n", br, (unsigned)c.retries);
   }

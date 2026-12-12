@@ -13,7 +13,16 @@
 #define FS_CHUNK   3800          // data maksimum per baca/tulis
 #define FS_END     0xFFFFFFFFu   // LIST: tidak ada lanjutan
 
-enum { FS_PING = 1, FS_LIST, FS_STAT, FS_READ, FS_WRITE, FS_REMOVE, FS_MKDIR, FS_RENAME };
+enum { FS_PING = 1, FS_LIST, FS_STAT, FS_READ, FS_WRITE, FS_REMOVE, FS_MKDIR, FS_RENAME,
+       FS_POWEROFF,      // LFX_POWER_V1: S3 minta Luckfox shutdown (balasan OK dikirim dulu, baru sync + poweroff)
+       FS_SYSINFO };     // LFX_HWMON_V1: statistik Luckfox untuk app HWmonitor (lihat FS_SYSINFO_LEN)
+
+// FS_SYSINFO: balasan tanpa path, dlen = FS_SYSINFO_LEN, delapan u32 little-endian:
+//   0 cpu_permil (0..1000; FS_SI_NONE = belum ada pembanding)   4 suhu miliderajat C (int32; FS_SI_NONE = tidak ada sensor)
+//   8 RAM total KB   12 RAM tersedia KB   16 uptime detik   20 load 1 menit x100
+//   24 penyimpanan total KB   28 penyimpanan sisa KB
+#define FS_SYSINFO_LEN 32
+#define FS_SI_NONE     0x80000000u
 enum { FS_OK = 0, FS_ENOENT, FS_EBADPATH, FS_ENOSPC, FS_EIO, FS_EBADOP, FS_ELINK = 100 };
 
 typedef struct {

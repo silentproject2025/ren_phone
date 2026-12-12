@@ -248,6 +248,9 @@
 #define RP_LFX_PIN_HS       (-1)
 #define RP_LFX_PIN_AUX      (-1)
 #endif
+#ifndef RP_LFX_HALT_MS
+#define RP_LFX_HALT_MS      5000       // LFX_POWER_V1: jeda setelah perintah shutdown ke Luckfox sebelum S3 deep sleep (ms)
+#endif
 
 #if defined(RP_DISPLAY_ST7796)
   #ifndef RP_DISP_ID

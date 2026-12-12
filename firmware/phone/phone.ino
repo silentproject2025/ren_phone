@@ -24570,12 +24570,24 @@ int      hwmonMinUsage0=100, hwmonMaxUsage0=0, hwmonMinUsage1=100, hwmonMaxUsage
 uint8_t  hwmonHist0[HWMON_HIST_LEN] EXT_RAM_BSS_ATTR, hwmonHist1[HWMON_HIST_LEN] EXT_RAM_BSS_ATTR; // histori buat grafik batang bergeser
 size_t   hwmonHeapTotal=0, hwmonHeapFree=0, hwmonHeapLargestBlock=0;
 size_t   hwmonPsramTotal=0, hwmonPsramFree=0;
+#if RP_LFX_LINK
+// LFX_HWMON_V1 (Accretion v3): tab kedua HWmonitor menampilkan statistik Luckfox lewat link SPI (FS_SYSINFO, tiap 1 dtk).
+static int        hwmonTab = 0;                 // 0 = ESP32, 1 = Luckfox
+static LfxSysInfo hwmonLfx;
+static bool       hwmonLfxOk = false;
+static uint32_t   hwmonLfxMs = 0;
+static int        hwmonLfxUsage = 0, hwmonLfxMin = 100, hwmonLfxMax = 0;
+static uint8_t    hwmonLfxHist[HWMON_HIST_LEN];
+#endif
 
 void hwmonResetStats(){
   hwmonBaseline0=1; hwmonBaseline1=1;
   hwmonMinUsage0=100; hwmonMaxUsage0=0; hwmonMinUsage1=100; hwmonMaxUsage1=0;
   memset(hwmonHist0,0,sizeof(hwmonHist0));
   memset(hwmonHist1,0,sizeof(hwmonHist1));
+#if RP_LFX_LINK
+  hwmonLfxMin=100; hwmonLfxMax=0; memset(hwmonLfxHist,0,sizeof(hwmonLfxHist));
+#endif
 }
 
 // Nada uji speaker MAX98357A (dipasang kembali). I2S dibuka HANYA selama
@@ -24621,6 +24633,9 @@ bool hwmonPlayTestTone(){
 
 void hwmonEnter(){
   hwmonIdleHits0=0; hwmonIdleHits1=0;
+#if RP_LFX_LINK
+  hwmonTab=0; hwmonLfxOk=false; hwmonLfxMs=0;
+#endif
   hwmonResetStats();
 }
 void hwmonExit(){
@@ -24656,6 +24671,20 @@ void hwmonPoll(){
   hwmonHeapLargestBlock = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
   hwmonPsramTotal= ESP.getPsramSize();
   hwmonPsramFree = hwmonPsramTotal>0 ? ESP.getFreePsram() : 0;
+
+#if RP_LFX_LINK
+  if(hwmonTab==1 && millis()-hwmonLfxMs>=1000){   // hanya saat tab Luckfox terlihat: link tidak dibebani sia-sia
+    hwmonLfxMs=millis();
+    hwmonLfxOk = lfxSD.sysinfo(&hwmonLfx);
+    if(hwmonLfxOk && hwmonLfx.cpuPct>=0){
+      hwmonLfxUsage = constrain(hwmonLfx.cpuPct,0,100);
+      if(hwmonLfxUsage<hwmonLfxMin) hwmonLfxMin=hwmonLfxUsage;
+      if(hwmonLfxUsage>hwmonLfxMax) hwmonLfxMax=hwmonLfxUsage;
+      memmove(hwmonLfxHist, hwmonLfxHist+1, HWMON_HIST_LEN-1);
+      hwmonLfxHist[HWMON_HIST_LEN-1]=(uint8_t)hwmonLfxUsage;
+    }
+  }
+#endif
 }
 
 uint16_t hwmonLoadColor(int pct){
@@ -24730,6 +24759,76 @@ static void hwmonChip(LGFX_Sprite& s, int x, int y, int w, int h, const char* k,
   s.setTextColor(vc);          s.setCursor(x + (w - (int)s.textWidth(v)) / 2, y + h - 14); s.print(v);
 }
 
+#if RP_LFX_LINK
+// LFX_HWMON_V1: format ukuran dari KB: "812 MB" / "29.1 GB"
+static void hwmonFmtKB(char* o, size_t cap, uint32_t kb) {
+  if (kb >= 10u * 1024u * 1024u) snprintf(o, cap, "%.1f GB", kb / (1024.0f * 1024.0f));
+  else                           snprintf(o, cap, "%u MB", (unsigned)(kb / 1024u));
+}
+// satu baris "label ........ nilai" + bar (tinggi 24), dipakai kartu memori Luckfox
+static void hwmonLfxRow(LGFX_Sprite& s, int ix, int iw, int y, const char* label, uint32_t usedKB, uint32_t totKB, bool have) {
+  s.setTextColor(T().text); s.setCursor(ix, y); s.print(label);
+  if (!have || totKB == 0) {
+    s.setTextColor(T().subtext); const char* d = "-";
+    s.setCursor(ix + iw - (int)s.textWidth(d), y); s.print(d);
+    hwmonBar(s, ix, y + 13, iw, 9, 0, T().good);
+    return;
+  }
+  int pct = (int)((uint64_t)usedKB * 100u / totKB);
+  char u[16], t[16], v[48]; hwmonFmtKB(u, sizeof u, usedKB); hwmonFmtKB(t, sizeof t, totKB);
+  snprintf(v, sizeof v, "%d%%  (%s / %s)", pct, u, t);
+  s.setTextColor(hwmonLoadColor(pct)); s.setCursor(ix + iw - (int)s.textWidth(v), y); s.print(v);
+  hwmonBar(s, ix, y + 13, iw, 9, pct, hwmonLoadColor(pct));
+}
+
+static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
+  const bool ok = hwmonLfxOk;
+  const LfxSysInfo& L = hwmonLfx;
+  top += hwmonCoreCard(s, 6, top, SCR_W - 12, gh, ok ? "Luckfox CPU" : "Luckfox: tidak terhubung",
+                       hwmonLfxUsage, hwmonLfxMin, hwmonLfxMax, hwmonLfxHist) + 6;
+
+  const int memH = 9 + 24 + 8 + 24 + 7;
+  hwmonCard(s, 6, top, SCR_W - 12, memH);
+  const int ix = 15, iw = SCR_W - 30;
+  int y = top + 9;
+  uint32_t ramUsed = L.memTotKB > L.memFreeKB ? L.memTotKB - L.memFreeKB : 0;
+  hwmonLfxRow(s, ix, iw, y, "RAM Luckfox", ramUsed, L.memTotKB, ok && L.memTotKB > 0);
+  y += 24 + 8;
+  uint32_t dUsed = L.diskTotKB > L.diskFreeKB ? L.diskTotKB - L.diskFreeKB : 0;
+  hwmonLfxRow(s, ix, iw, y, "Penyimpanan", dUsed, L.diskTotKB, ok && L.diskTotKB > 0);
+  top += memH + 6;
+
+  if (top + 30 <= SCR_H - 4) {
+    char c0[12], c1[12], c2[12], c3[14];
+    if (ok && L.tempC10 > -1000) snprintf(c0, sizeof c0, "%.1fC", L.tempC10 / 10.0f); else strcpy(c0, "-");
+    if (ok) { unsigned u = L.uptimeS; snprintf(c1, sizeof c1, "%02u:%02u:%02u", u / 3600, (u % 3600) / 60, u % 60); } else strcpy(c1, "-");
+    if (ok) snprintf(c2, sizeof c2, "%d.%02d", L.load100 / 100, L.load100 % 100); else strcpy(c2, "-");
+    if (ok) snprintf(c3, sizeof c3, "OK r%u", (unsigned)lfxSD.linkRetries()); else strcpy(c3, "putus");
+    const int cw = (SCR_W - 12 - 3 * 6) / 4;
+    const float tc = L.tempC10 / 10.0f;
+    const uint16_t tcol = !ok ? T().text : tc >= 80.0f ? T().danger : tc >= 65.0f ? (uint16_t)0xFD20 : T().text;
+    hwmonChip(s, 6,                top, cw, 30, "Suhu",   c0, tcol);
+    hwmonChip(s, 6 + (cw + 6),     top, cw, 30, "Uptime", c1, T().text);
+    hwmonChip(s, 6 + 2 * (cw + 6), top, cw, 30, "Load",   c2, T().text);
+    hwmonChip(s, 6 + 3 * (cw + 6), top, cw, 30, "Link",   c3, ok ? T().good : T().danger);
+  }
+}
+
+// strip tab "ESP32 | Luckfox" (y 46..66); area sentuh sama persis di hwmonTouch
+static void hwmonTabStrip(LGFX_Sprite& s) {
+  const int x = 6, y = 46, w = SCR_W - 12, h = 20, half = w / 2;
+  nyxAaRR(s, x, y, w, h, 10, blend565(T().surface2, 0xFFFF, 14));
+  const char* nm[2] = { "ESP32", "Luckfox" };
+  for (int i = 0; i < 2; i++) {
+    const int sx = x + i * half, sw = i == 0 ? half : w - half;
+    if (hwmonTab == i) nyxAaRR(s, sx + 2, y + 2, sw - 4, h - 4, 8, T().accent);
+    s.setTextSize(1);
+    s.setTextColor(hwmonTab == i ? appIconInk(T().accent) : T().subtext);
+    s.setCursor(sx + (sw - (int)s.textWidth(nm[i])) / 2, y + 6); s.print(nm[i]);
+  }
+}
+#endif
+
 void drawHwmon(LGFX_Sprite& s) {
   s.fillSprite(T().bg);
   drawStatusBar(s);
@@ -24755,6 +24854,11 @@ void drawHwmon(LGFX_Sprite& s) {
   const bool land = SCR_W > SCR_H;
   const int gh = !land ? 40 : (SCR_H >= 300 ? 28 : 18);
   int top = 50;
+#if RP_LFX_LINK
+  hwmonTabStrip(s);
+  top = 72;
+  if (hwmonTab == 1) { drawHwmonLfx(s, top, gh); drawBack(s); drawToast(s); return; }
+#endif
   if (land) {
     int colW = (SCR_W - 12 - 6) / 2;
     hwmonCoreCard(s, 6,            top, colW, gh, "Core 0", hwmonUsage0, hwmonMinUsage0, hwmonMaxUsage0, hwmonHist0);
@@ -24853,6 +24957,13 @@ void drawHwmon(LGFX_Sprite& s) {
 void hwmonTouch(int x,int y,bool held,bool isNew){
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
+#if RP_LFX_LINK
+  if(y>=46 && y<=66 && x>=6 && x<=SCR_W-6){      // strip tab ESP32 | Luckfox
+    int t = (x < SCR_W/2) ? 0 : 1;
+    if(t!=hwmonTab){ hwmonTab=t; hwmonLfxOk=false; hwmonLfxMs=0; needRedraw=true; }
+    return;
+  }
+#endif
   if(x>=SCR_W-84 && x<=SCR_W-6 && y>=24 && y<=42){
     hwmonResetStats();
     showToast(RPTR("Min/Max direset"));

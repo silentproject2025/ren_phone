@@ -11,6 +11,7 @@
 #include <getopt.h>
 #include <sys/ioctl.h>
 #include <linux/spi/spidev.h>
+#include <sys/reboot.h>
 #include "splfs_server.h"
 
 typedef struct { int fd; } gpio_t;
@@ -45,6 +46,15 @@ static int gpio_wait_high(gpio_t* g, int ms) {
   struct pollfd pf = { .fd = g->fd, .events = POLLPRI | POLLERR };
   poll(&pf, 1, ms);
   return pread(g->fd, &c, 1, 0) == 1 && c == '1';
+}
+
+// LFX_POWER_V1: dipanggil setelah balasan FS_POWEROFF terkirim. Tidak kembali.
+static void do_poweroff(void) {
+  printf("splfsd: S3 minta shutdown -> sync + poweroff\n");
+  fflush(stdout);
+  sync();
+  if (system("poweroff") != 0) { sync(); reboot(RB_POWER_OFF); }
+  for (;;) sleep(60);                    // jangan keluar: pembungkus S99splfsd akan menjalankan daemon lagi
 }
 
 int main(int argc, char** argv) {
@@ -91,7 +101,9 @@ int main(int argc, char** argv) {
     t.tx_buf = (unsigned long)tx; t.rx_buf = (unsigned long)rx;
     t.len = SL_FRAME; t.speed_hz = speed; t.bits_per_word = 8;
     if (ioctl(fd, SPI_IOC_MESSAGE(1), &t) != SL_FRAME) { perror("spi"); usleep(100000); continue; }
+    int shipped = pend;
     pend = 0;
+    if (shipped && fs_poweroff_pending) do_poweroff();   // balasan OK sudah sampai di S3
 
     sl_hdr_t h;
     if (sl_open(rx, &h) != SL_OK) { bad++; continue; }   // S3 akan mengulang

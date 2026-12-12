@@ -122,6 +122,8 @@ GPIO 38/39/40 are the old SDMMC pins and GPIO 9 was the unused XPT2046 CS, which
 
 **SD card (`RP_SD_REMOTE=1`).** The S3 no longer mounts an SD card. Until the file RPC to the Luckfox exists, the phone behaves like a v2 without an SD card (FFat and NVS fallbacks). The link test lives in [`firmware/spi_link`](../firmware/spi_link/README.md).
 
+**Shutdown (`LFX_POWER_V1`, `BETA`).** *Daya > Matikan* first asks the Luckfox to shut down over the SPI link (`FS_POWEROFF`): the daemon answers OK, then runs `sync` and `poweroff`, so the card and the filesystem are not cut off mid-write. The phone then waits `RP_LFX_HALT_MS` (default 5000 ms) next to the ESP32-CAM sleep delay, and only then puts the ESP32-S3 into deep sleep. If the Luckfox does not answer, the phone does not wait and shuts down as before. Note: `poweroff` halts Linux but does not cut the board's power, and the Luckfox does **not** boot again when the ESP32-S3 wakes up. It needs a real power cycle (or a reset line from the S3, which the v3 wiring does not have yet).
+
 ## ES3C35P variant
 
 Build flag `-DRP_BOARD_ES3C35P` (CI variant `es3c35p`, OTA channel suffix `-es3c35p`, release tag `es3c35p-N`, merged image `ren_phone_s3_es3c35p_merged.bin`). **Experimental: written from the vendor documentation and open reference projects, not yet compiled or tested on a device.**

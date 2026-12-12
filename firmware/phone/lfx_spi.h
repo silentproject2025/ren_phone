@@ -74,6 +74,15 @@ static bool lfxHwInit(int clk, int mosi, int miso, int cs, int hs, int attn) {
   return ok;
 }
 
+// LFX_HWMON_V1: statistik Luckfox (balasan FS_SYSINFO). Nilai yang tidak tersedia: cpuPct/tempC10 = -1000, sisanya 0.
+struct LfxSysInfo {
+  int cpuPct;                  // 0..100, -1000 = belum ada pembanding (panggilan pertama)
+  int tempC10;                 // suhu x10 derajat C, -1000 = tanpa sensor
+  uint32_t memTotKB, memFreeKB, uptimeS;
+  int load100;                 // load 1 menit x100
+  uint32_t diskTotKB, diskFreeKB;
+};
+
 // Antarmuka yang dipakai firmware lewat `#define SD_MMC lfxSD`.
 class LfxFS : public fs::FS {
 public:
@@ -82,6 +91,25 @@ public:
     return lfxHwInit(clk, mosi, miso, cs, hs, attn) && lfxOp(FS_PING, nullptr, 0, 0, nullptr, 0) == FS_OK;
   }
   bool ping() { return lfxCli.xfer && lfxOp(FS_PING, nullptr, 0, 0, nullptr, 0) == FS_OK; }
+  // LFX_POWER_V1: minta Luckfox shutdown (balasan OK dikirim dulu, lalu sync + poweroff di sana). true = permintaan diterima.
+  bool poweroff() { return lfxCli.xfer && lfxOp(FS_POWEROFF, nullptr, 0, 0, nullptr, 0) == FS_OK; }
+  // LFX_HWMON_V1: true bila Luckfox menjawab dan o terisi.
+  bool sysinfo(LfxSysInfo* o) {
+    if (!o || !lfxCli.xfer) return false;
+    uint8_t b[FS_SYSINFO_LEN]; uint16_t n = 0;
+    if (lfxOp(FS_SYSINFO, nullptr, 0, 0, nullptr, 0, nullptr, nullptr, b, sizeof b, &n) != FS_OK || n < FS_SYSINFO_LEN) return false;
+    auto u = [&](int i) { return sl_get32(b + i * 4); };
+    o->cpuPct   = u(0) == FS_SI_NONE ? -1000 : (int)((u(0) + 5) / 10);
+    o->tempC10  = u(1) == FS_SI_NONE ? -1000 : (int)((int32_t)u(1) / 100);
+    o->memTotKB = u(2) == FS_SI_NONE ? 0 : u(2);
+    o->memFreeKB= u(3) == FS_SI_NONE ? 0 : u(3);
+    o->uptimeS  = u(4) == FS_SI_NONE ? 0 : u(4);
+    o->load100  = u(5) == FS_SI_NONE ? 0 : (int)u(5);
+    o->diskTotKB= u(6) == FS_SI_NONE ? 0 : u(6);
+    o->diskFreeKB=u(7) == FS_SI_NONE ? 0 : u(7);
+    return true;
+  }
+  uint32_t linkRetries() { return lfxCli.retries; }
   void end() {}
   uint64_t totalBytes() { uint32_t t = 0, f = 0; lfxOp(FS_PING, nullptr, 0, 0, nullptr, 0, &t, &f); return (uint64_t)t * 1024; }
   uint64_t usedBytes()  { uint32_t t = 0, f = 0; lfxOp(FS_PING, nullptr, 0, 0, nullptr, 0, &t, &f); return (uint64_t)(t - f) * 1024; }
