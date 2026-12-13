@@ -1000,7 +1000,7 @@ static void chatMenuTouch(int x, int y) {
 }
 
 void drawChat(LGFX_Sprite& s) {
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);
   s.setTextWrap(false); s.setTextSize(1);
   if (chatToastFlag) { chatToastFlag = false; showToast(chatToastBuf, 2200); }
 
@@ -1017,6 +1017,7 @@ void drawChat(LGFX_Sprite& s) {
   }
 
   // ---- header ----
+  if (uiGlassOn) drawFrostCard(s, 2, 21, SCR_W - 4, 24, 12, T().surface, 224);   // GLASS_APPS_V1
   s.setTextColor(T().accent); s.setCursor(8, 26); s.print("Chat");
   uint16_t dot = (chatConn == 1) ? (uint16_t)T().good : ((chatConn == 2) ? (uint16_t)T().danger : (uint16_t)T().subtext);
   nyxAaCircle(s, 46, 30, 3, dot);
@@ -1230,7 +1231,7 @@ void drawChat(LGFX_Sprite& s) {
   }
   // ---- baris input ----
   int boxW = SCR_W - 4 - 62;
-  iosRR(s, 4, inputY, boxW, 22, 11, T().surface);
+  glassRR(s, 4, inputY, boxW, 22, 11, T().surface);
   bool typing = kbVisible && kbTarget == &chatInput;
   int remain = 200 - (int)chatInput.length();
   bool showCnt = chatInput.length() >= 150;                // sisa karakter muncul saat mendekati batas 200

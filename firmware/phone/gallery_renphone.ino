@@ -1408,7 +1408,7 @@ static void galDrawAlbums(LGFX_Sprite& s) {
   iosTitle(s, 8, 26, RPTR("Galeri"));
   // tombol kecil "Cache" (hapus semua thumbnail, ketuk 2x)
   bool armed = millis() < galClearArmUntil;
-  iosRR(s, SCR_W - 60, 23, 52, 16, 6, armed ? T().danger : T().surface2);
+  glassRR(s, SCR_W - 60, 23, 52, 16, 6, armed ? T().danger : T().surface2);
   s.setTextColor(armed ? 0xFFFF : T().subtext); s.setTextSize(1);
   const char* lb = armed ? "Yakin?" : "Cache";
   s.setCursor(SCR_W - 60 + 26 - s.textWidth(lb) / 2, 27); s.print(lb);
@@ -1445,7 +1445,7 @@ static void galDrawAlbums(LGFX_Sprite& s) {
     galDrawThumb(s, x, y, sl, a.cKind);
     if (i == galPressIdx) s.fillRectAlpha(x, y, GAL_THUMB, GAL_THUMB, 90, 0x0000);
     // strip judul + jumlah di dasar kartu
-    s.fillRect(x, y + GAL_THUMB - 14, GAL_THUMB, 14, 0x1082);
+    s.fillRectAlpha(x, y + GAL_THUMB - 14, GAL_THUMB, 14, 150, 0x1082);
     char cnt[8]; snprintf(cnt, sizeof(cnt), "%d", (int)(a.photos + a.videos));
     int cw = s.textWidth(cnt);
     char tt[16]; strncpy(tt, a.title, 15); tt[15] = 0;
@@ -1559,7 +1559,7 @@ static void galDrawViewer(LGFX_Sprite& s) {
     s.setCursor(SCR_W / 2 - mw / 2, SCR_H / 2 - 4); s.print(m);
   }
   if (galViewOverlay) {
-    s.fillRect(0, 0, SCR_W, 18, 0x0841);
+    s.fillRectAlpha(0, 0, SCR_W, 18, 130, 0x0841);
     char nm[48] = "";
     if (galViewIdx >= 0 && galViewIdx < galItemCount) { strncpy(nm, galItems[galViewIdx].name, 47); nm[47] = 0; }
     char idx[16]; snprintf(idx, sizeof(idx), "%d/%d", galViewIdx + 1, galItemCount);
@@ -1585,11 +1585,11 @@ static void galDrawViewer(LGFX_Sprite& s) {
       s.drawLine(SCR_W - 20, cy - 6, SCR_W - 14, cy, fg); s.drawLine(SCR_W - 14, cy, SCR_W - 20, cy + 6, fg);
     }
     bool armed = millis() < galDelArmUntil;
-    iosRR(s, SCR_W - 64, backY(), 60, BACK_H, 8, armed ? T().danger : 0x4208);
+    drawGlassPanel(s, SCR_W - 64, backY(), 60, BACK_H, 8, armed ? T().danger : 0x4208, 150);
     const char* l = armed ? "Yakin?" : "Hapus";
     s.setTextColor(armed ? 0xFFFF : T().danger);
     s.setCursor(SCR_W - 64 + 30 - s.textWidth(l) / 2, backY() + 8); s.print(l);
-    iosRR(s, SCR_W - 128, backY(), 60, BACK_H, 8, 0x4208);
+    drawGlassPanel(s, SCR_W - 128, backY(), 60, BACK_H, 8, 0x4208, 150);
     s.setTextColor(T().accent);
     s.setCursor(SCR_W - 128 + 30 - s.textWidth(RPTR("Profil")) / 2, backY() + 8); s.print(RPTR("Profil"));
     drawBack(s);
@@ -1599,7 +1599,7 @@ static void galDrawViewer(LGFX_Sprite& s) {
 
 static void galDrawContent(LGFX_Sprite& s) {
   if (galMode == GM_VIEW) { galDrawViewer(s); return; }
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);
   s.setTextSize(1);
   galGeom();
   galWantCnt = 0;

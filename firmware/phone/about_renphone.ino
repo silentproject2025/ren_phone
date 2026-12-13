@@ -978,7 +978,7 @@ static void nscDrawCard(LGFX_Sprite& s, int px, int cy, int pw, int top, int bot
   const uint16_t ac2 = (uint16_t)(RP_PERF ? (uint16_t)RP_PERF_COL2 : (uint16_t)T().accent2);
   const int x0 = px + ABOUT_PAD, iw = pw - 2 * ABOUT_PAD;
   char t[40];
-  nyxAaRR(s, px, cy, pw, NSC_CARD_H_INT, 10, blend565(panel, ac, 22));
+  glassRR(s, px, cy, pw, NSC_CARD_H_INT, 10, blend565(panel, ac, 22));
 
   s.setTextSize(1); s.setTextColor(ac);
   s.setCursor(x0, cy + 10); s.print("NYX SCORE");
@@ -1034,7 +1034,7 @@ static void nscDrawCard(LGFX_Sprite& s, int px, int cy, int pw, int top, int bot
 
 void drawAbout(LGFX_Sprite& s) {
   if (aboutEggOpen) { eggDraw(s); return; }                // EGG_ABOUT_V1
-  iosBackdrop(s);
+  glassBackdrop(s);
   drawStatusBar(s);
   iosTitle(s, 8, ABOUT_TITLE_Y, "About Phone");
 
@@ -1049,7 +1049,7 @@ void drawAbout(LGFX_Sprite& s) {
   // ---- kartu identitas (ketuk 7x = cerita tersembunyi) ----
   if (y0 + ABOUT_HERO_H > top && y0 < bot) {
     int hx = px, hy = y0, hw = pw, hh = ABOUT_HERO_H;
-    nyxAaRR(s, hx, hy, hw, hh, 12, blend565(panel, (RP_PERF ? (uint16_t)RP_PERF_COL : (uint16_t)T().accent), 30));   // LIBS_PERF_UI_V1
+    glassRR(s, hx, hy, hw, hh, 12, blend565(panel, (RP_PERF ? (uint16_t)RP_PERF_COL : (uint16_t)T().accent), 30));   // LIBS_PERF_UI_V1
 
     // logo kecil: cakram accretion (lingkaran gelap + cincin aksen)
     int lr = 20, lx = hx + 12 + lr, ly = hy + hh / 2;
@@ -1142,7 +1142,7 @@ void drawAbout(LGFX_Sprite& s) {
       // DEVPINS_V3: area ketuk = seluruh bagian "Perangkat Lunak" (judul + baris) +6 px atas/bawah, bukan satu baris tipis
       if (aboutVerIdx > i && aboutVerIdx < j) { aboutVerY = ry - 6; aboutVerH = ABOUT_HEAD_H + gh + 12; }
       if (gh > 0 && gy + gh > top && gy < bot) {
-        nyxAaRR(s, px, gy, pw, gh, 10, panel);
+        glassRR(s, px, gy, pw, gh, 10, panel);
         int yy = gy;
         for (int k = i + 1; k < j; k++) {
           int rh = aboutRowH(k);

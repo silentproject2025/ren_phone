@@ -5379,6 +5379,24 @@ void iosBackdrop(LGFX_Sprite& s){
   modernGlow(s, SCR_W,       SCR_H,       (m*60)/100, T().accent2, 30);
 }
 
+// GLASS_APPS_V1: latar wallpaper buram + kartu kaca utk app. Kalau salinan buram belum siap (tanpa wallpaper, mode
+// flat hardware scroll, PSRAM tipis) semuanya kembali ke tampilan lama.
+#ifndef RP_GLASS_APPS
+#define RP_GLASS_APPS 1
+#endif
+#ifndef RP_GLASS_APPS_DIM
+#define RP_GLASS_APPS_DIM 120
+#endif
+bool uiGlassOn = false;
+void glassBackdrop(LGFX_Sprite& s){
+  uiGlassOn = RP_GLASS_APPS && drawBlurBackdrop(s, RP_GLASS_APPS_DIM);
+  if(!uiGlassOn) iosBackdrop(s);
+}
+void glassRR(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t c){
+  if(uiGlassOn) drawFrostCard(s,x,y,w,h,r,c,224);
+  else iosRR(s,x,y,w,h,r,c);
+}
+
 uint16_t battColor(){ return (battPercent<=15)?T().danger:(battPercent<=35)?(uint16_t)0xFD20:T().good; } // v109: ambar tetap, bukan aksen tema (di tema Full Dark aksen = biru)
 bool btCcEnabled(); bool btCcConnected(); // v109: dipakai drawStatusBar (definisi di musicbt_renphone.ino)
 

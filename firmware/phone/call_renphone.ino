@@ -2915,7 +2915,7 @@ void drawCallBanner(LGFX_Sprite& s) {
   char pe[44];
   callLock(); callCopy(pe, sizeof(pe), callPeer); callUnlock();
   nyxAaRR(s, x + 1, y + 4, w, h, 18, blend565(T().bg, 0x0000, 150));          // bayangan
-  nyxAaRR(s, x, y, w, h, 18, T().surface2);
+  drawFrostCard(s, x, y, w, h, 18, T().surface2, 224);        // GLASS_APPS_V1
   nyxAaRRRing(s, x, y, w, h, 18, blend565(T().surface2, T().text, 46));      // garis tipis
   int ax = x + 8 + 16, ay = y + h / 2;
   callAvatarP(s, ax, ay, 16, pe);
@@ -3210,7 +3210,7 @@ static void callDrawInCall(LGFX_Sprite& s) {
 }
 
 void drawCallOverlay(LGFX_Sprite& s) {
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);
   s.setTextWrap(false);
   callMarkU(75);
   callDrawInCall(s);
@@ -3375,7 +3375,7 @@ static int callIdleSlots() {
 }
 
 static void callDrawRow(LGFX_Sprite& s, int x, int y, int w, int h, const char* full, const char* sub) {
-  iosRR(s, x, y, w, h, 12, T().surface);
+  glassRR(s, x, y, w, h, 12, T().surface);
   int r = h / 2 - 5; if (r < 9) r = 9;
   int cyr = y + h / 2;
   callAvatar(s, x + 8 + r, cyr, r, full);
@@ -3398,7 +3398,7 @@ static void callDrawRow(LGFX_Sprite& s, int x, int y, int w, int h, const char* 
 
 void drawCall(LGFX_Sprite& s) {
   callMarkU(41);
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);
   s.setTextWrap(false); s.setTextSize(1);
   if (!callTask && !callEnsureInit()) {
     s.setTextColor(T().danger); s.setCursor(10, 60); s.print(RPTR("RAM tidak cukup untuk Telepon."));
@@ -3430,7 +3430,8 @@ void drawCall(LGFX_Sprite& s) {
   nyxAaCircle(s, lx + 9, CALL_CHIP_Y + 7, 2, cc);
   s.setTextColor(cc == (uint16_t)T().danger ? (uint16_t)T().danger : (uint16_t)T().text); s.setCursor(lx + 17, CALL_CHIP_Y + 4); s.print(cs.c_str());
   // tab VoIP | LAN
-  nyxAaRR(s, lx, CALL_SEG_Y, lw, 22, 11, T().surface2);
+  if (uiGlassOn) drawFrostCard(s, lx, CALL_SEG_Y, lw, 22, 11, T().surface2, 224);
+  else nyxAaRR(s, lx, CALL_SEG_Y, lw, 22, 11, T().surface2);
   int sw = (lw - 4) / 2;
   nyxAaRR(s, lx + 2 + callTab * sw, CALL_SEG_Y + 2, sw, 18, 9, T().accent);
   for (int i = 0; i < 2; i++) {
@@ -3441,7 +3442,7 @@ void drawCall(LGFX_Sprite& s) {
   String* tgt = callTab == 0 ? &callTargetS : &callLanIpS;
   bool typing = kbVisible && kbTarget == tgt;
   bool has = tgt->length() > 0;
-  iosRR(s, lx, CALL_FIELD_Y, lw, 32, 10, T().surface);
+  glassRR(s, lx, CALL_FIELD_Y, lw, 32, 10, T().surface);
   if (typing) nyxAaRRRing(s, lx, CALL_FIELD_Y, lw, 32, 10, T().accent);
   int maxVW = lw - 20 - (has ? 24 : 0);
   String cap; callFit(s, callTab == 0 ? RPTR("Tujuan (user, user@domain)") : RPTR("Alamat IP HP lawan"), maxVW, 1, cap);
@@ -3479,7 +3480,7 @@ void drawCall(LGFX_Sprite& s) {
     int ry = rowY0 + k * pitch;
     if (callTab == 0) callDrawRow(s, rx, ry, rw, cardH, callRecent[k], "");
     else if (k == 0) {
-      iosRR(s, rx, ry, rw, cardH, 12, T().surface2);
+      glassRR(s, rx, ry, rw, cardH, 12, T().surface2);
       String sl; callFit(s, callScanBusy ? RPTR("Mencari...") : RPTR("Cari HP NyxOS di jaringan"), rw - 20, 1, sl);
       s.setTextColor(T().accent); callCenter(s, rx, rw, ry + (cardH - 8) / 2, sl.c_str());
     } else callDrawRow(s, rx, ry, rw, cardH, callScanName[k - 1], callScanIp[k - 1]);

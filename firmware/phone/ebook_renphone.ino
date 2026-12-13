@@ -1254,7 +1254,7 @@ static void ebkDrawCover(LGFX_Sprite& s, int x, int y, int libIdx) {
 }
 
 static void ebkDrawLibrary(LGFX_Sprite& s) {
-  iosBackdrop(s);
+  glassBackdrop(s);
   drawStatusBar(s);
   iosTitle(s, 8, 26, RPTR("Buku"));
   s.unloadFont();
@@ -1309,6 +1309,7 @@ static void ebkDrawLibrary(LGFX_Sprite& s) {
       if (ry + EBK_ROW_H < top || ry > bot) continue;
       int i = ebkView[v];
       const EbkEntry& e = ebkLib[i];
+      if (uiGlassOn) drawFrostCard(s, 4, ry + 1, SCR_W - 8, EBK_ROW_H - 3, 10, T().surface, 224);   // GLASS_APPS_V1
       ebkDrawCover(s, 10, ry + 5, i);
       int tx = 10 + EBK_CV_W + 8, rightW = (e.pct == 100) ? 52 : (e.pct > 0 ? 30 : 0);
       char nm[EBK_TITLE_LEN]; ebkEntryTitle(i, nm, sizeof(nm));
