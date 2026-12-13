@@ -48,12 +48,13 @@ pickroot() {
 
 path_of() {
   case "$1" in
-    updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;;
+    updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;;
     *) return 1 ;;
   esac
 }
 sha()     { sha256sum "$1" | cut -d' ' -f1; }
-vers()    { for n in updater splfsd conf doom rgatest; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
+galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/gal.ok"; else rm -f "$UP/gal.ok"; fi; }
+vers()    { galcap; for n in updater splfsd conf doom rgatest wpprep; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }
@@ -62,6 +63,40 @@ kdoom()   { [ -n "$DP" ] && kill $DP 2>/dev/null; }
 # Ditulis hanya saat berubah, supaya flash tidak ditulis tiap TICK.
 playcap() {
   if [ -x "$BASE/doom" ]; then [ -f "$UP/play.ok" ] || echo 1 >"$UP/play.ok"; else rm -f "$UP/play.ok"; fi
+}
+# WPPREP_V1: tanda utk ESP32 bahwa program wpprep terpasang (/.update/wpp.ok), sama seperti playcap utk doom.
+wppcap() {
+  if [ -x "$BASE/wpprep" ]; then [ -f "$UP/wpp.ok" ] || echo 1 >"$UP/wpp.ok"; else rm -f "$UP/wpp.ok"; fi
+}
+# ESP32 menulis $UP/WPPREP (isi: "<lebar> <tinggi>" layar). wpprep menyiapkan cache wallpaper ($ROOT/.wpc) di latar dgn prioritas
+# terendah dan TIDAK menghentikan daemon file. Satu proses pada satu waktu (kunci $UP/wpp.run). Double fork supaya tak ada zombie.
+wppre() {
+  read -r tw th <"$UP/WPPREP"; rm -f "$UP/WPPREP"
+  case "$tw$th" in ''|*[!0-9]*) return ;; esac
+  [ -x "$BASE/wpprep" ] || return
+  [ -f "$UP/wpp.run" ] && return
+  touch "$UP/wpp.run"
+  N=; command -v nice >/dev/null 2>&1 && N="nice -n 19"
+  ( ( $N "$BASE/wpprep" -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/wpp.run" ) >>"$LOG" 2>&1 & )
+}
+# GALRGA_V1: $UP/GALPREP = "<lebar> <tinggi>"; $UP/GALZOOM = baris 1 "<lebar> <tinggi>", baris 2 path foto.
+galre() {
+  [ -f "$UP/wpp.run" ] && return        # tunggu wallpaper selesai; permintaan tetap ada
+  [ -f "$UP/gal.run" ] && return
+  read -r tw th <"$UP/GALPREP"; rm -f "$UP/GALPREP"
+  case "$tw$th" in ''|*[!0-9]*) return ;; esac
+  [ -f "$UP/gal.ok" ] || return
+  touch "$UP/gal.run"
+  N=; command -v nice >/dev/null 2>&1 && N="nice -n 19"
+  ( ( $N "$BASE/wpprep" -g -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/gal.run" ) >>"$LOG" 2>&1 & )
+}
+galzoom() {
+  { read -r tw th; IFS= read -r zp; } <"$UP/GALZOOM"; rm -f "$UP/GALZOOM"
+  case "$tw$th" in ''|*[!0-9]*) return ;; esac
+  case "$zp" in /*) ;; *) return ;; esac
+  case "$zp" in *..*) return ;; esac
+  [ -f "$UP/gal.ok" ] || return
+  ( "$BASE/wpprep" -z "$zp" -r "$ROOT" -w "$tw" -h "$th" >>"$LOG" 2>&1 & )
 }
 # ESP32 menulis $UP/PLAY (isi: nama file WAD di $ROOT). Daemon file berhenti, doom memakai SPI yang sama,
 # lalu daemon file hidup lagi begitu doom selesai (HP keluar dari app, tombol keluar, atau link putus).
@@ -102,7 +137,7 @@ apply() {
   cp "$new" "$dst.next" && chmod +x "$dst.next" || return
   if [ -f "$dst" ]; then cp "$dst" "$dst.old" && chmod +x "$dst.old" || return; fi
   rm -f "$new"
-  if [ "$name" = doom ]; then            # program manual: tidak ada uji coba, versi lama ada di doom.old
+  if [ "$name" = doom ] || [ "$name" = wpprep ]; then   # program manual: tidak ada uji coba, versi lama ada di <nama>.old
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
   if [ "$name" = rgatest ]; then         # RGA_OTA_V1: pasang, jalankan sekali, hasil terbaca di HP
@@ -124,6 +159,7 @@ apply() {
 
 { [ "$BASE" = /userdata ] || [ -n "${PICK:-}" ]; } && pickroot
 mkdir -p "$UP"
+rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
 [ -f "$CONF" ] || echo "-g 54 -a 55" >"$CONF"
 [ -f "$BIN.trial" ] && restore "$BIN"    # listrik mati di tengah uji coba
 [ -f "$CONF.trial" ] && restore "$CONF"
@@ -139,6 +175,10 @@ while true; do
   sleep $TICK
   alive || start_d
   playcap
+  wppcap
   [ -f "$UP/PLAY" ] && play
   [ -f "$UP/READY" ] && apply
+  [ -f "$UP/WPPREP" ] && wppre
+  [ -f "$UP/GALZOOM" ] && galzoom
+  [ -f "$UP/GALPREP" ] && galre
 done

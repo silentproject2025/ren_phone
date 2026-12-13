@@ -49,6 +49,7 @@
 
 #include <dirent.h>
 #include <sys/stat.h>
+#include "galcache_core.h"
 
 #if RP_SD_REMOTE   // GAL_LFX_V1: Accretion v3 -- SD ada di Luckfox (SD_MMC = lfxSD, fs::FS lewat RPC), TIDAK ada mount /sdcard,
                   // jadi opendir/stat POSIX gagal dan galeri selalu kosong. Pakai API fs::FS lewat pembungkus di bawah.
@@ -270,7 +271,90 @@ static void galAdjFree() {
   galPrev.deleteSprite(); galNext.deleteSprite();
   galAdjInvalidate(); galAdjDisabled = false; galSwipeOn = false; galSwipeDx = 0;
 }
+#if RP_SD_REMOTE   // GALRGA_V1
+static void galItemStat(int idx);
+static void galItemPath(char* out, int cap, int idx);
+static uint16_t* galHi = nullptr;          // jendela zoom tajam (seukuran layar, PSRAM)
+static int      galHiState = 0;            // 0 diam, 1 menunggu Luckfox, 2 memuat baris, 3 siap, -1 tak tersedia
+static int      galHiIdx = -1, galHiRow = 0, galHiW = 0, galHiH = 0;
+static float    galHiPx = 0, galHiPy = 0;
+static unsigned long galHiT = 0, galHiPoll = 0;
+static void galRequest(const char* name, const char* body) {
+  if (!sdReady || !SD_MMC.exists("/.update/gal.ok")) return;
+  char dst[32], tmp[36];
+  snprintf(dst, sizeof(dst), "/.update/%s", name); snprintf(tmp, sizeof(tmp), "%s.tmp", dst);
+  SD_MMC.remove(tmp);
+  File f = SD_MMC.open(tmp, "w"); if (!f) return;
+  f.write((const uint8_t*)body, strlen(body)); f.close();
+  SD_MMC.remove(dst); SD_MMC.rename(tmp, dst);
+}
+static bool galLoadView(int idx) {         // versi pas layar buatan Luckfox -> galView
+  galItemStat(idx);
+  char p[GAL_PATH_MAX], vp[64]; galItemPath(p, sizeof(p), idx);
+  uint64_t k = gcKey64(p, galItems[idx].size, galItems[idx].mtime);
+  gcViewPath(vp, sizeof(vp), k, SCR_W, SCR_H);
+  if (!SD_MMC.exists(vp)) return false;
+  File f = SD_MMC.open(vp, FILE_READ); if (!f) return false;
+  uint8_t h[GC_HDR]; int w = 0, hh = 0;
+  bool ok = f.read(h, GC_HDR) == GC_HDR && gcReadHdr(h, &w, &hh, k) && w <= SCR_W && hh <= SCR_H;
+  uint16_t* buf = (uint16_t*)galView.getBuffer();
+  const int ox = (SCR_W - w) / 2, oy = (SCR_H - hh) / 2;
+  for (int y = 0; ok && y < hh; y++) ok = f.read((uint8_t*)(buf + (size_t)(oy + y) * SCR_W + ox), w * 2) == (size_t)(w * 2);
+  f.close();
+  if (ok) { galDecW = w; galDecH = hh; } else galView.fillSprite(0x0000);
+  return ok;
+}
+static void galHiFree() { if (galHi) heap_caps_free(galHi); galHi = nullptr; galHiState = 0; galHiIdx = -1; }
+static bool galHiShown() { return galHiState == 3 && galHiIdx == galViewIdx && fabsf(galPx - galHiPx) < 0.5f && fabsf(galPy - galHiPy) < 0.5f; }
+// dipanggil tiap loop saat jari diam: minta gambar zoom, lalu muat jendelanya sedikit demi sedikit
+static void galHiStep() {
+  if (galZ < GAL_ZOOM_MAXF - 0.01f || !galViewReady || galViewIdx < 0) return;
+  char p[GAL_PATH_MAX]; galItemPath(p, sizeof(p), galViewIdx);
+  galItemStat(galViewIdx);
+  const uint64_t k = gcKey64(p, galItems[galViewIdx].size, galItems[galViewIdx].mtime);
+  if (galHiIdx != galViewIdx) {                          // foto baru di-zoom
+    galHiIdx = galViewIdx; galHiState = -1;
+    if (!SD_MMC.exists("/.update/gal.ok")) return;
+    char body[GAL_PATH_MAX + 24];
+    snprintf(body, sizeof(body), "%d %d\n%s\n", SCR_W, SCR_H, p);
+    SD_MMC.remove(GC_ZOOM_PATH);
+    galRequest("GALZOOM", body);
+    galHiState = 1; galHiT = millis(); galHiPoll = 0;
+    return;
+  }
+  if (galHiState == 1) {
+    if (millis() - galHiT > 20000) { galHiState = -1; return; }
+    if (millis() - galHiPoll < 500) return;
+    galHiPoll = millis();
+    if (!SD_MMC.exists(GC_ZOOM_PATH)) return;
+    galHiState = 2; galHiPx = 1e9f;
+  }
+  if (galHiState != 2 && !(galHiState == 3 && !galHiShown())) return;
+  if (galPx != galHiPx || galPy != galHiPy) { galHiPx = galPx; galHiPy = galPy; galHiRow = 0; galHiState = 2; }
+  if (!galHi) galHi = (uint16_t*)heap_caps_malloc((size_t)SCR_W * SCR_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!galHi) { galHiState = -1; return; }
+  File f = SD_MMC.open(GC_ZOOM_PATH, FILE_READ);
+  uint8_t h[GC_HDR];
+  if (!f || f.read(h, GC_HDR) != GC_HDR || !gcReadHdr(h, &galHiW, &galHiH, k)) { if (f) f.close(); galHiState = -1; return; }
+  const int x0 = (int)lroundf(-SCR_W * 0.5f - galPx + galHiW * 0.5f);    // piksel file di pojok kiri-atas layar
+  const int y0 = (int)lroundf(-SCR_H * 0.5f - galPy + galHiH * 0.5f);
+  for (int n = 0; n < 32 && galHiRow < SCR_H; n++, galHiRow++) {
+    uint16_t* dst = galHi + (size_t)galHiRow * SCR_W;
+    memset(dst, 0, SCR_W * 2);
+    const int sy = y0 + galHiRow, sx = x0 > 0 ? x0 : 0, dx = sx - x0;
+    int len = galHiW - sx; if (len > SCR_W - dx) len = SCR_W - dx;
+    if (sy < 0 || sy >= galHiH || len <= 0) continue;
+    f.seek(GC_HDR + ((size_t)sy * galHiW + sx) * 2);
+    if (f.read((uint8_t*)(dst + dx), len * 2) != (size_t)(len * 2)) { galHiState = -1; break; }
+  }
+  f.close();
+  if (galHiState == 2 && galHiRow >= SCR_H) { galHiState = 3; needRedraw = true; }
+}
+#endif
 static void galViewFree() {
+#if RP_SD_REMOTE
+  galHiFree();
+#endif
   galAdjFree();
   galView.deleteSprite();
   galViewReady = false; galViewPending = false; galViewFail = false;
@@ -644,6 +728,10 @@ void galForgetFile(const char* path) {
   char cp[40];
   galCachePath(cp, sizeof(cp), key);
   if (SD_MMC.exists(cp)) SD_MMC.remove(cp);
+#if RP_SD_REMOTE
+  { char vp[64]; gcViewPath(vp, sizeof(vp), key, SCR_W, SCR_H); SD_MMC.remove(vp);
+    gcViewPath(vp, sizeof(vp), key, SCR_H, SCR_W); SD_MMC.remove(vp); }
+#endif
   uint32_t tag = (uint32_t)(key ^ (key >> 32));
   if (tag == 0) tag = 1;
   for (int i = 0; i < GAL_SLOTS; i++) if (galSlotState[i] != 0 && galSlotTag[i] == tag) galSlotState[i] = 0;
@@ -1086,7 +1174,12 @@ static void galDecodeCurrent() {
   char p[GAL_PATH_MAX];
   galItemPath(p, sizeof(p), galViewIdx);
   galFailWhy = nullptr;
+#if RP_SD_REMOTE   // GALRGA_V1: pakai cache Luckfox kalau ada
+  galHiIdx = -1; galHiState = 0;
+  bool ok = galLoadView(galViewIdx) || ((galItems[galViewIdx].kind == 1) ? galDecodeBmpView(p) : galDecodeJpegView(p));
+#else
   bool ok = (galItems[galViewIdx].kind == 1) ? galDecodeBmpView(p) : galDecodeJpegView(p);
+#endif
   if (ok) { galViewReady = true; galViewW = galDecW; galViewH = galDecH; }
   else { galViewFail = true; showToast(galFailWhy ? galFailWhy : RPTR("Gambar tidak bisa dibuka (JPEG progresif/BMP non-24bit?)"), 2200); vibError(); }
 }
@@ -1439,6 +1532,9 @@ static void galDrawViewer(LGFX_Sprite& s) {
     return;
   }
   if (galZ > 1.001f && galViewReady) {               // sedang di-zoom
+#if RP_SD_REMOTE
+    if (galHiShown()) { s.pushImage(0, 0, SCR_W, SCR_H, (lgfx::swap565_t*)galHi); return; }
+#endif
     s.fillSprite(0x0000);
     galView.pushRotateZoom(&s, SCR_W * 0.5f + galPx, SCR_H * 0.5f + galPy, 0.0f, galZ, galZ);
     return;
@@ -1959,6 +2055,9 @@ void galPointerTick(bool touched, bool wasT, int tx, int ty) {
   galGeom();
   if (galMode == GM_VIEW) {
     galViewPointer(touched, wasT, tx, ty);
+#if RP_SD_REMOTE
+    if (!touched) galHiStep();
+#endif
     if (!touched && !galSwipeOn && millis() - galLastTouchMs > 350) galPrefetchStep();   // siapkan foto sebelah saat jari diam
   } else {
     galGridPointer(touched, wasT, tx, ty, dt);
@@ -2001,6 +2100,9 @@ void galEnter() {
   if (!sdReady) { galPendingPath[0] = 0; return; }
   if (!galMemEnsure()) { galPendingPath[0] = 0; showToast(RPTR("PSRAM tidak cukup")); return; }
   memset(galSlotState, 0, sizeof(galSlotState));
+#if RP_SD_REMOTE   // GALRGA_V1: minta Luckfox menyiapkan thumbnail di latar
+  { char b[24]; snprintf(b, sizeof(b), "%d %d\n", SCR_W, SCR_H); galRequest("GALPREP", b); }
+#endif
 
   if (galPendingPath[0]) {
     char dir[64], name[48];

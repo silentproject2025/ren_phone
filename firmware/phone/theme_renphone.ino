@@ -437,6 +437,9 @@ static void thApplyNow(){
   else {
     const char* dst = (SCR_W >= SCR_H) ? WALLPAPER_FILE_L : WALLPAPER_FILE_P;   // sama dgn wallpaperResolve()
     ok = thSaveFile(dst, thBuf, thLen);          // thBuf sudah JPEG baseline (progresif di-encode di worker)
+#if RP_SD_REMOTE
+    if(ok) wpcInvalidate(dst);                   // WPPIPE_V1: cache Luckfox utk file ini usang
+#endif
     if(ok){
       if(thFsExists("/apps/theme/data/wallpaper1.jpg")) thRm("/apps/theme/data/wallpaper1.jpg");   // sisa app ELF lama: menang atas file di root
       if(thFsExists("/apps/theme/data/wallpaper2.jpg")) thRm("/apps/theme/data/wallpaper2.jpg");

@@ -37,6 +37,20 @@ waitfor play-ended
 [ ! -f "$UP/PLAY" ] || die "PLAY tidak dihapus"
 rm -f "$UP/state"; echo '../x;rm' >"$UP/PLAY"; waitfor playerr
 rm -f "$UP/state"; echo nope.wad >"$UP/PLAY"; waitfor playerr
+# WPPREP_V1: wpprep terpasang lewat OTA (tanpa uji coba, seperti doom); ESP32 menulis WPPREP -> jalan sekali di latar dgn argumen benar
+printf '#!/bin/sh\necho "$@" >>"%s/wpp.args"\nsleep 4\n' "$T" >"$T/new"; good wpprep doom; [ -x "$T/wpprep" ] || die "wpprep tidak terpasang"
+n=0; while [ ! -f "$UP/wpp.ok" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+[ -f "$UP/wpp.ok" ] || die "wpp.ok tidak muncul"
+echo "480 320" >"$UP/WPPREP"; n=0; while [ ! -f "$T/wpp.args" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+grep -q -- "-r $ROOT -w 480 -h 320" "$T/wpp.args" || die "argumen wpprep: $(cat "$T/wpp.args" 2>/dev/null)"
+[ -f "$UP/wpp.run" ] || die "kunci wpp.run tidak ada saat wpprep jalan"
+echo "480 320" >"$UP/WPPREP"; sleep 2                      # permintaan kedua saat masih jalan: dibuang, tidak menjalankan dua proses
+[ ! -f "$UP/WPPREP" ] || die "WPPREP tidak dihapus"
+[ "$(wc -l <"$T/wpp.args")" = 1 ] || die "wpprep jalan dua kali sekaligus"
+n=0; while [ -f "$UP/wpp.run" ] && [ $n -lt 12 ]; do sleep 1; n=$((n+1)); done
+[ ! -f "$UP/wpp.run" ] || die "wpp.run tidak dilepas"
+echo '48x 320' >"$UP/WPPREP"; sleep 3                       # ukuran tak valid ditolak
+[ "$(wc -l <"$T/wpp.args")" = 1 ] || die "ukuran tak valid seharusnya ditolak"
 fake "$T/new" v5; good splfsd                # daemon file hidup lagi dan updater tetap sehat
 stop
 fake "$T/splfsd" rusak; fake "$T/splfsd.old" v4; echo x >"$T/splfsd.trial"

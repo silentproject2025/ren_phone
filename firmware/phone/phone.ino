@@ -1937,6 +1937,9 @@ extern const char* WALLPAPER_FILE_L;   // WALLPAPER_2WAY_V1: horizontal
 extern const char* WALLPAPER_FILE_P;   // WALLPAPER_2WAY_V1: vertikal
 bool isWallpaperPath(const String& p);
 bool wallpaperFileExists(const char* path);
+#if RP_SD_REMOTE
+void wpcInvalidate(const char* srcPath);   // WPPIPE_V1: buang cache wallpaper buatan Luckfox utk file sumber ini
+#endif
 extern bool wallpaperReady;
 extern LGFX_Sprite wallpaperImg; // dipakai drawLockScreen() (v48) & drawHome(), definisi aslinya dekat drawHome()
 
@@ -3051,7 +3054,12 @@ void handleUploadStream() {
     // v47: kalau yg baru selesai diupload PERSIS wallpaper.jpg, langsung
     // reload wallpaper skrg jg (live, gak perlu restart ESP32)
     String fn = upload.filename; if (!fn.startsWith("/")) fn = "/" + fn;
-    if (isWallpaperPath(fn)) loadWallpaper();   // WALLPAPER_2WAY_V1
+    if (isWallpaperPath(fn)) {   // WALLPAPER_2WAY_V1
+#if RP_SD_REMOTE
+      wpcInvalidate(fn.c_str());   // WPPIPE_V1: file sumber berubah -> cache Luckfox usang
+#endif
+      loadWallpaper();
+    }
     needRedrawNow();
   }
 }
@@ -9954,8 +9962,69 @@ static void wpCacheSave(const char* srcPath){
   }
   free(buf);
 }
+// WPPIPE_BEGIN
+// WPPIPE_V1: cache wallpaper buatan Luckfox (program wpprep; format & penamaan di wpblur_core.h). Isinya gambar RGB565 yang SUDAH
+// dipotong pas layar + salinan buram untuk kaca widget Home, jadi HP tidak decode JPEG dan tidak bake blur. Cache tidak ada / usang /
+// rusak -> wpcTryLoad() gagal dengan tenang (tanpa menyentuh apa pun) dan jalur JPEG lama dipakai; setelah itu wpcRequest() meminta
+// Luckfox menyiapkannya. Cuma tipe primitif di parameter fungsi (aturan prototipe otomatis arduino-cli, lihat gallery_renphone.ino).
+static bool wpcTryLoad(const char* srcPath){
+  if(!sdReady) return false;
+  char cp[200];
+  if(wpcName(srcPath, SCR_W, SCR_H, cp, sizeof cp)!=0) return false;
+  File sf = SD_MMC.open(srcPath, FILE_READ);
+  if(!sf) return false;
+  const uint32_t srcSize = (uint32_t)sf.size();
+  sf.close();
+  File c = SD_MMC.open(cp, FILE_READ);
+  if(!c) return false;
+  uint8_t h[WPC_HDR];
+  if(c.read(h, WPC_HDR)!=WPC_HDR || wpcCheckHdr(h, SCR_W, SCR_H, srcSize, (size_t)c.size())!=0){ c.close(); return false; }
+  const size_t imgB = wpcImgBytes(SCR_W, SCR_H);
+  wallpaperImg.setPsram(true);
+  if(!wallpaperImg.createSprite(SCR_W,SCR_H)){ c.close(); return false; }
+  uint8_t* dst = (uint8_t*)wallpaperImg.getBuffer();   // sprite 16-bit = big-endian (swap565), sama dgn isi berkas
+  if(!dst || wallpaperImg.getColorDepth()!=16){ wallpaperImg.deleteSprite(); c.close(); return false; }
+  size_t got = 0;
+  while(got<imgB){ size_t r=c.read(dst+got, (imgB-got)>8192 ? 8192 : (imgB-got)); if(!r) break; got+=r; }
+  if(got!=imgB){ wallpaperImg.deleteSprite(); c.close(); return false; }
+#if WP_BLUR_CARD
+  const size_t blurB = wpcBlurBytes(SCR_W, SCR_H);
+  if(wpcBlurMatches(h) && (size_t)c.size()==(size_t)WPC_HDR+imgB+blurB && wpbDimW(SCR_W)<=WPB_MAX_W &&
+     heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= blurB+1200000UL){   // sisakan PSRAM utk Doom/NES/dll, sama dgn wpBlurBake()
+    uint16_t* b=(uint16_t*)heap_caps_malloc(blurB, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(b){
+      size_t g2 = 0;
+      while(g2<blurB){ size_t r=c.read(((uint8_t*)b)+g2, (blurB-g2)>8192 ? 8192 : (blurB-g2)); if(!r) break; g2+=r; }
+      if(g2==blurB){ wpbBuf=b; wpbBw=wpbDimW(SCR_W); wpbBh=wpbDimH(SCR_H); wpbReady=true; }
+      else heap_caps_free(b);   // gagal baca -> wpBlurBake() membuatnya sendiri
+    }
+  }
+#endif
+  c.close();
+  return true;
+}
+// Minta Luckfox menyiapkan cache (menulis /.update/WPPREP berisi ukuran layar). Hanya bila program wpprep terpasang (tanda /.update/wpp.ok).
+static void wpcRequest(){
+  if(!sdReady || !SD_MMC.exists("/.update/wpp.ok") || SD_MMC.exists("/.update/WPPREP")) return;
+  char b[24]; const int n=snprintf(b, sizeof b, "%d %d\n", SCR_W, SCR_H);
+  SD_MMC.remove("/.update/WPPREP.tmp");
+  File f = SD_MMC.open("/.update/WPPREP.tmp", "w");   // tulis ke .tmp lalu rename: updater.sh tidak pernah membaca file setengah jadi
+  if(!f) return;
+  f.write((const uint8_t*)b, (size_t)n);
+  f.close();
+  SD_MMC.rename("/.update/WPPREP.tmp", "/.update/WPPREP");
+}
+// Buang cache dua orientasi utk file sumber ini (dipanggil setelah wallpaper diganti). Sisanya dibersihkan wpprep.
+void wpcInvalidate(const char* srcPath){
+  if(!sdReady) return;
+  char n[200];
+  if(wpcName(srcPath, SCR_W, SCR_H, n, sizeof n)==0) SD_MMC.remove(n);
+  if(wpcName(srcPath, SCR_H, SCR_W, n, sizeof n)==0) SD_MMC.remove(n);
+}
+// WPPIPE_END
 #endif
 static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di bawah
+  const uint32_t tWp0=millis();   // WPPIPE_V1: waktu muat utk log serial
   wallpaperReady=false;
   wpBlurFree(); // WP_BLUR_V1: salinan buram lama tak berlaku lagi
   wallpaperImg.deleteSprite(); // lepas punya lama dulu (kalau ada) -- jaga2 dipanggil ulang pas ganti orientasi/upload baru
@@ -9972,6 +10041,16 @@ static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di
   if(!wpPath && sdReady && ffatReady && FFat.exists(wpCachePath()) && lfxSD.ping()) FFat.remove(wpCachePath());   // wallpaper memang sudah dihapus
 #endif
   if(!wpPath) return false;                  // gak ada sumber valid -> Home Screen balik ke warna solid tema, WAJAR bukan error
+#if RP_SD_REMOTE
+  if(sdReady && wpcTryLoad(wpPath)){   // WPPIPE_V1: cache dari Luckfox -> tanpa decode JPEG
+    if(!wpbReady) wpBlurBake();
+    wallpaperReady=true;
+    if(ffatReady && !FFat.exists(wpCachePath())) wpCacheSave(wpPath);   // salinan JPEG utk boot saat Luckfox belum siap
+    Serial.printf("WPPIPE: cache dipakai (%lu ms)\n", (unsigned long)(millis()-tWp0));
+    needRedrawNow();
+    return true;
+  }
+#endif
   if(sdReady) f = SD_MMC.open(wpPath,FILE_READ);
   else        f = FFat.open(wpPath,FILE_READ);
   if(!f) return false;
@@ -10000,6 +10079,7 @@ static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di
   wallpaperReady=true;
 #if RP_SD_REMOTE
   if(sdReady) wpCacheSave(wpPath);   // LFX_WPCACHE_V1
+  if(sdReady){ wpcRequest(); Serial.printf("WPPIPE: jalur JPEG (%lu ms)\n", (unsigned long)(millis()-tWp0)); }   // WPPIPE_V1
 #endif
   needRedrawNow();
   return true;

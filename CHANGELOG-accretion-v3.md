@@ -3,6 +3,7 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
+- New (GALRGA_V1, not yet tested on a device): `wpprep` prepares Gallery thumbnails and screen-sized copies on the Luckfox, and a sharp image for the double-tap zoom. Script: `apply_gal_rga.py`
 - New: **Terminal** app (LFX_TERM_V2): terminal-style screen with a `username@luckfox` prompt and command chips; free input is locked behind a toggle with a 5 s warning. Needs the new `splfsd`.
 - New: DOOM runs on the Luckfox from the phone menu, with quick save, quick load and autosave.
 - New: update the Luckfox (launcher, updater, `splfsd`, DOOM) from the phone, without a PC.

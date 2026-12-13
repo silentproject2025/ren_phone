@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include <stdio.h>      // snprintf (wpcName)
 
 #ifndef WPB_DIV
 #define WPB_DIV 2            // salinan buram = 1/2 resolusi layar (77 KB utk layar 320x480). 1 = penuh, 4 = sangat hemat
@@ -153,5 +154,51 @@ static inline void wpbComposeSpan(const uint16_t* blur, int bw, int bh, int x0, 
     outBE[i] = wpbSwap(wpbMix(row[bx], cp, a5));
   }
 }
+
+// =====================================================================
+// WPPIPE_V1 -- berkas cache wallpaper buatan Luckfox (program wpprep), dibaca HP tanpa decode JPEG.
+// Dipakai bersama oleh HP (phone.ino) dan wpprep.cpp supaya format & penamaan tidak bisa berbeda. Diuji: tests/wpprep.
+//   Isi   : [WPC_HDR byte header][gambar W*H piksel RGB565, urutan BIG-endian sprite][salinan buram bw*bh piksel native]
+//   Header: 0-3 "RPW1" | 4-5 W | 6-7 H | 8-11 ukuran file sumber | 12 WPB_DIV | 13 WPB_RADIUS | 14 WPB_PASSES | 15 = 0 (little-endian)
+//   Nama  : /.wpc/<path sumber tanpa '/' awal, '/' -> '_'>_<W>x<H>.wp   (mis. /.wpc/wallpaper2.jpg_480x320.wp)
+// Cache dianggap cocok hanya bila ukuran layar dan ukuran file sumber sama; gambar tetap boleh dipakai walau
+// parameter blur beda (wpcBlurMatches() false -> HP membuat salinan buramnya sendiri).
+// =====================================================================
+#define WPC_HDR 16
+static inline size_t wpcImgBytes(int w, int h)  { return (size_t)w * (size_t)h * 2u; }
+static inline size_t wpcBlurBytes(int w, int h) { return (size_t)wpbDimW(w) * (size_t)wpbDimH(h) * 2u; }
+static inline size_t wpcFileSize(int w, int h)  { return (size_t)WPC_HDR + wpcImgBytes(w, h) + wpcBlurBytes(w, h); }
+
+// 0 = ok, -1 = terpotong (cap kurang)
+static inline int wpcName(const char* src, int w, int h, char* out, size_t cap) {
+  while (*src == '/') src++;
+  int n = snprintf(out, cap, "/.wpc/");
+  if (n < 0 || (size_t)n >= cap) return -1;
+  size_t i = (size_t)n;
+  for (; *src; src++) { if (i + 1 >= cap) return -1; out[i++] = (*src == '/') ? '_' : *src; }
+  out[i] = 0;
+  int m = snprintf(out + i, cap - i, "_%dx%d.wp", w, h);
+  return (m < 0 || (size_t)m >= cap - i) ? -1 : 0;
+}
+static inline void wpcPut16(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static inline void wpcPut32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static inline uint32_t wpcGet16(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8); }
+static inline uint32_t wpcGet32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+static inline void wpcPutHdr(uint8_t* p, int w, int h, uint32_t srcSize) {
+  memcpy(p, "RPW1", 4); wpcPut16(p + 4, (uint32_t)w); wpcPut16(p + 6, (uint32_t)h); wpcPut32(p + 8, srcSize);
+  p[12] = (uint8_t)WPB_DIV; p[13] = (uint8_t)WPB_RADIUS; p[14] = (uint8_t)WPB_PASSES; p[15] = 0;
+}
+// 0 = cache cocok utk layar w x h dan file sumber sebesar srcSize; selain itu jangan dipakai. fileSize = ukuran berkas cache.
+static inline int wpcCheckHdr(const uint8_t* p, int w, int h, uint32_t srcSize, size_t fileSize) {
+  if (memcmp(p, "RPW1", 4) != 0) return 1;
+  if (wpcGet16(p + 4) != (uint32_t)w || wpcGet16(p + 6) != (uint32_t)h) return 2;
+  if (wpcGet32(p + 8) != srcSize) return 3;
+  const size_t imgOnly = (size_t)WPC_HDR + wpcImgBytes(w, h);
+  if (fileSize != imgOnly + wpcBlurBytes(w, h) && fileSize != imgOnly) return 4;
+  return 0;
+}
+// true = salinan buram di berkas dibuat dgn parameter yg sama dgn build ini (boleh dipakai langsung)
+static inline int wpcBlurMatches(const uint8_t* p) { return p[12] == (uint8_t)WPB_DIV && p[13] == (uint8_t)WPB_RADIUS && p[14] == (uint8_t)WPB_PASSES; }
 
 #endif

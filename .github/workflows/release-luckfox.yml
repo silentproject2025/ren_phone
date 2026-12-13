@@ -3,7 +3,7 @@ name: Release Luckfox (update dari HP)
 on:
   push:
     branches: [ "main" ]
-    paths: [ "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/rga_test/**", ".github/workflows/release-luckfox.yml" ]
+    paths: [ "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tes launcher + updater
         run: sh tests/splink/test_updater.sh
+      - name: Tes wpprep (PC)
+        continue-on-error: true
+        run: |
+          pip install pillow
+          bash tests/wpprep/run.sh
       - name: Build (ARM statis)
         run: |
           sudo apt-get update
@@ -40,6 +45,20 @@ jobs:
           arm-linux-gnueabihf-g++ -O2 -static -I/tmp/librga/include \
             firmware/spi_link/rga_test/rga_test.cpp \
             /tmp/librga/libs/Linux/gcc-armhf/librga.a -lpthread -o out/rga_test
+      - name: Build wpprep (cache wallpaper; RGA kalau bisa, kalau tidak CPU saja)
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y g++-arm-linux-gnueabihf
+          if [ ! -d /tmp/librga ]; then
+            git clone https://codeberg.org/airockchip/librga.git /tmp/librga
+            git -C /tmp/librga checkout 562b2cd11b2e639b27a2a7f26f3798f77d17299f
+          fi || true
+          F="-O2 -static -Wno-format-truncation -Ifirmware/phone"
+          arm-linux-gnueabihf-g++ $F -I/tmp/librga/include firmware/spi_link/wpprep/wpprep.cpp \
+            /tmp/librga/libs/Linux/gcc-armhf/librga.a -lpthread -o out/wpprep || {
+            echo "::warning::wpprep dengan RGA gagal dibuild -> versi CPU saja"
+            arm-linux-gnueabihf-g++ $F -DWPP_NO_RGA firmware/spi_link/wpprep/wpprep.cpp -o out/wpprep
+          }
       - name: Publikasikan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,7 +66,9 @@ jobs:
         run: |
           arm-linux-gnueabihf-strip out/splfsd
           [ -f out/doom ] && arm-linux-gnueabihf-strip out/doom
-          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom; do
+          [ -f out/rga_test ] && arm-linux-gnueabihf-strip out/rga_test
+          [ -f out/wpprep ] && arm-linux-gnueabihf-strip out/wpprep
+          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom rgatest:rga_test wpprep:wpprep; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt

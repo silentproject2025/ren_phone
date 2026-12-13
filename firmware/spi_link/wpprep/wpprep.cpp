@@ -1,0 +1,320 @@
+// =====================================================================
+// wpprep.cpp -- menyiapkan cache wallpaper untuk Accretion v3 (jalan di Luckfox)   // WPPREP_V1
+// =====================================================================
+// Pakai:  wpprep -r /userdata/accretion [-w 480 -h 320] [-c] [-T] [-v]
+//   -r  folder data (sama dgn splfsd)        -w -h  ukuran layar HP (urutan bebas; dua orientasi dibuat)
+//   -c  jangan pakai RGA (CPU saja)          -T     hanya uji RGA lalu keluar (0 = RGA beres, 1 = tidak)
+//
+// Apa yang dikerjakan: untuk tiap orientasi (landscape/portrait) program memilih file wallpaper dgn urutan yg
+// SAMA seperti HP (wallpaperResolve): app Theme > wallpaper2/1.jpg > wallpaper.jpg, men-decode JPEG, memotong gaya
+// "cover" (tengah) tepat sebesar layar, lalu menulis /.wpc/<nama>_<W>x<H>.wp berisi gambar RGB565 siap pakai
+// (urutan big-endian sprite) + salinan buram widget Home. HP tinggal membaca berkas itu: tanpa decode JPEG, tanpa
+// bake blur. Format & penamaan ada di wpblur_core.h (WPPIPE_V1), dipakai bersama oleh HP dan program ini.
+//
+// RGA dipakai utk crop+skala (RGB888 -> RGB565). Sebelum dipakai, RGA diuji dgn gambar sintetis berpita warna dan
+// hasilnya dibandingkan dgn skala CPU; kalau menyimpang (kanal tertukar, urutan byte salah, perintah gagal) seluruh
+// pekerjaan dialihkan ke CPU, jadi hasil tidak pernah rusak hanya karena RGA belum teruji di board.
+// Decode JPEG tetap di CPU (RV1103 tidak punya decoder JPEG).
+//
+// Berkas ditulis ke .tmp lalu di-rename. Sumber yang tak bisa diproses (terlalu besar / rusak / RAM kurang)
+// ditandai <nama>.bad berisi ukuran sumber, supaya tidak dicoba lagi sampai file sumbernya berubah.
+// =====================================================================
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <unistd.h>
+#include <errno.h>
+#include <time.h>
+#include <dirent.h>
+#include <sys/stat.h>
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#define STBI_ONLY_BMP
+#define STBI_NO_STDIO
+#define STBI_NO_LINEAR
+#define STBI_NO_HDR
+#include "stb_image.h"
+#include "wpblur_core.h"
+#include "galcache_core.h"
+#include <strings.h>
+#ifndef WPP_NO_RGA
+#include "im2d.hpp"
+#include "rga.h"
+#endif
+
+#define WPP_MAX_SRC_BYTES (8u * 1024u * 1024u)
+#define WPP_MAX_PIXELS    6000000ull          // RGB888 6 MP = 18 MB; RAM Luckfox Pico Mini B cuma 64 MB
+#define WPP_SELFTEST_TOL  10.0                // selisih rata-rata maksimum (skala 0..255) RGA vs CPU
+
+static int g_verbose = 0;
+#define LOG(...) do { printf("wpprep: " __VA_ARGS__); printf("\n"); fflush(stdout); } while (0)
+
+static double now_ms() { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000.0 + t.tv_nsec / 1e6; }
+
+static uint8_t* read_all(const char* path, size_t cap, size_t* n) {
+  FILE* f = fopen(path, "rb");
+  if (!f) return NULL;
+  fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+  if (sz <= 0 || (size_t)sz > cap) { fclose(f); return NULL; }
+  uint8_t* b = (uint8_t*)malloc((size_t)sz);
+  if (!b || fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return NULL; }
+  fclose(f); *n = (size_t)sz; return b;
+}
+static long mem_avail_kb() {
+  FILE* f = fopen("/proc/meminfo", "r"); if (!f) return -1;
+  char l[128]; long v = -1;
+  while (fgets(l, sizeof l, f)) if (!strncmp(l, "MemAvailable:", 13)) { v = strtol(l + 13, NULL, 10); break; }
+  fclose(f); return v;
+}
+static bool file_size(const char* path, uint32_t* out) {
+  struct stat st; if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+  *out = (uint32_t)st.st_size; return true;
+}
+static inline uint16_t to565(uint32_t r, uint32_t g, uint32_t b) { return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)); }
+
+// ---- geometri "cover": potong bagian tengah sumber supaya rasionya sama dgn target ----
+static void cover_rect(int w, int h, int W, int H, int* cx, int* cy, int* cw, int* ch) {
+  if ((int64_t)w * H >= (int64_t)h * W) { *ch = h; *cw = (int)(((int64_t)h * W + H / 2) / H); if (*cw > w) *cw = w; if (*cw < 1) *cw = 1; }
+  else                                   { *cw = w; *ch = (int)(((int64_t)w * H + W / 2) / W); if (*ch > h) *ch = h; if (*ch < 1) *ch = 1; }
+  *cx = (w - *cw) / 2; *cy = (h - *ch) / 2;
+}
+
+// ---- skala CPU (rata-rata kotak; perbesaran = terdekat). rgb: stride dlm piksel. out: W*H RGB565 native ----
+static void cpu_scale(const uint8_t* rgb, int stride, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out) {
+  for (int dy = 0; dy < H; dy++) {
+    int y0 = cy + (int)((int64_t)dy * ch / H), y1 = cy + (int)((int64_t)(dy + 1) * ch / H); if (y1 <= y0) y1 = y0 + 1;
+    for (int dx = 0; dx < W; dx++) {
+      int x0 = cx + (int)((int64_t)dx * cw / W), x1 = cx + (int)((int64_t)(dx + 1) * cw / W); if (x1 <= x0) x1 = x0 + 1;
+      uint32_t r = 0, g = 0, b = 0, n = 0;
+      for (int y = y0; y < y1; y++) {
+        const uint8_t* p = rgb + ((size_t)y * (size_t)stride + (size_t)x0) * 3;
+        for (int x = x0; x < x1; x++, p += 3) { r += p[0]; g += p[1]; b += p[2]; n++; }
+      }
+      out[(size_t)dy * W + dx] = to565(r / n, g / n, b / n);
+    }
+  }
+}
+
+#ifndef WPP_NO_RGA
+static bool rga_scale(const uint8_t* rgb, int w, int h, int stride, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out) {
+  rga_buffer_t s = wrapbuffer_virtualaddr_t((void*)rgb, w, h, stride, h, RK_FORMAT_RGB_888);
+  rga_buffer_t d = wrapbuffer_virtualaddr_t((void*)out, W, H, W, H, RK_FORMAT_RGB_565);
+  rga_buffer_t pat; memset(&pat, 0, sizeof pat);
+  im_rect sr = { cx, cy, cw, ch }, dr = { 0, 0, W, H }, pr; memset(&pr, 0, sizeof pr);
+  return improcess(s, d, pat, sr, dr, pr, IM_SYNC) == IM_STATUS_SUCCESS;
+}
+#endif
+
+static double diff565(const uint16_t* a, const uint16_t* b, size_t n) {
+  double sum = 0;
+  for (size_t i = 0; i < n; i++) {
+    int ar = (a[i] >> 11) & 31, ag = (a[i] >> 5) & 63, ab = a[i] & 31, br = (b[i] >> 11) & 31, bg = (b[i] >> 5) & 63, bb = b[i] & 31;
+    sum += abs(((ar << 3) | (ar >> 2)) - ((br << 3) | (br >> 2))) + abs(((ag << 2) | (ag >> 4)) - ((bg << 2) | (bg >> 4))) +
+           abs(((ab << 3) | (ab >> 2)) - ((bb << 3) | (bb >> 2)));
+  }
+  return n ? sum / (3.0 * (double)n) : 0;
+}
+
+// Uji RGA: gambar 128x96 berpita merah/hijau/biru (dgn gradasi vertikal) diperkecil 2x, lalu dibandingkan dgn CPU.
+static bool rga_selftest() {
+#ifdef WPP_NO_RGA
+  LOG("RGA tidak ikut dikompilasi (WPP_NO_RGA) -> CPU");
+  return false;
+#else
+  const int sw = 128, sh = 96, W = 64, H = 48;
+  uint8_t* src = (uint8_t*)malloc((size_t)sw * sh * 3);
+  uint16_t* a = (uint16_t*)calloc((size_t)W * H, 2);
+  uint16_t* b = (uint16_t*)calloc((size_t)W * H, 2);
+  if (!src || !a || !b) { free(src); free(a); free(b); return false; }
+  for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) {
+    uint8_t* p = src + ((size_t)y * sw + x) * 3; int band = x * 3 / sw, v = y * 40 / sh;
+    p[0] = band == 0 ? 210 + v / 2 : 20 + v; p[1] = band == 1 ? 190 + v : 30 + v; p[2] = band == 2 ? 215 + v / 2 : 25 + v;
+  }
+  cpu_scale(src, sw, 0, 0, sw, sh, W, H, a);
+  double t0 = now_ms();
+  bool ok = rga_scale(src, sw, sh, sw, 0, 0, sw, sh, W, H, b);
+  double ms = now_ms() - t0, d = ok ? diff565(a, b, (size_t)W * H) : -1;
+  free(src); free(a); free(b);
+  if (!ok) { LOG("uji RGA: perintah gagal -> CPU"); return false; }
+  LOG("uji RGA: selisih rata-rata %.2f/255 (batas %.0f), %.2f ms -> %s", d, WPP_SELFTEST_TOL, ms, d <= WPP_SELFTEST_TOL ? "RGA dipakai" : "MENYIMPANG, pakai CPU");
+  return d <= WPP_SELFTEST_TOL;
+#endif
+}
+
+// ---- satu sumber JPEG yang sudah di-decode (dipakai bersama oleh dua orientasi) ----
+struct Decoded { char path[256]; uint8_t* rgb; int w, h, stride; bool failed; };
+static void dec_free(Decoded* d) { free(d->rgb); d->rgb = NULL; d->path[0] = 0; d->failed = false; }
+
+static void write_bad(const char* root, const char* name, uint32_t srcSize) {
+  char p[1100]; snprintf(p, sizeof p, "%s%s.bad", root, name);
+  FILE* f = fopen(p, "wb"); if (f) { fprintf(f, "%u\n", srcSize); fclose(f); }
+}
+static bool is_bad(const char* root, const char* name, uint32_t srcSize) {
+  char p[1100], l[32]; snprintf(p, sizeof p, "%s%s.bad", root, name);
+  FILE* f = fopen(p, "rb"); if (!f) return false;
+  bool same = fgets(l, sizeof l, f) && (uint32_t)strtoul(l, NULL, 10) == srcSize;
+  fclose(f); return same;
+}
+static bool cache_valid(const char* root, const char* name, int W, int H, uint32_t srcSize) {
+  char p[1100]; snprintf(p, sizeof p, "%s%s", root, name);
+  struct stat st; uint8_t h[WPC_HDR];
+  if (stat(p, &st) != 0) return false;
+  FILE* f = fopen(p, "rb"); if (!f) return false;
+  bool ok = fread(h, 1, sizeof h, f) == sizeof h && wpcCheckHdr(h, W, H, srcSize, (size_t)st.st_size) == 0 && wpcBlurMatches(h);
+  fclose(f); return ok;
+}
+
+// true = Decoded siap. false = gagal/dilewati (failed=true bila sumbernya memang tak bisa diproses -> tandai .bad)
+static bool ensure_decoded(Decoded* d, const char* root, const char* src, bool useRga) {
+  if (!strcmp(d->path, src)) return d->rgb != NULL;
+  dec_free(d); snprintf(d->path, sizeof d->path, "%s", src);
+  char full[1100]; snprintf(full, sizeof full, "%s%s", root, src);
+  size_t n = 0; uint8_t* jpg = read_all(full, WPP_MAX_SRC_BYTES, &n);
+  if (!jpg) { LOG("%s: tak bisa dibaca / > %u byte", src, WPP_MAX_SRC_BYTES); d->failed = true; return false; }
+  int w = 0, h = 0, c = 0;
+  if (!stbi_info_from_memory(jpg, (int)n, &w, &h, &c) || w <= 0 || h <= 0 || (uint64_t)w * h > WPP_MAX_PIXELS) {
+    LOG("%s: bukan JPEG yang didukung atau > %llu piksel", src, WPP_MAX_PIXELS); free(jpg); d->failed = true; return false;
+  }
+  const int stride = (useRga && (w & 15)) ? ((w + 15) & ~15) : w;     // RGA butuh stride rata; salinan berlapis hanya bila perlu
+  const long need = (long)((n + (size_t)w * h * 3 + (stride != w ? (size_t)stride * h * 3 : 0)) / 1024) + 2048, avail = mem_avail_kb();
+  if (avail > 0 && need > avail * 85 / 100) { LOG("%s: RAM kurang (perlu ~%ld KB, ada %ld KB) -> dilewati", src, need, avail); free(jpg); return false; }
+  double t0 = now_ms();
+  uint8_t* rgb = stbi_load_from_memory(jpg, (int)n, &w, &h, &c, 3);
+  free(jpg);
+  if (!rgb) { LOG("%s: decode gagal (%s)", src, stbi_failure_reason()); d->failed = true; return false; }
+  if (stride != w) {
+    uint8_t* pad = (uint8_t*)malloc((size_t)stride * h * 3);
+    if (!pad) { stbi_image_free(rgb); LOG("%s: RAM kurang utk salinan stride", src); return false; }
+    for (int y = 0; y < h; y++) memcpy(pad + (size_t)y * stride * 3, rgb + (size_t)y * w * 3, (size_t)w * 3);
+    stbi_image_free(rgb); rgb = pad;
+  }
+  d->rgb = rgb; d->w = w; d->h = h; d->stride = stride;
+  LOG("%s: decode %dx%d %.0f ms", src, w, h, now_ms() - t0);
+  return true;
+}
+
+static bool write_cache(const char* root, const char* name, const uint16_t* nat, int W, int H, uint32_t srcSize) {
+  const size_t pix = (size_t)W * H, imgB = wpcImgBytes(W, H), blurB = wpcBlurBytes(W, H);
+  const int bw = wpbDimW(W), bh = wpbDimH(H);
+  if (bw > WPB_MAX_W) { LOG("lebar salinan buram %d > %d", bw, WPB_MAX_W); return false; }
+  uint16_t* be = (uint16_t*)malloc(imgB); uint16_t* a = (uint16_t*)malloc(blurB); uint16_t* b = (uint16_t*)malloc(blurB);
+  int32_t* sums = (int32_t*)malloc((size_t)bw * 3 * sizeof(int32_t));
+  bool ok = false;
+  if (be && a && b && sums) {
+    for (size_t i = 0; i < pix; i++) be[i] = wpbSwap(nat[i]);
+    wpbDownscaleBE(be, W, H, a);
+    wpbBlur(a, b, bw, bh, WPB_RADIUS, WPB_PASSES, sums);
+    uint8_t hdr[WPC_HDR]; wpcPutHdr(hdr, W, H, srcSize);
+    char p[1100], t[1110]; snprintf(p, sizeof p, "%s%s", root, name); snprintf(t, sizeof t, "%s.tmp", p);
+    FILE* f = fopen(t, "wb");
+    if (f) {
+      ok = fwrite(hdr, 1, sizeof hdr, f) == sizeof hdr && fwrite(be, 1, imgB, f) == imgB && fwrite(a, 1, blurB, f) == blurB;
+      ok = (fflush(f) == 0) && ok;
+      if (ok) fsync(fileno(f));
+      ok = (fclose(f) == 0) && ok;
+      ok = ok && rename(t, p) == 0;
+      if (!ok) unlink(t);
+    }
+  }
+  free(be); free(a); free(b); free(sums);
+  return ok;
+}
+
+struct Job { char src[256]; int W, H; };
+
+static bool exists_file(const char* root, const char* rel) { char p[1100]; uint32_t s; snprintf(p, sizeof p, "%s%s", root, rel); return file_size(p, &s); }
+
+// Sama dgn wallpaperResolve() di phone.ino: Theme > wallpaper2/1.jpg > wallpaper.jpg
+static bool resolve(const char* root, bool landscape, char* out, size_t cap) {
+  const char* cand[3] = { landscape ? "/apps/theme/data/wallpaper2.jpg" : "/apps/theme/data/wallpaper1.jpg",
+                          landscape ? "/wallpaper2.jpg" : "/wallpaper1.jpg", "/wallpaper.jpg" };
+  for (int i = 0; i < 3; i++) if (exists_file(root, cand[i])) { snprintf(out, cap, "%s", cand[i]); return true; }
+  return false;
+}
+
+static void clean_stale(const char* root, char names[][300], int nn) {
+  char dir[1100]; snprintf(dir, sizeof dir, "%s/.wpc", root);
+  DIR* d = opendir(dir); if (!d) return;
+  struct dirent* e;
+  while ((e = readdir(d)) != NULL) {
+    if (e->d_name[0] == '.') continue;
+    char rel[300]; snprintf(rel, sizeof rel, "/.wpc/%s", e->d_name);
+    bool keep = false; for (int i = 0; i < nn; i++) if (!strcmp(names[i], rel)) { keep = true; break; }
+    if (!keep) { char p[1000]; snprintf(p, sizeof p, "%s/%s", dir, e->d_name); if (unlink(p) == 0) LOG("buang usang: %s", e->d_name); }
+  }
+  closedir(d);
+}
+
+#include "galprep.h"
+
+int main(int argc, char** argv) {
+  const char* zoom = NULL; bool gallery = false;
+  const char* root = NULL; int W = 480, H = 320, opt; bool cpuOnly = false, selftest = false;
+  while ((opt = getopt(argc, argv, "r:w:h:cTvgz:")) != -1) {
+    switch (opt) {
+      case 'g': gallery = true; break; case 'z': zoom = optarg; break;
+      case 'r': root = optarg; break; case 'w': W = atoi(optarg); break; case 'h': H = atoi(optarg); break;
+      case 'c': cpuOnly = true; break; case 'T': selftest = true; break; case 'v': g_verbose = 1; break;
+      default: fprintf(stderr, "pakai: %s -r <folder> [-w 480 -h 320] [-c] [-T] [-v]\n", argv[0]); return 2;
+    }
+  }
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  if (selftest) return rga_selftest() ? 0 : 1;
+  if (!root || W < 16 || H < 16 || W > 2000 || H > 2000) { fprintf(stderr, "pakai: %s -r <folder> [-w 480 -h 320]\n", argv[0]); return 2; }
+  size_t rl = strlen(root); char rootBuf[600]; snprintf(rootBuf, sizeof rootBuf, "%s", root);
+  while (rl > 1 && rootBuf[rl - 1] == '/') rootBuf[--rl] = 0;
+  root = rootBuf;
+
+  if (gallery || zoom) {                                  // GALRGA_V1
+    printf("wpprep: GALRGA_V1\n");   // penanda ini dicari updater.sh
+    char gv[1100]; snprintf(gv, sizeof gv, "%s/.gview", root);
+    if (mkdir(gv, 0755) != 0 && errno != EEXIST) { perror(gv); return 1; }
+    const bool rga = !cpuOnly && rga_selftest();
+    if (zoom) return gp_zoom(root, zoom, W, H, rga);
+    int left = 1000; gp_walk(root, "", 0, &left, W, H, rga);
+    return 0;
+  }
+  char wdir[1100]; snprintf(wdir, sizeof wdir, "%s/.wpc", root);
+  if (mkdir(wdir, 0755) != 0 && errno != EEXIST) { perror(wdir); return 1; }
+  const int LW = W > H ? W : H, LH = W > H ? H : W;    // landscape LW x LH, portrait LH x LW
+  Job jobs[2]; int nj = 0;
+  { char s[256]; if (resolve(root, true, s, sizeof s))  { snprintf(jobs[nj].src, 256, "%s", s); jobs[nj].W = LW; jobs[nj].H = LH; nj++; }
+    if (resolve(root, false, s, sizeof s)) { snprintf(jobs[nj].src, 256, "%s", s); jobs[nj].W = LH; jobs[nj].H = LW; nj++; } }
+
+  bool useRga = !cpuOnly && rga_selftest();
+  char keep[8][300]; int nk = 0;
+  Decoded dec; memset(&dec, 0, sizeof dec);
+  for (int i = 0; i < nj; i++) {
+    char name[300]; if (wpcName(jobs[i].src, jobs[i].W, jobs[i].H, name, sizeof name) != 0) continue;
+    char badn[310]; snprintf(badn, sizeof badn, "%s.bad", name);
+    if (nk + 2 <= 8) { snprintf(keep[nk++], 300, "%s", name); snprintf(keep[nk++], 300, "%s", badn); }
+    char full[1100]; uint32_t srcSize; snprintf(full, sizeof full, "%s%s", root, jobs[i].src);
+    if (!file_size(full, &srcSize)) continue;
+    if (cache_valid(root, name, jobs[i].W, jobs[i].H, srcSize)) { LOG("%s -> %dx%d sudah terbaru", jobs[i].src, jobs[i].W, jobs[i].H); continue; }
+    if (is_bad(root, name, srcSize)) { LOG("%s: ditandai tak bisa diproses (.bad)", jobs[i].src); continue; }
+    if (!ensure_decoded(&dec, root, jobs[i].src, useRga)) { if (dec.failed) write_bad(root, name, srcSize); continue; }
+
+    int cx, cy, cw, ch; cover_rect(dec.w, dec.h, jobs[i].W, jobs[i].H, &cx, &cy, &cw, &ch);
+    uint16_t* nat = (uint16_t*)malloc((size_t)jobs[i].W * jobs[i].H * 2);
+    if (!nat) { LOG("RAM kurang"); continue; }
+    double t0 = now_ms(); const char* how = "CPU"; bool done = false;
+#ifndef WPP_NO_RGA
+    if (useRga && rga_scale(dec.rgb, dec.w, dec.h, dec.stride, cx, cy, cw, ch, jobs[i].W, jobs[i].H, nat)) { done = true; how = "RGA"; }
+    else if (useRga) LOG("RGA gagal utk %s -> CPU", jobs[i].src);
+#endif
+    if (!done) cpu_scale(dec.rgb, dec.stride, cx, cy, cw, ch, jobs[i].W, jobs[i].H, nat);
+    double ts = now_ms() - t0; t0 = now_ms();
+    bool ok = write_cache(root, name, nat, jobs[i].W, jobs[i].H, srcSize);
+    LOG("%s -> %dx%d: skala %s %.0f ms, tulis %.0f ms %s", jobs[i].src, jobs[i].W, jobs[i].H, how, ts, now_ms() - t0, ok ? "OK" : "GAGAL");
+    free(nat);
+  }
+  dec_free(&dec);
+  clean_stale(root, keep, nk);
+  return 0;
+}

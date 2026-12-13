@@ -928,6 +928,7 @@ static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "splfsd",  "splfsd",      "", 0 },
   { "doom",    "doom",        "", 0 },
   { "rgatest", "rga_test",    "", 0 },   // RGA_OTA_V1
+  { "wpprep",  "wpprep",      "", 0 },   // WPPIPE_V1
 };
 
 static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: prototipe otomatis Arduino muncul sebelum struct
@@ -954,7 +955,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   free(buf);
   if (err) return err;
   const String tail = String(it.name) + " " + it.sha;
-  if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "rgatest") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
+  if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
   if (!lfxuWait("trial", tail, 60000)) return "Luckfox tidak memasang versi baru";
   if (!lfxuWrite("/.update/ok", (const uint8_t*)it.sha.c_str(), it.sha.length()) || !lfxuWait("ok", tail, 30000))
     return "Versi baru gagal, Luckfox rollback";
