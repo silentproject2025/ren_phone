@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 #include "config.h"
 #include "deh_main.h"
@@ -400,14 +401,60 @@ doom_boolean D_GrabMouseCallback(void)
     return (gamestate == GS_LEVEL) && !demoplayback && !advancedemo;
 }
 
+// DOOM_UNCAPPED_V1 (eksperimen): render lebih sering dari 35 tic/dtk dengan kamera diinterpolasi.
+// DOOM_UNCAP_FPS = batas atas fps (supaya CPU Luckfox yang 1 inti tidak habis dan thread kirim SPI tetap jalan).
+// Matikan dengan -DDOOM_UNCAPPED_V1=0.
+#ifndef DOOM_UNCAPPED_V1
+#define DOOM_UNCAPPED_V1 1
+#endif
+#ifndef DOOM_UNCAP_FPS
+#define DOOM_UNCAP_FPS 70
+#endif
+#if DOOM_UNCAPPED_V1
+extern int r_ip_on;
+extern fixed_t r_ip_frac;
+void R_IPStorePrev (player_t* p);
+#endif
+
 void doomgeneric_Tick()
 {
     // frame syncronous IO operations
     I_StartFrame ();
 
+#if DOOM_UNCAPPED_V1
+    {
+        static int ipLastTic = -1, ipLastMs = 0;
+        player_t* pl = &players[consoleplayer];
+        if (gamestate == GS_LEVEL && pl->mo && !netgame)
+        {
+            int nms = I_GetTimeMS();
+            while (nms - ipLastMs < 1000 / DOOM_UNCAP_FPS) { I_Sleep(1); nms = I_GetTimeMS(); }
+            ipLastMs = nms;
+
+            int nowTic = I_GetTime();
+            if (nowTic != ipLastTic)            // tic baru sudah jatuh tempo -> jalankan (tidak menunggu)
+            {
+                R_IPStorePrev(pl);
+                TryRunTics();
+                ipLastTic = nowTic;
+                S_UpdateSounds(pl->mo);
+            }
+            // posisi di dalam tic sekarang, 0..FRACUNIT (batas tic = kelipatan 1000/35 ms, sama dengan I_GetTime)
+            r_ip_frac = (fixed_t)((((int64_t)I_GetTimeMS() * TICRATE) % 1000) * FRACUNIT / 1000);
+            r_ip_on = 1;
+        }
+        else
+        {
+            r_ip_on = 0; ipLastTic = -1;
+            TryRunTics (); // will run at least one tic
+            S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
+        }
+    }
+#else
     TryRunTics (); // will run at least one tic
 
     S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
+#endif
     
     // Update display, next frame, with current state.
     if (screenvisible)

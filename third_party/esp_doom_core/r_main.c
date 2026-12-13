@@ -841,6 +841,39 @@ R_PointInSubsector
 
 
 //
+// DOOM_UNCAPPED_V1: interpolasi kamera pemain antar-tic (render > 35 fps).
+// R_IPStorePrev() dipanggil tepat sebelum tic berjalan; R_SetupFrame() lalu menggeser kamera dari
+// posisi lama ke posisi sekarang sebesar r_ip_frac (0..FRACUNIT). Tampilan telat maks 1 tic (~29 ms).
+//
+#ifndef DOOM_UNCAPPED_V1
+#define DOOM_UNCAPPED_V1 1
+#endif
+#if DOOM_UNCAPPED_V1
+int      r_ip_on = 0;
+fixed_t  r_ip_frac = FRACUNIT;
+static fixed_t ip_x, ip_y, ip_z;
+static angle_t ip_a;
+static int     ip_tic = -1000;
+
+void R_IPStorePrev (player_t* p)
+{
+    if (!p || !p->mo) { ip_tic = -1000; return; }
+    ip_x = p->mo->x; ip_y = p->mo->y; ip_z = p->viewz; ip_a = p->mo->angle;
+    ip_tic = gametic;
+}
+
+static int R_IPUsable (player_t* p)
+{
+    fixed_t dx, dy;
+    if (!r_ip_on || ip_tic < 0 || gametic - ip_tic < 0 || gametic - ip_tic > 3) return 0;   // level baru / belum ada data
+    dx = p->mo->x - ip_x; dy = p->mo->y - ip_y;
+    if (dx < 0) dx = -dx;
+    if (dy < 0) dy = -dy;
+    return (dx < 128*FRACUNIT && dy < 128*FRACUNIT);                                       // teleport: jangan diinterpolasi
+}
+#endif
+
+//
 // R_SetupFrame
 //
 void R_SetupFrame (player_t* player)
@@ -854,6 +887,16 @@ void R_SetupFrame (player_t* player)
     extralight = player->extralight;
 
     viewz = player->viewz;
+
+#if DOOM_UNCAPPED_V1
+    if (R_IPUsable(player))   // DOOM_UNCAPPED_V1
+    {
+        viewx = ip_x + FixedMul(player->mo->x - ip_x, r_ip_frac);
+        viewy = ip_y + FixedMul(player->mo->y - ip_y, r_ip_frac);
+        viewz = ip_z + FixedMul(player->viewz - ip_z, r_ip_frac);
+        viewangle = ip_a + (angle_t)FixedMul((fixed_t)(player->mo->angle - ip_a), r_ip_frac) + viewangleoffset;
+    }
+#endif
     
     viewsin = finesine[viewangle>>ANGLETOFINESHIFT];
     viewcos = finecosine[viewangle>>ANGLETOFINESHIFT];
