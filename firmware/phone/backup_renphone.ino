@@ -187,6 +187,28 @@ static int bkReadOne(void* wv, uint32_t h, const char* ns, const char* key, uint
   return res;
 }
 
+#ifdef RP_PREFS_FILES
+// PREFS_FFAT_V2: pengaturan yang tinggal di FFat ikut dicadangkan (sebagai blob = isi berkasnya). false = buffer penuh.
+static bool bkCollectFiles(void* wv) {   // void*: prototipe otomatis Arduino belum kenal BkWriter
+  BkWriter& w = *(BkWriter*)wv;
+  if (!SdPrefs::ffatUp()) return true;
+  for (int i = 0; SdPrefs::fileNs(i); i++) {
+    const char* ns = SdPrefs::fileNs(i);
+    File dir = FFat.open(String("/prefs/") + ns);
+    if (!dir) continue;
+    for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
+      const char* key = strrchr(e.name(), '/'); key = key ? key + 1 : e.name();
+      size_t L = e.size();
+      if (strlen(key) > BK_NAME_MAX || strchr(key, '.') || !SdPrefs::isFileKey(ns, key) || L > BK_VALUE_MAX) continue;
+      uint8_t* tmp = bkAlloc(L ? L : 1);
+      if (tmp && (size_t)e.read(tmp, L) == L && !bkAddRecord(w, ns, key, BK_T_BLOB, tmp, L) && w.over) { free(tmp); return false; }
+      free(tmp);
+    }
+  }
+  return true;
+}
+#endif
+
 // Kumpulkan seluruh pengaturan ke buf. 0 = ok (outLen & outN terisi), 1 = buffer kurang, 2 = NVS gagal dibaca.
 static int bkCollect(uint8_t* buf, size_t cap, bool secrets, size_t* outLen, int* outN) {
   BkWriter w; bkBegin(w, buf, cap);
@@ -196,7 +218,11 @@ static int bkCollect(uint8_t* buf, size_t cap, bool secrets, size_t* outLen, int
   while (more) {
     nvs_entry_info_t info; nvs_entry_info(bkIt, &info);
     uint8_t t = bkTypeOf((int)info.type);
-    if (t && !bkNsSkip(info.namespace_name) && (secrets || !bkIsSecret(info.namespace_name, info.key))) {
+    bool inFfat = false;
+#ifdef RP_PREFS_FILES
+    inFfat = SdPrefs::isFileKey(info.namespace_name, info.key) && FFat.exists(String("/prefs/") + info.namespace_name + "/" + info.key);
+#endif
+    if (t && !inFfat && !bkNsSkip(info.namespace_name) && (secrets || !bkIsSecret(info.namespace_name, info.key))) {
       if (!open || strcmp(curNs, info.namespace_name) != 0) {
         if (open) nvs_close(h);
         open = nvs_open(info.namespace_name, NVS_READONLY, &h) == ESP_OK;
@@ -211,6 +237,9 @@ static int bkCollect(uint8_t* buf, size_t cap, bool secrets, size_t* outLen, int
   }
   if (open) nvs_close(h);
   bkItEnd();
+#ifdef RP_PREFS_FILES
+  if (!status && !bkCollectFiles(&w)) status = 1;
+#endif
   if (status) return status;
   uint32_t ep = ntpSynced ? (uint32_t)time(nullptr) : 0;
   size_t n = bkFinish(w, secrets ? BK_FLAG_SECRETS : 0, ep);
@@ -237,6 +266,13 @@ static int bkApply(const uint8_t* b, size_t n, int* outFail) {
     if (q < 0) { if (open) { nvs_commit(h); nvs_close(h); } return -1; }
     if (q == 0) break;
     if (bkNsSkip(r.ns)) continue;                                  // jaga-jaga: file dari luar
+#ifdef RP_PREFS_FILES
+    {
+      SdPrefs sp; size_t L = (r.type == BK_T_STR && r.len) ? r.len - 1 : r.len;
+      if (SdPrefs::isFileKey(r.ns, r.key) && sp.store(r.ns, r.key, r.data, L)) { ok++; continue; }
+      sp.dropFile(r.ns, r.key);                                    // jangan sampai berkas lama menimpa nilai pulihan
+    }
+#endif
     if (!open || strcmp(curNs, r.ns) != 0) {
       if (open) { nvs_commit(h); nvs_close(h); }
       open = nvs_open(r.ns, NVS_READWRITE, &h) == ESP_OK;

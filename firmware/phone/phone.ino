@@ -801,6 +801,7 @@ static SPIClass rpSdSpi(FSPI);   // SPI2 = host yg sama dgn layar (LGFX spi_host
 #define RP_NASA_N 0
 #endif
 
+#define RP_PREFS_FILES 1
 // PREFS_SD_V1: sengaja DI SINI (sesudah struct Theme), bukan di blok yg dipindah ci_hoist_types.py -- blok itu
 // tidak boleh berisi #define. Preferences pertama kali dipakai jauh sesudah baris ini.
 // ===== PREFS_SD_V1 BEGIN =====
@@ -811,6 +812,8 @@ static SPIClass rpSdSpi(FSPI);   // SPI2 = host yg sama dgn layar (LGFX spi_host
 extern bool sdReady;
 extern bool ffatReady;
 void initSD();
+#include <nvs.h>
+#include "esp_idf_version.h"
 class SdPrefs {
   Preferences _p; char _ns[20]; bool _nvs=false, _ro=false, _open=false;
   static bool& tried(){ static bool t=false; return t; }
@@ -836,6 +839,7 @@ class SdPrefs {
   static bool ffOkW(){ if(!ffOk()) return false; ffMaybe()=true; return true; }
   fs::FS* ovFs(const char* k){   // FS yang menyimpan berkas luapan kunci ini (nullptr = tidak ada)
     char f[64]; path(f,sizeof f,k);
+    if(ffOk() && ffMaybe() && !FFat.exists(f)){ char t[72]; snprintf(t,sizeof t,"%s.tmp",f); if(FFat.exists(t)) FFat.rename(t,f); }
     if(ffOk() && ffMaybe() && FFat.exists(f)) return &FFat;
     if(sdOk() && maybe() && SD_MMC.exists(f)) return &SD_MMC;
     return nullptr;
@@ -880,8 +884,90 @@ class SdPrefs {
     if(sdOk() && maybe() && SD_MMC.exists(f)) r=SD_MMC.remove(f)||r;
     return r;
   }
+  // PREFS_FFAT_V2: pengaturan aplikasi disimpan di FFat (/prefs), BUKAN NVS. Hanya namespace di daftar ini yang
+  // dipindah. Sandi/akun, status OTA, dan data sistem (WiFi, Bluetooth, PHY) tetap di NVS.
+  static bool fatSafe(const char* s){ size_t n=strlen(s); return n && !strpbrk(s,"\\/:*?\"<>|") && s[n-1]!='.' && s[n-1]!=' '; }
+  static const char* nsAt(int i){
+    static const char* const L[]={"ui","chess","music","ina","cam","avires","wx","wcsi","wake","touch_cal","sat","npx",
+      "nyxscore","nyxen","maze","inf","homelay","gmp","flt","creators","otaprof","otachan","voiceai","avatar","nyxbak","kms"};
+    return i<(int)(sizeof(L)/sizeof(L[0])) ? L[i] : nullptr;
+  }
+  static bool inFile(const char* ns,const char* k){
+    if(!fatSafe(k)) return false;
+    if(!strcmp(ns,"ui") && !strcmp(k,"lang")) return false;          // i18n.h membaca NVS langsung
+    if(!strcmp(ns,"chess") && (!strcmp(k,"bhost")||!strcmp(k,"buser")||!strcmp(k,"bpass"))) return false;   // kredensial
+    for(int i=0;nsAt(i);i++) if(!strcmp(ns,nsAt(i))) return true;
+    return false;
+  }
+  bool putFile(const char* k,const void* b,size_t n){   // true = tersimpan di FFat, salinan NVS/SD dibuang
+    if(_ro || !inFile(_ns,k) || !ffOkW()) return false;
+    char f[64]; path(f,sizeof f,k);
+    bool same=false; File g;
+    if(FFat.exists(f)){ g=FFat.open(f,FILE_READ); }
+    if(g){                                              // nilai sama: jangan tulis flash lagi
+      same=(size_t)g.size()==n; uint8_t t[64]; size_t at=0;
+      while(same && at<n){ size_t c=n-at<sizeof t?n-at:sizeof t; same=(size_t)g.read(t,c)==c && !memcmp(t,(const uint8_t*)b+at,c); at+=c; }
+      g.close();
+    }
+    if(!same && !ovWriteTo(FFat,k,b,n)) return false;
+    if(sdOk()&&maybe()&&SD_MMC.exists(f)) SD_MMC.remove(f);
+    if(_nvs && _p.isKey(k)) _p.remove(k);
+    return true;
+  }
   template<class T> size_t putN(const char* k,T v,size_t r){ if(_ro) return 0; if(r){ ovDrop(k); return r; } return ovWrite(k,&v,sizeof v); }
 public:
+  // ---- dipakai migrasi, Backup, dan reset pabrik ----
+  static bool isFileKey(const char* ns,const char* k){ return inFile(ns,k); }
+  static const char* fileNs(int i){ return nsAt(i); }
+  static bool ffatUp(){ return ffOk(); }
+  bool store(const char* ns,const char* k,const void* b,size_t n){    // tulis langsung ke FFat
+    strncpy(_ns,ns,sizeof(_ns)-1); _ns[sizeof(_ns)-1]=0; _ro=false;
+    _nvs=_p.begin(ns,false); bool ok=putFile(k,b,n); end(); return ok;
+  }
+  void dropFile(const char* ns,const char* k){ strncpy(_ns,ns,sizeof(_ns)-1); _ns[sizeof(_ns)-1]=0; ovDrop(k); }
+  static void wipeFiles(){ for(int i=0;nsAt(i);i++){ SdPrefs p; if(p.begin(nsAt(i),false)){ p.clear(); p.end(); } } }
+  // Sekali jalan tiap boot (setelah bersih, tidak melakukan apa-apa). Kunci NVS baru dihapus SETELAH berkasnya tersimpan.
+  static void migrate(){
+    if(!ffOk()) return;
+    for(int i=0;nsAt(i);i++){
+      const char* ns=nsAt(i); nvs_handle_t h;
+      if(nvs_open(ns,NVS_READWRITE,&h)!=ESP_OK) continue;
+      for(int pass=0;pass<64;pass++){          // satu kunci per putaran: menghapus saat iterasi tidak aman
+        char key[16]=""; nvs_type_t type=NVS_TYPE_ANY;
+        nvs_iterator_t it=NULL;
+#if ESP_IDF_VERSION_MAJOR >= 5
+        esp_err_t e=nvs_entry_find(NVS_DEFAULT_PART_NAME,ns,NVS_TYPE_ANY,&it);
+        while(e==ESP_OK && it){ nvs_entry_info_t in; nvs_entry_info(it,&in); if(inFile(ns,in.key)){ strcpy(key,in.key); type=in.type; break; } e=nvs_entry_next(&it); }
+#else
+        it=nvs_entry_find(NVS_DEFAULT_PART_NAME,ns,NVS_TYPE_ANY);
+        while(it){ nvs_entry_info_t in; nvs_entry_info(it,&in); if(inFile(ns,in.key)){ strcpy(key,in.key); type=in.type; break; } it=nvs_entry_next(it); }
+#endif
+        if(it) nvs_release_iterator(it);
+        if(!key[0]) break;
+        uint64_t num=0; uint8_t* big=nullptr; const void* src=&num; size_t n=0; bool got=false;
+        if(type==NVS_TYPE_STR){ if(nvs_get_str(h,key,NULL,&n)==ESP_OK && n && (big=(uint8_t*)malloc(n))){ got=nvs_get_str(h,key,(char*)big,&n)==ESP_OK; src=big; n--; } }
+        else if(type==NVS_TYPE_BLOB){ if(nvs_get_blob(h,key,NULL,&n)==ESP_OK && (big=(uint8_t*)malloc(n?n:1))){ got=nvs_get_blob(h,key,big,&n)==ESP_OK; src=big; } }
+        else {
+          n=(size_t)(type&0x0F);                 // tipe angka NVS: nibble bawah = jumlah byte
+          if(n==1) got=nvs_get_u8(h,key,(uint8_t*)&num)==ESP_OK || nvs_get_i8(h,key,(int8_t*)&num)==ESP_OK;
+          else if(n==2) got=nvs_get_u16(h,key,(uint16_t*)&num)==ESP_OK || nvs_get_i16(h,key,(int16_t*)&num)==ESP_OK;
+          else if(n==4) got=nvs_get_u32(h,key,(uint32_t*)&num)==ESP_OK || nvs_get_i32(h,key,(int32_t*)&num)==ESP_OK;
+          else if(n==8) got=nvs_get_u64(h,key,&num)==ESP_OK || nvs_get_i64(h,key,(int64_t*)&num)==ESP_OK;
+        }
+        SdPrefs p; strcpy(p._ns,ns);
+        bool ok=false;
+        if(got){
+          char f[64]; p.path(f,sizeof f,key);
+          if(ffOk()&&ffMaybe()&&FFat.exists(f)) ok=true;       // berkas luapan lama lebih baru dari NVS
+          else ok=ffOkW() && p.ovWriteTo(FFat,key,src,n);
+        }
+        free(big);
+        if(!ok) break;                          // FFat penuh/rusak: biarkan di NVS
+        nvs_erase_key(h,key); nvs_commit(h);
+      }
+      nvs_close(h);
+    }
+  }
   bool begin(const char* ns,bool ro=false,const char* part=NULL){
     end(); strncpy(_ns,ns,sizeof(_ns)-1); _ns[sizeof(_ns)-1]=0; _ro=ro;
     _nvs=_p.begin(ns,ro,part);
@@ -900,15 +986,14 @@ public:
       char d[48]; snprintf(d,sizeof d,"/prefs/%s",_ns);
       fs::FS* st[2]={ (ffOk()&&ffMaybe())?(fs::FS*)&FFat:nullptr, (sdOk()&&maybe())?(fs::FS*)&SD_MMC:nullptr };
       for(int s=0;s<2;s++){ if(!st[s]) continue;
-        File r=st[s]->open(d);
-        if(r){ String names[24]; int n=0; File e=r.openNextFile(); while(e&&n<24){ names[n++]=String(e.name()); e=r.openNextFile(); } r.close();
-          for(int i=0;i<n;i++){ String f=String(d)+"/"+names[i]; st[s]->remove(f.c_str()); } a=true; }
+        for(int round=0;round<32;round++){ File r=st[s]->open(d); if(!r) break; String names[24]; int n=0; File e=r.openNextFile(); while(e&&n<24){ names[n++]=String(e.name()); e=r.openNextFile(); } r.close();
+          for(int i=0;i<n;i++){ String f=String(d)+"/"+names[i]; st[s]->remove(f.c_str()); } a=true; if(n<24) break; }
       }
     }
     return a;
   }
 #define SDP_NUM(T,PUT,GET,DEF) \
-  size_t PUT(const char* k,T v){ return putN<T>(k,v,(_nvs&&!_ro)?_p.PUT(k,v):0); } \
+  size_t PUT(const char* k,T v){ if(putFile(k,&v,sizeof v)) return sizeof v; return putN<T>(k,v,(_nvs&&!_ro)?_p.PUT(k,v):0); } \
   T GET(const char* k,T d=DEF){ T v; if(ovRead(k,&v,sizeof v)==(int)sizeof v) return v; return _nvs?_p.GET(k,d):d; }
   SDP_NUM(int32_t,putInt,getInt,0)
   SDP_NUM(uint32_t,putUInt,getUInt,0)
@@ -920,7 +1005,7 @@ public:
   SDP_NUM(bool,putBool,getBool,false)
 #undef SDP_NUM
   size_t putString(const char* k,const char* v){
-    if(_ro) return 0; size_t L=strlen(v); size_t r=(_nvs)?_p.putString(k,v):0;
+    if(_ro) return 0; size_t L=strlen(v); if(putFile(k,v,L)) return L; size_t r=(_nvs)?_p.putString(k,v):0;
     bool ok=r>0; if(!ok&&L==0&&_nvs) ok=_p.isKey(k)&&_p.getString(k,String("x")).length()==0;
     if(ok){ ovDrop(k); return r; }
     return ovWrite(k,v,L);
@@ -936,7 +1021,7 @@ public:
     return _nvs?_p.getString(k,out,mx):0;
   }
   size_t putBytes(const char* k,const void* v,size_t n){
-    if(_ro) return 0; size_t r=(_nvs)?_p.putBytes(k,v,n):0;
+    if(_ro) return 0; if(putFile(k,v,n)) return n; size_t r=(_nvs)?_p.putBytes(k,v,n):0;
     if(r||(!n&&_nvs)){ ovDrop(k); return r; }
     return ovWrite(k,v,n);
   }
@@ -25178,7 +25263,9 @@ static void rpSpiDriveBoost(){
 }
 void setup(){
   Serial.begin(115200);
-  devpinsBoot();   // DEVPINS_V1: PALING AWAL -- pin aktif dibaca dari NVS sebelum SdPrefs/SD/layar/sentuh dipakai
+  devpinsBoot();
+  SdPrefs::migrate();   // PREFS_FFAT_V2: pindahkan pengaturan lama dari NVS
+  // DEVPINS_V1: PALING AWAL -- pin aktif dibaca dari NVS sebelum SdPrefs/SD/layar/sentuh dipakai
   pwrReleaseHold();   // DEVPINS_V1: lepas gpio_hold deep sleep pada pin AKTIF (konstruktor statis hanya tahu pin bawaan)
   setCpuFrequencyMhz(CPU_MHZ_NORMAL);   // CPU240_V1: pastikan 240 MHz sejak awal (apa pun default board)
   rpHL("awal_setup");

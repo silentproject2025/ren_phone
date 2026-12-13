@@ -39,6 +39,9 @@ void factoryResetNow() {
     if (FFat.exists("/ai_memory.txt")) FFat.remove("/ai_memory.txt");
     if (FFat.exists("/ai_memory.tmp")) FFat.remove("/ai_memory.tmp");
   }
+#ifdef RP_PREFS_FILES
+  SdPrefs::wipeFiles();   // PREFS_FFAT_V2
+#endif
   nvs_flash_erase();
   Serial.println("[factory] NVS dihapus -> restart");
   delay(300);
