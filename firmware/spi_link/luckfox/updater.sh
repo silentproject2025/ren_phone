@@ -134,10 +134,20 @@ apply() {
   if [ ! -f "$new" ] || [ "$(sha "$new")" != "$want" ] || { [ "$name" = updater ] && ! sh -n "$new"; }; then
     state badhash "$name" "$want"; return
   fi
-  cp "$new" "$dst.next" && chmod +x "$dst.next" || return
-  if [ -f "$dst" ]; then cp "$dst" "$dst.old" && chmod +x "$dst.old" || return; fi
+  # SPACE_V1: partisi /userdata cuma ~4.5 MB. <nama>.new DIPINDAH (rename, tanpa salinan kedua) jadi <nama>.next,
+  # cadangan <nama>.old cuma untuk yang punya uji coba+rollback (splfsd, conf, updater) dan dibuang setelah terbukti sehat.
+  rm -f "$dst.next" "$dst.old"
+  if ! { mv -f "$new" "$dst.next" 2>/dev/null || cp "$new" "$dst.next"; } || ! chmod +x "$dst.next"; then
+    rm -f "$dst.next" "$new"; state nospace "$name" "$want"; return
+  fi
   rm -f "$new"
-  if [ "$name" = doom ] || [ "$name" = wpprep ]; then   # program manual: tidak ada uji coba, versi lama ada di <nama>.old
+  case "$name" in
+    splfsd|conf|updater)
+      if [ -f "$dst" ] && { ! cp "$dst" "$dst.old" || ! chmod +x "$dst.old"; }; then
+        rm -f "$dst.next" "$dst.old"; state nospace "$name" "$want"; return
+      fi ;;
+  esac
+  if [ "$name" = doom ] || [ "$name" = wpprep ]; then   # program manual: tidak ada uji coba dan tidak ada cadangan
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
   if [ "$name" = rgatest ]; then         # RGA_OTA_V1: pasang, jalankan sekali, hasil terbaca di HP
@@ -151,7 +161,7 @@ apply() {
   [ "$name" = updater ] && exit 0        # launcher menjalankan updater baru dan mengawasinya
   start_d; vers; state trial "$name" "$want"
   if confirm "$want"; then
-    rm -f "$dst.trial" "$UP/ok"; sync; state ok "$name" "$want"
+    rm -f "$dst.trial" "$dst.old" "$UP/ok"; sync; state ok "$name" "$want"
   else
     halt_d; restore "$dst"; start_d; vers; state rollback "$name" "$want"
   fi
@@ -163,12 +173,19 @@ rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila lis
 [ -f "$CONF" ] || echo "-g 54 -a 55" >"$CONF"
 [ -f "$BIN.trial" ] && restore "$BIN"    # listrik mati di tengah uji coba
 [ -f "$CONF.trial" ] && restore "$CONF"
+# SPACE_V1: bersihkan sisa lama supaya /userdata tidak penuh: *.next yang gagal, unggahan *.new tanpa READY,
+# dan cadangan *.old yang sudah tidak dipakai rollback (hanya bila tidak sedang uji coba).
+for f in "$BASE"/*.next; do [ -e "$f" ] && rm -f "$f"; done
+[ -f "$UP/READY" ] || rm -f "$UP"/*.new
+for f in "$SELF" "$BIN" "$CONF" "$BASE/doom" "$BASE/rga_test" "$BASE/wpprep"; do
+  [ -f "$f.trial" ] || rm -f "$f.old"
+done
 trap 'kdoom; halt_d; exit 0' TERM INT
 start_d; vers
 if [ -f "$SELF.trial" ]; then            # kita versi baru yang sedang diuji
   want=$(cat "$SELF.trial")
   state trial updater "$want"
-  if confirm "$want"; then rm -f "$SELF.trial" "$UP/ok"; sync; state ok updater "$want"
+  if confirm "$want"; then rm -f "$SELF.trial" "$SELF.old" "$UP/ok"; sync; state ok updater "$want"
   else halt_d; exit 1; fi
 fi
 while true; do
