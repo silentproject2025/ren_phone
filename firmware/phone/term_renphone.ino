@@ -1,5 +1,5 @@
 // LFX_TERM_V3 -- Terminal Luckfox: output penuh, katalog dibuka lewat chip "Menu".
-// Ketik bebas terkunci sampai "Mode bebas" aktif (peringatan + hitung mundur 5 dtk).
+// Ketik bebas terkunci sampai "Mode bebas" aktif (tersimpan) (peringatan + hitung mundur 5 dtk).
 #if RP_LFX_LINK
 struct TermCmd { uint8_t cat; const char* label; const char* cmd; uint8_t ask; };
 static const char* const TERM_CATN[] = { "Disk", "Sistem", "Jaringan", "Alat", "Log", "Aksi" };
@@ -29,7 +29,7 @@ static const TermCmd TERM_CAT[] = {
 enum { TV_MAIN, TV_SET, TV_WARN, TV_TYPE, TV_CAT };
 enum { TB_CAT = 100, TB_SET = 200, TB_TYPE, TB_STOP, TB_CLEAR, TB_NO, TB_YES, TB_FREE, TB_RUN, TB_CLOSE, TB_MENU };
 static int  termView = TV_MAIN, termSel = 0, termAsk = -1, termScroll = 0, termMax = 0, termX0 = 0, termY0 = 0, termLy = 0, termLeft = 0;
-static bool termFree = false, termRun = false, termMoved = false, termDown = false;   // termFree mati lagi setelah restart
+static bool termFree = false, termRun = false, termMoved = false, termDown = false;   // termFree tersimpan (ui/termfree)
 static char* termBuf = nullptr;
 static size_t termLen = 0;
 static uint32_t termOff = 0, termLastMs = 0, termWarnMs = 0;
@@ -84,7 +84,12 @@ void termPoll() {
     termPrint(t);
   }
 }
+static void termSetFree(bool on) {                            // TERM_FREE_SAVE_V1
+  termFree = on;
+  Preferences p; if (p.begin("ui", false)) { p.putBool("termfree", on); p.end(); }
+}
 void termEnter() {
+  { Preferences p; if (p.begin("ui", true)) { termFree = p.getBool("termfree", false); p.end(); } }
   if (!termBuf) termBuf = (char*)ps_malloc(TERM_CAP);
   termView = TV_MAIN; termScroll = 0; termDown = false; termAsk = -1;
   if (!termLen) termPrint("Terminal Luckfox. Tekan Menu untuk pilih perintah.\n");
@@ -199,14 +204,14 @@ static void termHit(int id) {
   else if (id == TB_CLOSE) { termView = TV_MAIN; kbVisible = false; kbTarget = nullptr; }
   else if (id == TB_STOP) lfxSD.termStop();
   else if (id == TB_CLEAR) { termLen = 0; termScroll = 0; }
-  else if (id == TB_FREE) { if (termFree) termFree = false; else { termView = TV_WARN; termWarnMs = millis(); termLeft = 5; } }
+  else if (id == TB_FREE) { if (termFree) termSetFree(false); else { termView = TV_WARN; termWarnMs = millis(); termLeft = 5; } }
   else if (id == TB_TYPE) {
     if (!termFree) termView = TV_SET;
     else { termView = TV_TYPE; kbTarget = &termInput; kbVisible = true; kbMode = KB_LOWER; }
   }
   else if (id == TB_NO) { termAsk = -1; termView = TV_MAIN; }
   else if (id == TB_YES) {
-    if (termView == TV_WARN) { if (termLeft == 0) { termFree = true; termView = TV_MAIN; } }
+    if (termView == TV_WARN) { if (termLeft == 0) { termSetFree(true); termView = TV_MAIN; } }
     else if (termAsk >= 0) { int a = termAsk; termAsk = -1; termExec(TERM_CAT[a].cmd); }
   }
   else if (id == TB_RUN && termFree && termInput.length() && termInput.length() < 200) { termExec(termInput.c_str()); termInput = ""; }
