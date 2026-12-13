@@ -1,29 +1,40 @@
-// LFX_TERM_V2 -- Terminal Luckfox (Accretion v3): tampilan terminal + katalog chip.
+// LFX_TERM_V3 -- Terminal Luckfox: output penuh, katalog dibuka lewat chip "Menu".
 // Ketik bebas terkunci sampai "Mode bebas" aktif (peringatan + hitung mundur 5 dtk).
 #if RP_LFX_LINK
 struct TermCmd { uint8_t cat; const char* label; const char* cmd; uint8_t ask; };
-static const char* const TERM_CATN[] = { "Disk", "Sistem", "Log", "Aksi" };
+static const char* const TERM_CATN[] = { "Disk", "Sistem", "Jaringan", "Alat", "Log", "Aksi" };
+#define TERM_NCAT 6
 static const TermCmd TERM_CAT[] = {
-  {0,"df -h","df -h",0}, {0,"ls data","ls -la /userdata/accretion",0}, {0,"ls userdata","ls -la /userdata",0},
-  {0,"ls oem","ls -la /oem",0}, {0,"du","du -sh /userdata/* 2>/dev/null",0},
-  {1,"free","free",0}, {1,"uptime","uptime",0}, {1,"ps","ps",0}, {1,"top","top -b -n 1 | head -n 20",0},
-  {1,"uname","uname -a",0}, {1,"suhu","cat /sys/class/thermal/thermal_zone0/temp",0},
-  {2,"splfsd log","tail -n 40 /tmp/splfsd.log",0}, {2,"dmesg","dmesg | tail -n 40",0}, {2,"spidev","ls -l /dev/spidev*",0},
-  {2,"conf","cat /userdata/splfsd.conf",0}, {2,"ifconfig","ifconfig -a",0},
-  {3,"sync","sync && echo OK",0}, {3,"stop doom","killall doom && echo OK",1}, {3,"reboot","sleep 1; reboot",1},
+  {0,"df -h","df -h",0}, {0,"folder data","cat /userdata/accretion.root",0},
+  {0,"ls data","ls -la \"$(cat /userdata/accretion.root 2>/dev/null || echo /userdata/accretion)\"",0},
+  {0,"ls userdata","ls -la /userdata",0}, {0,"ls oem","ls -la /oem",0}, {0,"ls sdcard","ls -la /mnt/sdcard",0},
+  {0,"du userdata","du -ak /userdata",0}, {0,"du sistem","du -xsk /usr/* /oem/* /root /var /opt",0},
+  {0,"file >1MB","find / -xdev -type f -size +1024k -exec ls -lh {} \\;",0}, {0,"mount","mount",0}, {0,"partisi","cat /proc/mtd",0},
+  {1,"free","free",0}, {1,"meminfo","head -n 20 /proc/meminfo",0}, {1,"uptime","uptime",0}, {1,"ps","ps",0},
+  {1,"top","top -b -n 1 | head -n 20",0}, {1,"uname","uname -a",0}, {1,"versi OS","cat /etc/os-release",0},
+  {1,"cpu","cat /proc/cpuinfo",0}, {1,"suhu","cat /sys/class/thermal/thermal_zone0/temp",0}, {1,"tanggal","date",0}, {1,"modul","lsmod",0},
+  {2,"ifconfig","ifconfig -a",0}, {2,"route","route -n",0}, {2,"dns","cat /etc/resolv.conf",0},
+  {2,"ping","ping -c 3 8.8.8.8",0}, {2,"port","netstat -ltn",0}, {2,"hostname","hostname",0},
+  {3,"spidev","ls -l /dev/spidev*",0}, {3,"i2c","ls -l /dev/i2c*",0}, {3,"video","ls -l /dev/video*",0},
+  {3,"usb","lsusb",0}, {3,"gpio","cat /sys/kernel/debug/gpio",0}, {3,"interrupt","cat /proc/interrupts",0},
+  {4,"splfsd log","tail -n 40 /tmp/splfsd.log",0}, {4,"dmesg","dmesg | tail -n 40",0},
+  {4,"error","dmesg | grep -iE 'error|fail' | tail -n 30",0}, {4,"conf","cat /userdata/splfsd.conf",0},
+  {4,"status update","cat \"$(cat /userdata/accretion.root)/.update/state\"",0},
+  {5,"sync","sync && echo OK",0}, {5,"stop doom","killall doom && echo OK",1},
+  {5,"reboot","sleep 1; reboot",1}, {5,"matikan","sleep 1; poweroff",1},
 };
 #define TERM_N ((int)(sizeof(TERM_CAT)/sizeof(TERM_CAT[0])))
 #define TERM_CAP 40000
-#define TERM_TOP (STATUS_H + 26)
-enum { TV_MAIN, TV_SET, TV_WARN, TV_TYPE };
-enum { TB_CAT = 100, TB_SET = 200, TB_TYPE, TB_STOP, TB_CLEAR, TB_NO, TB_YES, TB_FREE, TB_RUN, TB_CLOSE };
+#define TERM_TOP (STATUS_H + 28)
+enum { TV_MAIN, TV_SET, TV_WARN, TV_TYPE, TV_CAT };
+enum { TB_CAT = 100, TB_SET = 200, TB_TYPE, TB_STOP, TB_CLEAR, TB_NO, TB_YES, TB_FREE, TB_RUN, TB_CLOSE, TB_MENU };
 static int  termView = TV_MAIN, termSel = 0, termAsk = -1, termScroll = 0, termMax = 0, termX0 = 0, termY0 = 0, termLy = 0, termLeft = 0;
 static bool termFree = false, termRun = false, termMoved = false, termDown = false;   // termFree mati lagi setelah restart
 static char* termBuf = nullptr;
 static size_t termLen = 0;
 static uint32_t termOff = 0, termLastMs = 0, termWarnMs = 0;
 static String termInput;
-static int termHx[24], termHy[24], termHw[24], termHid[24], termHn = 0;   // daerah sentuh, diisi saat menggambar
+static int termHx[32], termHy[32], termHw[32], termHid[32], termHn = 0;   // daerah sentuh, diisi saat menggambar
 
 static const char* termUser() { const char* u = devRegName(); return (u && u[0]) ? u : "ren"; }
 static void termAdd(const char* t, size_t n) {
@@ -76,7 +87,7 @@ void termPoll() {
 void termEnter() {
   if (!termBuf) termBuf = (char*)ps_malloc(TERM_CAP);
   termView = TV_MAIN; termScroll = 0; termDown = false; termAsk = -1;
-  if (!termLen) termPrint("Terminal Luckfox. Pilih chip di bawah.\n");
+  if (!termLen) termPrint("Terminal Luckfox. Tekan Menu untuk pilih perintah.\n");
 }
 void termExit() {
   if (termRun) { lfxSD.termStop(); termPrint("\n[dihentikan]\n"); }
@@ -86,18 +97,7 @@ void termExit() {
 static void termChip(LGFX_Sprite& s, int x, int y, int w, const char* t, uint16_t bg, int id) {
   nyxAaRR(s, x, y, w, 24, 12, bg);
   s.setTextColor(0xFFFF); s.setCursor(x + (w - (int)strlen(t) * 6) / 2, y + 8); s.print(t);
-  if (termHn < 24) { termHx[termHn] = x; termHy[termHn] = y; termHw[termHn] = w; termHid[termHn++] = id; }
-}
-// jumlah baris chip perintah kategori terpilih (lebar layar berbeda-beda)
-static int termRows() {
-  int x = 6, rows = 1;
-  for (int i = 0; i < TERM_N; i++) {
-    if (TERM_CAT[i].cat != termSel) continue;
-    int w = strlen(TERM_CAT[i].label) * 6 + 18;
-    if (x + w > SCR_W - 6) { x = 6; rows++; }
-    x += w + 5;
-  }
-  return rows;
+  if (termHn < 32) { termHx[termHn] = x; termHy[termHn] = y; termHw[termHn] = w; termHid[termHn++] = id; }
 }
 static void termText(LGFX_Sprite& s, int bot) {
   const int cols = min((SCR_W - 10) / 6, 90), vis = (bot - TERM_TOP) / 11;
@@ -133,12 +133,20 @@ static void termText(LGFX_Sprite& s, int bot) {
 
 void drawTerm(LGFX_Sprite& s) {
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1); s.fillScreen(0x0000);
+  const int bot = backHidden() ? SCR_H - 10 : backY() - 4;     // batas bawah output
   const uint16_t gray = 0x2945, blue = 0x2B5F, red = 0xD104, dim = 0x52AA, on = 0x0400;
   const int W = SCR_W, half = (W - 18) / 2, by = backY() - 28;
   termHn = 0;
   drawStatusBar(s);
-  s.setTextColor(0x47E9); s.setCursor(6, STATUS_H + 9); s.printf("%s@luckfox", termUser());
-  termChip(s, W - 56, STATUS_H + 1, 50, "Atur", gray, TB_SET);
+  s.setTextColor(0x47E9); s.setCursor(6, STATUS_H + 9);
+  if (termView == TV_MAIN && termAsk < 0) {          // semua tombol di baris atas
+    s.print("luckfox");
+    termChip(s, W - 200, STATUS_H + 1, 46, "Menu", blue, TB_MENU);
+    termChip(s, W - 150, STATUS_H + 1, 46, "Ketik", termFree ? gray : dim, TB_TYPE);
+    if (termRun) termChip(s, W - 100, STATUS_H + 1, 48, "Stop", red, TB_STOP);
+    else         termChip(s, W - 100, STATUS_H + 1, 48, "Bersih", gray, TB_CLEAR);
+    termChip(s, W - 48, STATUS_H + 1, 42, "Atur", gray, TB_SET);
+  } else s.printf("%s@luckfox", termUser());
   if (termView == TV_SET) {
     s.setTextColor(0xFFFF); s.setCursor(10, TERM_TOP + 20); s.print("Mode bebas (ketik perintah)");
     termChip(s, 10, TERM_TOP + 38, 70, termFree ? "ON" : "OFF", termFree ? red : dim, TB_FREE);
@@ -156,15 +164,16 @@ void drawTerm(LGFX_Sprite& s) {
     termChip(s, W - 156, kbY() - 28, 60, "Tutup", gray, TB_CLOSE);
     termChip(s, W - 90, kbY() - 28, 84, "Jalankan", blue, TB_RUN);
   } else if (termAsk >= 0) {
-    termText(s, by - 30);
+    termText(s, by - 24);
     s.setTextColor(red); s.setCursor(8, by - 18); s.printf("Jalankan \"%s\"?", TERM_CAT[termAsk].label);
     termChip(s, 6, by, half, "Batal", gray, TB_NO);
     termChip(s, 12 + half, by, half, "Jalankan", red, TB_YES);
-  } else {
-    int y = by - termRows() * 28;
-    termText(s, y - 34);
-    const int cw = (W - 12 - 3 * 5) / 4;
-    for (int i = 0; i < 4; i++) termChip(s, 6 + i * (cw + 5), y - 30, cw, TERM_CATN[i], i == termSel ? on : gray, TB_CAT + i);
+  } else if (termView == TV_CAT) {
+    const int per = W >= 400 ? TERM_NCAT : 3, cw = (W - 12 - (per - 1) * 5) / per;
+    int y = TERM_TOP + 2;
+    for (int i = 0; i < TERM_NCAT; i++)
+      termChip(s, 6 + (i % per) * (cw + 5), y + (i / per) * 28, cw, TERM_CATN[i], i == termSel ? on : gray, TB_CAT + i);
+    y += ((TERM_NCAT + per - 1) / per) * 28 + 8;
     int x = 6;
     for (int i = 0; i < TERM_N; i++) {
       if (TERM_CAT[i].cat != termSel) continue;
@@ -173,8 +182,9 @@ void drawTerm(LGFX_Sprite& s) {
       termChip(s, x, y, w, TERM_CAT[i].label, TERM_CAT[i].ask ? red : blue, i);
       x += w + 5;
     }
-    termChip(s, 6, by, half, termFree ? "Ketik..." : "Ketik (kunci)", termFree ? gray : dim, TB_TYPE);
-    termChip(s, 12 + half, by, half, termRun ? "Stop" : "Bersihkan", termRun ? red : gray, termRun ? TB_STOP : TB_CLEAR);
+    termChip(s, 6, by, W - 12, "Tutup", gray, TB_CLOSE);
+  } else {
+    termText(s, bot);
   }
   if (kbVisible) drawKb(s); else drawBack(s);
   drawToast(s);
@@ -182,8 +192,9 @@ void drawTerm(LGFX_Sprite& s) {
 
 static void termHit(int id) {
   needRedraw = true;
-  if (id < TERM_N) { if (TERM_CAT[id].ask) termAsk = id; else termExec(TERM_CAT[id].cmd); }
-  else if (id >= TB_CAT && id < TB_CAT + 4) termSel = id - TB_CAT;
+  if (id < TERM_N) { termView = TV_MAIN; if (TERM_CAT[id].ask) termAsk = id; else termExec(TERM_CAT[id].cmd); }
+  else if (id >= TB_CAT && id < TB_CAT + TERM_NCAT) termSel = id - TB_CAT;
+  else if (id == TB_MENU) termView = TV_CAT;
   else if (id == TB_SET) { termView = TV_SET; termAsk = -1; kbVisible = false; kbTarget = nullptr; }
   else if (id == TB_CLOSE) { termView = TV_MAIN; kbVisible = false; kbTarget = nullptr; }
   else if (id == TB_STOP) lfxSD.termStop();
@@ -212,7 +223,7 @@ void termTouch(int x, int y, bool held, bool isNew) {
     needRedraw = true; return;
   }
   if (isNew) {
-    if (isBack(x, y)) { navBack(); return; }
+    if (isBack(x, y)) { if (termView == TV_CAT) { termView = TV_MAIN; needRedraw = true; } else navBack(); return; }
     termDown = true; termMoved = false; termX0 = x; termY0 = termLy = y; return;
   }
   if (!termDown) return;
