@@ -466,6 +466,9 @@ R_DrawVisSprite
 // Generates a vissprite for a thing
 //  if it might be visible.
 //
+#ifndef DOOM_UNCAPPED_V1
+#define DOOM_UNCAPPED_V1 1
+#endif
 void R_ProjectSprite (mobj_t* thing)
 {
     
@@ -497,6 +500,12 @@ void R_ProjectSprite (mobj_t* thing)
     angle_t		ang;
     fixed_t		iscale;
     
+#if DOOM_UNCAPPED_V1
+    // DOOM_UNCAPPED_FIX1: jangan gambar badan pemain sendiri (kamera diinterpolasi, jadi tidak lagi tepat di badan)
+    if (viewplayer && thing == viewplayer->mo)
+        return;
+#endif
+
     // transform the origin point
     tr_x = thing->x - viewx;
     tr_y = thing->y - viewy;
