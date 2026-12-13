@@ -60,6 +60,9 @@
 // --- Diagnostik & memori ------------------------------------------------
 // DOOM_STATS 1 = tampilkan fps/ms/status RAM di strip hitam atas layar (+ Serial tiap 1 detik).
 #define DOOM_STATS         1
+// DOOM_FPS_ONLY_V1: 0 = hapus 6 baris cyan (pps/gap/wait/dma/drw/unp) di DOOM via Luckfox; hanya "fps N" kuning yang tersisa.
+// Ubah ke 1 kalau mau mengukur lagi link SPI.
+#define DOOM_LFX_PROF      0
 // Sisa heap internal yg DIJAGA (KB) -- framebuffer/colormap/buffer DMA cuma diambil dari RAM
 // internal kalau setelah diambil masih sisa segini. Turunkan (mis. 32) kalau HUD menunjukkan
 // VB/CM/BAND jatuh ke PSRAM; naikkan kalau WiFi/web gamepad jadi tidak stabil.

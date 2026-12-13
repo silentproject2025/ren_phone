@@ -216,10 +216,11 @@ static void doomTaskFunc(void* arg){
       Serial.printf("[doom] %s | %s\n", l1, l2);
       display.waitDMA();
       display.startWrite();
-      display.fillRect(0, 0, 284, 19, TFT_BLACK);
+      char h0[16];   // DOOM_FPS_ONLY_V1
+      snprintf(h0, sizeof(h0), "fps %u.%u", (unsigned)(fps10/10), (unsigned)(fps10%10));
+      display.fillRect(0, 0, 60, 10, TFT_BLACK);
       display.setTextSize(1); display.setTextColor(TFT_YELLOW);
-      display.setCursor(2, 1);  display.print(l1);
-      display.setCursor(2, 10); display.print(l2);
+      display.setCursor(2, 1); display.print(h0);
       display.endWrite();
       stT0 = millis(); stFrames0 = DG_FrameCount; stDraw0 = DG_DrawUsAccum; stTickUs = 0; stTicks = 0;
     }
