@@ -1703,7 +1703,7 @@ public:
   bool touchQPop(int* x,int* y,uint32_t* ms){
     bool ok=false;
     portENTER_CRITICAL(&rpTouchMux);
-    if(_qH!=_qT){ *x=_q[_qH].x; *y=_q[_qH].y; *ms=_q[_qH].ms; _qH=(uint8_t)((_qH+1)&7); ok=true; }
+    if(_qH!=_qT){ *x=_q[_qH].x; *y=_q[_qH].y; *ms=_q[_qH].ms; _qH=(uint8_t)((_qH+1)&15); ok=true; }
     portEXIT_CRITICAL(&rpTouchMux);
     return ok;
   }
@@ -1789,7 +1789,10 @@ public:
       if(!_sDown[s]) continue;
       int found=-1;
       for(int i=0;i<n;i++) if(!used[i] && rid[i]==_sHw[s]){ found=i; break; }
-      if(found<0 && act==1 && n==1 && !used[0]){ found=0; _sHw[s]=rid[0]; }   // FT6236 menukar id -> rebind, jangan putus
+      if(found<0 && act==1 && n==1 && !used[0]){      // KB_ROLLOVER_V1: rebind HANYA kalau titiknya dekat; jauh = jari lain (ketikan baru)
+        int nx,ny; touchMap(rx[0],ry[0],nx,ny);
+        if(abs(nx-_sPt[s].x)<=40 && abs(ny-_sPt[s].y)<=40){ found=0; _sHw[s]=rid[0]; }
+      }   // FT6236 menukar id -> rebind, jangan putus
       if(found<0){                                // jari diangkat
         _sDown[s]=false;
         if(_sNew[s]) _sHold[s]=true;              // belum sempat dibaca loop() -> tahan 1 pembacaan
@@ -1807,14 +1810,14 @@ public:
       _sDown[s]=true; _sNew[s]=true; _sHw[s]=rid[i];
       int x,y; touchMap(rx[i],ry[i],x,y);
       _sPt[s].x=x; _sPt[s].y=y; _sPt[s].size=64; _sPt[s].id=s;
-      { uint8_t nt=(uint8_t)((_qT+1)&7);                 // KB_FASTPATH_V1: catat jari-turun
+      { uint8_t nt=(uint8_t)((_qT+1)&15);                 // KB_FASTPATH_V1: catat jari-turun
         if(nt!=_qH){ _q[_qT].x=(int16_t)x; _q[_qT].y=(int16_t)y; _q[_qT].ms=millis(); _qT=nt; } }
     }
     portEXIT_CRITICAL(&rpTouchMux);
   }
 private:
   struct TapEv { int16_t x,y; uint32_t ms; };           // KB_FASTPATH_V1
-  TapEv   _q[8];
+  TapEv   _q[16];
   uint8_t _qH=0, _qT=0;
   bool _touchOk=false;
   bool _sDown[2]={false,false};
@@ -4828,14 +4831,15 @@ int kbPressKey=-1;
 unsigned long kbPressUntil=0;
 #define KB_PRESS_MS 70   // KB_FASTPATH_V1 (dulu 130)
 uint32_t kbRelDue=0;   // KB_FASTPATH_V1: kapan efek tekan harus dilepas (dicek di loop())
+static void kbGlassPanel(LGFX_Sprite& s,int top);                                            // KB_GLASS_V1
+static void kbGlassKey(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col,uint8_t a);   // KB_GLASS_V1
 void drawKb(LGFX_Sprite& s){
   kbUxNormalize();                                 // KB_UX_V1
   int yTop=kbY();                                  // tepi atas keyboard (termasuk baris saran)
   int y0=kbKeysY();                                // tepi atas deretan tuts
   bool pressing = (kbPressKey>=0 && millis()<kbPressUntil);
   if(pressing) kbRelDue=(uint32_t)kbPressUntil; else kbPressKey=-1;   // KB_FASTPATH_V1: 1x gambar-ulang saat lepas (loop -> kbFastTick), bukan tiap frame
-  s.fillRect(0,yTop-3,SCR_W,SCR_H-yTop+3,blend565(T().bg,T().surface,175));
-  s.drawFastHLine(0,yTop-3,SCR_W,T().divider);
+  kbGlassPanel(s,yTop-3);                          // KB_GLASS_V1
   kbBarDraw(s,yTop);                               // baris saran kata (kamus); kosong bila field tidak mendukung
   { int fk=kbFloatKind();                          // KB_FLOAT_V1: baris input mengambang
     if(fk>0 && kbTarget){
@@ -4868,17 +4872,13 @@ void drawKb(LGFX_Sprite& s){
   if(emo) s.setFont(emjF(&lgfx::fonts::Font0));          // halaman emoji: Font0 + sprite (lihat emoji_renphone.ino)
   int kw=kbKeyW(), kh=kbKeyH(), L=kbLeft(), R=SCR_W-L;
   const int kr=9;                                              // radius tuts (dulu 6)
-  const uint16_t keyC = blend565(T().surface2,0xFFFF,40);      // tuts huruf/angka (datar, tanpa bayangan)
-  const uint16_t fnC  = blend565(T().surface2,T().accent,70);  // tuts fungsi: tonal (abu + rona aksen)
-  const uint16_t keyP = blend565(keyC,T().accent,110);         // tuts huruf saat ditekan
-  const uint16_t fnP  = blend565(fnC,0xFFFF,70);               // tuts fungsi saat ditekan
   for(int r=0;r<3;r++){
     int ry=y0+r*(kh+2), ox=kbOffCol(r);
     for(int c=0;c<10;c++){
       int kx=ox+c*(kw+2);
       bool pr=(kbPressKey==r*10+c);
       int in=pr?1:0;                                           // ditekan: mengecil 1px tiap sisi
-      nyxAaRR(s, kx+in,ry+in,kw-2*in,kh-2*in,kr,pr?keyP:keyC);
+      kbGlassKey(s, kx+in,ry+in,kw-2*in,kh-2*in,kr, pr?(uint16_t)T().accent:(uint16_t)0xFFFF, pr?130:42);
       const char* lb=(kbMode==KB_UPPER) ? kbKeyLabel(r,c) : lay[r][c];   // KB_CAPS_V2
       char elb[4];
       if(emo) lb = emjKbLabel(kbEmoPage, r*10+c, elb) ? elb : "";   // halaman emoji: dinamis dari set aktif
@@ -4897,9 +4897,10 @@ void drawKb(LGFX_Sprite& s){
   uint16_t inkAcc = appIconInk(T().accent);
   { // shift: aksen penuh saat aktif, tonal saat mati
     bool pr=(kbPressKey==100); int in=pr?1:0;
-    uint16_t bg = up ? T().accent : (pr?fnP:fnC);
+    const uint16_t bg = T().accent;
     uint16_t ic = up ? inkAcc : T().text;
-    nyxAaRR(s, shX+in,cy+in,shW-2*in,kh-2*in,kr,bg);
+    if(up) nyxAaRR(s, shX+in,cy+in,shW-2*in,kh-2*in,kr,bg);
+    else kbGlassKey(s, shX+in,cy+in,shW-2*in,kh-2*in,kr, pr?(uint16_t)0xFFFF:(uint16_t)T().accent, pr?90:48);
     int acx=shX+shW/2, acy=cy+kh/2;
     if(emo){                                            // halaman emoji: tombol ini = ganti halaman
       s.fillTriangle(shX+8,acy, shX+14,acy-5, shX+14,acy+5, T().text);                  // < halaman sebelumnya
@@ -4919,7 +4920,7 @@ void drawKb(LGFX_Sprite& s){
   }
   { // 123 / ABC
     bool pr=(kbPressKey==101); int in=pr?1:0;
-    nyxAaRR(s, nmX+in,cy+in,nmW-2*in,kh-2*in,kr,pr?fnP:fnC);
+    kbGlassKey(s, nmX+in,cy+in,nmW-2*in,kh-2*in,kr, pr?(uint16_t)0xFFFF:(uint16_t)T().accent, pr?90:48);
     const char* nl=(kbMode==KB_NUM||emo)?"ABC":"123";
     s.setTextColor(T().text);
     int nlw = emo ? (int)strlen(nl)*6 : s.textWidth(nl);   // KB_EMO_LABEL_FIX: di halaman emoji hitung lebar sendiri (Font0 = 6 px/karakter)
@@ -4927,7 +4928,8 @@ void drawKb(LGFX_Sprite& s){
   }
   { // emoji (wajah kecil digambar manual, tanpa font)
     bool pr=(kbPressKey==104); int in=pr?1:0;
-    nyxAaRR(s, emX+in,cy+in,emW-2*in,kh-2*in,kr, emo?(uint16_t)T().accent:(pr?fnP:fnC));
+    if(emo) nyxAaRR(s, emX+in,cy+in,emW-2*in,kh-2*in,kr,T().accent);
+    else kbGlassKey(s, emX+in,cy+in,emW-2*in,kh-2*in,kr, pr?(uint16_t)0xFFFF:(uint16_t)T().accent, pr?90:48);
     uint16_t fc = emo ? inkAcc : (uint16_t)T().text;
     int fx=emX+emW/2, fy=cy+kh/2;
     s.drawCircle(fx,fy,7,fc); s.fillCircle(fx-3,fy-2,1,fc); s.fillCircle(fx+3,fy-2,1,fc);
@@ -4935,7 +4937,7 @@ void drawKb(LGFX_Sprite& s){
   }
   { // spasi (tuts huruf)
     bool pr=(kbPressKey==102); int in=pr?1:0;
-    nyxAaRR(s, spX+in,cy+in,spW-2*in,kh-2*in,kr,pr?keyP:keyC);
+    kbGlassKey(s, spX+in,cy+in,spW-2*in,kh-2*in,kr, pr?(uint16_t)T().accent:(uint16_t)0xFFFF, pr?130:42);
     s.setTextColor(T().text);
     char spl[24]; if(emo) snprintf(spl,sizeof(spl),"spasi %d/%d",kbEmoPage+1,emjKbPages()); else strcpy(spl,"spasi");
     int splw = emo ? (int)strlen(spl)*6 : s.textWidth(spl);   // KB_EMO_LABEL_FIX
@@ -4943,7 +4945,7 @@ void drawKb(LGFX_Sprite& s){
   }
   { // hapus
     bool pr=(kbPressKey==103); int in=pr?1:0;
-    nyxAaRR(s, dlX+in,cy+in,dlW-2*in,kh-2*in,kr,pr?fnP:fnC);
+    kbGlassKey(s, dlX+in,cy+in,dlW-2*in,kh-2*in,kr, pr?(uint16_t)0xFFFF:(uint16_t)T().accent, pr?90:48);
     int acx=dlX+dlW/2-4, acy=cy+kh/2;
     s.fillTriangle(acx-8,acy, acx,acy-6, acx,acy+6, T().text);
     s.fillRect(acx,acy-3,10,6,T().text);
@@ -5338,6 +5340,61 @@ void drawFrostCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,ui
   }
 #endif
   drawFrostCardSampled(s,x,y,w,h,r,tint,a);
+}
+
+// ===== KB_GLASS_V1: keyboard glassmorphism =====
+// Panel = wallpaper buram + tint (kaca). Hasilnya di-cache di PSRAM, jadi tiap ketikan tinggal memcpy.
+static void kbGlassPanel(LGFX_Sprite& s,int top){
+  if(top<0) top=0;
+  const int W=SCR_W, H=SCR_H-top;
+  uint16_t* buf=(uint16_t*)s.getBuffer();
+  const bool direct = buf && s.getColorDepth()==16 && s.width()==SCR_W && s.height()==SCR_H;
+  if(!wpbReady || !direct || hwsFlatBgNow()){          // tanpa wallpaper buram: gradasi halus
+    const uint16_t c0=blend565(T().surface,T().accent,36), c1=blend565(T().bg,T().surface,150);
+    for(int i=0;i<H;i++) s.drawFastHLine(0,top+i,W,blend565(c0,c1,(uint8_t)(i*255/(H>1?H-1:1))));
+  } else {
+    static uint16_t* cache=nullptr; static size_t cap=0; static uint32_t key=0;
+    uint32_t k=2166136261u;
+    auto mix=[&](uint32_t v){ k=(k^v)*16777619u; };
+    mix(top); mix(W); mix(H); mix((uint16_t)T().surface);
+    for(int i=1;i<8;i++) mix(wpbAt(wpbBuf,wpbBw,wpbBh,(W*i)/8,top+(H*i)/8));   // ganti wallpaper -> buat ulang
+    const size_t need=(size_t)W*(size_t)H*2;
+    uint16_t* dst=buf+(size_t)top*W;
+    if(cache && cap>=need && key==k) memcpy(dst,cache,need);
+    else {
+      drawFrostCard(s,0,top,W,H,0,T().surface,150);
+      if(cap<need){
+        if(cache) heap_caps_free(cache);
+        cache=(uint16_t*)heap_caps_malloc(need,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+        cap=cache?need:0;
+      }
+      if(cache){ memcpy(cache,dst,need); key=k; }
+    }
+  }
+  s.drawFastHLine(0,top,W,blend565(T().surface,0xFFFF,90));   // tepi kaca
+}
+// Tuts tembus pandang: campur warna ke piksel di bawahnya (tepi anti-alias) + pantulan 1 px di atas.
+static void kbGlassKey(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col,uint8_t a){
+  uint16_t* buf=(uint16_t*)s.getBuffer();
+  const int W=s.width(), H=s.height();
+  if(!buf || s.getColorDepth()!=16){ nyxAaRR(s,x,y,w,h,r,blend565(T().surface2,col,a)); return; }
+  if(r>h/2) r=h/2;
+  if(r>w/2) r=w/2;
+  for(int j=0;j<h;j++){
+    const int py=y+j; if(py<0||py>=H) continue;
+    float edge=0.0f;
+    const int dj=(j<r)?(r-j):((j>=h-r)?(j-(h-r-1)):0);
+    if(dj>0){ float d=(float)dj-0.5f; edge=(float)r-sqrtf((float)(r*r)-d*d); }
+    const int e=(int)edge;
+    const uint8_t ea=(uint8_t)((float)a*(1.0f-(edge-(float)e)));
+    for(int i=e;i<w-e;i++){
+      const int px=x+i; if(px<0||px>=W) continue;
+      uint8_t al=(i==e||i==w-e-1)?ea:a;
+      if(j==0) al=(uint8_t)(al+((255-al)*55)/255);            // highlight tepi atas
+      uint16_t* p=buf+(size_t)py*W+px;                          // buffer sprite = big-endian
+      *p=__builtin_bswap16(blend565(__builtin_bswap16(*p),col,al));
+    }
+  }
 }
 
 // GLASS_BACKDROP_V1: latar layar penuh = wallpaper buram ASLI (salinan wpbBuf, sama dgn kaca widget Home) + redup hitam.
@@ -26087,7 +26144,7 @@ static bool kbQueueDrain(bool newT,int tx,int ty){
   const uint32_t now=millis();
   while(display.touchQPop(&qx,&qy,&qms)){
     if((int32_t)(qms-s_kbDropBefore)<=0) continue;       // sebelum keyboard muncul
-    if((uint32_t)(now-qms)>600) continue;                // basi (loop sempat macet lama)
+    if((uint32_t)(now-qms)>1500) continue;                // basi (loop sempat macet lama)
     if(qy<yMin) continue;                                // di luar tuts: biar jalur biasa yg urus
     if(!(kbVisible && kbTarget)) break;                  // keyboard ditutup tuts sebelumnya (mis. Enter)
     kbEvtMs=qms;                                         // KB_CAPS_V2: kbTouch memakai waktu sentuh asli
