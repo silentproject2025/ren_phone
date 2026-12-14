@@ -7582,12 +7582,13 @@ static void ccBlurFree(){
   if(ccBlurBuf){ heap_caps_free(ccBlurBuf); ccBlurBuf=nullptr; }
   ccBlurBw=ccBlurBh=0;
 }
-static void ccBlurBuild(LGFX_Sprite& s){
+static uint8_t ovBlurOwner=0;   // 1 = Control Center, 2 = Notification Shade, 3 = menu Daya (snapshot hanya sah utk pemilik yg membuatnya)
+static void ccBlurBuildRows(LGFX_Sprite& s,int rows){
 #if CC_GLASS_V1 && WP_BLUR_CARD
   ccBlurFree();
   if(rpFlatLandscape() || hwsFlatBgNow()) return;
   if(s.getColorDepth()!=16 || !s.getBuffer() || s.width()!=SCR_W || s.height()!=SCR_H) return;
-  int rows=ccPanelH()+8; if(rows>SCR_H) rows=SCR_H;
+  if(rows>SCR_H) rows=SCR_H;
   const int bw=wpbDimW(SCR_W), bh=wpbDimH(rows);
   if(bw>WPB_MAX_W || bh<=0) return;
   const size_t bytes=(size_t)bw*(size_t)bh*2u;
@@ -7607,9 +7608,16 @@ static void ccBlurBuild(LGFX_Sprite& s){
   (void)s;
 #endif
 }
+static void ccBlurBuild(LGFX_Sprite& s){ ccBlurBuildRows(s, ccPanelH()+8); ovBlurOwner = ccBlurValid ? 1 : 0; }
 // awal sesi gerak CC: dibuka dari tertutup (offset kecil) -> snapshot baru; mulai menutup -> pakai yg sudah ada
 static void ccBlurSession(LGFX_Sprite& s){
-  if(!ccBlurValid || ccOffset < (float)ccPanelH()*0.5f) ccBlurBuild(s);
+  if(!ccBlurValid || ovBlurOwner!=1 || ccOffset < (float)ccPanelH()*0.5f) ccBlurBuild(s);
+}
+// OVERLAY_GLASS_V1: Notification Shade (2) dan menu Daya (3) memakai snapshot yang sama. Dipanggil di awal gambar overlay, saat
+// canvas masih berisi latar bersih (atau latar + peredup utk menu Daya). Dibuat sekali per sesi; dilepas saat tak ada overlay terbuka.
+static void ovBlurEnsure(uint8_t owner, LGFX_Sprite& s, int rows){
+  if(ccBlurValid && ovBlurOwner==owner && ccBlurBh >= wpbDimH(rows)) return;
+  ccBlurBuildRows(s, rows); ovBlurOwner = ccBlurValid ? owner : 0;
 }
 static void ccDrawGlassPanel(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
 #if CC_GLASS_V1 && WP_BLUR_CARD
@@ -16593,7 +16601,7 @@ static bool ccBgRestore(){
 }
 static void ccBgCapture(){
 #if CC_CACHE_V1
-  if(!ccMotionNow()){ ccBgValid=false; if(!controlCenterOpen) ccBlurFree(); return; }   // CC_GLASS_V1: tertutup -> lepas snapshot blur
+  if(!ccMotionNow()){ ccBgValid=false; return; }
   if(ccBgValid) return;
   if(canvas.getColorDepth()!=16 || !canvas.getBuffer()) return;
   ccBlurSession(canvas);   // CC_GLASS_V1: canvas = latar bersih (belum ada panel)
@@ -16726,6 +16734,7 @@ void renderCurrentFrame(){
   swLastFrameApp = !locked && !appSwitcherOpen && !callOverlayActive() && !powerMenuOpen && !lcOpen && !controlCenterOpen &&
                    !notifShadeOpen && !homeAodActive && !diMenuOpen && curScreen()!=SCR_HOME;
   uiGlassOn=glassKeep;   // GLASS_PANEL_V1: gambar ulang sebagian milik layar tadi tetap kaca
+  if(!controlCenterOpen && !notifShadeOpen && !powerMenuOpen) ccBlurFree();   // CC_GLASS_V1/OVERLAY_GLASS_V1: tak ada overlay -> lepas snapshot blur
 }
 
 // v106: gambar & push HANYA pita grid Home (lihat catatan homeBandMode).
@@ -25002,6 +25011,10 @@ size_t   hwmonPsramTotal=0, hwmonPsramFree=0;
 // LFX_HWMON_V1 (Accretion v3): tab kedua HWmonitor menampilkan statistik Luckfox lewat link SPI (FS_SYSINFO, tiap 1 dtk).
 static int        hwmonTab = 0;                 // 0 = ESP32, 1 = Luckfox
 static LfxSysInfo hwmonLfx;
+// LFX_SPACE_WARN_V1: status update terakhir dari updater.sh (/.update/state: "ok|trial|rollback|badhash|nospace <nama> <sha>"), dibaca tiap 5 dtk
+// selagi tab Luckfox terlihat, dipakai utk peringatan "ruang penuh" di tab itu.
+static char          hwmonUpdSt[48] = {0};
+static unsigned long hwmonUpdMs = 0;
 static bool       hwmonLfxOk = false;
 static uint32_t   hwmonLfxMs = 0;
 static int        hwmonLfxUsage = 0, hwmonLfxMin = 100, hwmonLfxMax = 0;
@@ -25105,6 +25118,12 @@ void hwmonPoll(){
   if(hwmonTab==1 && millis()-hwmonLfxMs>=1000){   // hanya saat tab Luckfox terlihat: link tidak dibebani sia-sia
     hwmonLfxMs=millis();
     hwmonLfxOk = lfxSD.sysinfo(&hwmonLfx);
+    if(sdReady && (hwmonUpdMs==0 || millis()-hwmonUpdMs>=5000)){   // LFX_SPACE_WARN_V1
+      hwmonUpdMs=millis(); hwmonUpdSt[0]=0;
+      File uf=SD_MMC.open("/.update/state", FILE_READ);
+      if(uf){ size_t un=uf.read((uint8_t*)hwmonUpdSt, sizeof(hwmonUpdSt)-1); uf.close(); hwmonUpdSt[un]=0;
+              for(char* q=hwmonUpdSt; *q; q++) if(*q=='\n'||*q=='\r'){ *q=0; break; } }
+    }
     if(hwmonLfxOk && hwmonLfx.cpuPct>=0){
       hwmonLfxUsage = constrain(hwmonLfx.cpuPct,0,100);
       if(hwmonLfxUsage<hwmonLfxMin) hwmonLfxMin=hwmonLfxUsage;
@@ -25248,6 +25267,22 @@ static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
   uint32_t dUsed = L.diskTotKB > L.diskFreeKB ? L.diskTotKB - L.diskFreeKB : 0;
   hwmonLfxRow(s, ix, iw, y, "Penyimpanan", dUsed, L.diskTotKB, ok && L.diskTotKB > 0);
   top += memH + 6;
+
+  {   // LFX_SPACE_WARN_V1: peringatan ruang penuh / update gagal (hanya muncul bila perlu dan masih muat)
+    const int dpct = (ok && L.diskTotKB > 0) ? (int)((uint64_t)dUsed * 100u / L.diskTotKB) : 0;
+    char nv[40] = {0}; uint16_t ncol = T().danger; const char* nl = "Peringatan";
+    char nm[16] = {0};
+    { const char* sp = strchr(hwmonUpdSt, ' '); if(sp){ sp++; size_t k=0; while(sp[k] && sp[k]!=' ' && k<sizeof(nm)-1){ nm[k]=sp[k]; k++; } nm[k]=0; } }
+    if(!strncmp(hwmonUpdSt, "nospace", 7))       { nl = "Update";  snprintf(nv, sizeof nv, "%s gagal: ruang penuh", nm[0]?nm:"?"); }
+    else if(!strncmp(hwmonUpdSt, "badhash", 7))  { nl = "Update";  snprintf(nv, sizeof nv, "%s gagal: berkas rusak", nm[0]?nm:"?"); }
+    else if(!strncmp(hwmonUpdSt, "rollback", 8)) { nl = "Update";  snprintf(nv, sizeof nv, "%s dibatalkan (rollback)", nm[0]?nm:"?"); ncol = (uint16_t)0xFD20; }
+    else if(dpct >= 85)                          { snprintf(nv, sizeof nv, "ruang %d%% - hampir penuh", dpct); ncol = dpct >= 95 ? T().danger : (uint16_t)0xFD20; }
+    if(nv[0] && top + 25 + 6 + 32 <= SCR_H - 8){
+      hwmonCard(s, 6, top, SCR_W - 12, 25);
+      hwmonRowText(s, ix, iw, top + 8, nl, nv, ncol);
+      top += 25 + 6;
+    }
+  }
 
   if (top + 32 <= SCR_H - 8) {
     char c0[12], c1[12], c2[12], c3[14];

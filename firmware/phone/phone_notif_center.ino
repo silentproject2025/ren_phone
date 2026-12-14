@@ -400,7 +400,8 @@ void drawNotifShade(LGFX_Sprite& s){
   if(ph<=0) return;
   nsBuildRows();
   int rad=min(22,ph/2); if(rad<0) rad=0;
-  drawGlassPanel(s, 0,0,SCR_W,ph,rad, T().surface, 200);
+  ovBlurEnsure(2, s, nsPanelH()+8);   // OVERLAY_GLASS_V1: kaca buram dari layar di belakang shade (jatuh ke panel biasa bila gagal)
+  ccDrawGlassPanel(s, 0,0,SCR_W,ph,rad, T().surface, 224);
   nyxAaRR(s, SCR_W/2-14,ph-9,28,4,2,T().divider);
 
   s.setClipRect(0,0,SCR_W,ph);   // NOTIF_UX_V2: isi tidak bocor di bawah panel saat animasi buka/tutup

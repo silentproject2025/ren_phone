@@ -263,6 +263,77 @@ static void galMemFree() {
   memset(galSlotState, 0, sizeof(galSlotState));
 }
 
+// GAL_BLURFILL_V1: foto yang tidak memenuhi layar (potret di layar lanskap, dst) tidak lagi dikelilingi bar hitam; bar diisi versi buram
+// dari foto itu sendiri (foto diskala "cover", dikecilkan ke kisi ~16 px/sel, diburamkan, diinterpolasi, digelapkan). Dihitung sekali per
+// foto (~puluhan ms, jauh di bawah waktu decode) langsung di sprite foto, jadi geser/zoom/tetangga ikut tanpa kode tambahan. -DGAL_BLURFILL_V1=0 mematikan.
+#ifndef GAL_BLURFILL_V1
+#define GAL_BLURFILL_V1 1
+#endif
+#ifndef GAL_BLURFILL_DIM
+#define GAL_BLURFILL_DIM 150     // 0..255: seberapa terang latar buram (255 = sama dgn foto, 0 = hitam)
+#endif
+static void galBlurFill(LGFX_Sprite& sp, int pw, int ph) {
+#if GAL_BLURFILL_V1
+  if (pw <= 0 || ph <= 0 || pw > SCR_W || ph > SCR_H) return;
+  const int ox = (SCR_W - pw) / 2, oy = (SCR_H - ph) / 2;
+  if (ox < 4 && oy < 4) return;                                     // nyaris memenuhi layar: tak ada bar berarti
+  if (sp.getColorDepth() != 16 || !sp.getBuffer() || sp.width() != SCR_W || sp.height() != SCR_H) return;
+  const int CELL = 16, GW = (SCR_W + CELL - 1) / CELL, GH = (SCR_H + CELL - 1) / CELL;
+  float* g = (float*)malloc((size_t)GW * GH * 3 * sizeof(float) * 2);
+  if (!g) return;
+  float* t = g + (size_t)GW * GH * 3;
+  uint16_t* buf = (uint16_t*)sp.getBuffer();
+  const float scale = fmaxf((float)SCR_W / (float)pw, (float)SCR_H / (float)ph);   // skala "cover"
+  auto px = [&](int x, int y, float* rgb) {                         // piksel foto (x,y) -> rgb 0..255
+    uint16_t v = buf[(size_t)(oy + y) * SCR_W + (ox + x)]; v = (uint16_t)((v >> 8) | (v << 8));
+    int r5 = (v >> 11) & 31, g6 = (v >> 5) & 63, b5 = v & 31;
+    rgb[0] += (float)((r5 << 3) | (r5 >> 2)); rgb[1] += (float)((g6 << 2) | (g6 >> 4)); rgb[2] += (float)((b5 << 3) | (b5 >> 2));
+  };
+  for (int gy = 0; gy < GH; gy++) for (int gx = 0; gx < GW; gx++) {
+    float* o = g + ((size_t)gy * GW + gx) * 3; o[0] = o[1] = o[2] = 0;
+    const int N = 4;                                                // 4x4 titik contoh per sel
+    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) {
+      float sx = (float)(gx * CELL) + ((float)i + 0.5f) * CELL / N, sy = (float)(gy * CELL) + ((float)j + 0.5f) * CELL / N;
+      int x = (int)((sx - SCR_W * 0.5f) / scale + pw * 0.5f), y = (int)((sy - SCR_H * 0.5f) / scale + ph * 0.5f);
+      if (x < 0) x = 0; if (x >= pw) x = pw - 1; if (y < 0) y = 0; if (y >= ph) y = ph - 1;
+      px(x, y, o);
+    }
+    o[0] /= N * N; o[1] /= N * N; o[2] /= N * N;
+  }
+  for (int pass = 0; pass < 2; pass++) {                            // box blur 3x3 (tepi = ulangi), 2 kali
+    for (int gy = 0; gy < GH; gy++) for (int gx = 0; gx < GW; gx++) {
+      float a0 = 0, a1 = 0, a2 = 0;
+      for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+        int xx = gx + dx, yy = gy + dy; if (xx < 0) xx = 0; if (xx >= GW) xx = GW - 1; if (yy < 0) yy = 0; if (yy >= GH) yy = GH - 1;
+        const float* q = g + ((size_t)yy * GW + xx) * 3; a0 += q[0]; a1 += q[1]; a2 += q[2];
+      }
+      float* o = t + ((size_t)gy * GW + gx) * 3; o[0] = a0 / 9; o[1] = a1 / 9; o[2] = a2 / 9;
+    }
+    memcpy(g, t, (size_t)GW * GH * 3 * sizeof(float));
+  }
+  const float dim = (float)GAL_BLURFILL_DIM / 255.0f;
+  for (int y = 0; y < SCR_H; y++) {
+    const bool inRow = (y >= oy && y < oy + ph);
+    float fy = ((float)y + 0.5f) / CELL - 0.5f; int y0 = (int)floorf(fy); float wy = fy - (float)y0;
+    int y1 = y0 + 1; if (y0 < 0) y0 = 0; if (y1 < 0) y1 = 0; if (y0 >= GH) y0 = GH - 1; if (y1 >= GH) y1 = GH - 1;
+    for (int x = 0; x < SCR_W; x++) {
+      if (inRow && x >= ox && x < ox + pw) { x = ox + pw - 1; continue; }   // lewati area foto
+      float fx = ((float)x + 0.5f) / CELL - 0.5f; int x0 = (int)floorf(fx); float wx = fx - (float)x0;
+      int x1 = x0 + 1; if (x0 < 0) x0 = 0; if (x1 < 0) x1 = 0; if (x0 >= GW) x0 = GW - 1; if (x1 >= GW) x1 = GW - 1;
+      const float* a = g + ((size_t)y0 * GW + x0) * 3; const float* b = g + ((size_t)y0 * GW + x1) * 3;
+      const float* c = g + ((size_t)y1 * GW + x0) * 3; const float* d = g + ((size_t)y1 * GW + x1) * 3;
+      float rgb[3];
+      for (int k = 0; k < 3; k++) rgb[k] = ((a[k] * (1 - wx) + b[k] * wx) * (1 - wy) + (c[k] * (1 - wx) + d[k] * wx) * wy) * dim;
+      uint16_t v = (uint16_t)((((int)(rgb[0] + 0.5f) >> 3) << 11) | (((int)(rgb[1] + 0.5f) >> 2) << 5) | ((int)(rgb[2] + 0.5f) >> 3));
+      buf[(size_t)y * SCR_W + x] = (uint16_t)((v >> 8) | (v << 8));
+    }
+  }
+  free(g);
+#else
+  (void)sp; (void)pw; (void)ph;
+#endif
+}
+
 static void galAdjInvalidate() {
   galZ = 1.0f; galPx = 0; galPy = 0; galVDragOn = false; galVDy = 0;
   for (int i = 1; i <= 2; i++) { galAdjIdx[i] = -1; galAdjReady[i] = false; }
@@ -1180,7 +1251,7 @@ static void galDecodeCurrent() {
 #else
   bool ok = (galItems[galViewIdx].kind == 1) ? galDecodeBmpView(p) : galDecodeJpegView(p);
 #endif
-  if (ok) { galViewReady = true; galViewW = galDecW; galViewH = galDecH; }
+  if (ok) { galViewReady = true; galViewW = galDecW; galViewH = galDecH; galBlurFill(galView, galDecW, galDecH); }   // GAL_BLURFILL_V1
   else { galViewFail = true; showToast(galFailWhy ? galFailWhy : RPTR("Gambar tidak bisa dibuka (JPEG progresif/BMP non-24bit?)"), 2200); vibError(); }
 }
 
@@ -1218,6 +1289,7 @@ static void galDecodeSlot(int slot, int idx) {
   galFailWhy = nullptr;
   bool ok = (galItems[idx].kind == 1) ? galDecodeBmpView(p) : galDecodeJpegView(p);
   galDecDst = &galView;
+  if (ok) galBlurFill(sp, galDecW, galDecH);   // GAL_BLURFILL_V1
   galAdjIdx[slot] = idx; galAdjReady[slot] = ok; galAdjW[slot] = galDecW; galAdjH[slot] = galDecH;
 }
 

@@ -60,7 +60,8 @@ static void pwrLayout(int& px, int& py, int& pw, int& ph, int& bh, int& gap) {
 void drawPowerMenu(LGFX_Sprite& s) {
   int px, py, pw, ph, bh, gap; pwrLayout(px, py, pw, ph, bh, gap);
   drawGlassPanel(s, 0, 0, SCR_W, SCR_H, 0, 0x0000, 150);          // redupkan latar
-  drawGlassPanel(s, px, py, pw, ph, 18, T().surface, 235);
+  ovBlurEnsure(3, s, py + ph + 10);                               // OVERLAY_GLASS_V1: blur dari latar yg sudah diredupkan
+  ccDrawGlassPanel(s, px, py, pw, ph, 18, T().surface, 235);
   s.setTextSize(1);
   s.setTextColor(T().text);
   const char* ttl = "Daya";
