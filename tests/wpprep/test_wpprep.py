@@ -46,7 +46,7 @@ def check_outputs(root, tag):
     if not near(px(2, 240), GREEN) or not near(px(317, 240), GREEN): die(f"{tag}: pita biru seharusnya terpotong (cover)")
     if not near(px(160, 5), RED) or not near(px(160, 474), RED): die(f"{tag}: pita merah atas/bawah portrait seharusnya terlihat")
 
-for exe, label, env in ((CPU, "cpu", {}), (MOCK, "rga-tiruan", {}), (MOCK, "rga-tiruan-kanal-tertukar", {"WPPMOCK_SWAP": "1"}), (MOCK, "rga-tiruan-gagal", {"WPPMOCK_FAIL": "1"})):
+for exe, label, env in ((CPU, "cpu", {}), (MOCK, "rga-tiruan", {}), (MOCK, "rga-tiruan-kanal-tertukar", {"WPPMOCK_SWAP": "1"}), (MOCK, "rga-tiruan-gagal", {"WPPMOCK_FAIL": "1"}), (MOCK, "rga-tiruan-crash", {"WPPMOCK_CRASH": "1"})):
     root = tempfile.mkdtemp(prefix="wpp_")
     try:
         make_src(os.path.join(root, "wallpaper.jpg"))
@@ -55,6 +55,7 @@ for exe, label, env in ((CPU, "cpu", {}), (MOCK, "rga-tiruan", {}), (MOCK, "rga-
         if label == "rga-tiruan" and "RGA dipakai" not in out: die("RGA tiruan sehat seharusnya dipakai:\n" + out)
         if label == "rga-tiruan-kanal-tertukar" and "MENYIMPANG" not in out: die("RGA tertukar kanal seharusnya terdeteksi:\n" + out)
         if label == "rga-tiruan-gagal" and "perintah gagal" not in out: die("RGA gagal seharusnya terdeteksi:\n" + out)
+        if label == "rga-tiruan-crash" and "crash" not in out: die("RGA crash seharusnya jatuh ke CPU:\n" + out)
         # jalankan lagi: tidak ada yang dikerjakan ulang
         f = os.path.join(root, ".wpc", "wallpaper.jpg_480x320.wp"); m1 = os.stat(f).st_mtime_ns
         out2 = run(exe, root, "-w", "320", "-h", "480", env=env)           # urutan -w/-h terbalik = hasil sama

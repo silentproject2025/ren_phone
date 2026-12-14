@@ -43,6 +43,8 @@
 #include "wpblur_core.h"
 #include "galcache_core.h"
 #include <strings.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #ifndef WPP_NO_RGA
 #include "im2d.hpp"
 #include "rga.h"
@@ -122,7 +124,7 @@ static double diff565(const uint16_t* a, const uint16_t* b, size_t n) {
 }
 
 // Uji RGA: gambar 128x96 berpita merah/hijau/biru (dgn gradasi vertikal) diperkecil 2x, lalu dibandingkan dgn CPU.
-static bool rga_selftest() {
+static bool rga_selftest_run() {
 #ifdef WPP_NO_RGA
   LOG("RGA tidak ikut dikompilasi (WPP_NO_RGA) -> CPU");
   return false;
@@ -144,6 +146,22 @@ static bool rga_selftest() {
   if (!ok) { LOG("uji RGA: perintah gagal -> CPU"); return false; }
   LOG("uji RGA: selisih rata-rata %.2f/255 (batas %.0f), %.2f ms -> %s", d, WPP_SELFTEST_TOL, ms, d <= WPP_SELFTEST_TOL ? "RGA dipakai" : "MENYIMPANG, pakai CPU");
   return d <= WPP_SELFTEST_TOL;
+#endif
+}
+
+// RGA_GUARD_V1: di sebagian board librga bisa segfault, jadi uji RGA dijalankan di proses anak. Anak crash -> pakai CPU.
+static bool rga_selftest() {
+#ifdef WPP_NO_RGA
+  return rga_selftest_run();
+#else
+  fflush(stdout);
+  pid_t pid = fork();
+  if (pid < 0) { LOG("uji RGA: fork gagal -> CPU"); return false; }
+  if (pid == 0) { bool ok = rga_selftest_run(); fflush(stdout); _exit(ok ? 0 : 1); }
+  int st = 0;
+  while (waitpid(pid, &st, 0) < 0) if (errno != EINTR) return false;
+  if (WIFSIGNALED(st)) { LOG("uji RGA: crash (sinyal %d) -> CPU", WTERMSIG(st)); return false; }
+  return WIFEXITED(st) && WEXITSTATUS(st) == 0;
 #endif
 }
 

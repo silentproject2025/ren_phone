@@ -1,6 +1,6 @@
 #pragma once
 // Tiruan minimal librga utk tes di PC: improcess() = crop + skala rata-rata kotak, RGB888 -> RGB565.
-// Variabel lingkungan: WPPMOCK_FAIL=1 -> perintah gagal; WPPMOCK_SWAP=1 -> kanal merah/biru tertukar (RGA "rusak").
+// Variabel lingkungan: WPPMOCK_CRASH=1 -> proses crash; WPPMOCK_FAIL=1 -> perintah gagal; WPPMOCK_SWAP=1 -> kanal merah/biru tertukar (RGA "rusak").
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +12,7 @@ typedef struct { int x, y, width, height; } im_rect;
 typedef struct { void* vir_addr; int width, height, wstride, hstride, format; } rga_buffer_t;
 static inline rga_buffer_t wrapbuffer_virtualaddr_t(void* p, int w, int h, int ws, int hs, int f) { rga_buffer_t b = { p, w, h, ws, hs, f }; return b; }
 static inline IM_STATUS improcess(rga_buffer_t s, rga_buffer_t d, rga_buffer_t, im_rect sr, im_rect dr, im_rect, int) {
+  if (getenv("WPPMOCK_CRASH")) abort();
   if (getenv("WPPMOCK_FAIL")) return IM_STATUS_FAILED;
   if (s.format != RK_FORMAT_RGB_888 || d.format != RK_FORMAT_RGB_565 || dr.width != d.width || dr.height != d.height) return IM_STATUS_FAILED;
   const bool swap = getenv("WPPMOCK_SWAP") != NULL;
