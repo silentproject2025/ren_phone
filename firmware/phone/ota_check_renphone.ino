@@ -931,12 +931,14 @@ static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "wpprep",  "wpprep",      "", 0 },   // WPPIPE_V1
 };
 
+static int lfxuNum = 0, lfxuTotal = 0;   // LFXU_PROGRESS_V1: "Update x (n/total)..." di layar tunggu
 static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: prototipe otomatis Arduino muncul sebelum struct
   const LfxuItem& it = lfxuItems[idx];
   uint8_t* buf = (uint8_t*)ps_malloc(it.size);
   if (!buf) return "PSRAM tidak cukup";
   char title[40];
-  snprintf(title, sizeof title, "Update %s...", it.name);
+  if (lfxuTotal > 1) snprintf(title, sizeof title, "Update %s (%d/%d)...", it.name, lfxuNum, lfxuTotal);
+  else               snprintf(title, sizeof title, "Update %s...", it.name);
   updDrawBusy(title);
   const char* err = lfxuDownload(String(LFXU_BASE) + it.asset, buf, it.size);
   if (!err) {
@@ -969,9 +971,16 @@ void lfxUpdateTap() {
   if (until && millis() < until) {
     until = 0;
     const char* err = nullptr;
-    for (int i = 0; i < 5 && !err; i++) if (lfxuItems[i].size) err = lfxuInstall(i);
+    // LFXU_PROGRESS_V1: dulu loop berhenti di i<5 padahal daftar punya 6 item -> item terakhir (wpprep) TIDAK PERNAH dipasang, tapi toast
+    // tetap bilang "berhasil" (tanpa layar progres, <1 dtk). Sekarang batas dari ukuran daftar, dan "berhasil" hanya bila ada yg benar2 dipasang.
+    const int NI = (int)(sizeof(lfxuItems) / sizeof(lfxuItems[0]));
+    lfxuTotal = 0; lfxuNum = 0;
+    for (int i = 0; i < NI; i++) if (lfxuItems[i].size) lfxuTotal++;
+    int done = 0;
+    for (int i = 0; i < NI && !err; i++) if (lfxuItems[i].size) { lfxuNum = ++done; err = lfxuInstall(i); }
+    for (int i = 0; i < NI; i++) lfxuItems[i].size = 0;   // sekali pasang: ketukan berikutnya harus cek ulang
     needRedraw = true;
-    showToast(err ? RPTR(err) : RPTR("Luckfox berhasil diupdate"), 3800);
+    showToast(err ? RPTR(err) : done ? RPTR("Luckfox berhasil diupdate") : RPTR("Tidak ada yang dipasang"), 3800);
     return;
   }
   until = 0;
