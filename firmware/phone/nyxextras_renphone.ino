@@ -1438,6 +1438,7 @@ void nyxSkeleton(LGFX_Sprite& s, int kind) {
 //     fillRect biasa -> murah. Hanya untuk sprite (canvas), bukan langsung ke panel.
 // =====================================================================
 // ---- NYX-AA-BEGIN
+// (jalur lama di bawah dipertahankan sbg cadangan: radius > NYX_AA_RMAX atau malloc gagal)
 static inline void nyxAaPx(lgfx::LGFXBase& g, int x, int y, uint16_t col, float cov) {
   if (cov <= 0.03f) return;
   if (x < 0 || y < 0 || x >= g.width() || y >= g.height()) return;
@@ -1448,7 +1449,7 @@ static inline void nyxAaPx(lgfx::LGFXBase& g, int x, int y, uint16_t col, float 
 
 // seperempat lingkaran terisi. Pusat (cx,cy), arah (sx,sy) = +1/-1, i0/j0 = mulai dari 0 atau 1
 // (sumbu dimiliki satu kuadran saja supaya tidak dicampur dua kali).
-static void nyxAaQuadFill(lgfx::LGFXBase& g, int cx, int cy, int sx, int sy, int r, int i0, int j0, uint16_t col) {
+static void nyxAaQuadFillOld(lgfx::LGFXBase& g, int cx, int cy, int sx, int sy, int r, int i0, int j0, uint16_t col) {
   const float inR = (float)r - 0.15f, outR = (float)r + 0.85f;
   for (int j = j0; j <= r; j++) {
     float a = inR * inR - (float)(j * j);
@@ -1469,7 +1470,7 @@ static void nyxAaQuadFill(lgfx::LGFXBase& g, int cx, int cy, int sx, int sy, int
 }
 
 // seperempat cincin 1 px (garis tepi)
-static void nyxAaQuadRing(lgfx::LGFXBase& g, int cx, int cy, int sx, int sy, int r, int i0, int j0, uint16_t col) {
+static void nyxAaQuadRingOld(lgfx::LGFXBase& g, int cx, int cy, int sx, int sy, int r, int i0, int j0, uint16_t col) {
   for (int j = j0; j <= r + 1; j++) {
     float lo2 = (float)((r - 1) * (r - 1) - j * j);
     float lo = lo2 > 0.0f ? sqrtf(lo2) : 0.0f;
@@ -1485,20 +1486,120 @@ static void nyxAaQuadRing(lgfx::LGFXBase& g, int cx, int cy, int sx, int sy, int
   }
 }
 
+
+// ---- NYX-AA-V2 (cakupan luas piksel akurat, di-cache per radius)
+// Tabel alpha per radius dihitung SEKALI (supersampling 8x8 hanya di piksel tepi), lalu dipakai ulang: tanpa sqrtf per piksel.
+// Geometri: piksel (i,j) = kotak [i-.5,i+.5]x[j-.5,j+.5] dari pusat busur; bentuk = cakram R=r+0.5, jadi tepi busur nyambung
+// persis dgn sisi lurus (fillRect). Cincin 1 px = cakram R=r+0.5 dikurangi cakram R=r-0.5.
+// Format tabel (satu blok malloc): lo[r+1] | fe[r+1] | hi[r+1] | alpha[(r+1)*(r+1)], baris j, kolom i.
+//   lo = i pertama beralpha>0, fe = akhir deretan alpha 255 dari lo, hi = 1 + i terakhir beralpha>0 (lo==hi: baris kosong).
+// Radius > NYX_AA_RMAX atau malloc gagal -> jalur lama (nyxAaQuad*Old), jadi hasil tak pernah lebih buruk dari sebelumnya.
+#define NYX_AA_RMAX 80
+static uint8_t* nyxAaTabs[2][NYX_AA_RMAX + 1];   // [0]=isi, [1]=cincin
+
+static uint8_t* nyxAaTabGet(int r, bool ring) {
+  if (r < 2 || r > NYX_AA_RMAX) return nullptr;
+  uint8_t* t = nyxAaTabs[ring ? 1 : 0][r];
+  if (t) return t;
+  const int n = r + 1;
+  t = (uint8_t*)malloc((size_t)3 * n + (size_t)n * n);
+  if (!t) return nullptr;
+  uint8_t *lo = t, *fe = t + n, *hi = t + 2 * n, *al = t + 3 * n;
+  const float Ro = (float)r + 0.5f, Ri = ring ? (float)r - 0.5f : 0.0f;
+  const float Ro2 = Ro * Ro, Ri2 = Ri * Ri;
+  for (int j = 0; j < n; j++) {
+    int first = -1, last = -1;
+    for (int i = 0; i < n; i++) {
+      float x0 = (float)i - 0.5f, y0 = (float)j - 0.5f;
+      float nx = x0 > 0.0f ? x0 : 0.0f, ny = y0 > 0.0f ? y0 : 0.0f;          // titik terdekat ke pusat
+      float fx = (float)i + 0.5f, fy = (float)j + 0.5f;                       // titik terjauh
+      float dmin2 = nx * nx + ny * ny, dmax2 = fx * fx + fy * fy;
+      uint8_t a;
+      if (dmin2 >= Ro2 || dmax2 <= Ri2) a = 0;
+      else if (dmax2 <= Ro2 && dmin2 >= Ri2) a = 255;
+      else {
+        int cnt = 0;
+        for (int sy = 0; sy < 8; sy++) {
+          float py = y0 + ((float)sy + 0.5f) * 0.125f;
+          for (int sx = 0; sx < 8; sx++) {
+            float px = x0 + ((float)sx + 0.5f) * 0.125f;
+            float d2 = px * px + py * py;
+            if (d2 < Ro2 && d2 >= Ri2) cnt++;
+          }
+        }
+        a = (uint8_t)((cnt * 255 + 32) / 64);
+        if (cnt > 0 && a == 0) a = 1;
+        if (cnt == 64) a = 255;
+      }
+      al[j * n + i] = a;
+      if (a) { if (first < 0) first = i; last = i; }
+    }
+    if (first < 0) { lo[j] = fe[j] = hi[j] = 0; continue; }
+    int f = first; while (f <= last && al[j * n + f] == 255) f++;
+    lo[j] = (uint8_t)first; fe[j] = (uint8_t)f; hi[j] = (uint8_t)(last + 1);
+  }
+  nyxAaTabs[ring ? 1 : 0][r] = t;
+  return t;
+}
+
+static inline void nyxAaPxA(lgfx::LGFXBase& g, int x, int y, uint16_t col, uint8_t a) {
+  if (x < 0 || y < 0 || x >= g.width() || y >= g.height()) return;
+  if (a >= 255) { g.drawPixel(x, y, col); return; }
+  uint16_t bg = (uint16_t)g.readPixel(x, y);
+  g.drawPixel(x, y, blend565(bg, col, a));
+}
+
+// satu seperempat bentuk dari tabel. Arah (sx,sy), i0/j0 = mulai dari 0/1 (sumbu hanya dimiliki satu kuadran).
+static void nyxAaQuadTab(lgfx::LGFXBase& g, const uint8_t* t, int cx, int cy, int sx, int sy, int r, int i0, int j0, uint16_t col) {
+  const int n = r + 1;
+  const uint8_t *lo = t, *fe = t + n, *hi = t + 2 * n, *al = t + 3 * n;
+  for (int j = j0; j < n; j++) {
+    int a0 = lo[j], a1 = hi[j];
+    if (a0 >= a1) continue;
+    if (a0 < i0) a0 = i0;
+    if (a0 >= a1) continue;
+    int y = cy + sy * j;
+    int i = a0, f = fe[j];
+    if (f > i) {                                   // deretan penuh -> satu garis
+      int xa = cx + sx * i, xb = cx + sx * (f - 1);
+      g.drawFastHLine(xa < xb ? xa : xb, y, f - i, col);
+      i = f;
+    }
+    const uint8_t* row = al + j * n;
+    for (; i < a1; i++) if (row[i]) nyxAaPxA(g, cx + sx * i, y, col, row[i]);
+  }
+}
+
 void nyxAaCircle(lgfx::LGFXBase& g, int cx, int cy, int r, uint16_t col) {
   if (r <= 1) { g.fillCircle(cx, cy, r, col); return; }
-  nyxAaQuadFill(g, cx, cy, +1, +1, r, 0, 0, col);
-  nyxAaQuadFill(g, cx, cy, -1, +1, r, 1, 0, col);
-  nyxAaQuadFill(g, cx, cy, +1, -1, r, 0, 1, col);
-  nyxAaQuadFill(g, cx, cy, -1, -1, r, 1, 1, col);
+  const uint8_t* t = nyxAaTabGet(r, false);
+  if (!t) {
+    nyxAaQuadFillOld(g, cx, cy, +1, +1, r, 0, 0, col);
+    nyxAaQuadFillOld(g, cx, cy, -1, +1, r, 1, 0, col);
+    nyxAaQuadFillOld(g, cx, cy, +1, -1, r, 0, 1, col);
+    nyxAaQuadFillOld(g, cx, cy, -1, -1, r, 1, 1, col);
+    return;
+  }
+  nyxAaQuadTab(g, t, cx, cy, +1, +1, r, 0, 0, col);
+  nyxAaQuadTab(g, t, cx, cy, -1, +1, r, 1, 0, col);
+  nyxAaQuadTab(g, t, cx, cy, +1, -1, r, 0, 1, col);
+  nyxAaQuadTab(g, t, cx, cy, -1, -1, r, 1, 1, col);
 }
 
 void nyxAaCircleRing(lgfx::LGFXBase& g, int cx, int cy, int r, uint16_t col) {
   if (r <= 2) { g.drawCircle(cx, cy, r, col); return; }
-  nyxAaQuadRing(g, cx, cy, +1, +1, r, 0, 0, col);
-  nyxAaQuadRing(g, cx, cy, -1, +1, r, 1, 0, col);
-  nyxAaQuadRing(g, cx, cy, +1, -1, r, 0, 1, col);
-  nyxAaQuadRing(g, cx, cy, -1, -1, r, 1, 1, col);
+  const uint8_t* t = nyxAaTabGet(r, true);
+  if (!t) {
+    nyxAaQuadRingOld(g, cx, cy, +1, +1, r, 0, 0, col);
+    nyxAaQuadRingOld(g, cx, cy, -1, +1, r, 1, 0, col);
+    nyxAaQuadRingOld(g, cx, cy, +1, -1, r, 0, 1, col);
+    nyxAaQuadRingOld(g, cx, cy, -1, -1, r, 1, 1, col);
+    return;
+  }
+  nyxAaQuadTab(g, t, cx, cy, +1, +1, r, 0, 0, col);
+  nyxAaQuadTab(g, t, cx, cy, -1, +1, r, 1, 0, col);
+  nyxAaQuadTab(g, t, cx, cy, +1, -1, r, 0, 1, col);
+  nyxAaQuadTab(g, t, cx, cy, -1, -1, r, 1, 1, col);
 }
 
 void nyxAaRR(lgfx::LGFXBase& g, int x, int y, int w, int h, int r, uint16_t col) {
@@ -1511,10 +1612,18 @@ void nyxAaRR(lgfx::LGFXBase& g, int x, int y, int w, int h, int r, uint16_t col)
     g.fillRect(x, y + r, r, h - 2 * r, col);                  // sisi kiri
     g.fillRect(x + w - r, y + r, r, h - 2 * r, col);          // sisi kanan
   }
-  nyxAaQuadFill(g, x + r,         y + r,         -1, -1, r, 1, 1, col);
-  nyxAaQuadFill(g, x + w - 1 - r, y + r,         +1, -1, r, 1, 1, col);
-  nyxAaQuadFill(g, x + r,         y + h - 1 - r, -1, +1, r, 1, 1, col);
-  nyxAaQuadFill(g, x + w - 1 - r, y + h - 1 - r, +1, +1, r, 1, 1, col);
+  const uint8_t* t = nyxAaTabGet(r, false);
+  if (t) {
+    nyxAaQuadTab(g, t, x + r,         y + r,         -1, -1, r, 1, 1, col);
+    nyxAaQuadTab(g, t, x + w - 1 - r, y + r,         +1, -1, r, 1, 1, col);
+    nyxAaQuadTab(g, t, x + r,         y + h - 1 - r, -1, +1, r, 1, 1, col);
+    nyxAaQuadTab(g, t, x + w - 1 - r, y + h - 1 - r, +1, +1, r, 1, 1, col);
+  } else {
+    nyxAaQuadFillOld(g, x + r,         y + r,         -1, -1, r, 1, 1, col);
+    nyxAaQuadFillOld(g, x + w - 1 - r, y + r,         +1, -1, r, 1, 1, col);
+    nyxAaQuadFillOld(g, x + r,         y + h - 1 - r, -1, +1, r, 1, 1, col);
+    nyxAaQuadFillOld(g, x + w - 1 - r, y + h - 1 - r, +1, +1, r, 1, 1, col);
+  }
 }
 
 void nyxAaRRRing(lgfx::LGFXBase& g, int x, int y, int w, int h, int r, uint16_t col) {
@@ -1528,10 +1637,18 @@ void nyxAaRRRing(lgfx::LGFXBase& g, int x, int y, int w, int h, int r, uint16_t 
     g.drawFastVLine(x, y + r, h - 2 * r, col);
     g.drawFastVLine(x + w - 1, y + r, h - 2 * r, col);
   }
-  nyxAaQuadRing(g, x + r,         y + r,         -1, -1, r, 1, 1, col);
-  nyxAaQuadRing(g, x + w - 1 - r, y + r,         +1, -1, r, 1, 1, col);
-  nyxAaQuadRing(g, x + r,         y + h - 1 - r, -1, +1, r, 1, 1, col);
-  nyxAaQuadRing(g, x + w - 1 - r, y + h - 1 - r, +1, +1, r, 1, 1, col);
+  const uint8_t* t = nyxAaTabGet(r, true);
+  if (t) {
+    nyxAaQuadTab(g, t, x + r,         y + r,         -1, -1, r, 1, 1, col);
+    nyxAaQuadTab(g, t, x + w - 1 - r, y + r,         +1, -1, r, 1, 1, col);
+    nyxAaQuadTab(g, t, x + r,         y + h - 1 - r, -1, +1, r, 1, 1, col);
+    nyxAaQuadTab(g, t, x + w - 1 - r, y + h - 1 - r, +1, +1, r, 1, 1, col);
+  } else {
+    nyxAaQuadRingOld(g, x + r,         y + r,         -1, -1, r, 1, 1, col);
+    nyxAaQuadRingOld(g, x + w - 1 - r, y + r,         +1, -1, r, 1, 1, col);
+    nyxAaQuadRingOld(g, x + r,         y + h - 1 - r, -1, +1, r, 1, 1, col);
+    nyxAaQuadRingOld(g, x + w - 1 - r, y + h - 1 - r, +1, +1, r, 1, 1, col);
+  }
 }
 // ---- NYX-AA-END
 
