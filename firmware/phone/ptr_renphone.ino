@@ -115,12 +115,12 @@ void ptrDraw(LGFX_Sprite& s) {
   if (ptrActive) {
     float p = ptrPull / (float)PTR_TRIGGER; if (p > 1.0f) p = 1.0f;
     int cx = SCR_W / 2 - 20, cy = PTR_ZONE_TOP + 4 + (int)ptrPull * 6 / 10;
-    s.fillCircle(cx, cy, 13, T().surface2);
+    nyxAaCircle(s, cx, cy, 13, T().surface2);
     if (p >= 1.0f) {
-      s.fillCircle(cx, cy, 13, T().accent);
+      nyxAaCircle(s, cx, cy, 13, T().accent);
       s.drawLine(cx, cy - 5, cx, cy + 5, T().bg); s.drawLine(cx - 4, cy + 1, cx, cy + 5, T().bg); s.drawLine(cx + 4, cy + 1, cx, cy + 5, T().bg);
     } else {
-      s.drawArc(cx, cy, 13, 11, 270, 270 + (int)(360.0f * p), T().accent);
+      nyxAaArc(s, cx, cy, 13, 11, 270, 270 + (int)(360.0f * p), T().accent);
       s.drawLine(cx, cy - 5, cx, cy + 5, T().subtext); s.drawLine(cx - 4, cy + 1, cx, cy + 5, T().subtext); s.drawLine(cx + 4, cy + 1, cx, cy + 5, T().subtext);
     }
   }
@@ -130,7 +130,7 @@ void ptrDraw(LGFX_Sprite& s) {
     int cy = edgeSy; if (cy < 30) cy = 30; if (cy > SCR_H - 30) cy = SCR_H - 30;
     uint16_t bg = (p >= 1.0f) ? (uint16_t)T().accent : (uint16_t)T().surface2;
     uint16_t fg = (p >= 1.0f) ? (uint16_t)T().bg : (uint16_t)T().text;
-    s.fillCircle(cx, cy, 15, bg);
+    nyxAaCircle(s, cx, cy, 15, bg);
     s.drawLine(cx + 3, cy - 7, cx - 3, cy, fg); s.drawLine(cx - 3, cy, cx + 3, cy + 7, fg);
     s.drawLine(cx + 4, cy - 7, cx - 2, cy, fg); s.drawLine(cx - 2, cy, cx + 4, cy + 7, fg);
   }

@@ -674,18 +674,18 @@ static void inaCard(LGFX_Sprite& s, int x, int y, int w, int h) {
 }
 
 static void inaRing(LGFX_Sprite& s, int cx, int cy, int ro, int ri, float pct, uint16_t track, uint16_t col) {
-  s.fillArc(cx, cy, ri, ro, 0.0f, 180.0f, track);
-  s.fillArc(cx, cy, ri, ro, 180.0f, 360.0f, track);
+  nyxAaArc(s, cx, cy, ri, ro, 0.0f, 180.0f, track);
+  nyxAaArc(s, cx, cy, ri, ro, 180.0f, 360.0f, track);
   if (pct <= 0.0f) return;
   if (pct > 100.0f) pct = 100.0f;
   float a1 = 270.0f + 3.6f * pct;
-  if (a1 <= 360.0f) s.fillArc(cx, cy, ri, ro, 270.0f, a1, col);
-  else { s.fillArc(cx, cy, ri, ro, 270.0f, 360.0f, col); s.fillArc(cx, cy, ri, ro, 0.0f, a1 - 360.0f, col); }
+  if (a1 <= 360.0f) nyxAaArc(s, cx, cy, ri, ro, 270.0f, a1, col);
+  else { nyxAaArc(s, cx, cy, ri, ro, 270.0f, 360.0f, col); nyxAaArc(s, cx, cy, ri, ro, 0.0f, a1 - 360.0f, col); }
 }
 
 static void inaBolt(LGFX_Sprite& s, int x, int y, uint16_t c) {   // petir 7x14
-  s.fillTriangle(x + 3, y, x - 3, y + 7, x + 1, y + 7, c);
-  s.fillTriangle(x - 1, y + 6, x + 4, y + 6, x - 2, y + 13, c);
+  nyxAaTri(s, x + 3, y, x - 3, y + 7, x + 1, y + 7, c);
+  nyxAaTri(s, x - 1, y + 6, x + 4, y + 6, x - 2, y + 13, c);
 }
 
 static void inaRow(LGFX_Sprite& s, int x, int w, int y, const char* k, const char* v, uint16_t vc) {

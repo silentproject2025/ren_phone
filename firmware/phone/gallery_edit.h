@@ -163,12 +163,12 @@ static void geChip(LGFX_Sprite& s, int x, int y, int w, int h, const char* t, bo
 static void geIconRot(LGFX_Sprite& s, int cx, int cy, int dir, uint16_t col) {   // kartu + panah putar
   s.drawRect(cx - 5, cy - 6, 10, 14, col);
   s.drawFastHLine(cx - 6, cy - 10, 12, col);
-  if (dir > 0) s.fillTriangle(cx + 6, cy - 13, cx + 6, cy - 7, cx + 10, cy - 10, col);
-  else         s.fillTriangle(cx - 6, cy - 13, cx - 6, cy - 7, cx - 10, cy - 10, col);
+  if (dir > 0) nyxAaTri(s, cx + 6, cy - 13, cx + 6, cy - 7, cx + 10, cy - 10, col);
+  else         nyxAaTri(s, cx - 6, cy - 13, cx - 6, cy - 7, cx - 10, cy - 10, col);
 }
 static void geIconFlip(LGFX_Sprite& s, int cx, int cy, bool vert, uint16_t col) {
-  if (!vert) { s.drawTriangle(cx - 2, cy - 7, cx - 2, cy + 7, cx - 10, cy + 7, col); s.fillTriangle(cx + 2, cy - 7, cx + 2, cy + 7, cx + 10, cy + 7, col); s.drawFastVLine(cx, cy - 9, 3, col); s.drawFastVLine(cx, cy + 6, 3, col); }
-  else       { s.drawTriangle(cx - 7, cy - 2, cx + 7, cy - 2, cx + 7, cy - 10, col); s.fillTriangle(cx - 7, cy + 2, cx + 7, cy + 2, cx + 7, cy + 10, col); s.drawFastHLine(cx - 9, cy, 3, col); s.drawFastHLine(cx + 6, cy, 3, col); }
+  if (!vert) { s.drawTriangle(cx - 2, cy - 7, cx - 2, cy + 7, cx - 10, cy + 7, col); nyxAaTri(s, cx + 2, cy - 7, cx + 2, cy + 7, cx + 10, cy + 7, col); s.drawFastVLine(cx, cy - 9, 3, col); s.drawFastVLine(cx, cy + 6, 3, col); }
+  else       { s.drawTriangle(cx - 7, cy - 2, cx + 7, cy - 2, cx + 7, cy - 10, col); nyxAaTri(s, cx - 7, cy + 2, cx + 7, cy + 2, cx + 7, cy + 10, col); s.drawFastHLine(cx - 9, cy, 3, col); s.drawFastHLine(cx + 6, cy, 3, col); }
 }
 static void geIconTab(LGFX_Sprite& s, int tab, int cx, int cy, uint16_t col) {
   if (tab == GE_TAB_ROT) { geIconRot(s, cx, cy + 3, 1, col); return; }
@@ -178,9 +178,9 @@ static void geIconTab(LGFX_Sprite& s, int tab, int cx, int cy, uint16_t col) {
   }
   if (tab == GE_TAB_ADJ) {
     s.fillRect(cx - 8, cy - 5, 16, 2, col); s.fillRect(cx - 8, cy, 16, 2, col); s.fillRect(cx - 8, cy + 5, 16, 2, col);
-    s.fillCircle(cx - 3, cy - 4, 3, col); s.fillCircle(cx + 4, cy + 1, 3, col); s.fillCircle(cx - 2, cy + 6, 3, col); return;
+    nyxAaCircle(s, cx - 3, cy - 4, 3, col); nyxAaCircle(s, cx + 4, cy + 1, 3, col); nyxAaCircle(s, cx - 2, cy + 6, 3, col); return;
   }
-  s.drawCircle(cx - 4, cy, 6, col); s.drawCircle(cx + 4, cy, 6, col); s.drawCircle(cx, cy - 1, 6, col);
+  nyxAaCircleRing(s, cx - 4, cy, 6, col); nyxAaCircleRing(s, cx + 4, cy, 6, col); nyxAaCircleRing(s, cx, cy - 1, 6, col);
 }
 
 static bool geSliderInfo(int* x0, int* x1, int* cy, int* top, int* prm) {
@@ -222,7 +222,7 @@ static void geDrawCtx(LGFX_Sprite& s) {
       nyxAaRR(s, x, c0 + 6, w - 6, 56, 8, on ? T().accent : 0x2124);
       if (i < 2) geIconRot(s, x + (w - 6) / 2, c0 + 26, i ? 1 : -1, 0xFFFF);
       else if (i < 4) geIconFlip(s, x + (w - 6) / 2, c0 + 24, i == 3, 0xFFFF);
-      else { s.drawCircle(x + (w - 6) / 2, c0 + 24, 8, 0xFFFF); s.fillRect(x + (w - 6) / 2 - 3, c0 + 15, 8, 4, 0x2124); s.fillTriangle(x + (w - 6) / 2 + 5, c0 + 13, x + (w - 6) / 2 + 5, c0 + 20, x + (w - 6) / 2 - 2, c0 + 17, 0xFFFF); }
+      else { nyxAaCircleRing(s, x + (w - 6) / 2, c0 + 24, 8, 0xFFFF); s.fillRect(x + (w - 6) / 2 - 3, c0 + 15, 8, 4, 0x2124); nyxAaTri(s, x + (w - 6) / 2 + 5, c0 + 13, x + (w - 6) / 2 + 5, c0 + 20, x + (w - 6) / 2 - 2, c0 + 17, 0xFFFF); }
       s.setTextColor(0xFFFF); s.setCursor(x + (w - 6 - s.textWidth(L[i])) / 2, c0 + 46); s.print(L[i]);
     }
   } else if (geTab == GE_TAB_CROP) {
@@ -233,7 +233,7 @@ static void geDrawCtx(LGFX_Sprite& s) {
     for (int i = 0; i < 6; i++) {
       const bool on = (i < 5) ? (i == geAdj) : geP.v[GE_AUTO] != 0;
       geChip(s, i * SCR_W / 6 + 2, c0 + 2, SCR_W / 6 - 4, 26, geAdjName[i], on);
-      if (i < 5 && geP.v[geAdjIdx[i]] != 0 && i != geAdj) s.fillCircle(i * SCR_W / 6 + SCR_W / 12, c0 + 31, 2, T().accent);   // titik = sudah diubah
+      if (i < 5 && geP.v[geAdjIdx[i]] != 0 && i != geAdj) nyxAaCircle(s, i * SCR_W / 6 + SCR_W / 12, c0 + 31, 2, T().accent);   // titik = sudah diubah
     }
     geDrawSlider(s);
   } else {
@@ -278,8 +278,8 @@ static void geDraw(LGFX_Sprite& s) {
   const int ux = SCR_W / 2 - 38, rx = SCR_W / 2 + 4;
   const bool cu = geHI > 0, cr = geHI < geHN - 1;
   nyxAaRR(s, ux, 3, 34, 24, 7, 0x2124); nyxAaRR(s, rx, 3, 34, 24, 7, 0x2124);
-  s.fillTriangle(ux + 12, 15, ux + 21, 9, ux + 21, 21, cu ? 0xFFFF : 0x5AEB);
-  s.fillTriangle(rx + 22, 15, rx + 13, 9, rx + 13, 21, cr ? 0xFFFF : 0x5AEB);
+  nyxAaTri(s, ux + 12, 15, ux + 21, 9, ux + 21, 21, cu ? 0xFFFF : 0x5AEB);
+  nyxAaTri(s, rx + 22, 15, rx + 13, 9, rx + 13, 21, cr ? 0xFFFF : 0x5AEB);
   // konteks + bar tab
   geDrawCtx(s);
   static const char* const TABS[4] = { "Putar", "Potong", "Atur", "Filter" };

@@ -1650,6 +1650,100 @@ void nyxAaRRRing(lgfx::LGFXBase& g, int x, int y, int w, int h, int r, uint16_t 
     nyxAaQuadRingOld(g, x + w - 1 - r, y + h - 1 - r, +1, +1, r, 1, 1, col);
   }
 }
+// ---- NYX-AA-V3: arc (segmen cincin) + segitiga, cakupan jarak-ke-tepi
+// nyxAaFast=true -> semua fungsi AA baru di bawah langsung memakai primitif LovyanGFX biasa (utk frame animasi yg butuh kecepatan).
+bool nyxAaFast = false;
+#ifndef NYX_AA_TRI_GROW
+#define NYX_AA_TRI_GROW 0.35f   // pelebaran segitiga (px) agar bobot visual ikon kecil setara fillTriangle bergerigi
+#endif
+
+// Sama arti dgn fillArc/drawArc LovyanGFX: radius boleh terbalik urutan; sudut derajat, 0 = kanan, searah jarum jam.
+// Ujung datar. Tebal minimal 1 px (drawArc dgn r0==r1 jadi garis 1 px utuh).
+void nyxAaArc(lgfx::LGFXBase& g, int cx, int cy, int r0, int r1, float a0, float a1, uint16_t col) {
+  if (nyxAaFast) { g.fillArc(cx, cy, r0, r1, a0, a1, col); return; }
+  float ro = (float)(r0 > r1 ? r0 : r1), ri = (float)(r0 > r1 ? r1 : r0);
+  if (ri < 0.0f) ri = 0.0f;
+  if (ro - ri < 1.0f) { float m = (ro + ri) * 0.5f; ro = m + 0.5f; ri = m - 0.5f; if (ri < 0.0f) ri = 0.0f; }
+  if (ro < 0.5f) return;
+  float sweep = a1 - a0;
+  bool full = sweep >= 360.0f;
+  if (!full) {
+    if (sweep < 0.0f) sweep += 360.0f * ceilf(-sweep / 360.0f);
+    if (sweep <= 0.0f) return;
+    if (sweep >= 360.0f) full = true;
+  }
+  const float D2R = 0.017453292519943295f;
+  float u0x = cosf(a0 * D2R), u0y = sinf(a0 * D2R);
+  float u1x = cosf((a0 + sweep) * D2R), u1y = sinf((a0 + sweep) * D2R);
+  const bool wide = sweep > 180.0f;
+  const float oo = ro + 1.0f, ii = ri - 1.0f;
+  const int ext = (int)ceilf(oo);
+  for (int dy = -ext; dy <= ext; dy++) {
+    float ox2 = oo * oo - (float)(dy * dy);
+    if (ox2 < 0.0f) continue;
+    int xo = (int)ceilf(sqrtf(ox2));
+    int xs = 0;                                              // lewati lubang tengah cincin
+    if (ii > 0.0f) { float ix2 = ii * ii - (float)(dy * dy); if (ix2 > 0.0f) xs = (int)floorf(sqrtf(ix2)); }
+    for (int dx = -xo; dx <= xo; dx++) {
+      if (xs > 0 && dx > -xs && dx < xs) { dx = xs - 1; continue; }
+      float cov = 1.0f;
+      if (!full) {
+        float cs = u0x * (float)dy - u0y * (float)dx;        // >0: searah jarum jam dari sinar awal
+        float ce = -(u1x * (float)dy - u1y * (float)dx);     // >0: berlawanan jarum jam dari sinar akhir
+        if (wide) { if (cs < -0.5f && ce < -0.5f) continue; }
+        else      { if (cs < -0.5f || ce < -0.5f) continue; }
+        float ca = cs + 0.5f, cb = ce + 0.5f;
+        ca = ca < 0.0f ? 0.0f : (ca > 1.0f ? 1.0f : ca);
+        cb = cb < 0.0f ? 0.0f : (cb > 1.0f ? 1.0f : cb);
+        cov = wide ? (ca > cb ? ca : cb) : (ca < cb ? ca : cb);
+      }
+      float d = sqrtf((float)(dx * dx + dy * dy));
+      float cr = ro - d + 0.5f, ci = d - ri + 0.5f;
+      if (ri <= 0.0f) ci = 1.0f;
+      float rc = cr < ci ? cr : ci;
+      rc = rc < 0.0f ? 0.0f : (rc > 1.0f ? 1.0f : rc);
+      cov *= rc;
+      int a = (int)(cov * 255.0f + 0.5f);
+      if (a > 0) nyxAaPxA(g, cx + dx, cy + dy, col, (uint8_t)a);
+    }
+  }
+}
+
+// Segitiga terisi, tepi halus. Koordinat = pusat piksel seperti fillTriangle.
+void nyxAaTri(lgfx::LGFXBase& g, int x0, int y0, int x1, int y1, int x2, int y2, uint16_t col) {
+  if (nyxAaFast) { g.fillTriangle(x0, y0, x1, y1, x2, y2, col); return; }
+  long area2 = (long)(x1 - x0) * (y2 - y0) - (long)(y1 - y0) * (x2 - x0);
+  if (area2 == 0) { g.fillTriangle(x0, y0, x1, y1, x2, y2, col); return; }   // degenerat (garis)
+  const float sg = area2 > 0 ? 1.0f : -1.0f;
+  const int vx[3] = {x0, x1, x2}, vy[3] = {y0, y1, y2};
+  float ea[3], eb[3], ec[3];                                  // jarak ke tepi k = ea*x + eb*y + ec (>=0 di dalam)
+  for (int k = 0; k < 3; k++) {
+    int j = (k + 1) % 3;
+    float ex = (float)(vx[j] - vx[k]), ey = (float)(vy[j] - vy[k]);
+    float il = 1.0f / sqrtf(ex * ex + ey * ey);
+    ea[k] = -ey * il * sg; eb[k] = ex * il * sg;
+    ec[k] = -(ea[k] * (float)vx[k] + eb[k] * (float)vy[k]);
+  }
+  int xmin = min(min(x0, x1), x2) - 1, xmax = max(max(x0, x1), x2) + 1;
+  int ymin = min(min(y0, y1), y2) - 1, ymax = max(max(y0, y1), y2) + 1;
+  if (xmin < 0) xmin = 0; if (ymin < 0) ymin = 0;
+  if (xmax >= g.width()) xmax = g.width() - 1;
+  if (ymax >= g.height()) ymax = g.height() - 1;
+  const float bias = 0.5f + NYX_AA_TRI_GROW;
+  for (int y = ymin; y <= ymax; y++) {
+    for (int x = xmin; x <= xmax; x++) {
+      float d0 = ea[0] * x + eb[0] * y + ec[0];
+      float d1 = ea[1] * x + eb[1] * y + ec[1];
+      float d2 = ea[2] * x + eb[2] * y + ec[2];
+      float d = d0 < d1 ? d0 : d1; if (d2 < d) d = d2;
+      float c = d + bias;
+      if (c <= 0.0f) continue;
+      int a = c >= 1.0f ? 255 : (int)(c * 255.0f + 0.5f);
+      nyxAaPxA(g, x, y, col, (uint8_t)a);
+    }
+  }
+}
+
 // ---- NYX-AA-END
 
 // =====================================================================

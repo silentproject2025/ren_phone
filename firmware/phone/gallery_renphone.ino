@@ -1469,17 +1469,17 @@ static void galDrawThumb(LGFX_Sprite& s, int x, int y, int slot, uint8_t kind) {
     if (slot >= 0 && galSlotState[slot] == 2) {            // gagal didecode
       s.setTextColor(ic); s.setTextSize(2); s.setCursor(cx - 5, cy - 7); s.print("?"); s.setTextSize(1);
     } else if (kind == 2) {
-      s.fillTriangle(cx - 6, cy - 8, cx - 6, cy + 8, cx + 8, cy, ic);
+      nyxAaTri(s, cx - 6, cy - 8, cx - 6, cy + 8, cx + 8, cy, ic);
     } else {
-      s.fillTriangle(cx - 14, cy + 10, cx - 4, cy - 6, cx + 6, cy + 10, ic);
-      s.fillTriangle(cx - 2, cy + 10, cx + 6, cy - 2, cx + 14, cy + 10, ic);
+      nyxAaTri(s, cx - 14, cy + 10, cx - 4, cy - 6, cx + 6, cy + 10, ic);
+      nyxAaTri(s, cx - 2, cy + 10, cx + 6, cy - 2, cx + 14, cy + 10, ic);
       nyxAaCircle(s, cx + 8, cy - 8, 3, ic);
     }
   }
   if (kind == 2) {                                          // lencana video
     int bx = x + 12, by = y + GAL_THUMB - 12;
     nyxAaCircle(s, bx, by, 9, 0x0000);
-    s.fillTriangle(bx - 3, by - 5, bx - 3, by + 5, bx + 5, by, 0xFFFF);
+    nyxAaTri(s, bx - 3, by - 5, bx - 3, by + 5, bx + 5, by, 0xFFFF);
   }
 }
 

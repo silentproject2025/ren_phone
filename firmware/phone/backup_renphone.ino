@@ -711,7 +711,7 @@ void drawBackup(LGFX_Sprite& s) {
       if (ry + BK_ROW_H < ly || ry > ly + lh) continue;
       bool sel = (i == bkSel);
       drawGlassCard(s, lx + 4, ry + 2, lw - 8, BK_ROW_H - 4, 10, sel ? blend565(T().surface, T().accent, 90) : T().surface, 215);
-      if (sel) s.drawRoundRect(lx + 4, ry + 2, lw - 8, BK_ROW_H - 4, 10, T().accent);
+      if (sel) nyxAaRRRing(s, lx + 4, ry + 2, lw - 8, BK_ROW_H - 4, 10, T().accent);
       char a[48], b[48], t[20];
       if (bkValid[i]) {
         bkStamp(t, sizeof(t), bkEpoch[i]);

@@ -551,7 +551,7 @@ static void ownerChip(LGFX_Sprite& s, int kind, int x, int y) {
   switch (kind) {
     case 0:   // foto: bingkai + gunung + matahari
       s.drawRect(cx - 8, cy - 6, 16, 12, W); nyxAaCircle(s, cx + 3, cy - 2, 1, W);
-      s.fillTriangle(cx - 7, cy + 5, cx - 2, cy - 1, cx + 3, cy + 5, W);
+      nyxAaTri(s, cx - 7, cy + 5, cx - 2, cy - 1, cx + 3, cy + 5, W);
       break;
     case 1:   // orang
       nyxAaCircle(s, cx, cy - 3, 3, W); nyxAaRR(s, cx - 6, cy + 2, 12, 7, 3, W);

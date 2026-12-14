@@ -698,7 +698,7 @@ void drawMemo(LGFX_Sprite& s) {
     s.setCursor(mlListX + mlListW - 10 - s.textWidth(du), ry + 6); s.print(du);
     if (playing && sel) {                                      // penanda sedang diputar
       int tx = mlListX + mlListW - 14 - s.textWidth(du) - 12;
-      s.fillTriangle(tx, ry + 5, tx, ry + 13, tx + 7, ry + 9, sel ? T().bg : T().accent);
+      nyxAaTri(s, tx, ry + 5, tx, ry + 13, tx + 7, ry + 9, sel ? T().bg : T().accent);
     }
   }
   if (memoCount > mlRows) {                                    // indikator scroll tipis
@@ -1055,8 +1055,8 @@ static void wxIcon(LGFX_Sprite& s, int cx, int cy, int r, int code, bool day) {
       nyxAaCircle(s, cx + i * (r / 2) + (int)lroundf(sinf(wms * 0.003f + i * 1.7f) * 1.5f),
                    by + (int)(fmodf(wms * 0.0012f + (i + 1) * 0.31f, 1.0f) * (r / 2)), 1, 0xFFFF);
   } else if (storm && (wms / 300UL) % 5 != 4) {              // petir berkedip
-    s.fillTriangle(cx + 1, by - 1, cx - 4, by + r / 2, cx, by + r / 2, SUN);
-    s.fillTriangle(cx, by + r / 2, cx + 5, by + 1, cx + 1, by + 1, SUN);
+    nyxAaTri(s, cx + 1, by - 1, cx - 4, by + r / 2, cx, by + r / 2, SUN);
+    nyxAaTri(s, cx, by + r / 2, cx + 5, by + 1, cx + 1, by + 1, SUN);
   }
 }
 

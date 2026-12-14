@@ -4432,10 +4432,10 @@ static void chsOR(LGFX_Sprite& s, int x, int y, int w, int h, uint16_t f, uint16
   s.fillRect(x - 1, y - 1, w + 2, h + 2, o); s.fillRect(x, y, w, h, f);
 }
 static void chsOC(LGFX_Sprite& s, int x, int y, int r, uint16_t f, uint16_t o) {
-  s.fillCircle(x, y, r + 1, o); s.fillCircle(x, y, r, f);
+  nyxAaCircle(s, x, y, r + 1, o); nyxAaCircle(s, x, y, r, f);
 }
 static void chsOT(LGFX_Sprite& s, int x0, int y0, int x1, int y1, int x2, int y2, uint16_t f, uint16_t o) {
-  s.fillTriangle(x0, y0, x1, y1, x2, y2, f);
+  nyxAaTri(s, x0, y0, x1, y1, x2, y2, f);
   s.drawLine(x0, y0, x1, y1, o); s.drawLine(x1, y1, x2, y2, o); s.drawLine(x2, y2, x0, y0, o);
 }
 
@@ -4453,7 +4453,7 @@ static void chsDrawPieceVec(LGFX_Sprite& s, int t, bool white, int ox, int oy, i
       chsOT(s, CHS_U(3.0), CHS_V(7.3), CHS_U(7.0), CHS_V(7.3), CHS_U(6.2), CHS_V(3.2), f, o);
       chsOT(s, CHS_U(6.2), CHS_V(3.2), CHS_U(3.0), CHS_V(5.0), CHS_U(4.6), CHS_V(1.8), f, o);
       chsOT(s, CHS_U(6.2), CHS_V(3.2), CHS_U(4.6), CHS_V(1.8), CHS_U(6.9), CHS_V(2.4), f, o);
-      s.fillCircle(CHS_U(5.0), CHS_V(3.4), (CHS_L(0.4) > 0 ? CHS_L(0.4) : 1), o);
+      nyxAaCircle(s, CHS_U(5.0), CHS_V(3.4), (CHS_L(0.4) > 0 ? CHS_L(0.4) : 1), o);
       break;
     case 3:  // gajah
       chsOR(s, CHS_U(2.6), CHS_V(7.3), CHS_L(4.8), CHS_L(1.4), f, o);
@@ -5318,7 +5318,7 @@ static void chsVwDrawNet(LGFX_Sprite& s) {
   bool lab = (g.bh - 8) / (CHS_NIN - 1) >= 8;                          // label hanya kalau cukup lega
   for (int k = 0; k < CHS_NIN; k++) {
     int y = chsVwYIn(k);
-    s.fillCircle(xi, y, 2, k < CHS_NF ? (uint16_t)T().subtext : (uint16_t)T().accent2);
+    nyxAaCircle(s, xi, y, 2, k < CHS_NF ? (uint16_t)T().subtext : (uint16_t)T().accent2);
     if (!lab && (k & 1)) continue;
     char b[12]; chsClip(chsFeatName[k], b, 9);
     bool hot = chsVwSel >= 0 && fabsf(chsVwVal(chsVwSel * CHS_NIN + k)) / m > 0.5f;
@@ -5327,10 +5327,10 @@ static void chsVwDrawNet(LGFX_Sprite& s) {
   }
   for (int j = 0; j < CHS_NH; j++) {
     int y = chsVwYHid(j);
-    s.fillCircle(xh, y, 6, chsVwCol(chsVwVal(W1n + CHS_NH + j), mv, T().surface2));
-    s.drawCircle(xh, y, 6, chsVwSel == j ? (uint16_t)T().text : (uint16_t)T().divider);
+    nyxAaCircle(s, xh, y, 6, chsVwCol(chsVwVal(W1n + CHS_NH + j), mv, T().surface2));
+    nyxAaCircleRing(s, xh, y, 6, chsVwSel == j ? (uint16_t)T().text : (uint16_t)T().divider);
   }
-  s.fillCircle(xo, yo, 8, T().accent);
+  nyxAaCircle(s, xo, yo, 8, T().accent);
   s.setTextColor(T().subtext); chsPrintC(s, xo - 12, 24, yo + 11, "skor");
 }
 

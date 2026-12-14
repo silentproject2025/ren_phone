@@ -1203,6 +1203,10 @@ Theme& T() { return themes[themeIdx]; }
 //     lembut di sisi atas -- kesan pantulan cahaya di permukaan kaca.
 // Dipakai berulang di Home/Lock/CC biar satu gaya konsisten.
 // =============================================
+// NYX-AA-V3: deklarasi awal (definisi di nyxextras_renphone.ino)
+extern bool nyxAaFast;   // true = nyxAaArc/nyxAaTri memakai primitif biasa (frame animasi yg butuh kecepatan)
+void nyxAaArc(lgfx::LGFXBase&,int,int,int,int,float,float,uint16_t);
+void nyxAaTri(lgfx::LGFXBase&,int,int,int,int,int,int,uint16_t);
 uint16_t blend565(uint16_t a, uint16_t b, uint8_t alpha){
   uint8_t ar=(a>>11)&0x1F, ag=(a>>5)&0x3F, ab=a&0x1F;
   uint8_t br=(b>>11)&0x1F, bg=(b>>5)&0x3F, bb=b&0x1F;
@@ -1392,8 +1396,8 @@ void drawGlassCircle(LGFX_Sprite& s, int cx,int cy,int r, uint16_t tint, uint8_t
   // v-baru: arc highlight 2 lapis (senada sama drawGlassPanel di atas)
   uint16_t hi1 = blend565(glassColor, 0xFFFF, 55);
   uint16_t hi2 = blend565(glassColor, 0xFFFF, 25);
-  s.drawArc(cx,cy,r-1,r-1,200,340,hi1);
-  s.drawArc(cx,cy,r-3,r-3,215,325,hi2);
+  nyxAaArc(s, cx,cy,r-1,r-1,200,340,hi1);
+  nyxAaArc(s, cx,cy,r-3,r-3,215,325,hi2);
 }
 
 // =====================================================================
@@ -5623,14 +5627,14 @@ void drawMusicMini(LGFX_Sprite& s,int x,int y,int w,int h,bool ctrl){
   if(ctrl&&started){
     nyxAaCircle(s, pc,cy,15,T().accent);
     if(playing){ s.fillRect(pc-5,cy-6,4,12,ink); s.fillRect(pc+1,cy-6,4,12,ink); }
-    else s.fillTriangle(pc-4,cy-7,pc-4,cy+7,pc+6,cy,ink);
+    else nyxAaTri(s, pc-4,cy-7,pc-4,cy+7,pc+6,cy,ink);
     nyxAaCircle(s, nc,cy,12,blend565(T().surface2,0xFFFF,40));
-    s.fillTriangle(nc-5,cy-5,nc-5,cy+5,nc+3,cy,T().text);
+    nyxAaTri(s, nc-5,cy-5,nc-5,cy+5,nc+3,cy,T().text);
     s.fillRect(nc+4,cy-5,2,10,T().text);
   } else if(!ctrl && started && loaded){
     int gx=x+w-22;
     if(playing){ s.fillRect(gx-4,cy-6,3,12,T().accent); s.fillRect(gx+1,cy-6,3,12,T().accent); }
-    else s.fillTriangle(gx-4,cy-6,gx-4,cy+6,gx+5,cy,T().accent);
+    else nyxAaTri(s, gx-4,cy-6,gx-4,cy+6,gx+5,cy,T().accent);
   }
 }
 
@@ -5691,15 +5695,15 @@ void drawBattWidget(LGFX_Sprite& s,int x,int y,int w,int h){
     int cx=x+w/2, cy=y+h/2;
     int ro=min(h/2-6,w/2-6), ri=ro-7;
     uint16_t track=blend565(T().surface,0xFFFF,50);
-    s.fillArc(cx,cy,ri,ro,0.0f,180.0f,track);
-    s.fillArc(cx,cy,ri,ro,180.0f,360.0f,track);
+    nyxAaArc(s, cx,cy,ri,ro,0.0f,180.0f,track);
+    nyxAaArc(s, cx,cy,ri,ro,180.0f,360.0f,track);
     float shown=(float)battPercent;                  // v130: home anim -- cincin terisi saat Home dibuka
     { unsigned long dB=millis()-homeEnterMs;
       if(homeEnterMs && dB<700UL){ float ikB=1.0f-(float)dB/700.0f; shown=battPercent*(1.0f-ikB*ikB*ikB); needRedraw=true; } }
     float a1=270.0f+shown*3.6f;
     if(shown>0.5f){
-      if(a1<=360.0f) s.fillArc(cx,cy,ri,ro,270.0f,a1,bc);
-      else { s.fillArc(cx,cy,ri,ro,270.0f,360.0f,bc); s.fillArc(cx,cy,ri,ro,0.0f,a1-360.0f,bc); }
+      if(a1<=360.0f) nyxAaArc(s, cx,cy,ri,ro,270.0f,a1,bc);
+      else { nyxAaArc(s, cx,cy,ri,ro,270.0f,360.0f,bc); nyxAaArc(s, cx,cy,ri,ro,0.0f,a1-360.0f,bc); }
       if(shown<99.5f){                                       // v129: ujung arc membulat
         int cr=(ro-ri)/2, rm=(ri+ro)/2; float er=a1*0.0174532925f;
         nyxAaCircle(s, cx,cy-rm,cr,bc);
@@ -5762,8 +5766,8 @@ void drawStatusBar(LGFX_Sprite& s){
   if(fillW>0) nyxAaRR(s, bx+3,by+3,fillW,bh-6,1,bc);
   if(battCharging){ // v109: petir kecil di tengah kapsul
     int zx=bx+(bw-2)/2, zy=by+bh/2;
-    s.fillTriangle(zx+2,by+1, zx-3,zy+1, zx,zy+1, 0xFFFF);
-    s.fillTriangle(zx,zy, zx+3,zy-1, zx-2,by+bh-2, 0xFFFF);
+    nyxAaTri(s, zx+2,by+1, zx-3,zy+1, zx,zy+1, 0xFFFF);
+    nyxAaTri(s, zx,zy, zx+3,zy-1, zx-2,by+bh-2, 0xFFFF);
   }
   }
   rx = bx-4;
@@ -5782,8 +5786,8 @@ void drawStatusBar(LGFX_Sprite& s){
     rx -= 12;
     int acx=rx, acy=12;
     if(!uiIconDraw(s, UIC_AIRPLANE, acx, acy, 11, fg2)){   // UI_ICONS_V1
-    s.fillTriangle(acx,acy-5, acx-3,acy+5, acx+3,acy+5, fg2);
-    s.fillTriangle(acx-5,acy+6, acx+5,acy+6, acx,acy-1, fg2);
+    nyxAaTri(s, acx,acy-5, acx-3,acy+5, acx+3,acy+5, fg2);
+    nyxAaTri(s, acx-5,acy+6, acx+5,acy+6, acx,acy-1, fg2);
     }
     rx -= 4;
   } else if(wifiConnected){
@@ -5791,8 +5795,8 @@ void drawStatusBar(LGFX_Sprite& s){
     rx -= 9;
     if(!uiIconDrawAny(s, (lv>=3)?UIC_WIFI_HI:(lv==2)?UIC_WIFI_MID:UIC_WIFI_LO, UIC_WIFI_HI, rx, 12, 12, fg)){   // UI_ICONS_V1
     nyxAaCircle(s, rx,16,2,fg);
-    s.drawArc(rx,18,5,4,210,330,(lv>=2)?fg:fgDim);
-    s.drawArc(rx,18,9,8,210,330,(lv>=3)?fg:fgDim);
+    nyxAaArc(s, rx,18,5,4,210,330,(lv>=2)?fg:fgDim);
+    nyxAaArc(s, rx,18,9,8,210,330,(lv>=3)?fg:fgDim);
     }
     rx -= 12;
   } else {
@@ -5800,8 +5804,8 @@ void drawStatusBar(LGFX_Sprite& s){
     int wcx=rx, wcy=14;
     if(!uiIconDraw(s, UIC_WIFI_OFF, wcx, 12, 12, T().danger)){   // UI_ICONS_V1
     nyxAaCircle(s, wcx,wcy+2,1,T().danger);
-    s.drawArc(wcx,wcy+2,4,3,210,330,T().danger);
-    s.drawArc(wcx,wcy+2,7,6,210,330,T().danger);
+    nyxAaArc(s, wcx,wcy+2,4,3,210,330,T().danger);
+    nyxAaArc(s, wcx,wcy+2,7,6,210,330,T().danger);
     s.drawLine(wcx-6,wcy-4,wcx+6,wcy+8,T().danger);
     }
     rx -= 4;
@@ -5836,7 +5840,7 @@ void drawStatusBar(LGFX_Sprite& s){
     rx -= 10;
     int lx=rx, ly=6;
     if(!uiIconDraw(s, UIC_BELL_OFF, lx+5, 12, 11, fg2)){   // UI_ICONS_V1
-    s.fillTriangle(lx+5,ly, lx,ly+8, lx+10,ly+8, fg2);   // badan lonceng
+    nyxAaTri(s, lx+5,ly, lx,ly+8, lx+10,ly+8, fg2);   // badan lonceng
     s.fillRect(lx,ly+8,11,2,fg2);
     nyxAaCircle(s, lx+5,ly+12,1,fg2);                    // klapper
     s.drawLine(lx-1,ly+1,lx+11,ly+12,T().danger);        // coretan
@@ -5849,13 +5853,13 @@ void drawStatusBar(LGFX_Sprite& s){
     rx -= 12;
     const int rcx=rx+5, rcy=12;
     if(!uiIconDraw(s, UIC_ROT_LOCK, rcx, rcy, 11, fg2)){   // UI_ICONS_V1
-    s.drawArc(rcx,rcy,6,5,30,300,fg2);                     // cincin terbuka di kanan-atas
+    nyxAaArc(s, rcx,rcy,6,5,30,300,fg2);                     // cincin terbuka di kanan-atas
     {
       float th=300.0f*0.0174532925f;                       // kepala panah di ujung busur, searah jarum jam
       int px=rcx+(int)lroundf(cosf(th)*5.5f), py=rcy+(int)lroundf(sinf(th)*5.5f);
       int tx=(int)lroundf(-sinf(th)*3.0f), ty=(int)lroundf(cosf(th)*3.0f);
       int nx=(int)lroundf(cosf(th)*2.0f),  ny=(int)lroundf(sinf(th)*2.0f);
-      s.fillTriangle(px+tx,py+ty, px+nx,py+ny, px-nx,py-ny, fg2);
+      nyxAaTri(s, px+tx,py+ty, px+nx,py+ny, px-nx,py-ny, fg2);
     }
     s.fillRect(rcx-2,rcy,5,4,fg2);                         // badan gembok
     s.drawFastHLine(rcx-1,rcy-2,3,fg2);                    // busur gembok
@@ -6768,8 +6772,8 @@ void drawLockScreen(LGFX_Sprite& s){
       drawGlassCard(s,px,py,pw,20,10,T().surface,140);
       int wx=px+13, wy=py+14;
       nyxAaCircle(s,wx,wy,1,fg);
-      s.drawArc(wx,wy,5,4,225,315,fg);
-      s.drawArc(wx,wy,9,8,225,315,fg);
+      nyxAaArc(s, wx,wy,5,4,225,315,fg);
+      nyxAaArc(s, wx,wy,9,8,225,315,fg);
       s.setTextColor(fg); s.setCursor(px+25,py+6); s.print(ipb);
     }
   }
@@ -6784,8 +6788,8 @@ void drawLockScreen(LGFX_Sprite& s){
     int fw=(10*battPercent)/100; if(fw>0) nyxAaRR(s, px+11,py+7,fw,6,1,bc);
     int tx2=px+31;
     if(battCharging){
-      s.fillTriangle(tx2+4,py+4, tx2,py+11, tx2+3,py+11, T().good);
-      s.fillTriangle(tx2+2,py+10, tx2+6,py+10, tx2+2,py+16, T().good);
+      nyxAaTri(s, tx2+4,py+4, tx2,py+11, tx2+3,py+11, T().good);
+      nyxAaTri(s, tx2+2,py+10, tx2+6,py+10, tx2+2,py+16, T().good);
       tx2+=9;
     }
     s.setTextColor(fg); s.setCursor(tx2,py+6); s.print(pb);
@@ -6817,7 +6821,7 @@ void drawLockScreen(LGFX_Sprite& s){
   {
     int lockIconY = top+10;
     nyxAaRRRing(s, SCR_W/2-7,lockIconY-1,14,11,2,fg);
-    s.drawArc(SCR_W/2,lockIconY-3,6,5,180,360,fg);
+    nyxAaArc(s, SCR_W/2,lockIconY-3,6,5,180,360,fg);
     if(ok){
       int dw=(int)s.textWidth(db);
       uiText(s,SCR_W/2-dw/2,top+26,db,fg2,true,false);
@@ -7388,7 +7392,7 @@ void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uin
     s.drawLine(x0,y0,x1,y1,c);
     if(r>=8){ if(abs(x1-x0)>=abs(y1-y0)) s.drawLine(x0,y0+1,x1,y1+1,c); else s.drawLine(x0+1,y0,x1+1,y1,c); }
   };
-  auto ARC=[&](int ax,int ay,int R,int a0,int a1,uint16_t c){ s.drawArc(ax,ay,R,(R-th)>0?(R-th):0,a0,a1,c); };
+  auto ARC=[&](int ax,int ay,int R,int a0,int a1,uint16_t c){ nyxAaArc(s, ax,ay,R,(R-th)>0?(R-th):0,a0,a1,c); };
   switch(idx){
     case 0: { // WiFi: titik + 3 lengkung sinyal (dicoret kalau OFF)
       const int oy=cy+U(6);
@@ -7405,13 +7409,13 @@ void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uin
     }
     case 1: { // Pesawat: badan + sayap menyapu + ekor (siluet dari atas, menghadap ke atas)
       nyxAaRR(s, cx-U(1.5f),cy-U(10),(U(3)<2?2:U(3)),U(20),1,ic);
-      s.fillTriangle(cx,cy-U(10), cx-U(1.5f),cy-U(6), cx+U(1.5f),cy-U(6), ic);               // hidung
-      s.fillTriangle(cx-U(1),cy-U(3), cx-U(10),cy+U(4), cx-U(10),cy+U(6.5f), ic);           // sayap kiri
-      s.fillTriangle(cx-U(1),cy-U(3), cx-U(10),cy+U(6.5f), cx-U(1),cy+U(3), ic);
-      s.fillTriangle(cx+U(1),cy-U(3), cx+U(10),cy+U(4), cx+U(10),cy+U(6.5f), ic);           // sayap kanan
-      s.fillTriangle(cx+U(1),cy-U(3), cx+U(10),cy+U(6.5f), cx+U(1),cy+U(3), ic);
-      s.fillTriangle(cx-U(1),cy+U(7), cx-U(5),cy+U(10), cx-U(5),cy+U(8.5f), ic);            // ekor
-      s.fillTriangle(cx+U(1),cy+U(7), cx+U(5),cy+U(10), cx+U(5),cy+U(8.5f), ic);
+      nyxAaTri(s, cx,cy-U(10), cx-U(1.5f),cy-U(6), cx+U(1.5f),cy-U(6), ic);               // hidung
+      nyxAaTri(s, cx-U(1),cy-U(3), cx-U(10),cy+U(4), cx-U(10),cy+U(6.5f), ic);           // sayap kiri
+      nyxAaTri(s, cx-U(1),cy-U(3), cx-U(10),cy+U(6.5f), cx-U(1),cy+U(3), ic);
+      nyxAaTri(s, cx+U(1),cy-U(3), cx+U(10),cy+U(4), cx+U(10),cy+U(6.5f), ic);           // sayap kanan
+      nyxAaTri(s, cx+U(1),cy-U(3), cx+U(10),cy+U(6.5f), cx+U(1),cy+U(3), ic);
+      nyxAaTri(s, cx-U(1),cy+U(7), cx-U(5),cy+U(10), cx-U(5),cy+U(8.5f), ic);            // ekor
+      nyxAaTri(s, cx+U(1),cy+U(7), cx+U(5),cy+U(10), cx+U(5),cy+U(8.5f), ic);
       break;
     }
     case 2: { // DND: bulan sabit (lingkaran besar dipotong lingkaran warna latar)
@@ -7441,7 +7445,7 @@ void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uin
         const float dx=-sinf(ang), dy=cosf(ang);          // arah singgung
         const float nx=-dy, ny=dx;                        // tegak lurus
         const float hl=(float)U(3.5f), hw=(float)U(3);
-        s.fillTriangle((int)lroundf(px+dx*hl),(int)lroundf(py+dy*hl),
+        nyxAaTri(s, (int)lroundf(px+dx*hl),(int)lroundf(py+dy*hl),
                        (int)lroundf(px+nx*hw),(int)lroundf(py+ny*hw),
                        (int)lroundf(px-nx*hw),(int)lroundf(py-ny*hw), ic);
       }
@@ -7613,8 +7617,8 @@ static void ccDrawHeader(LGFX_Sprite& s){
     const int wx=rx+14, wy=y+h/2+4;
     const uint16_t ic=wifiConnected?T().text:T().subtext;
     nyxAaCircle(s, wx,wy,1,ic);
-    s.drawArc(wx,wy,5,4,225,315,ic);
-    s.drawArc(wx,wy,9,8,225,315,ic);
+    nyxAaArc(s, wx,wy,5,4,225,315,ic);
+    nyxAaArc(s, wx,wy,9,8,225,315,ic);
     if(!wifiConnected) s.drawLine(wx-7,wy-9,wx+7,wy+1,ic);
     const char* ssid=ccSsid();
     char tb[24]; strlcpy(tb, (wifiConnected && ssid[0]) ? ssid : RPTR("Mati"), sizeof(tb));
@@ -7659,8 +7663,8 @@ static void ccDrawMusicCard(LGFX_Sprite& s){
   if(has) nyxAaCircle(s, plp, by, 11, T().accent);
   const uint16_t pc = has ? T().bg : T().subtext;
   if(pl){ s.fillRect(plp-4,by-5,3,10,pc); s.fillRect(plp+2,by-5,3,10,pc); }
-  else s.fillTriangle(plp-3,by-6, plp-3,by+6, plp+5,by, pc);
-  s.fillTriangle(nxp-5,by-5, nxp-5,by+5, nxp+3,by, ic);
+  else nyxAaTri(s, plp-3,by-6, plp-3,by+6, plp+5,by, pc);
+  nyxAaTri(s, nxp-5,by-5, nxp-5,by+5, nxp+3,by, ic);
   s.fillRect(nxp+4,by-5,2,10,ic);
   const int tx=cx0+cs+8, maxW=(plp-14)-tx-4;
   if(maxW>12){
@@ -7860,8 +7864,8 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
             }
           } else {    // speaker
             s.fillRect(icx-6,icy-2,4,5,ink);
-            s.fillTriangle(icx-3,icy-2, icx+1,icy-5, icx+1,icy+5, ink);
-            s.fillTriangle(icx-3,icy-2, icx-3,icy+2, icx+1,icy+5, ink);
+            nyxAaTri(s, icx-3,icy-2, icx+1,icy-5, icx+1,icy+5, ink);
+            nyxAaTri(s, icx-3,icy-2, icx-3,icy+2, icx+1,icy+5, ink);
             if(vol<=0){
               s.drawLine(icx+4,icy-3,icx+9,icy+3,T().danger); s.drawLine(icx+4,icy+3,icx+9,icy-3,T().danger);
             } else {
@@ -8226,7 +8230,7 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
     }
     case 'A': { // AI Chat: gelembung percakapan
       nyxAaRR(s, cx-r+5,cy-r+7,(r-5)*2,(r-7)*2-2,4,ic);
-      s.fillTriangle(cx-4,cy+r-9,cx+2,cy+r-9,cx-6,cy+r-2,ic);
+      nyxAaTri(s, cx-4,cy+r-9,cx+2,cy+r-9,cx-6,cy+r-2,ic);
       nyxAaCircle(s, cx-5,cy-2,1,bgCircle); nyxAaCircle(s, cx,cy-2,1,bgCircle); nyxAaCircle(s, cx+5,cy-2,1,bgCircle);
       break;
     }
@@ -8236,12 +8240,12 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       break;
     }
     case 'M': { // MJPEG: tombol play
-      s.fillTriangle(cx-6,cy-8,cx-6,cy+8,cx+9,cy,ic);
+      nyxAaTri(s, cx-6,cy-8,cx-6,cy+8,cx+9,cy,ic);
       break;
     }
     case 'U': { // Update: panah unduh
       s.fillRect(cx-3,cy-9,6,10,ic);
-      s.fillTriangle(cx-8,cy,cx+8,cy,cx,cy+10,ic);
+      nyxAaTri(s, cx-8,cy,cx+8,cy,cx,cy+10,ic);
       break;
     }
     case 'B': { // Baterai
@@ -8261,8 +8265,8 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
     }
     case 'V': { // Flappy Block: burung
       nyxAaCircle(s, cx-2,cy,7,ic);
-      s.fillTriangle(cx+5,cy-2,cx+5,cy+2,cx+12,cy,ic);   // paruh
-      s.fillTriangle(cx-9,cy-2,cx-2,cy-6,cx-2,cy+2,ic);  // sayap
+      nyxAaTri(s, cx+5,cy-2,cx+5,cy+2,cx+12,cy,ic);   // paruh
+      nyxAaTri(s, cx-9,cy-2,cx-2,cy-6,cx-2,cy+2,ic);  // sayap
       nyxAaCircle(s, cx+2,cy-3,1,bgCircle); // mata
       break;
     }
@@ -8298,7 +8302,7 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
     // Dynamic Island (r bisa sekecil ~6).
     case 'Q': { // Trivia: tanda tanya
       int rr = max(3, r*3/4);
-      s.drawArc(cx, cy-rr/3, rr/2, max(1,rr/2-2), -150, 60, ic);
+      nyxAaArc(s, cx, cy-rr/3, rr/2, max(1,rr/2-2), -150, 60, ic);
       nyxAaCircle(s, cx, cy+rr/2, max(1,rr/6), ic);
       break;
     }
@@ -8320,8 +8324,8 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
     }
     case 'L': { // Mode Game aktif: petir/boost
       int rr=max(4,r*3/4);
-      s.fillTriangle(cx+rr/4,cy-rr, cx-rr/3,cy+rr/6, cx+rr/8,cy+rr/6, ic);
-      s.fillTriangle(cx-rr/8,cy-rr/6, cx+rr/3,cy-rr/6, cx-rr/4,cy+rr, ic);
+      nyxAaTri(s, cx+rr/4,cy-rr, cx-rr/3,cy+rr/6, cx+rr/8,cy+rr/6, ic);
+      nyxAaTri(s, cx-rr/8,cy-rr/6, cx+rr/3,cy-rr/6, cx-rr/4,cy+rr, ic);
       break;
     }
 #if !RP_NO_NASAAPPS
@@ -8331,7 +8335,7 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       nyxAaCircle(s, cx-2,cy,rr,ic);
       nyxAaCircle(s, cx+3,cy-3,max(2,rr-3),ic);
       nyxAaCircle(s, cx-1,cy+3,max(2,rr-4),ic);
-      s.drawArc(cx,cy,r-1,r-2,200,340,ic);
+      nyxAaArc(s, cx,cy,r-1,r-2,200,340,ic);
       break;
     }
     case 'E': { // Bumi EPIC: globe + garis khatulistiwa + "benua"
@@ -8354,7 +8358,7 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       s.fillRect(cx-rr,cy-2,rr*2,rr,ic);
       for(int i=0;i<3;i++){
         int gx0=cx-rr+i*(rr*2/3);
-        s.fillTriangle(gx0,cy+rr-3, gx0+(rr*2/3),cy+rr-3, gx0+(rr/3),cy+rr+3, bgCircle);
+        nyxAaTri(s, gx0,cy+rr-3, gx0+(rr*2/3),cy+rr-3, gx0+(rr/3),cy+rr+3, bgCircle);
       }
       nyxAaCircle(s, cx-4,cy-3,2,bgCircle); nyxAaCircle(s, cx+4,cy-3,2,bgCircle);
       break;
@@ -8376,7 +8380,7 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       nyxAaCircle(s, cx+rr/2,cy-3,max(1,rr/4),bgCircle);
       for(int i=0;i<3;i++){
         int tx0=cx-rr/2+i*(rr/2);
-        s.fillTriangle(tx0,cy+rr/2, tx0+rr/3,cy+rr/2, tx0+rr/6,cy+rr/2+4, bgCircle);
+        nyxAaTri(s, tx0,cy+rr/2, tx0+rr/3,cy+rr/2, tx0+rr/6,cy+rr/2+4, bgCircle);
       }
       break;
     }
@@ -8391,8 +8395,8 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
     case 'I': { // Hotspot/WiFi: titik + 2 lengkung sinyal
       int rr=max(2,r-4);
       nyxAaCircle(s, cx,cy+rr/2,max(1,rr/4),ic);
-      s.drawArc(cx,cy+rr/2-1,rr/2,max(1,rr/2-1),210,330,ic);
-      s.drawArc(cx,cy+rr/2-1,rr,rr-1,210,330,ic);
+      nyxAaArc(s, cx,cy+rr/2-1,rr/2,max(1,rr/2-1),210,330,ic);
+      nyxAaArc(s, cx,cy+rr/2-1,rr,rr-1,210,330,ic);
       break;
     }
     // v98 FIX (permintaan user: "jangan cuma huruf") -- 2 app ini ('H'
@@ -8420,14 +8424,14 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
     }
     case '*': { // Astronomi (APOD): kerlip bintang -- 1 besar 4-lengan + 1 kecil
       int rr=r-5;
-      s.fillTriangle(cx,cy-rr, cx-rr/4,cy-rr/4, cx,cy, ic);
-      s.fillTriangle(cx,cy-rr, cx+rr/4,cy-rr/4, cx,cy, ic);
-      s.fillTriangle(cx,cy+rr, cx-rr/4,cy+rr/4, cx,cy, ic);
-      s.fillTriangle(cx,cy+rr, cx+rr/4,cy+rr/4, cx,cy, ic);
-      s.fillTriangle(cx-rr,cy, cx-rr/4,cy-rr/4, cx,cy, ic);
-      s.fillTriangle(cx-rr,cy, cx-rr/4,cy+rr/4, cx,cy, ic);
-      s.fillTriangle(cx+rr,cy, cx+rr/4,cy-rr/4, cx,cy, ic);
-      s.fillTriangle(cx+rr,cy, cx+rr/4,cy+rr/4, cx,cy, ic);
+      nyxAaTri(s, cx,cy-rr, cx-rr/4,cy-rr/4, cx,cy, ic);
+      nyxAaTri(s, cx,cy-rr, cx+rr/4,cy-rr/4, cx,cy, ic);
+      nyxAaTri(s, cx,cy+rr, cx-rr/4,cy+rr/4, cx,cy, ic);
+      nyxAaTri(s, cx,cy+rr, cx+rr/4,cy+rr/4, cx,cy, ic);
+      nyxAaTri(s, cx-rr,cy, cx-rr/4,cy-rr/4, cx,cy, ic);
+      nyxAaTri(s, cx-rr,cy, cx-rr/4,cy+rr/4, cx,cy, ic);
+      nyxAaTri(s, cx+rr,cy, cx+rr/4,cy-rr/4, cx,cy, ic);
+      nyxAaTri(s, cx+rr,cy, cx+rr/4,cy+rr/4, cx,cy, ic);
       nyxAaCircle(s, cx+rr/2,cy-rr/2,max(1,rr/6),ic);
       break;
     }
@@ -8459,7 +8463,7 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       rot(-rr,-2,x0,y0); rot(rr,-2,x1,y1);
       s.drawLine(x0,y0,x1,y1,ic); s.drawLine(x0,y0-1,x1,y1-1,ic); // laras (2px)
       rot(-rr-2,4,x0,y0); rot(-rr+6,4,x1,y1);
-      s.fillTriangle(x0,y0, x1,y1, x0-2,y0+6, ic); // popor
+      nyxAaTri(s, x0,y0, x1,y1, x0-2,y0+6, ic); // popor
       rot(rr-5,-2,x0,y0);
       nyxAaCircle(s, x0,y0,2,ic); // ujung laras
       break;
@@ -8479,7 +8483,7 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       int rr=max(8,r-6);
       int cw=max(4,rr/2);
       nyxAaRR(s, cx-cw/2, cy-rr, cw, rr, cw/2, ic);       // kapsul mic
-      s.drawArc(cx, cy-rr/3, cw+1, cw-1, 0, 180, ic);            // busur penyangga (setengah bawah)
+      nyxAaArc(s, cx, cy-rr/3, cw+1, cw-1, 0, 180, ic);            // busur penyangga (setengah bawah)
       s.fillRect(cx-1, cy-rr/3+cw, 2, max(2,rr/3), ic);          // tiang
       s.fillRect(cx-cw/2-1, cy-rr/3+cw+max(2,rr/3), cw+2, 2, ic); // alas
       break;
@@ -8514,8 +8518,8 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       int w=r-5;
       nyxAaRRRing(s, cx-w,cy-w+3,w*2,w*2-6,3,ic);
       nyxAaCircle(s, cx+w/2,cy-w/2+3,2,ic);
-      s.fillTriangle(cx-w+2,cy+w-5,cx-w/3,cy-2,cx+1,cy+w-5,ic);
-      s.fillTriangle(cx-2,cy+w-5,cx+w/3+1,cy+1,cx+w-2,cy+w-5,ic);
+      nyxAaTri(s, cx-w+2,cy+w-5,cx-w/3,cy-2,cx+1,cy+w-5,ic);
+      nyxAaTri(s, cx-2,cy+w-5,cx+w/3+1,cy+1,cx+w-2,cy+w-5,ic);
       break;
     }
     case 'k': { // Kamera: badan + tonjolan atas + lensa
@@ -8530,13 +8534,13 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       int rr=max(8,r-6);
       int w=rr/2+2, y0=cy-rr/2-3, ro=w/2+4;
       nyxAaRR(s, cx-w/2, y0, w, rr, w/2, ic);
-      s.fillArc(cx, y0+rr/2, ro-2, ro, 0.0f, 180.0f, ic);
+      nyxAaArc(s, cx, y0+rr/2, ro-2, ro, 0.0f, 180.0f, ic);
       s.fillRect(cx-1, y0+rr/2+ro, 3, max(2,rr/4), ic);
       break;
     }
     case 'u': { // WCSI_V1: WiFi CSI: tiga busur sinyal + titik
       int rr=max(8,r-6); int by=cy+rr/2;
-      for(int k=1;k<=3;k++){ int ro=rr*k/3+1, ri=ro-max(2,rr/8); s.fillArc(cx,by,ri,ro,225.0f,315.0f,ic); }
+      for(int k=1;k<=3;k++){ int ro=rr*k/3+1, ri=ro-max(2,rr/8); nyxAaArc(s, cx,by,ri,ro,225.0f,315.0f,ic); }
       nyxAaCircle(s, cx,by,max(2,rr/8),ic);
       break;
     }
@@ -8546,14 +8550,14 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       s.fillRect(cx-rr, cy-rr/5, rr*3/4, rr*2/5, ic);
       s.fillRect(cx+rr/4, cy-rr/5, rr*3/4, rr*2/5, ic);
       s.fillRect(cx-1, cy-rr*2/3, 2, rr*5/12, ic);
-      s.fillCircle(cx, cy-rr*2/3, max(2,rr/8), ic);
+      nyxAaCircle(s, cx, cy-rr*2/3, max(2,rr/8), ic);
       break;
     }
     case '%': { // LANGIT_V1: Langit Malam: bulan sabit + bintang
       int rr=max(8,r-6);
       nyxAaCircle(s, cx-rr/5, cy+rr/8, rr, ic);
       nyxAaCircle(s, cx+rr/3, cy-rr/8, rr*4/5, bgCircle);
-      { int sx=cx+rr/2, sy=cy-rr*2/3, a=max(3,rr/3); s.drawLine(sx-a,sy,sx+a,sy,ic); s.drawLine(sx,sy-a,sx,sy+a,ic); s.fillCircle(sx,sy,1,ic); }
+      { int sx=cx+rr/2, sy=cy-rr*2/3, a=max(3,rr/3); s.drawLine(sx-a,sy,sx+a,sy,ic); s.drawLine(sx,sy-a,sx,sy+a,ic); nyxAaCircle(s, sx,sy,1,ic); }
       break;
     }
     case '$': { // LFX_TERM_V1: Terminal: >_
@@ -8572,10 +8576,10 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
     case 'a': { // FLIGHT_APP_V1: Pesawat: dilihat dari atas (badan + sayap + ekor)
       int rr=max(8,r-6);
       nyxAaRR(s, cx-rr/6, cy-rr, rr/3+1, rr*2, rr/6+1, ic);
-      s.fillTriangle(cx, cy-rr/4, cx-rr, cy+rr/3, cx-rr/6, cy+rr/6, ic);
-      s.fillTriangle(cx, cy-rr/4, cx+rr, cy+rr/3, cx+rr/6, cy+rr/6, ic);
-      s.fillTriangle(cx, cy+rr*2/3, cx-rr/2, cy+rr, cx-rr/12, cy+rr/2, ic);
-      s.fillTriangle(cx, cy+rr*2/3, cx+rr/2, cy+rr, cx+rr/12, cy+rr/2, ic);
+      nyxAaTri(s, cx, cy-rr/4, cx-rr, cy+rr/3, cx-rr/6, cy+rr/6, ic);
+      nyxAaTri(s, cx, cy-rr/4, cx+rr, cy+rr/3, cx+rr/6, cy+rr/6, ic);
+      nyxAaTri(s, cx, cy+rr*2/3, cx-rr/2, cy+rr, cx-rr/12, cy+rr/2, ic);
+      nyxAaTri(s, cx, cy+rr*2/3, cx+rr/2, cy+rr, cx+rr/12, cy+rr/2, ic);
       break;
     }
     case 'x': { // WEATHER_APP_V1: Cuaca: matahari di belakang awan
@@ -8611,14 +8615,14 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
     case 'q': { // Catur: siluet bidak raja (salib + badan + alas)
       int hh=max(14,r*2), top=cy-hh/2;
       s.fillRect(cx-1,top,3,6,ic); s.fillRect(cx-3,top+2,7,2,ic);
-      s.fillTriangle(cx,top+6,cx-r*2/3-2,cy+hh/2-3,cx+r*2/3+2,cy+hh/2-3,ic);
+      nyxAaTri(s, cx,top+6,cx-r*2/3-2,cy+hh/2-3,cx+r*2/3+2,cy+hh/2-3,ic);
       s.fillRect(cx-r*2/3-3,cy+hh/2-3,r*4/3+7,3,ic);
       break;
     }
     case 'c': { // Chat: gelembung pesan + ekor + 3 titik
       int bw=max(16,r*3/2), bh=max(11,r), bx=cx-bw/2, by=cy-bh/2-2;
       nyxAaRRRing(s, bx,by,bw,bh,4,ic); nyxAaRRRing(s, bx+1,by+1,bw-2,bh-2,3,ic);
-      s.fillTriangle(bx+bw/4,by+bh-1,bx+bw/4+6,by+bh-1,bx+bw/4-1,by+bh+4,ic);
+      nyxAaTri(s, bx+bw/4,by+bh-1,bx+bw/4+6,by+bh-1,bx+bw/4-1,by+bh+4,ic);
       int dy=by+bh/2; for(int i=-1;i<=1;i++) nyxAaCircle(s, cx+i*5,dy,1,ic);
       break;
     }
@@ -8626,13 +8630,13 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       int mw=max(14,r*3/2), mh=max(10,r), mx=cx-mw/2, my=cy-mh/2-2;
       nyxAaRRRing(s, mx,my,mw,mh,2,ic); nyxAaRRRing(s, mx+1,my+1,mw-2,mh-2,2,ic);
       s.fillRect(cx-1,my+mh,3,3,ic); s.fillRect(cx-mw/4,my+mh+3,max(4,mw/2),2,ic);
-      s.fillTriangle(cx-mw/6,cy-mh/3,cx+mw/6,cy+1,cx-mw/16,cy+mh/5,ic);
+      nyxAaTri(s, cx-mw/6,cy-mh/3,cx+mw/6,cy+1,cx-mw/16,cy+mh/5,ic);
       break;
     }
     case 'z': { // Backup: panah turun ke baki
       int rr=max(8,r-6);
       s.fillRect(cx-max(1,rr/9),cy-rr*2/3,max(2,rr/4),rr*2/3,ic);
-      s.fillTriangle(cx-rr/2,cy,cx+rr/2,cy,cx,cy+rr/2,ic);
+      nyxAaTri(s, cx-rr/2,cy,cx+rr/2,cy,cx,cy+rr/2,ic);
       s.fillRect(cx-rr*2/3,cy+rr*2/3,rr*4/3,max(2,rr/6),ic);
       break;
     }
@@ -11909,11 +11913,11 @@ void drawPomo(LGFX_Sprite& s){
     float glowPulse = 0.5f+0.5f*sinf(millis()/900.0f);
     uint8_t glowA = (uint8_t)(40+50*glowPulse);
     uint16_t glowC = blend565(T().bg, phaseColor, glowA);
-    s.drawArc(cx1,cy,ringOuter+4,ringOuter+1,0,360,glowC);
+    nyxAaArc(s, cx1,cy,ringOuter+4,ringOuter+1,0,360,glowC);
   }
 
-  s.drawArc(cx1,cy,ringOuter,ringInner,0,360,T().divider); // trek dasar redup
-  if(p>0.0f) s.drawArc(cx1,cy,ringOuter,ringInner,-90,-90+(int)(360*p),phaseColor); // isian searah jarum jam dr atas
+  nyxAaArc(s, cx1,cy,ringOuter,ringInner,0,360,T().divider); // trek dasar redup
+  if(p>0.0f) nyxAaArc(s, cx1,cy,ringOuter,ringInner,-90,-90+(int)(360*p),phaseColor); // isian searah jarum jam dr atas
 
   unsigned long remS = pomoRemainMs/1000UL;
   int mm=remS/60, ss=remS%60;
@@ -12787,8 +12791,8 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       nyxAaCircleRing(s, cx,cy,7,W); nyxAaCircleRing(s, cx,cy,3,W); s.drawFastHLine(cx-7,cy,15,W); s.drawFastVLine(cx,cy-7,15,W);
       break;
     case SR_ROT:       // panah putar
-      s.fillArc(cx,cy,4,6,40.0f,320.0f,W);
-      s.fillTriangle(cx+2,cy-9,cx+2,cy-3,cx+8,cy-6,W);
+      nyxAaArc(s, cx,cy,4,6,40.0f,320.0f,W);
+      nyxAaTri(s, cx+2,cy-9,cx+2,cy-3,cx+8,cy-6,W);
       break;
     case SR_HOMEEDIT:  // kisi 2x2
       nyxAaRR(s, cx-6,cy-6,5,5,1,W); nyxAaRR(s, cx+1,cy-6,5,5,1,W);
@@ -12801,15 +12805,15 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       nyxAaCircleRing(s, cx,cy,8,W); nyxAaCircle(s, cx-3,cy-2,2,W); nyxAaCircle(s, cx+3,cy-2,2,W); nyxAaCircle(s, cx,cy+3,2,W);
       break;
     case SR_WALL:      // THEME_BUILTIN_V1: bingkai foto + gunung + matahari
-      nyxAaRRRing(s, cx-8,cy-6,16,12,2,W); s.fillTriangle(cx-6,cy+4,cx-1,cy-2,cx+4,cy+4,W); nyxAaCircle(s, cx+4,cy-2,2,W);
+      nyxAaRRRing(s, cx-8,cy-6,16,12,2,W); nyxAaTri(s, cx-6,cy+4,cx-1,cy-2,cx+4,cy+4,W); nyxAaCircle(s, cx+4,cy-2,2,W);
       break;
     case SR_SPI:       // petir
-      s.fillTriangle(cx+2,cy-8,cx-4,cy+1,cx+1,cy+1,W);
-      s.fillTriangle(cx-1,cy-1,cx+4,cy-1,cx-2,cy+8,W);
+      nyxAaTri(s, cx+2,cy-8,cx-4,cy+1,cx+1,cy+1,W);
+      nyxAaTri(s, cx-1,cy-1,cx+4,cy-1,cx-2,cy+8,W);
       break;
     case SR_SCAN:      // wifi
       nyxAaCircle(s, cx,cy+6,1,W);
-      s.drawArc(cx,cy+6,5,4,210,330,W); s.drawArc(cx,cy+6,8,7,210,330,W); s.drawArc(cx,cy+6,11,10,210,330,W);
+      nyxAaArc(s, cx,cy+6,5,4,210,330,W); nyxAaArc(s, cx,cy+6,8,7,210,330,W); nyxAaArc(s, cx,cy+6,11,10,210,330,W);
       break;
     case SR_SSID:      // globe
       nyxAaCircleRing(s, cx,cy,7,W); s.drawFastHLine(cx-7,cy,15,W); s.drawFastVLine(cx,cy-7,15,W); nyxAaCircleRing(s, cx,cy,3,W);
@@ -12828,16 +12832,16 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       nyxAaCircle(s, cx,cy,2,W); nyxAaCircleRing(s, cx,cy,5,W); nyxAaCircleRing(s, cx,cy,8,W);
       break;
     case SR_BACKUP:    // panah turun ke baki
-      s.fillRect(cx-1,cy-8,3,8,W); s.fillTriangle(cx-5,cy-1,cx+5,cy-1,cx,cy+5,W);
+      s.fillRect(cx-1,cy-8,3,8,W); nyxAaTri(s, cx-5,cy-1,cx+5,cy-1,cx,cy+5,W);
       s.fillRect(cx-7,cy+7,15,2,W);
       break;
     case SR_KBSIZE:    // KB_SIZE_V1: tuts + panah atas-bawah
     case SR_KBTAP:     // KB_TAPOFF_V1: tuts + panah atas-bawah
       s.drawRect(cx-8,cy-3,16,11,W); s.fillRect(cx-5,cy+4,10,2,W);
-      s.fillTriangle(cx,cy-9,cx-3,cy-5,cx+3,cy-5,W);
+      nyxAaTri(s, cx,cy-9,cx-3,cy-5,cx+3,cy-5,W);
       break;
     case SR_HWS:       // HW_SCROLL_V1: panah atas-bawah
-      s.fillTriangle(cx,cy-8,cx-5,cy-2,cx+5,cy-2,W); s.fillTriangle(cx,cy+8,cx-5,cy+2,cx+5,cy+2,W);
+      nyxAaTri(s, cx,cy-8,cx-5,cy-2,cx+5,cy-2,W); nyxAaTri(s, cx,cy+8,cx-5,cy+2,cx+5,cy+2,W);
       break;
     case SR_HEAPLOG:   // grafik batang
       s.fillRect(cx-6,cy+1,3,6,W); s.fillRect(cx-1,cy-3,3,10,W); s.fillRect(cx+4,cy-7,3,14,W);
@@ -12852,7 +12856,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       s.setTextSize(1); s.setTextColor(W); s.setCursor(cx-8,cy-4); s.print("</>");
       break;
     case SR_POWER:     // tombol daya
-      s.fillArc(cx,cy+1,5,7,300.0f,360.0f,W); s.fillArc(cx,cy+1,5,7,0.0f,240.0f,W);
+      nyxAaArc(s, cx,cy+1,5,7,300.0f,360.0f,W); nyxAaArc(s, cx,cy+1,5,7,0.0f,240.0f,W);
       s.fillRect(cx-1,cy-8,3,8,W);
       break;
   }
@@ -13830,7 +13834,7 @@ void cuSendBtn(LGFX_Sprite& s,int x,int y,int w,int h,bool on,bool busy,const ch
   }
   int tw = emjCells(label,(int)strlen(label))*6;
   int cx = x+(w-(7+4+tw))/2;
-  s.fillTriangle(cx+3,cy-4,cx,cy+3,cx+6,cy+3,fg);
+  nyxAaTri(s, cx+3,cy-4,cx,cy+3,cx+6,cy+3,fg);
   s.setTextColor(fg); s.setCursor(cx+11,cy-4); s.print(label);
 }
 // Tombol bulat "ke pesan terbaru" (panah bawah) + lencana jumlah belum dibaca (0 = tanpa lencana).
@@ -13924,7 +13928,7 @@ void drawAiChat(LGFX_Sprite& s){
     int room = (aiTtsBtnX()-6-65)/6;
     int chevX = 63;
     if(room >= (int)strlen(st)){ s.setTextColor(T().subtext); s.setCursor(65,26); s.print(st); chevX = 65+(int)strlen(st)*6+3; }
-    s.fillTriangle(chevX,28,chevX+6,28,chevX+3,32,T().subtext);   // panah kecil: judul bisa diketuk
+    nyxAaTri(s, chevX,28,chevX+6,28,chevX+3,32,T().subtext);   // panah kecil: judul bisa diketuk
   }
   uint16_t micCol = micRecording ? T().danger : (micTranscribing ? T().surface2 : T().accent2);
   iosRR(s,micBtnX,24,micBtnW,18,9,micCol);
@@ -13936,7 +13940,7 @@ void drawAiChat(LGFX_Sprite& s){
     iosRR(s,tx,24,AI_TTS_BTN_W,18,9,tc);
     uint16_t ic = (tst || aiTtsAuto) ? (uint16_t)0xFFFF : (uint16_t)T().text;
     int cx = tx+6, cy = 33;
-    s.fillRect(cx,cy-2,3,5,ic); s.fillTriangle(cx+3,cy-2,cx+3,cy+2,cx+6,cy+4,ic); s.fillTriangle(cx+3,cy-2,cx+6,cy-4,cx+6,cy+4,ic);
+    s.fillRect(cx,cy-2,3,5,ic); nyxAaTri(s, cx+3,cy-2,cx+3,cy+2,cx+6,cy+4,ic); nyxAaTri(s, cx+3,cy-2,cx+6,cy-4,cx+6,cy+4,ic);
     if(tst==2){ s.drawFastVLine(cx+8,cy-2,5,ic); s.drawFastVLine(cx+10,cy-4,9,ic); }
     else if(tst==1){ s.fillRect(cx+8,cy,2,2,ic); }
     else if(!aiTtsAuto){ s.drawLine(cx-1,cy+5,cx+9,cy-5,ic); }   // coretan miring = auto mati
@@ -16168,7 +16172,7 @@ void updExit(){}
 // ===== UI v2 app Update =====
 static void updIconArrow(LGFX_Sprite& s, int cx, int cy, uint16_t col){
   nyxAaCircle(s, cx, cy, 13, col);
-  s.fillTriangle(cx, cy-7, cx-6, cy, cx+6, cy, 0xFFFF);
+  nyxAaTri(s, cx, cy-7, cx-6, cy, cx+6, cy, 0xFFFF);
   s.fillRect(cx-2, cy, 5, 7, 0xFFFF);
 }
 
@@ -16358,8 +16362,8 @@ static void updDrawWifiTab(LGFX_Sprite& s){
   // "..." Lanjutan (titik merah = opsi layar lain sedang aktif)
   int moreX = addX+U4_ADD_W+4;
   iosRR(s, moreX, y, U4_MORE_W, U4_CH_H, 8, T().surface2);
-  for(int i=0;i<3;i++) s.fillCircle(moreX+U4_MORE_W/2-7+i*7, y+U4_CH_H/2, 2, T().text);
-  if(otaCrossDispOn()) s.fillCircle(moreX+U4_MORE_W-6, y+5, 3, T().danger);
+  for(int i=0;i<3;i++) nyxAaCircle(s, moreX+U4_MORE_W/2-7+i*7, y+U4_CH_H/2, 2, T().text);
+  if(otaCrossDispOn()) nyxAaCircle(s, moreX+U4_MORE_W-6, y+5, 3, T().danger);
 
   // kartu status: apa yg terjadi & apa langkah berikutnya
   int iy = y + U4_CH_H + 6;
@@ -19121,8 +19125,8 @@ void lrArc(LGFX_Sprite& s,int cx,int cy,int ri,int ro,float a0,float len,uint16_
   if(len<=0.5f) return;
   a0=fmodf(a0,360.0f); if(a0<0.0f) a0+=360.0f;
   float a1=a0+len;
-  if(a1<=360.0f) s.fillArc(cx,cy,ri,ro,a0,a1,col);
-  else { s.fillArc(cx,cy,ri,ro,a0,360.0f,col); s.fillArc(cx,cy,ri,ro,0.0f,a1-360.0f,col); }
+  if(a1<=360.0f) nyxAaArc(s, cx,cy,ri,ro,a0,a1,col);
+  else { nyxAaArc(s, cx,cy,ri,ro,a0,360.0f,col); nyxAaArc(s, cx,cy,ri,ro,0.0f,a1-360.0f,col); }
 }
 void drawLoadingRing(LGFX_Sprite& s,int cx,int cy,const char* label){
   const unsigned long ms=millis();
@@ -25411,12 +25415,12 @@ static void hwmonBar(LGFX_Sprite& s, int x, int y, int w, int h, int pct, uint16
 // cincin persen dengan ujung membulat (pola sama dgn kartu baterai di Home); mulai dari jam 12, searah jarum jam
 static void hwmonRing(LGFX_Sprite& s, int cx, int cy, int ro, int th, int pct, uint16_t col, uint16_t track) {
   const int ri = ro - th;
-  s.fillArc(cx, cy, ri, ro, 0.0f, 180.0f, track);
-  s.fillArc(cx, cy, ri, ro, 180.0f, 360.0f, track);
+  nyxAaArc(s, cx, cy, ri, ro, 0.0f, 180.0f, track);
+  nyxAaArc(s, cx, cy, ri, ro, 180.0f, 360.0f, track);
   if (pct < 1) return;
   const float a1 = 270.0f + constrain(pct, 0, 100) * 3.6f;
-  if (a1 <= 360.0f) s.fillArc(cx, cy, ri, ro, 270.0f, a1, col);
-  else { s.fillArc(cx, cy, ri, ro, 270.0f, 360.0f, col); s.fillArc(cx, cy, ri, ro, 0.0f, a1 - 360.0f, col); }
+  if (a1 <= 360.0f) nyxAaArc(s, cx, cy, ri, ro, 270.0f, a1, col);
+  else { nyxAaArc(s, cx, cy, ri, ro, 270.0f, 360.0f, col); nyxAaArc(s, cx, cy, ri, ro, 0.0f, a1 - 360.0f, col); }
   if (pct < 100) {
     const int cr = th / 2, rm = (ri + ro) / 2; const float er = a1 * 0.0174532925f;
     nyxAaCircle(s, cx, cy - rm, cr, col);
@@ -26143,7 +26147,7 @@ void dragCloseBounce(){
     float sc=1.0f+0.16f*sinf(u*3.14159f);
     canvas.setClipRect(rx,ry,rw,rh);
     transShot.pushSprite(&canvas,0,0);
-    if(u<1.0f) drawAppIcon(canvas,apps[dragApp].sym,cx,cy,(int)lroundf(iconR*sc),apps[dragApp].color);
+    if(u<1.0f){ nyxAaFast=true; drawAppIcon(canvas,apps[dragApp].sym,cx,cy,(int)lroundf(iconR*sc),apps[dragApp].color); nyxAaFast=false; }   // NYX-AA-V3: frame animasi drag -> jalur cepat
     canvas.clearClipRect();
     display.setClipRect(rx,ry,rw,rh); canvas.pushSprite(0,0); display.clearClipRect();
     if(u>=1.0f) break;

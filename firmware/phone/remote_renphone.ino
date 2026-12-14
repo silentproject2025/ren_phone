@@ -1249,7 +1249,7 @@ void drawRemote(LGFX_Sprite& s) {
     int trackH = bot - top;
     int thumbH = trackH * trackH / (trackH + maxS); if (thumbH < 12) thumbH = 12;
     int thumbY = top + (int)((trackH - thumbH) * (rcuScroll / (float)maxS));
-    s.fillRoundRect(SCR_W - 4, thumbY, 2, thumbH, 1, blend565(T().bg, T().text, 90));
+    nyxAaRR(s, SCR_W - 4, thumbY, 2, thumbH, 1, blend565(T().bg, T().text, 90));
   }
 
   drawBack(s);

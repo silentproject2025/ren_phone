@@ -1182,7 +1182,7 @@ static int vaWrap(LGFX_Sprite& s, const char* t, int x, int y, int maxCh, int ma
 
 static void vaDrawMicIcon(LGFX_Sprite& s, int cx, int cy, uint16_t ic) {
   nyxAaRR(s, cx - 5, cy - 14, 10, 18, 5, ic);
-  s.fillArc(cx, cy - 4, 9, 11, 0.0f, 180.0f, ic);
+  nyxAaArc(s, cx, cy - 4, 9, 11, 0.0f, 180.0f, ic);
   s.fillRect(cx - 1, cy + 7, 3, 6, ic);
   s.fillRect(cx - 6, cy + 13, 13, 2, ic);
 }
@@ -1417,7 +1417,7 @@ void drawVoiceAi(LGFX_Sprite& s) {
   uint16_t ic = (st == VA_THINK) ? (uint16_t)T().text : (uint16_t)T().bg;
   if (st == VA_THINK) {
     int a = (int)((now / 4) % 360);
-    s.fillArc(cx, cy, r + 5, r + 8, (float)a, (float)(a + 100), acc);
+    nyxAaArc(s, cx, cy, r + 5, r + 8, (float)a, (float)(a + 100), acc);
     for (int i = 0; i < 3; i++) nyxAaCircle(s, cx - 10 + i * 10, cy, ((now / 200 + i) % 3 == 0) ? 4 : 2, ic);
   } else if (st == VA_SPEAK) {
     for (int i = 0; i < 5; i++) {

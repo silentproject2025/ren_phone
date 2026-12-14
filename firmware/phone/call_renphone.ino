@@ -2834,8 +2834,8 @@ static void callIconSpk(LGFX_Sprite& s, int cx, int cy, int r, int sign, uint16_
   float u = r / 12.0f;
   int x0 = cx - (int)(11 * u), t = (int)(3 * u), l = (int)(4 * u);
   s.fillRect(x0, cy - t, (int)(4 * u), t * 2, col);
-  s.fillTriangle(x0 + (int)(4 * u), cy - t, x0 + (int)(10 * u), cy - (int)(8 * u), x0 + (int)(10 * u), cy + (int)(8 * u), col);
-  s.fillTriangle(x0 + (int)(4 * u), cy - t, x0 + (int)(4 * u), cy + t, x0 + (int)(10 * u), cy + (int)(8 * u), col);
+  nyxAaTri(s, x0 + (int)(4 * u), cy - t, x0 + (int)(10 * u), cy - (int)(8 * u), x0 + (int)(10 * u), cy + (int)(8 * u), col);
+  nyxAaTri(s, x0 + (int)(4 * u), cy - t, x0 + (int)(4 * u), cy + t, x0 + (int)(10 * u), cy + (int)(8 * u), col);
   int px = cx + (int)(6 * u);
   for (int k = 0; k < 2; k++) {
     s.drawFastHLine(px - l, cy + k, l * 2, col);

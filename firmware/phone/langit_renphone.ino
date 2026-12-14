@@ -439,14 +439,14 @@ static void lngPaintCamSky(LGFX_Sprite& s) {
 
 static void lngPaintMapSky(LGFX_Sprite& s) {
   s.fillRect(0, 0, SCR_W, SCR_H, lngGroundColor());
-  s.fillCircle(lngCx, lngCy, lngR, lngSkyC);
+  nyxAaCircle(s, lngCx, lngCy, lngR, lngSkyC);
   uint16_t ring = lngMix(lngSkyC, lngRgb(160, 180, 220), 70);
-  s.drawCircle(lngCx, lngCy, lngR * 2 / 3, ring);                        // tinggi 30 derajat
-  s.drawCircle(lngCx, lngCy, lngR / 3, ring);                            // tinggi 60 derajat
+  nyxAaCircleRing(s, lngCx, lngCy, lngR * 2 / 3, ring);                        // tinggi 30 derajat
+  nyxAaCircleRing(s, lngCx, lngCy, lngR / 3, ring);                            // tinggi 60 derajat
   s.drawFastHLine(lngCx - lngR, lngCy, 2 * lngR, ring);
   s.drawFastVLine(lngCx, lngCy - lngR, 2 * lngR, ring);
-  s.drawCircle(lngCx, lngCy, lngR, lngMix(lngSkyC, lngRgb(200, 215, 255), 150));
-  s.drawCircle(lngCx, lngCy, lngR + 1, T().divider);
+  nyxAaCircleRing(s, lngCx, lngCy, lngR, lngMix(lngSkyC, lngRgb(200, 215, 255), 150));
+  nyxAaCircleRing(s, lngCx, lngCy, lngR + 1, T().divider);
   s.setTextColor(T().subtext);
   s.setCursor(lngCx - 3, lngCy - lngR - 11); s.print("N");
   s.setCursor(lngCx - 3, lngCy + lngR + 4);  s.print("S");
@@ -610,7 +610,7 @@ static void lngDrawSelection(LGFX_Sprite& s) {
   float ex = SCR_W / 2 + dr * (SCR_W / 2 - 18), ey = SCR_H / 2 - du * (SCR_H / 2 - 40);
   float ang = atan2f(-du, dr);
   int ax = (int)ex, ay = (int)ey;
-  s.fillTriangle(ax + (int)(10 * cosf(ang)), ay + (int)(10 * sinf(ang)),
+  nyxAaTri(s, ax + (int)(10 * cosf(ang)), ay + (int)(10 * sinf(ang)),
                  ax + (int)(7 * cosf(ang + 2.4f)), ay + (int)(7 * sinf(ang + 2.4f)),
                  ax + (int)(7 * cosf(ang - 2.4f)), ay + (int)(7 * sinf(ang - 2.4f)), T().accent);
 }
@@ -835,7 +835,7 @@ static void lngDrawHud(LGFX_Sprite& s, int64_t t) {
     lngText(s, 6, 6, b, hc);
     lngText(s, 6, 17, lngModeName(), lngMix(lngSkyC, hc, 150));
     uint16_t xc = lngMix(lngSkyC, hc, 110);
-    s.drawCircle(SCR_W / 2, SCR_H / 2, 7, xc);                              // pusat bidik
+    nyxAaCircleRing(s, SCR_W / 2, SCR_H / 2, 7, xc);                              // pusat bidik
     s.drawFastHLine(SCR_W / 2 - 3, SCR_H / 2, 7, xc); s.drawFastVLine(SCR_W / 2, SCR_H / 2 - 3, 7, xc);
   }
   int64_t loc = t + GMT_OFFSET + DST_OFFSET; int32_t day = dcDayOf(loc); int sec = (int)(loc - (int64_t)day * 86400);

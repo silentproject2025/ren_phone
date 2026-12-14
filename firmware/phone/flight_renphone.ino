@@ -169,7 +169,7 @@ static void fltGlyph(LGFX_Sprite& s, int px, int py, int trk, uint16_t col, int 
   int x0 = px + (int)(dx * sz * 1.5f),                    y0 = py + (int)(dy * sz * 1.5f);
   int x1 = px + (int)(-dx * sz + qx * sz * 0.85f),        y1 = py + (int)(-dy * sz + qy * sz * 0.85f);
   int x2 = px + (int)(-dx * sz - qx * sz * 0.85f),        y2 = py + (int)(-dy * sz - qy * sz * 0.85f);
-  s.fillTriangle(x0, y0, x1, y1, x2, y2, col);
+  nyxAaTri(s, x0, y0, x1, y1, x2, y2, col);
 }
 
 static uint16_t fltColor(int i) {
@@ -189,7 +189,7 @@ static void fltDrawRadar(LGFX_Sprite& s) {
   const int rad = FLT_RAD[fltRadIdx];
   uint16_t rc = blend565(T().surface, T().subtext, 90);
   s.setClipRect(fltRx + 2, fltRy + 2, fltRd - 4, fltRd - 4);
-  for (int k = 1; k <= 3; k++) s.drawCircle(cx, cy, R * k / 3, rc);
+  for (int k = 1; k <= 3; k++) nyxAaCircleRing(s, cx, cy, R * k / 3, rc);
   s.drawFastHLine(cx - R, cy, 2 * R + 1, rc);
   s.drawFastVLine(cx, cy - R, 2 * R + 1, rc);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
@@ -206,9 +206,9 @@ static void fltDrawRadar(LGFX_Sprite& s) {
       int px, py; fltPlanePos(i, cx, cy, sc, &px, &py);
       uint16_t col = isSel ? T().text : fltColor(i);
       if (fltAc[i].trk >= 0 && !fltAc[i].gnd) fltGlyph(s, px, py, fltAc[i].trk, col, isSel ? 5 : 4);
-      else s.fillCircle(px, py, isSel ? 3 : 2, col);
+      else nyxAaCircle(s, px, py, isSel ? 3 : 2, col);
       if (isSel) {
-        s.drawCircle(px, py, 9, T().accent);
+        nyxAaCircleRing(s, px, py, 9, T().accent);
         char lb[10]; strlcpy(lb, fltAc[i].cs, sizeof(lb));
         int lw = (int)s.textWidth(lb), lx = px + 12;
         if (lx + lw > fltRx + fltRd - 4) lx = px - 12 - lw;
@@ -217,7 +217,7 @@ static void fltDrawRadar(LGFX_Sprite& s) {
       }
     }
   }
-  s.fillCircle(cx, cy, 2, T().good);                           // titik pusat (kota)
+  nyxAaCircle(s, cx, cy, 2, T().good);                           // titik pusat (kota)
   s.clearClipRect();
 }
 

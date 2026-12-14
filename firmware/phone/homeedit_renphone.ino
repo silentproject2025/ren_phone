@@ -93,9 +93,9 @@ void drawHomeEdit(LGFX_Sprite& s) {
     bool canUp = (k > 0), canDn = (k < APP_COUNT - 1);
     uint16_t on = T().text, off = blend565(T().bg, T().text, 60);
     drawGlassPanel(s, heUpX(), by, 26, 22, 8, T().surface2, 170);
-    s.fillTriangle(heUpX() + 13, by + 6, heUpX() + 7, by + 15, heUpX() + 19, by + 15, canUp ? on : off);
+    nyxAaTri(s, heUpX() + 13, by + 6, heUpX() + 7, by + 15, heUpX() + 19, by + 15, canUp ? on : off);
     drawGlassPanel(s, heDownX(), by, 26, 22, 8, T().surface2, 170);
-    s.fillTriangle(heDownX() + 7, by + 7, heDownX() + 19, by + 7, heDownX() + 13, by + 16, canDn ? on : off);
+    nyxAaTri(s, heDownX() + 7, by + 7, heDownX() + 19, by + 7, heDownX() + 13, by + 16, canDn ? on : off);
     drawGlassPanel(s, heVisX(), by, heVisW(), 22, 8, hid ? T().surface2 : T().accent, 190);
     const char* vl = hid ? "Sembunyi" : "Tampil";
     s.setTextColor(hid ? T().subtext : T().text);

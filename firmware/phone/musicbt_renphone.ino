@@ -2425,8 +2425,8 @@ static void musBtnGhost(LGFX_Sprite& s, int x, int w) { nyxAaRR(s, x, mBotY, w, 
 static void musBtnSolid(LGFX_Sprite& s, int x, int w, uint16_t c) { nyxAaRR(s, x, mBotY, w, mBotH, mBotH / 2, c); }
 static void musArrow(LGFX_Sprite& s, int x, int w, bool up) {
   int cx = x + w / 2, cy = mBotY + mBotH / 2;
-  if (up) s.fillTriangle(cx, cy - 5, cx - 6, cy + 4, cx + 6, cy + 4, T().text);
-  else    s.fillTriangle(cx, cy + 5, cx - 6, cy - 4, cx + 6, cy - 4, T().text);
+  if (up) nyxAaTri(s, cx, cy - 5, cx - 6, cy + 4, cx + 6, cy + 4, T().text);
+  else    nyxAaTri(s, cx, cy + 5, cx - 6, cy - 4, cx + 6, cy - 4, T().text);
 }
 
 static void musSetVol(int v) {
@@ -2454,9 +2454,9 @@ static void musDrawIcon(LGFX_Sprite& s, int kind, int cx, int cy, uint16_t c) {
   { static const int ui[4] = { UIC_PREV, UIC_NEXT, UIC_PLAY, UIC_PAUSE };   // UI_ICONS_V1: ikon dari Icon Pack
     if (uiIconDraw(s, ui[(kind >= 0 && kind < 4) ? kind : 3], cx, cy, 15, c)) return; }
   switch (kind) {
-    case 0: s.fillRect(cx - 9, cy - 8, 3, 16, c); s.fillTriangle(cx + 8, cy - 8, cx + 8, cy + 8, cx - 6, cy, c); break;
-    case 1: s.fillRect(cx + 6, cy - 8, 3, 16, c); s.fillTriangle(cx - 8, cy - 8, cx - 8, cy + 8, cx + 6, cy, c); break;
-    case 2: s.fillTriangle(cx - 6, cy - 10, cx - 6, cy + 10, cx + 10, cy, c); break;
+    case 0: s.fillRect(cx - 9, cy - 8, 3, 16, c); nyxAaTri(s, cx + 8, cy - 8, cx + 8, cy + 8, cx - 6, cy, c); break;
+    case 1: s.fillRect(cx + 6, cy - 8, 3, 16, c); nyxAaTri(s, cx - 8, cy - 8, cx - 8, cy + 8, cx + 6, cy, c); break;
+    case 2: nyxAaTri(s, cx - 6, cy - 10, cx - 6, cy + 10, cx + 10, cy, c); break;
     default: s.fillRect(cx - 7, cy - 9, 5, 18, c); s.fillRect(cx + 2, cy - 9, 5, 18, c); break;
   }
 }
@@ -2464,8 +2464,8 @@ static void musDrawShuffle(LGFX_Sprite& s, int cx, int cy, uint16_t c) {
   if (uiIconDraw(s, UIC_SHUFFLE, cx, cy, 13, c)) return;   // UI_ICONS_V1
   s.drawLine(cx - 9, cy - 5, cx + 4, cy + 5, c); s.drawLine(cx - 9, cy - 4, cx + 4, cy + 6, c);
   s.drawLine(cx - 9, cy + 5, cx + 4, cy - 5, c); s.drawLine(cx - 9, cy + 6, cx + 4, cy - 4, c);
-  s.fillTriangle(cx + 10, cy + 5, cx + 4, cy + 1, cx + 4, cy + 9, c);
-  s.fillTriangle(cx + 10, cy - 5, cx + 4, cy - 9, cx + 4, cy - 1, c);
+  nyxAaTri(s, cx + 10, cy + 5, cx + 4, cy + 1, cx + 4, cy + 9, c);
+  nyxAaTri(s, cx + 10, cy - 5, cx + 4, cy - 9, cx + 4, cy - 1, c);
 }
 static void musDrawRepeat(LGFX_Sprite& s, int cx, int cy, uint16_t c, bool one) {
   if (uiIconDraw(s, one ? UIC_REPEAT1 : UIC_REPEAT, cx, cy, 13, c)) return;   // UI_ICONS_V1
@@ -2475,22 +2475,22 @@ static void musDrawRepeat(LGFX_Sprite& s, int cx, int cy, uint16_t c, bool one) 
   nyxAaRRRing(s, cx - 10, cy - 6, 20, 12, 4, c);
   s.fillRect(cx + 3, cy - 7, 7, 3, T().bg);
   s.fillRect(cx - 10, cy + 4, 7, 3, T().bg);
-  s.fillTriangle(cx + 9, cy - 5, cx + 3, cy - 9, cx + 3, cy - 1, c);
-  s.fillTriangle(cx - 9, cy + 5, cx - 3, cy + 1, cx - 3, cy + 9, c);
+  nyxAaTri(s, cx + 9, cy - 5, cx + 3, cy - 9, cx + 3, cy - 1, c);
+  nyxAaTri(s, cx - 9, cy + 5, cx - 3, cy + 1, cx - 3, cy + 9, c);
   if (one) { s.setTextSize(1); s.setTextColor(c); s.setCursor(cx - 2, cy - 3); s.print("1"); }
 }
 static void musDrawHeart(LGFX_Sprite& s, int cx, int cy, uint16_t c) {
   if (uiIconDraw(s, UIC_HEART, cx, cy, 10, c)) return;   // UI_ICONS_V1
   nyxAaCircle(s, cx - 3, cy - 2, 3, c);
   nyxAaCircle(s, cx + 3, cy - 2, 3, c);
-  s.fillTriangle(cx - 6, cy - 1, cx + 6, cy - 1, cx, cy + 6, c);
+  nyxAaTri(s, cx - 6, cy - 1, cx + 6, cy - 1, cx, cy + 6, c);
 }
 static void musDrawSpeaker(LGFX_Sprite& s, int cx, int cy, uint16_t c, int lvl) {
   if (lvl <= 0 ? uiIconDraw(s, UIC_VOL_OFF, cx, cy, 11, c)                                  // UI_ICONS_V1 (mati tak boleh jatuh ke ikon keras)
                : uiIconDrawAny(s, lvl == 1 ? UIC_VOL_LO : UIC_VOL_HI, UIC_VOL_HI, cx, cy, 11, c)) return;
   s.fillRect(cx - 7, cy - 3, 4, 6, c);
-  s.fillTriangle(cx - 3, cy - 3, cx + 2, cy - 7, cx + 2, cy + 7, c);
-  s.fillTriangle(cx - 3, cy - 3, cx + 2, cy + 7, cx - 3, cy + 3, c);
+  nyxAaTri(s, cx - 3, cy - 3, cx + 2, cy - 7, cx + 2, cy + 7, c);
+  nyxAaTri(s, cx - 3, cy - 3, cx + 2, cy + 7, cx - 3, cy + 3, c);
   if (lvl >= 1) s.drawLine(cx + 5, cy - 3, cx + 5, cy + 3, c);
   if (lvl >= 2) s.drawLine(cx + 8, cy - 6, cx + 8, cy + 6, c);
   if (lvl == 0) { s.drawLine(cx + 5, cy - 4, cx + 11, cy + 4, c); s.drawLine(cx + 5, cy + 4, cx + 11, cy - 4, c); }
@@ -2519,8 +2519,8 @@ static void musTrunc(char* nm, int maxc) {
 static void musArc(LGFX_Sprite& s, int cx, int cy, int r0, int r1, float a, float span, uint16_t col) {   // busur a..a+span (derajat), aman melewati 360
   a = fmodf(a, 360.f); if (a < 0) a += 360.f;
   float e = a + span;
-  if (e <= 360.f) s.fillArc(cx, cy, r0, r1, a, e, col);
-  else { s.fillArc(cx, cy, r0, r1, a, 360.f, col); s.fillArc(cx, cy, r0, r1, 0.f, e - 360.f, col); }
+  if (e <= 360.f) nyxAaArc(s, cx, cy, r0, r1, a, e, col);
+  else { nyxAaArc(s, cx, cy, r0, r1, a, 360.f, col); nyxAaArc(s, cx, cy, r0, r1, 0.f, e - 360.f, col); }
 }
 static void musDrawDisc(LGFX_Sprite& s, int cx, int cy, int R, bool playing, uint32_t hsh, bool halo) {   // MUS_SLEEVE_V1: halo=false -> tanpa cahaya aksen
   const uint16_t VIN = MUS_RGB(22, 22, 26), GRV = MUS_RGB(42, 42, 48), RIM = MUS_RGB(70, 70, 78);
@@ -2545,8 +2545,8 @@ static void musDrawDisc(LGFX_Sprite& s, int cx, int cy, int R, bool playing, uin
   }
   if (cov) {
     int ro = rl * 3 / 2 + 1;                                                           // 0.707*2*rl = 1.41*rl < ro: semua sudut tertutup
-    s.fillArc(cx, cy, rl, ro, 0.f, 180.f, VIN);
-    s.fillArc(cx, cy, rl, ro, 180.f, 360.f, VIN);
+    nyxAaArc(s, cx, cy, rl, ro, 0.f, 180.f, VIN);
+    nyxAaArc(s, cx, cy, rl, ro, 180.f, 360.f, VIN);
   } else {
     uint16_t lc = MUS_CVPAL[hsh % 8];
     nyxAaCircle(s, cx, cy, rl, lc);
@@ -3627,7 +3627,7 @@ static void musDrawMiniBar(LGFX_Sprite& s, int x, int w) {
   int cx = x + 16, cy = mBotY + mBotH / 2;
   nyxAaCircle(s, cx, cy, 10, T().accent);
   if (playing) { s.fillRect(cx - 4, cy - 5, 3, 10, T().bg); s.fillRect(cx + 1, cy - 5, 3, 10, T().bg); }
-  else         s.fillTriangle(cx - 3, cy - 5, cx - 3, cy + 5, cx + 5, cy, T().bg);
+  else         nyxAaTri(s, cx - 3, cy - 5, cx - 3, cy + 5, cx + 5, cy, T().bg);
   int maxc = (w - 34 - 24) / 6;
   musTrunc(t1, maxc); musTrunc(t2, maxc);
   s.setTextSize(1);
@@ -3965,9 +3965,9 @@ static void ryvDrawSongs(LGFX_Sprite& s) {
     float m = E.alpha / (E.alpha + E.beta + 1e-6f), v = (m - 0.5f) * 3.f; if (v > 1) v = 1; if (v < -1) v = -1;
     int x = px + 2 + (int)(fminf(fmaxf(E.e, 0.f), 1.f) * (ps - 5)), y = py + ps - 3 - (int)(fminf(fmaxf(E.b, 0.f), 1.f) * (ps - 5));
     int rr = 2 + (E.plays >= 3) + (E.plays >= 8);
-    s.fillCircle(x, y, rr, blend565((uint16_t)T().subtext, v >= 0 ? (uint16_t)T().accent : (uint16_t)T().danger, (uint8_t)(fabsf(v) * 255.f)));
-    if (E.flags & 1) s.drawCircle(x, y, rr + 2, T().good);
-    if (ryvCell == i) s.drawCircle(x, y, rr + 4, T().text);
+    nyxAaCircle(s, x, y, rr, blend565((uint16_t)T().subtext, v >= 0 ? (uint16_t)T().accent : (uint16_t)T().danger, (uint8_t)(fabsf(v) * 255.f)));
+    if (E.flags & 1) nyxAaCircleRing(s, x, y, rr + 2, T().good);
+    if (ryvCell == i) nyxAaCircleRing(s, x, y, rr + 4, T().text);
   }
   s.setTextColor(T().accent); s.setCursor(lx, ly); s.print(RPTR("Paling disukai"));
   bool used[RY_MAXPL]; memset(used, 0, sizeof(used));
@@ -4192,7 +4192,7 @@ static void waDrawTime(LGFX_Sprite& s, uint32_t ms, bool neg) {
 }
 static void waDrawState(LGFX_Sprite& s, bool playing, bool paused) {      // ikon kecil kiri-atas LCD
   int cx = waL1X + 9, cy = waL1Y + waP + waDigH / 2;
-  if (playing)      s.fillTriangle(cx - 3, cy - 5, cx - 3, cy + 5, cx + 4, cy, WA_LCD);
+  if (playing)      nyxAaTri(s, cx - 3, cy - 5, cx - 3, cy + 5, cx + 4, cy, WA_LCD);
   else if (paused)  { s.fillRect(cx - 4, cy - 5, 3, 10, WA_AMBER); s.fillRect(cx + 1, cy - 5, 3, 10, WA_AMBER); }
   else              s.fillRect(cx - 4, cy - 4, 8, 8, WA_LCD_DIM);
 }
@@ -4244,12 +4244,12 @@ static void waMarquee(LGFX_Sprite& s, const char* txt, int x, int y, int w, int 
 static void waIcon(LGFX_Sprite& s, int kind, int cx, int cy, uint16_t c) {   // 0 prev, 1 play, 2 pause, 3 stop, 4 next, 5 eject
   int h = waBig ? 5 : 4;
   switch (kind) {
-    case 0: s.fillRect(cx - h, cy - h, 2, 2 * h + 1, c); s.fillTriangle(cx + h, cy - h, cx + h, cy + h, cx - h + 3, cy, c); break;
-    case 1: s.fillTriangle(cx - h + 1, cy - h - 1, cx - h + 1, cy + h + 1, cx + h + 1, cy, c); break;
+    case 0: s.fillRect(cx - h, cy - h, 2, 2 * h + 1, c); nyxAaTri(s, cx + h, cy - h, cx + h, cy + h, cx - h + 3, cy, c); break;
+    case 1: nyxAaTri(s, cx - h + 1, cy - h - 1, cx - h + 1, cy + h + 1, cx + h + 1, cy, c); break;
     case 2: s.fillRect(cx - h, cy - h, 3, 2 * h + 1, c); s.fillRect(cx + h - 2, cy - h, 3, 2 * h + 1, c); break;
     case 3: s.fillRect(cx - h, cy - h, 2 * h + 1, 2 * h + 1, c); break;
-    case 4: s.fillRect(cx + h - 1, cy - h, 2, 2 * h + 1, c); s.fillTriangle(cx - h, cy - h, cx - h, cy + h, cx + h - 3, cy, c); break;
-    default: s.fillTriangle(cx - h, cy + 1, cx + h, cy + 1, cx, cy - h - 1, c); s.fillRect(cx - h, cy + 3, 2 * h + 1, 2, c); break;
+    case 4: s.fillRect(cx + h - 1, cy - h, 2, 2 * h + 1, c); nyxAaTri(s, cx - h, cy - h, cx - h, cy + h, cx + h - 3, cy, c); break;
+    default: nyxAaTri(s, cx - h, cy + 1, cx + h, cy + 1, cx, cy - h - 1, c); s.fillRect(cx - h, cy + 3, 2 * h + 1, 2, c); break;
   }
 }
 static void waToggle(LGFX_Sprite& s, int x, const char* lbl, bool on, bool down) {
@@ -4600,7 +4600,7 @@ static void waDrawTimeM(LGFX_Sprite& s, uint32_t ms, bool neg) {
 }
 static void waDrawStateM(LGFX_Sprite& s, bool playing, bool paused) {
   int cx = waL1X + 9, cy = waL1Y + waP + waDigH / 2;
-  if (playing)     s.fillTriangle(cx - 3, cy - 5, cx - 3, cy + 5, cx + 4, cy, T().accent2);
+  if (playing)     nyxAaTri(s, cx - 3, cy - 5, cx - 3, cy + 5, cx + 4, cy, T().accent2);
   else if (paused) { nyxAaRR(s, cx - 4, cy - 5, 3, 10, 1, T().subtext); nyxAaRR(s, cx + 1, cy - 5, 3, 10, 1, T().subtext); }
   else             nyxAaCircle(s, cx, cy, 3, T().subtext);
 }

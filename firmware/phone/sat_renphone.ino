@@ -312,7 +312,7 @@ static void satDrawList(LGFX_Sprite& s) {
     bool up = ok && satLive[i].el > 0.0;
     char nm[28]; strlcpy(nm, satTle[i].name, sizeof(nm));
     ccFitLabel(s, nm, sizeof(nm), SCR_W - 16 - 96);
-    s.fillCircle(19, ry + 12, 3, up ? T().good : T().subtext);
+    nyxAaCircle(s, 19, ry + 12, 3, up ? T().good : T().subtext);
     s.setTextColor(T().text); s.setCursor(28, ry + 5); s.print(nm);
     char l2[40], r1[24];
     if (ok) {
@@ -336,9 +336,9 @@ static void satSkyXY(double az, double el, int cx, int cy, int R, int* x, int* y
 static void satDrawSky(LGFX_Sprite& s, int px, int py, int pw, int ph) {
   int d = (pw < ph ? pw : ph) - 12, R = d / 2, cx = px + pw / 2, cy = py + ph / 2;
   uint16_t dim = blend565(T().surface, T().subtext, 110);
-  s.fillCircle(cx, cy, R, blend565(T().bg, T().surface, 140));
-  s.drawCircle(cx, cy, R, T().subtext);
-  s.drawCircle(cx, cy, R * 2 / 3, dim); s.drawCircle(cx, cy, R / 3, dim);
+  nyxAaCircle(s, cx, cy, R, blend565(T().bg, T().surface, 140));
+  nyxAaCircleRing(s, cx, cy, R, T().subtext);
+  nyxAaCircleRing(s, cx, cy, R * 2 / 3, dim); nyxAaCircleRing(s, cx, cy, R / 3, dim);
   s.drawFastHLine(cx - R, cy, 2 * R, dim); s.drawFastVLine(cx, cy - R, 2 * R, dim);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1); s.setTextColor(T().subtext);
   s.setCursor(cx - 2, cy - R + 2); s.print("N");
@@ -354,14 +354,14 @@ static void satDrawSky(LGFX_Sprite& s, int px, int py, int pw, int ph) {
       if (!satLook(satRec[satSel], t, satObsLat, satObsLon, 0.0, &az, &el, &rg) || el < 0) { have = false; continue; }
       int x, y; satSkyXY(az, el, cx, cy, R, &x, &y);
       if (have) s.drawLine(lx, ly, x, y, T().accent);
-      else s.fillCircle(x, y, 2, T().good);                      // awal lintasan
+      else nyxAaCircle(s, x, y, 2, T().good);                      // awal lintasan
       lx = x; ly = y; have = true;
     }
-    if (have) s.fillCircle(lx, ly, 2, T().danger);               // akhir lintasan
+    if (have) nyxAaCircle(s, lx, ly, 2, T().danger);               // akhir lintasan
   }
   if (satLiveOk[satSel] && satLive[satSel].el > 0.0) {
     int x, y; satSkyXY(satLive[satSel].az, satLive[satSel].el, cx, cy, R, &x, &y);
-    s.fillCircle(x, y, 4, T().text); s.drawCircle(x, y, 7, T().accent);
+    nyxAaCircle(s, x, y, 4, T().text); nyxAaCircleRing(s, x, y, 7, T().accent);
   } else {
     const char* m = RPTR("di bawah horizon");
     s.setTextColor(T().subtext); s.setCursor(cx - (int)s.textWidth(m) / 2, cy + R / 3); s.print(m);
@@ -413,9 +413,9 @@ static void satDrawMap(LGFX_Sprite& s, int px, int py, int pw, int ph) {
       lx = x; ly = y; have = true;
     }
     int ox, oy; satMapXY(satObsLat, satObsLon, mx, my, mw, mh, &ox, &oy);
-    s.fillCircle(ox, oy, 3, T().good);                           // kota pengamat
+    nyxAaCircle(s, ox, oy, 3, T().good);                           // kota pengamat
     int sx, sy; satMapXY(n.lat, n.lon, mx, my, mw, mh, &sx, &sy);
-    s.fillCircle(sx, sy, 3, T().text); s.drawCircle(sx, sy, 6, T().accent);
+    nyxAaCircle(s, sx, sy, 3, T().text); nyxAaCircleRing(s, sx, sy, 6, T().accent);
   }
   s.clearClipRect();
   s.drawRect(mx, my, mw, mh, T().subtext);

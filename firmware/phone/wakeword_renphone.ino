@@ -615,7 +615,7 @@ void drawWake(LGFX_Sprite& s){
   else { st="Mendengarkan"; sc=T().good; }
   { int tw=s.textWidth(st);
     s.setTextColor(sc); s.setCursor(SCR_W-8-tw,26); s.print(st);
-    s.fillCircle(SCR_W-8-tw-8,30,3,sc); }
+    nyxAaCircle(s, SCR_W-8-tw-8,30,3,sc); }
 
   int cardX=14, cardY=42, cardW=SCR_W-28, cardH=62;
   iosRR(s,cardX,cardY,cardW,cardH,8,T().surface);
@@ -623,9 +623,9 @@ void drawWake(LGFX_Sprite& s){
 
   // ---- bar level suara ----
   s.setTextColor(T().subtext); s.setCursor(barX,cardY+6); s.print(RPTR("Suara"));
-  s.fillRoundRect(barX,cardY+17,barW,8,4,T().surface2);
+  nyxAaRR(s, barX,cardY+17,barW,8,4,T().surface2);
   int lw=(int)(barW*wkLevel); if(lw<0) lw=0; if(lw>barW) lw=barW;
-  if(lw>3) s.fillRoundRect(barX,cardY+17,lw,8,4,enrolling?T().accent2:T().accent);
+  if(lw>3) nyxAaRR(s, barX,cardY+17,lw,8,4,enrolling?T().accent2:T().accent);
 
   // ---- skor & ambang ----
   bool fired = (millis()-wkLastFireMs)<1200 && wkLastFireMs>0;
@@ -636,14 +636,14 @@ void drawWake(LGFX_Sprite& s){
   else if(score>=0.0f && wkTplCount>0){ snprintf(sb,sizeof(sb),"Skor %.1f  /  batas %.1f",score,thr); s.setTextColor(T().subtext); }
   else { strcpy(sb,"Skor: -"); s.setTextColor(T().subtext); }
   s.setCursor(barX,cardY+32); s.print(sb);
-  s.fillRoundRect(barX,cardY+44,barW,8,4,T().surface2);
+  nyxAaRR(s, barX,cardY+44,barW,8,4,T().surface2);
   if(score>=0.0f && wkTplCount>0 && thr>0.0f){
     float r=score/(2.0f*thr); if(r>1.0f) r=1.0f;
     int sw=(int)(barW*r);
-    if(sw>3) s.fillRoundRect(barX,cardY+44,sw,8,4,(score<=thr)?T().good:T().danger);
+    if(sw>3) nyxAaRR(s, barX,cardY+44,sw,8,4,(score<=thr)?T().good:T().danger);
     s.fillRect(barX+barW/2-1,cardY+42,2,12,T().text); // penanda ambang
   }
-  if(fired) s.drawRoundRect(cardX,cardY,cardW,cardH,8,T().good);
+  if(fired) nyxAaRRRing(s, cardX,cardY,cardW,cardH,8,T().good);
 
   if(enrolling){
     int step=wkEnrollStep; if(step>WW_ENROLL_N) step=WW_ENROLL_N;
@@ -655,8 +655,8 @@ void drawWake(LGFX_Sprite& s){
     s.setTextColor(T().accent2); int ew=s.textWidth(eb); s.setCursor(SCR_W/2-ew/2,142); s.print(eb);
     for(int i=0;i<WW_ENROLL_N;i++){
       int cx=SCR_W/2-((WW_ENROLL_N-1)*24)/2+i*24;
-      if(i<wkEnrollGot) s.fillCircle(cx,162,6,T().good);
-      else s.drawCircle(cx,162,6,T().divider);
+      if(i<wkEnrollGot) nyxAaCircle(s, cx,162,6,T().good);
+      else nyxAaCircleRing(s, cx,162,6,T().divider);
     }
     const char* msg=""; uint16_t mc=T().subtext;
     if(millis()-wkEnrollMsgMs<2500){

@@ -654,7 +654,7 @@ static void wcDrawPerson(LGFX_Sprite& s) {
   // --- kartu status ---
   wcPanel(s, L[0], L[1], L[2], L[3], 10, T().surface, 190);
   uint16_t sc = wcStateColor(st);
-  s.fillCircle(L[0] + 14, L[1] + L[3] / 2, 5, sc);
+  nyxAaCircle(s, L[0] + 14, L[1] + L[3] / 2, 5, sc);
   const char* stx = wcStateText(st);
   s.setTextSize(2);
   int avail = L[2] - 30;
