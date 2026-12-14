@@ -4,20 +4,7 @@
 
 static bool gp_scale(const Decoded* d, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out, bool useRga) {
 #ifndef WPP_NO_RGA
-  if (useRga) {
-    const int AW = (W + 15) & ~15;                       // RGA butuh stride rata
-    uint16_t* t = (uint16_t*)malloc((size_t)AW * H * 2);
-    if (t) {
-      rga_buffer_t s = wrapbuffer_virtualaddr_t((void*)d->rgb, d->w, d->h, d->stride, d->h, RK_FORMAT_RGB_888);
-      rga_buffer_t o = wrapbuffer_virtualaddr_t((void*)t, W, H, AW, H, RK_FORMAT_RGB_565);
-      rga_buffer_t pat; memset(&pat, 0, sizeof pat);
-      im_rect sr = { cx, cy, cw, ch }, dr = { 0, 0, W, H }, pr; memset(&pr, 0, sizeof pr);
-      bool ok = improcess(s, o, pat, sr, dr, pr, IM_SYNC) == IM_STATUS_SUCCESS;
-      if (ok) for (int y = 0; y < H; y++) memcpy(out + (size_t)y * W, t + (size_t)y * AW, (size_t)W * 2);
-      free(t);
-      if (ok) return true;
-    }
-  }
+  if (useRga && rga_scale(d->rgb, d->stride, cx, cy, cw, ch, W, H, out)) return true;
 #endif
   (void)useRga;
   cpu_scale(d->rgb, d->stride, cx, cy, cw, ch, W, H, out);

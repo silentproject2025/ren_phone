@@ -4,13 +4,18 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#define WPPMOCK 1
 #define RK_FORMAT_RGB_888 1
 #define RK_FORMAT_RGB_565 2
 #define IM_SYNC 1
 typedef enum { IM_STATUS_FAILED = 0, IM_STATUS_SUCCESS = 1 } IM_STATUS;
 typedef struct { int x, y, width, height; } im_rect;
 typedef struct { void* vir_addr; int width, height, wstride, hstride, format; } rga_buffer_t;
-static inline rga_buffer_t wrapbuffer_virtualaddr_t(void* p, int w, int h, int ws, int hs, int f) { rga_buffer_t b = { p, w, h, ws, hs, f }; return b; }
+static inline rga_buffer_t wrapbuffer_fd_t(int fd, int w, int h, int ws, int hs, int f) {
+  size_t n = (size_t)ws * hs * (f == RK_FORMAT_RGB_888 ? 3 : 2);
+  rga_buffer_t b = { mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0), w, h, ws, hs, f }; return b;
+}
 static inline IM_STATUS improcess(rga_buffer_t s, rga_buffer_t d, rga_buffer_t, im_rect sr, im_rect dr, im_rect, int) {
   if (getenv("WPPMOCK_CRASH")) abort();
   if (getenv("WPPMOCK_FAIL")) return IM_STATUS_FAILED;

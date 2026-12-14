@@ -48,6 +48,10 @@
 #ifndef WPP_NO_RGA
 #include "im2d.hpp"
 #include "rga.h"
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <linux/dma-buf.h>
 #endif
 
 #define WPP_MAX_SRC_BYTES (8u * 1024u * 1024u)
@@ -104,12 +108,51 @@ static void cpu_scale(const uint8_t* rgb, int stride, int cx, int cy, int cw, in
 }
 
 #ifndef WPP_NO_RGA
-static bool rga_scale(const uint8_t* rgb, int w, int h, int stride, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out) {
-  rga_buffer_t s = wrapbuffer_virtualaddr_t((void*)rgb, w, h, stride, h, RK_FORMAT_RGB_888);
-  rga_buffer_t d = wrapbuffer_virtualaddr_t((void*)out, W, H, W, H, RK_FORMAT_RGB_565);
+// RGA_DMA_V1: RGA diberi buffer DMA (fisik bersambung) seperti rga_test, bukan alamat memori biasa.
+struct DmaBuf { int fd; uint8_t* p; size_t len; };
+static bool dma_alloc(DmaBuf* b, size_t len) {
+  b->fd = -1; b->p = NULL; b->len = len;
+#ifdef WPPMOCK
+  int fd = memfd_create("wppmock", 0);            // tes di PC
+  if (fd < 0 || ftruncate(fd, (off_t)len) != 0) { if (fd >= 0) close(fd); return false; }
+#else
+  struct { uint64_t len; uint32_t fd; uint32_t fd_flags; uint64_t heap_flags; } a;
+  int heap = open("/dev/rk_dma_heap/rk-dma-heap-cma", O_RDWR | O_CLOEXEC);
+  if (heap < 0) return false;
+  memset(&a, 0, sizeof a); a.len = len; a.fd_flags = O_RDWR | O_CLOEXEC;
+  int r = ioctl(heap, _IOWR('R', 0x0, a), &a);
+  close(heap);
+  if (r < 0) return false;
+  int fd = (int)a.fd;
+#endif
+  void* p = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  if (p == MAP_FAILED) { close(fd); return false; }
+  b->fd = fd; b->p = (uint8_t*)p; return true;
+}
+static void dma_free(DmaBuf* b) { if (b->p) munmap(b->p, b->len); if (b->fd >= 0) close(b->fd); b->p = NULL; b->fd = -1; }
+static void dma_sync(const DmaBuf* b, uint64_t flags) { struct dma_buf_sync s; s.flags = flags; ioctl(b->fd, DMA_BUF_IOCTL_SYNC, &s); }
+
+// Hanya bagian yg dipotong (cx,cy,cw,ch) yg disalin ke buffer DMA. Gagal di mana pun -> false, pemanggil memakai CPU.
+static bool rga_scale(const uint8_t* rgb, int stride, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out) {
+  const int sa = (cw + 15) & ~15, da = (W + 15) & ~15;            // stride rata 16 piksel
+  DmaBuf sb, db;
+  if (!dma_alloc(&sb, (size_t)sa * ch * 3)) return false;
+  if (!dma_alloc(&db, (size_t)da * H * 2)) { dma_free(&sb); return false; }
+  dma_sync(&sb, DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
+  for (int y = 0; y < ch; y++) memcpy(sb.p + (size_t)y * sa * 3, rgb + ((size_t)(cy + y) * stride + cx) * 3, (size_t)cw * 3);
+  dma_sync(&sb, DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
+  rga_buffer_t s = wrapbuffer_fd_t(sb.fd, cw, ch, sa, ch, RK_FORMAT_RGB_888);
+  rga_buffer_t d = wrapbuffer_fd_t(db.fd, W, H, da, H, RK_FORMAT_RGB_565);
   rga_buffer_t pat; memset(&pat, 0, sizeof pat);
-  im_rect sr = { cx, cy, cw, ch }, dr = { 0, 0, W, H }, pr; memset(&pr, 0, sizeof pr);
-  return improcess(s, d, pat, sr, dr, pr, IM_SYNC) == IM_STATUS_SUCCESS;
+  im_rect sr = { 0, 0, cw, ch }, dr = { 0, 0, W, H }, pr; memset(&pr, 0, sizeof pr);
+  const bool ok = improcess(s, d, pat, sr, dr, pr, IM_SYNC) == IM_STATUS_SUCCESS;
+  if (ok) {
+    dma_sync(&db, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+    for (int y = 0; y < H; y++) memcpy(out + (size_t)y * W, db.p + (size_t)y * da * 2, (size_t)W * 2);
+    dma_sync(&db, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+  }
+  dma_free(&sb); dma_free(&db);
+  return ok;
 }
 #endif
 
@@ -140,7 +183,7 @@ static bool rga_selftest_run() {
   }
   cpu_scale(src, sw, 0, 0, sw, sh, W, H, a);
   double t0 = now_ms();
-  bool ok = rga_scale(src, sw, sh, sw, 0, 0, sw, sh, W, H, b);
+  bool ok = rga_scale(src, sw, 0, 0, sw, sh, W, H, b);
   double ms = now_ms() - t0, d = ok ? diff565(a, b, (size_t)W * H) : -1;
   free(src); free(a); free(b);
   if (!ok) { LOG("uji RGA: perintah gagal -> CPU"); return false; }
@@ -379,7 +422,7 @@ int main(int argc, char** argv) {
     if (!nat) { LOG("RAM kurang"); continue; }
     double t0 = now_ms(); const char* how = "CPU"; bool done = false;
 #ifndef WPP_NO_RGA
-    if (useRga && rga_scale(dec.rgb, dec.w, dec.h, dec.stride, cx, cy, cw, ch, jobs[i].W, jobs[i].H, nat)) { done = true; how = "RGA"; }
+    if (useRga && rga_scale(dec.rgb, dec.stride, cx, cy, cw, ch, jobs[i].W, jobs[i].H, nat)) { done = true; how = "RGA"; }
     else if (useRga) LOG("RGA gagal utk %s -> CPU", jobs[i].src);
 #endif
     if (!done) cpu_scale(dec.rgb, dec.stride, cx, cy, cw, ch, jobs[i].W, jobs[i].H, nat);
