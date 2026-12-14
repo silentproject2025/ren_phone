@@ -1722,27 +1722,38 @@ public:
   #ifndef RP_TOUCH_EDGE_Y
   #define RP_TOUCH_EDGE_Y 0
   #endif
+  // TOUCH_MAP_V2: SWAP/FLIP kini diterapkan pada koordinat RAW (sumbu native chip sentuh) SEBELUM rotasi & margin tepi,
+  // bukan setelah rotasi: di panel non-persegi (320x480) swap pasca-rotasi menghasilkan x s/d 479 di layar setinggi 320.
+  // Urutan: swap -> clamp -> flip -> catat raw/min/max (ruang native LCD) -> skala margin tepi -> rotasi.
+  // RP_TOUCH_FOLLOW_OFFSET_ROT=1: ikutkan cfg.offset_rotation (bit rotasi 0..3) ke pemilihan rotasi; bit cermin (4) tidak
+  // diurus di sini -> pakai RP_TOUCH_FLIP_X. Default 0 = perilaku lama.
+  #ifndef RP_TOUCH_FOLLOW_OFFSET_ROT
+  #define RP_TOUCH_FOLLOW_OFFSET_ROT 0
+  #endif
   void touchMap(int rx,int ry,int&x,int&y){
     const int W=RP_DISP_NATIVE_W, H=RP_DISP_NATIVE_H;
+    if(RP_TOUCH_SWAP_XY){ int t=rx; rx=ry; ry=t; }
+    rx=constrain(rx,0,W-1); ry=constrain(ry,0,H-1);
+    if(RP_TOUCH_FLIP_X) rx=W-1-rx;
+    if(RP_TOUCH_FLIP_Y) ry=H-1-ry;
     rpRawX=rx; rpRawY=ry;
     if(rx<rpRawMinX) rpRawMinX=rx;
     if(rx>rpRawMaxX) rpRawMaxX=rx;
     if(ry<rpRawMinY) rpRawMinY=ry;
     if(ry>rpRawMaxY) rpRawMaxY=ry;
-    if(rx>=W) rx=W-1;
-    if(ry>=H) ry=H-1;
     { int l=rpEdgeL, r=rpEdgeR, t=rpEdgeT, b=rpEdgeB;
       if(l>0||r>0) rx=constrain((rx-l)*(W-1)/(W-1-l-r),0,W-1);
       if(t>0||b>0) ry=constrain((ry-t)*(H-1)/(H-1-t-b),0,H-1); }
-switch(getRotation()&3){
+    int rot=getRotation()&3;
+#if RP_TOUCH_FOLLOW_OFFSET_ROT
+    rot=(rot+RP_DISP_OFFSET_ROT)&3;
+#endif
+    switch(rot){
       case 1:  x=ry;       y=W-1-rx;  break;   // landscape
       case 2:  x=W-1-rx;   y=H-1-ry;  break;
       case 3:  x=H-1-ry;   y=rx;      break;
       default: x=rx;       y=ry;      break;   // portrait
     }
-    if(RP_TOUCH_SWAP_XY){ int t=x; x=y; y=t; }
-    if(RP_TOUCH_FLIP_X)  x=width()-1-x;
-    if(RP_TOUCH_FLIP_Y)  y=height()-1-y;
   }
   void touchPoll(){
     if(!_touchOk) return;

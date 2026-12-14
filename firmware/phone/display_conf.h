@@ -305,13 +305,13 @@
   #endif
   // Kalau sentuhan terbalik/tertukar setelah dites di layar asli, ubah salah satu saja:
   #ifndef RP_TOUCH_SWAP_XY
-  #define RP_TOUCH_SWAP_XY    0            // 1 = tukar sumbu X<->Y (setelah rotasi)
+  #define RP_TOUCH_SWAP_XY    0            // 1 = tukar sumbu X<->Y pada raw chip sentuh (sebelum rotasi)
   #endif
   #ifndef RP_TOUCH_FLIP_X
-  #define RP_TOUCH_FLIP_X     0            // 1 = balik sumbu X
+  #define RP_TOUCH_FLIP_X     0            // 1 = balik sumbu X native (lebar 320, setelah swap, sebelum rotasi)
   #endif
   #ifndef RP_TOUCH_FLIP_Y
-  #define RP_TOUCH_FLIP_Y     0            // 1 = balik sumbu Y
+  #define RP_TOUCH_FLIP_Y     0            // 1 = balik sumbu Y native (tinggi 480, setelah swap, sebelum rotasi)
   #endif
 
   // SENS_BUS_V1: bus I2C KEDUA (Wire1) khusus MPU6050 + INA219. Bus 15/7 di atas sekarang
