@@ -1711,10 +1711,25 @@ public:
     portENTER_CRITICAL(&rpTouchMux); _qH=_qT=0; portEXIT_CRITICAL(&rpTouchMux);
   }
   // koordinat NATIVE -> koordinat layar pada rotasi aktif (+ koreksi RP_TOUCH_*)
+  // TOUCH_EDGE_V1: panel kapasitif sering tidak melaporkan sampai ujung -> regangkan rentang aktif ke layar penuh
+  #ifndef RP_TOUCH_EDGE_X
+  #define RP_TOUCH_EDGE_X 0        // margin mati kiri/kanan (piksel native); 0 = nonaktif
+  #endif
+  #ifndef RP_TOUCH_EDGE_Y
+  #define RP_TOUCH_EDGE_Y 0        // margin mati atas/bawah (piksel native); 0 = nonaktif
+  #endif
+  #ifndef RP_TOUCH_DEBUG_RAW
+  #define RP_TOUCH_DEBUG_RAW 1     // 1 = cetak koordinat raw ke Serial (untuk ukur margin tepi)
+  #endif
   void touchMap(int rx,int ry,int&x,int&y){
     const int W=RP_DISP_NATIVE_W, H=RP_DISP_NATIVE_H;
+#if RP_TOUCH_DEBUG_RAW
+    Serial.printf("[touch-raw] %d,%d\n",rx,ry);
+#endif
     if(rx>=W) rx=W-1;
     if(ry>=H) ry=H-1;
+    if(RP_TOUCH_EDGE_X>0) rx=constrain((rx-RP_TOUCH_EDGE_X)*(W-1)/(W-1-2*RP_TOUCH_EDGE_X),0,W-1);
+    if(RP_TOUCH_EDGE_Y>0) ry=constrain((ry-RP_TOUCH_EDGE_Y)*(H-1)/(H-1-2*RP_TOUCH_EDGE_Y),0,H-1);
     switch(getRotation()&3){
       case 1:  x=ry;       y=W-1-rx;  break;   // landscape
       case 2:  x=W-1-rx;   y=H-1-ry;  break;
