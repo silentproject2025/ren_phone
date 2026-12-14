@@ -94,3 +94,33 @@ if r.returncode != 0: die("-T pada RGA tiruan sehat seharusnya 0:\n" + r.stdout)
 r = subprocess.run([MOCK, "-T"], capture_output=True, text=True, env=dict(os.environ, WPPMOCK_SWAP="1"))
 if r.returncode == 0: die("-T pada RGA tertukar kanal seharusnya 1")
 print("LULUS test_wpprep")
+
+# BLUR_DITHER_V1: gradasi halus tidak boleh berpita. Salinan buram dibandingkan dgn nilai ideal (gradasi asli) pada jendela 8x8 piksel buram:
+# RGB565 polos membuat dataran selebar puluhan piksel (galat jendela besar), dgn dither galat rata-rata menyusut tajam.
+def window_err(path, W, H, r0, r1):
+    d = open(path, "rb").read(); div = d[12]; bw, bh = (W + div - 1) // div, (H + div - 1) // div
+    blur = d[16 + W * H * 2:]; px = lambda x, y: struct.unpack_from("<H", blur, (y * bw + x) * 2)[0]
+    errs = []
+    for wy in range(bh // 5, bh - bh // 5 - 8, 8):
+        for wx in range(bw // 5, bw - bw // 5 - 8, 8):
+            tot = ideal = 0
+            for y in range(wy, wy + 8):
+                for x in range(wx, wx + 8):
+                    r5 = (px(x, y) >> 11) & 31; tot += (r5 << 3) | (r5 >> 2)
+                    ideal += r0 + (r1 - r0) * ((x * div + div / 2) / W)       # penskalaan lebar penuh: x layar -> x sumber 1:1 proporsional
+            errs.append(abs(tot - ideal) / 64.0)
+    return sum(errs) / len(errs)
+root = tempfile.mkdtemp(prefix="wpp_grad_")
+try:
+    im = Image.new("RGB", (1600, 1066)); r0, r1 = 40, 72
+    im.putdata([(int(r0 + (r1 - r0) * x / 1599), 100, 100) for y in range(1066) for x in range(1600)])
+    im.save(os.path.join(root, "wallpaper.jpg"), "JPEG", quality=100, subsampling=0)
+    f = os.path.join(root, ".wpc", "wallpaper.jpg_480x320.wp")
+    run(CPU, root, "-w", "480", "-h", "320", "-N"); e_plain = window_err(f, 480, 320, r0, r1); os.remove(f)
+    run(CPU, root, "-w", "480", "-h", "320");       e_dith = window_err(f, 480, 320, r0, r1)
+    print(f"  gradasi: galat jendela tanpa dither {e_plain:.2f}, dgn dither {e_dith:.2f} (skala 0..255)")
+    if not (e_dith < 1.6 and e_dith < e_plain * 0.6): die(f"dither tidak mengurangi pita: {e_plain:.2f} -> {e_dith:.2f}")
+finally:
+    shutil.rmtree(root, ignore_errors=True)
+print("LULUS test_wpprep (+dither)")
+

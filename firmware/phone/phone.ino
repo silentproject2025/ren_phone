@@ -1262,6 +1262,18 @@ void shadowSoft(LGFX_Sprite& s, int x,int y,int w,int h,int radius){
   nyxAaRR(s, x,y+2,w,h,radius,blend565(base,0x0000,35));
 }
 bool rpFlatLandscape();   // FLAT_LANDSCAPE_V1 (definisi di hwscroll_renphone.ino)
+// GLASS_PANEL_V1: panel/kartu kaca (drawGlassPanel, drawGlassCard) memakai kaca buram ASLI (salinan wallpaper yg diburamkan,
+// sama dgn kartu widget Home) selama latar layar memang wallpaper buram/asli (uiGlassOn, di-set per frame oleh
+// drawBlurBackdrop / wallpaperBackdrop). Selain itu jalur lama (sampel warna). -DGLASS_PANEL_V1=0 mematikan.
+#ifndef GLASS_PANEL_V1
+#define GLASS_PANEL_V1 1
+#endif
+#ifndef GLASS_PANEL_A_BOOST
+#define GLASS_PANEL_A_BOOST 40   // tint ditebalkan sedikit dibanding kartu widget supaya teks app tetap terbaca (0 = sama persis)
+#endif
+extern bool uiGlassOn;
+bool uiGlassPanelOk(LGFX_Sprite& s,int w,int h);
+void drawFrostGlassPanel(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a);
 void drawGlassPanel(LGFX_Sprite& s, int x,int y,int w,int h,int radius, uint16_t tint, uint8_t tintAlpha){
   if(rpFlatLandscape()){   // FLAT_LANDSCAPE_V1: landscape = panel datar, tanpa sampling wallpaper (ringan, scroll mulus)
     if(w>2 && h>2){
@@ -1278,6 +1290,13 @@ void drawGlassPanel(LGFX_Sprite& s, int x,int y,int w,int h,int radius, uint16_t
     }
     return;
   }
+#if GLASS_PANEL_V1
+  if(uiGlassPanelOk(s,w,h)){   // GLASS_PANEL_V1
+    int a2=(int)tintAlpha+GLASS_PANEL_A_BOOST; if(a2>255) a2=255;
+    drawFrostGlassPanel(s,x,y,w,h,radius,tint,(uint8_t)a2);
+    return;
+  }
+#endif
   shadowSoft(s,x,y,w,h,radius);
   if(ccNoShadow){   // CC_FLAT_PANEL_V1: panel CC = satu warna rata, tanpa bingkai/rim/highlight
     nyxAaRR(s, x,y,w,h,radius, blend565(glassSampleAvg(s,x,y,w,h), tint, tintAlpha));
@@ -5055,6 +5074,9 @@ void drawToast(LGFX_Sprite& s){
 // vertikal halus + rim + bayangan. Murah dirender tiap frame scroll.
 void drawGlassCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
   if(w<=0||h<=0||y>=SCR_H||y+h<=0) return;
+#if GLASS_PANEL_V1
+  if(uiGlassPanelOk(s,w,h)){ drawFrostGlassPanel(s,x,y,w,h,r,tint,a); return; }   // GLASS_PANEL_V1: layar berlatar wallpaper buram
+#endif
   uint16_t base=hwsFlatBgNow()?T().bg:glassSampleAvg(s,x,y,w,h,4);   // HWS_FLATBG_V1
   uint16_t fillC=blend565(base,tint,a);
   nyxAaRR(s, x,y+2,w,h,r,blend565(base,0x0000,70)); // bayangan tipis
@@ -5223,8 +5245,10 @@ static void drawFrostCardBlur(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint1
   uint16_t midC=blend565(blend565(base,tint,(uint8_t)aEi),0xFFFF,FROST_MILK);
   uint16_t cTopC=blend565(blend565(sTop,tint,(uint8_t)aEi),0xFFFF,FROST_MILK);
   // bayangan 2 lapis
+  if(!ccNoShadow){   // CC_GLASS_V1: panel Control Center tanpa bayangan (konsisten dgn panel CC lama)
   nyxAaRR(s, x-1,y+4,w+2,h,r+1,blend565(base,0x0000,34));   // ambient lebar
   nyxAaRR(s, x,y+2,w,h,r,blend565(base,0x0000,62));          // kontak tipis
+  }
   nyxAaRR(s, x,y,w,h,r,midC);                                 // siluet bulat (tepi AA)
   static uint16_t rowBE[WPB_MAX_W] EXT_RAM_BSS_ATTR;
   int xs[NS+1]; for(int k=0;k<=NS;k++) xs[k]=x+(w*k)/NS;
@@ -5305,6 +5329,7 @@ bool drawBlurBackdrop(LGFX_Sprite& s, uint8_t dim){
     wpbComposeSpan(wpbBuf,wpbBw,wpbBh,0,y,SCR_W,0,a5,rowBE);   // cp=0 -> dicampur ke hitam
     s.pushImage(0,y,SCR_W,1,(const lgfx::swap565_t*)rowBE);
   }
+  uiGlassOn=true;   // GLASS_PANEL_V1: latar = wallpaper buram -> panel kaca boleh membaca salinan buram
   return true;
 #else
   (void)s; (void)dim; return false;
@@ -5395,6 +5420,33 @@ void glassBackdrop(LGFX_Sprite& s){
 void glassRR(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t c){
   if(uiGlassOn) drawFrostCard(s,x,y,w,h,r,c,224);
   else iosRR(s,x,y,w,h,r,c);
+}
+// GLASS_PANEL_V1: boleh memakai salinan buram utk panel? Hanya bila latar layar ini memang wallpaper (uiGlassOn dibuat ulang tiap frame).
+bool uiGlassPanelOk(LGFX_Sprite& s,int w,int h){
+#if WP_BLUR_CARD
+  if(!uiGlassOn || !wpbReady || ccNoShadow) return false;
+  if(w<=0 || h<=0 || w>WPB_MAX_W || s.width()!=SCR_W || s.height()!=SCR_H || hwsFlatBgNow()) return false;
+  if((long)(glassMoveUntilMs-millis())>0) return false;                  // jari menggeser: jalur ringan (PERF_MOVE_V1)
+  if((long)w*(long)h > (long)SCR_W*(long)SCR_H*6/10) return false;       // panel nyaris layar penuh (peredup) tetap jalur lama
+  return true;
+#else
+  (void)s; (void)w; (void)h; return false;
+#endif
+}
+void drawFrostGlassPanel(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
+#if WP_BLUR_CARD
+  drawFrostCardBlur(s,x,y,w,h,r,tint,a);
+#else
+  (void)s;(void)x;(void)y;(void)w;(void)h;(void)r;(void)tint;(void)a;
+#endif
+}
+// GLASS_PANEL_V1: latar = wallpaper ASLI (tajam) tanpa peredup. Salinan buram memang dibuat dari wallpaper yg sama, jadi panel di atasnya
+// = kaca buram sungguhan. Dipakai app yg dulu memanggil wallpaperImg.pushSprite() sendiri. false = tidak ada wallpaper (pemanggil pakai iosBackdrop).
+bool wallpaperBackdrop(LGFX_Sprite& s){
+  if(!wallpaperReady) return false;
+  wallpaperImg.pushSprite(&s,0,0);
+  uiGlassOn = GLASS_PANEL_V1 && RP_GLASS_APPS && s.width()==SCR_W && s.height()==SCR_H;
+  return true;
 }
 
 uint16_t battColor(){ return (battPercent<=15)?T().danger:(battPercent<=35)?(uint16_t)0xFD20:T().good; } // v109: ambar tetap, bukan aksen tema (di tema Full Dark aksen = biru)
@@ -7509,6 +7561,68 @@ static void ccDrawMusicCard(LGFX_Sprite& s){
   }
 }
 
+// CC_GLASS_V1: panel Control Center = kaca buram asli dari LAYAR di belakangnya (Home maupun app), bukan satu warna rata.
+// Snapshot latar (hanya setinggi panel) dikecilkan 1/WPB_DIV lalu diburamkan SEKALI di awal sesi buka (ccBgCapture, canvas masih bersih
+// tanpa panel). Panel (di cache ccCache maupun jalur live) hanya membaca snapshot itu -> tidak ada blur per frame. Gagal (PSRAM
+// tipis, landscape datar, dll) -> panel rata seperti sebelumnya. -DCC_GLASS_V1=0 mematikan.
+#ifndef CC_GLASS_V1
+#define CC_GLASS_V1 1
+#endif
+#ifndef CC_BLUR_RADIUS
+#define CC_BLUR_RADIUS 6      // lebih kuat dari kartu widget (WPB_RADIUS 4); piksel salinan 1/WPB_DIV
+#endif
+#ifndef CC_GLASS_A
+#define CC_GLASS_A 224        // sama dgn kartu widget Home
+#endif
+static uint16_t* ccBlurBuf=nullptr;
+static int  ccBlurBw=0, ccBlurBh=0;
+static bool ccBlurValid=false;
+static void ccBlurFree(){
+  ccBlurValid=false;
+  if(ccBlurBuf){ heap_caps_free(ccBlurBuf); ccBlurBuf=nullptr; }
+  ccBlurBw=ccBlurBh=0;
+}
+static void ccBlurBuild(LGFX_Sprite& s){
+#if CC_GLASS_V1 && WP_BLUR_CARD
+  ccBlurFree();
+  if(rpFlatLandscape() || hwsFlatBgNow()) return;
+  if(s.getColorDepth()!=16 || !s.getBuffer() || s.width()!=SCR_W || s.height()!=SCR_H) return;
+  int rows=ccPanelH()+8; if(rows>SCR_H) rows=SCR_H;
+  const int bw=wpbDimW(SCR_W), bh=wpbDimH(rows);
+  if(bw>WPB_MAX_W || bh<=0) return;
+  const size_t bytes=(size_t)bw*(size_t)bh*2u;
+  if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < bytes*2 + 1500000UL) return;   // sisakan PSRAM utk Doom/NES/dll
+  uint16_t* a=(uint16_t*)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  uint16_t* b=(uint16_t*)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  int32_t* sums=(int32_t*)heap_caps_malloc((size_t)bw*3*sizeof(int32_t), MALLOC_CAP_8BIT);
+  if(!a || !b || !sums){
+    if(a) heap_caps_free(a); if(b) heap_caps_free(b); if(sums) heap_caps_free(sums);
+    return;
+  }
+  wpbDownscaleBE((const uint16_t*)s.getBuffer(), SCR_W, rows, a);   // baris teratas = baris pertama buffer -> cukup `rows` baris
+  wpbBlur(a, b, bw, bh, CC_BLUR_RADIUS, WPB_PASSES, sums);
+  heap_caps_free(b); heap_caps_free(sums);
+  ccBlurBuf=a; ccBlurBw=bw; ccBlurBh=bh; ccBlurValid=true;
+#else
+  (void)s;
+#endif
+}
+// awal sesi gerak CC: dibuka dari tertutup (offset kecil) -> snapshot baru; mulai menutup -> pakai yg sudah ada
+static void ccBlurSession(LGFX_Sprite& s){
+  if(!ccBlurValid || ccOffset < (float)ccPanelH()*0.5f) ccBlurBuild(s);
+}
+static void ccDrawGlassPanel(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
+#if CC_GLASS_V1 && WP_BLUR_CARD
+  if(ccBlurValid && ccBlurBuf && w<=WPB_MAX_W && s.width()==SCR_W){
+    uint16_t* sB=wpbBuf; const int sW=wpbBw, sH=wpbBh;     // pinjam mesin kaca Home (pola sama dgn halaman cover Musik)
+    wpbBuf=ccBlurBuf; wpbBw=ccBlurBw; wpbBh=ccBlurBh;
+    drawFrostCardBlur(s,x,y,w,h,r,tint,a);                 // ccNoShadow aktif -> tanpa bayangan
+    wpbBuf=sB; wpbBw=sW; wpbBh=sH;
+    return;
+  }
+#endif
+  drawGlassPanel(s,x,y,w,h,r,tint,a);
+}
 static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast);
 static void ccDrawLiveH(LGFX_Sprite& s, int ph, bool withToast){   // CC_NO_SHADOW_V1
   ccNoShadow=true; ccDrawLiveH_impl(s,ph,withToast); ccNoShadow=false;
@@ -7518,7 +7632,7 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
   int mx = ccMarginX(), pw = ccPanelW();
   int rad = min(22, ph/2); if(rad<0) rad=0;
   // v108: panel sedikit lebih pekat (215) -> latar lebih tenang/minimalis.
-  drawGlassPanel(s, mx,0,pw,ph,rad, T().surface, 215);   // CC_NO_SHADOW_V1: flag ccNoShadow dipasang oleh pembungkus ccDrawLiveH
+  ccDrawGlassPanel(s, mx,0,pw,ph,rad, T().surface, CC_GLASS_A);   // CC_GLASS_V1 (jatuh ke drawGlassPanel rata bila snapshot tak ada); CC_NO_SHADOW_V1: ccNoShadow dipasang oleh pembungkus ccDrawLiveH
   nyxAaRR(s, SCR_W/2-12,ph-8,24,3,1,T().divider);
 
   // Progres buka panel 0..1 (ccOffset bisa overshoot dikit -> di-clamp).
@@ -12555,7 +12669,7 @@ void drawSettings(LGFX_Sprite& s){
   }
   float mxs=settMaxScroll(); if(settScroll>mxs) settScroll=mxs; if(settScroll<0) settScroll=0;
 
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
   const int top=settAreaTop(), bot=settAreaBot();
   const int cx=10, cw=SCR_W-20;
   const int oy=top-(int)lroundf(settScroll);
@@ -14472,7 +14586,7 @@ static void webPwTouch(int x, int y, bool isNew){
 }
 
 void drawFileExplorer(LGFX_Sprite& s){
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
   s.setTextSize(1);
   bool atRoot = (expCwd == "/");
 
@@ -16192,7 +16306,7 @@ void drawUpdate(LGFX_Sprite& s){
     updUrlEditing = false;
     updUrlManual = (updUrl.length() >= 8);
   }
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
   s.setTextSize(1);
   if(updAdvOpen){
     updDrawAdv(s);                        // sheet Lanjutan menutup seluruh isi (tidak ada yg tembus di belakangnya)
@@ -16479,9 +16593,10 @@ static bool ccBgRestore(){
 }
 static void ccBgCapture(){
 #if CC_CACHE_V1
-  if(!ccMotionNow()){ ccBgValid=false; return; }
+  if(!ccMotionNow()){ ccBgValid=false; if(!controlCenterOpen) ccBlurFree(); return; }   // CC_GLASS_V1: tertutup -> lepas snapshot blur
   if(ccBgValid) return;
   if(canvas.getColorDepth()!=16 || !canvas.getBuffer()) return;
+  ccBlurSession(canvas);   // CC_GLASS_V1: canvas = latar bersih (belum ada panel)
   const int W=canvas.width(), H=canvas.height();
   if(ccBg.getBuffer() && (ccBg.width()!=W || ccBg.height()!=H)) ccBgFree();
   if(!ccBg.getBuffer()){
@@ -16552,6 +16667,7 @@ static void diStripRender(){
 
 void renderCurrentFrame(){
   if(nyxThFreezeFrame()) return;   // NYX_TH_V4
+  uiGlassOn=false;   // GLASS_PANEL_V1: dinyalakan lagi oleh layar yg memang berlatar wallpaper buram
   diSnapValid=false; diStripReq=false;   // DI_STRIP_V1: frame penuh/layar lain -> snapshot lama tak sah (dibuat lagi saat pil digambar di Home)
   // v68 FIX: font custom (Mono/Sans/Tebal/Serif) ternyata KETINGGIAN buat
   // kotak2 UI yg didesain pas-pasan buat teks 8px (tombol, status bar, grid
@@ -16585,6 +16701,7 @@ void renderCurrentFrame(){
     ptrDraw(canvas); // pull-to-refresh + swipe-back tepi kiri (ptr_renphone.ino)
   }
   ccBgCapture();   // CC_CACHE_V1: latar bersih (tanpa panel) diambil di frame pertama sesi
+  const bool glassKeep=uiGlassOn; uiGlassOn=false;   // GLASS_PANEL_V1: CC/shade/menu Daya digambar di atas layar -> bukan di atas wallpaper polos
   // v90: 2 overlay baru (Notification Shade + context menu DI) disisipkan
   // di sini, mutually-exclusive dgn Control Center persis pola yg sama.
   // v99: ditambah "&& !homeAodActive" -- overlay2 ini ikut disembunyikan
@@ -16608,6 +16725,7 @@ void renderCurrentFrame(){
   // v133: canvas sekarang = layar app polos? (syarat capture preview App Switcher)
   swLastFrameApp = !locked && !appSwitcherOpen && !callOverlayActive() && !powerMenuOpen && !lcOpen && !controlCenterOpen &&
                    !notifShadeOpen && !homeAodActive && !diMenuOpen && curScreen()!=SCR_HOME;
+  uiGlassOn=glassKeep;   // GLASS_PANEL_V1: gambar ulang sebagian milik layar tadi tetap kaca
 }
 
 // v106: gambar & push HANYA pita grid Home (lihat catatan homeBandMode).

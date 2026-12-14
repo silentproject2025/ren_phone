@@ -665,7 +665,7 @@ void drawBackup(LGFX_Sprite& s) {
   if (bkArmKind) needRedraw = true;                                  // label "Yakin?" kembali sendiri saat waktu habis
   bkClampScroll();
 
-  iosBackdrop(s);
+  glassBackdrop(s);   // GLASS_PANEL_V1
   drawStatusBar(s);
   iosTitle(s, 8, 26, "Backup & Restore");
   s.setTextSize(1);

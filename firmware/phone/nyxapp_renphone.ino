@@ -552,7 +552,7 @@ static void nyxDrawErr(LGFX_Sprite& s) {
 }
 
 void drawNyxApp(LGFX_Sprite& s) {
-  iosBackdrop(s);
+  glassBackdrop(s);   // GLASS_PANEL_V1
   drawStatusBar(s);
   if (nyxState == NYX_ST_STORE) nyxStoreTick();                       // NYXSTORE_V1: bisa pindah state (mis. keluar ke daftar)
   if (nyxState == NYX_ST_LIST) nyxDrawList(s);

@@ -213,7 +213,7 @@ static void swBtn(LGFX_Sprite& s, int x, int y, int w, int h, const char* lb, ui
 }
 
 void drawSw(LGFX_Sprite& s) {
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
   iosTitle(s, 8, 26, swTab == 0 ? "Stopwatch" : "Timer");
 
   int tabY, tabH, tabW, btnY, btnH, sideW, midW, x1, x2, x3;
@@ -629,7 +629,7 @@ static bool memoSelPath(char* out, int cap) {
 
 void drawMemo(LGFX_Sprite& s) {
   memoLayout();
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
   iosTitle(s, 8, 26, "Voice Memo");
 
   bool playing = memoPlayActive();

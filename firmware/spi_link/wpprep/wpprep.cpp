@@ -199,7 +199,61 @@ static bool ensure_decoded(Decoded* d, const char* root, const char* src, bool u
   return true;
 }
 
-static bool write_cache(const char* root, const char* name, const uint16_t* nat, int W, int H, uint32_t srcSize) {
+// BLUR_DITHER_V1: salinan buram dihitung dari RGB888 ASLI (bukan dari gambar RGB565 yang sudah berpita), dgn presisi 8 bit + 4 bit pecahan,
+// lalu diturunkan ke RGB565 dgn dither terurut (Bayer 4x4). Kaca adalah area gradasi halus; RGB565 polos (5/6 bit) membuatnya berpita
+// (kontur) -- dgn dither pita itu menjadi butiran halus yg tak terlihat di layar kecil. Format berkas TIDAK berubah (HP membaca seperti biasa).
+// -N mematikan (jalur lama: wpbDownscaleBE + wpbBlur di RGB565).
+static bool g_dither = true;
+static void box_line(const uint16_t* s, uint16_t* d, int n, size_t st, int rad) {
+  const uint32_t w = (uint32_t)(2 * rad + 1);
+  uint32_t sum = 0;
+  for (int i = -rad; i <= rad; i++) { int k = i < 0 ? 0 : (i >= n ? n - 1 : i); sum += s[(size_t)k * st]; }
+  for (int x = 0; x < n; x++) {
+    d[(size_t)x * st] = (uint16_t)((sum + w / 2) / w);
+    int a = x + 1 + rad; if (a >= n) a = n - 1;
+    int r = x - rad;     if (r < 0) r = 0;
+    sum += s[(size_t)a * st]; sum -= s[(size_t)r * st];
+  }
+}
+static bool blur_bake_dither(const uint8_t* rgb, int stride, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out) {
+  const int bw = wpbDimW(W), bh = wpbDimH(H);
+  const size_t n = (size_t)bw * (size_t)bh * 3;
+  uint16_t* c = (uint16_t*)malloc(n * 2); uint16_t* t = (uint16_t*)malloc(n * 2);
+  if (!c || !t) { free(c); free(t); return false; }
+  for (int by = 0; by < bh; by++) {                        // 1) rata-rata kotak dari sumber: tiap piksel buram = WPB_DIV x WPB_DIV piksel layar
+    int sy0 = by * WPB_DIV, sy1 = sy0 + WPB_DIV; if (sy1 > H) sy1 = H;
+    int y0 = cy + (int)((int64_t)sy0 * ch / H), y1 = cy + (int)((int64_t)sy1 * ch / H); if (y1 <= y0) y1 = y0 + 1;
+    for (int bx = 0; bx < bw; bx++) {
+      int sx0 = bx * WPB_DIV, sx1 = sx0 + WPB_DIV; if (sx1 > W) sx1 = W;
+      int x0 = cx + (int)((int64_t)sx0 * cw / W), x1 = cx + (int)((int64_t)sx1 * cw / W); if (x1 <= x0) x1 = x0 + 1;
+      uint64_t r = 0, g = 0, b = 0, cnt = 0;
+      for (int y = y0; y < y1; y++) {
+        const uint8_t* p = rgb + ((size_t)y * (size_t)stride + (size_t)x0) * 3;
+        for (int x = x0; x < x1; x++, p += 3) { r += p[0]; g += p[1]; b += p[2]; cnt++; }
+      }
+      if (!cnt) cnt = 1;
+      uint16_t* o = c + ((size_t)by * bw + bx) * 3;
+      o[0] = (uint16_t)((r * 16 + cnt / 2) / cnt); o[1] = (uint16_t)((g * 16 + cnt / 2) / cnt); o[2] = (uint16_t)((b * 16 + cnt / 2) / cnt);   // skala x16
+    }
+  }
+  for (int p = 0; p < WPB_PASSES; p++) {                   // 2) box blur terpisah (H lalu V), tepi = ulangi piksel tepi, presisi x16
+    for (int y = 0; y < bh; y++) for (int k = 0; k < 3; k++) box_line(c + (size_t)y * bw * 3 + k, t + (size_t)y * bw * 3 + k, bw, 3, WPB_RADIUS);
+    for (int x = 0; x < bw; x++) for (int k = 0; k < 3; k++) box_line(t + (size_t)x * 3 + k, c + (size_t)x * 3 + k, bh, (size_t)bw * 3, WPB_RADIUS);
+  }
+  static const uint8_t B4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+  for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) {   // 3) turunkan ke RGB565 dgn dither (nilai harapan = nilai asli)
+    const float thr = ((float)B4[(y & 3) * 4 + (x & 3)] + 0.5f) / 16.0f;
+    const uint16_t* v = c + ((size_t)y * bw + x) * 3;
+    int r5 = (int)((float)v[0] * (31.0f / 4080.0f) + thr), g6 = (int)((float)v[1] * (63.0f / 4080.0f) + thr), b5 = (int)((float)v[2] * (31.0f / 4080.0f) + thr);
+    if (r5 > 31) r5 = 31; if (g6 > 63) g6 = 63; if (b5 > 31) b5 = 31;
+    out[(size_t)y * bw + x] = (uint16_t)((r5 << 11) | (g6 << 5) | b5);
+  }
+  free(c); free(t);
+  return true;
+}
+
+static bool write_cache(const char* root, const char* name, const uint16_t* nat, int W, int H, uint32_t srcSize,
+                        const uint8_t* rgb, int stride, int cx, int cy, int cw, int ch) {
   const size_t pix = (size_t)W * H, imgB = wpcImgBytes(W, H), blurB = wpcBlurBytes(W, H);
   const int bw = wpbDimW(W), bh = wpbDimH(H);
   if (bw > WPB_MAX_W) { LOG("lebar salinan buram %d > %d", bw, WPB_MAX_W); return false; }
@@ -208,8 +262,10 @@ static bool write_cache(const char* root, const char* name, const uint16_t* nat,
   bool ok = false;
   if (be && a && b && sums) {
     for (size_t i = 0; i < pix; i++) be[i] = wpbSwap(nat[i]);
-    wpbDownscaleBE(be, W, H, a);
-    wpbBlur(a, b, bw, bh, WPB_RADIUS, WPB_PASSES, sums);
+    if (!(g_dither && rgb && blur_bake_dither(rgb, stride, cx, cy, cw, ch, W, H, a))) {   // BLUR_DITHER_V1 (gagal/dimatikan -> jalur lama)
+      wpbDownscaleBE(be, W, H, a);
+      wpbBlur(a, b, bw, bh, WPB_RADIUS, WPB_PASSES, sums);
+    }
     uint8_t hdr[WPC_HDR]; wpcPutHdr(hdr, W, H, srcSize);
     char p[1100], t[1110]; snprintf(p, sizeof p, "%s%s", root, name); snprintf(t, sizeof t, "%s.tmp", p);
     FILE* f = fopen(t, "wb");
@@ -256,12 +312,12 @@ static void clean_stale(const char* root, char names[][300], int nn) {
 int main(int argc, char** argv) {
   const char* zoom = NULL; bool gallery = false;
   const char* root = NULL; int W = 480, H = 320, opt; bool cpuOnly = false, selftest = false;
-  while ((opt = getopt(argc, argv, "r:w:h:cTvgz:")) != -1) {
+  while ((opt = getopt(argc, argv, "r:w:h:cTvgz:N")) != -1) {
     switch (opt) {
       case 'g': gallery = true; break; case 'z': zoom = optarg; break;
       case 'r': root = optarg; break; case 'w': W = atoi(optarg); break; case 'h': H = atoi(optarg); break;
-      case 'c': cpuOnly = true; break; case 'T': selftest = true; break; case 'v': g_verbose = 1; break;
-      default: fprintf(stderr, "pakai: %s -r <folder> [-w 480 -h 320] [-c] [-T] [-v]\n", argv[0]); return 2;
+      case 'c': cpuOnly = true; break; case 'T': selftest = true; break; case 'v': g_verbose = 1; break; case 'N': g_dither = false; break;
+      default: fprintf(stderr, "pakai: %s -r <folder> [-w 480 -h 320] [-c] [-N] [-T] [-v]\n", argv[0]); return 2;
     }
   }
   setvbuf(stdout, NULL, _IOLBF, 0);
@@ -310,7 +366,7 @@ int main(int argc, char** argv) {
 #endif
     if (!done) cpu_scale(dec.rgb, dec.stride, cx, cy, cw, ch, jobs[i].W, jobs[i].H, nat);
     double ts = now_ms() - t0; t0 = now_ms();
-    bool ok = write_cache(root, name, nat, jobs[i].W, jobs[i].H, srcSize);
+    bool ok = write_cache(root, name, nat, jobs[i].W, jobs[i].H, srcSize, dec.rgb, dec.stride, cx, cy, cw, ch);
     LOG("%s -> %dx%d: skala %s %.0f ms, tulis %.0f ms %s", jobs[i].src, jobs[i].W, jobs[i].H, how, ts, now_ms() - t0, ok ? "OK" : "GAGAL");
     free(nat);
   }

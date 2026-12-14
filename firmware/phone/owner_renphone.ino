@@ -855,7 +855,7 @@ void ownerExit() {
 }
 
 void drawOwner(LGFX_Sprite& s) {
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
 
   if (ownerEditing) {
     iosTitle(s, 8, 26, RPTR("Ubah nama"));

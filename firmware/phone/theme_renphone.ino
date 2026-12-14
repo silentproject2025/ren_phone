@@ -820,7 +820,7 @@ void drawTheme(LGFX_Sprite& s){
   uint8_t st = thState;
   bool kbOn = kbVisible && kbTarget == &thQuery;
   if(st == TH_PREVIEW && thPrev.getBuffer() && thPrev.width() == SCR_W && thPrev.height() == SCR_H) thPrev.pushSprite(&s, 0, 0);
-  else if(wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s);
+  else if(!wallpaperBackdrop(s)) iosBackdrop(s);   // GLASS_PANEL_V1
   drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   int cw = SCR_W - 16;

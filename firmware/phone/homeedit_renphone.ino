@@ -35,7 +35,7 @@ void homeEditExit() {
 
 void drawHomeEdit(LGFX_Sprite& s) {
   homeLayoutEnsure();
-  iosBackdrop(s); drawStatusBar(s);
+  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
   iosTitle(s, 8, 26, RPTR("Atur Home"));
 
   int rx, ry, rw, rh; heResetRect(rx, ry, rw, rh);

@@ -402,7 +402,7 @@ void drawWxa(LGFX_Sprite& s) {
     bool retryOk = wxaPending || (wxLastTryMs == 0) || (now - wxLastTryMs) > (wxFailed ? WX_RETRY_MS : 10000UL);
     if (stale && retryOk) { wxaPending = false; wxStartFetch(); }
   }
-  if (wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s);
+  if (!wallpaperBackdrop(s)) iosBackdrop(s);   // GLASS_PANEL_V1
   drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   if (wxaMode == 1) wxaDrawSearch(s); else wxaDrawView(s);
