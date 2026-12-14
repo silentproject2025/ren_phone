@@ -1578,6 +1578,10 @@ typedef lgfx::Bus_SPI RpBusSPI;
 #if RP_TOUCH_CAPACITIVE
 // KB_FASTPATH_V1: status sentuh dibaca/ditulis dari 2 core (task poll core 0, loop() core 1)
 static portMUX_TYPE rpTouchMux = portMUX_INITIALIZER_UNLOCKED;
+// TOUCH_EDGE_V2: margin mati tepi panel kapasitif (piksel native). Diisi dari NVS ("touch_cal") saat boot; diukur lewat Pengaturan > Kalibrasi.
+static volatile int rpEdgeL=0, rpEdgeR=0, rpEdgeT=0, rpEdgeB=0;
+// koordinat raw terakhir + min/max (diisi touchMap; dipakai wizard kalibrasi tepi)
+static volatile int rpRawX=-1, rpRawY=-1, rpRawMinX=9999, rpRawMaxX=-1, rpRawMinY=9999, rpRawMaxY=-1;
 #endif
 
 class LGFX : public lgfx::LGFX_Device {
@@ -1711,26 +1715,26 @@ public:
     portENTER_CRITICAL(&rpTouchMux); _qH=_qT=0; portEXIT_CRITICAL(&rpTouchMux);
   }
   // koordinat NATIVE -> koordinat layar pada rotasi aktif (+ koreksi RP_TOUCH_*)
-  // TOUCH_EDGE_V1: panel kapasitif sering tidak melaporkan sampai ujung -> regangkan rentang aktif ke layar penuh
+  // TOUCH_EDGE_V2: margin tepi diukur & disimpan lewat Pengaturan (rpEdgeL/R/T/B); makro di bawah = nilai awal kalau NVS kosong
   #ifndef RP_TOUCH_EDGE_X
-  #define RP_TOUCH_EDGE_X 0        // margin mati kiri/kanan (piksel native); 0 = nonaktif
+  #define RP_TOUCH_EDGE_X 0
   #endif
   #ifndef RP_TOUCH_EDGE_Y
-  #define RP_TOUCH_EDGE_Y 0        // margin mati atas/bawah (piksel native); 0 = nonaktif
-  #endif
-  #ifndef RP_TOUCH_DEBUG_RAW
-  #define RP_TOUCH_DEBUG_RAW 1     // 1 = cetak koordinat raw ke Serial (untuk ukur margin tepi)
+  #define RP_TOUCH_EDGE_Y 0
   #endif
   void touchMap(int rx,int ry,int&x,int&y){
     const int W=RP_DISP_NATIVE_W, H=RP_DISP_NATIVE_H;
-#if RP_TOUCH_DEBUG_RAW
-    Serial.printf("[touch-raw] %d,%d\n",rx,ry);
-#endif
+    rpRawX=rx; rpRawY=ry;
+    if(rx<rpRawMinX) rpRawMinX=rx;
+    if(rx>rpRawMaxX) rpRawMaxX=rx;
+    if(ry<rpRawMinY) rpRawMinY=ry;
+    if(ry>rpRawMaxY) rpRawMaxY=ry;
     if(rx>=W) rx=W-1;
     if(ry>=H) ry=H-1;
-    if(RP_TOUCH_EDGE_X>0) rx=constrain((rx-RP_TOUCH_EDGE_X)*(W-1)/(W-1-2*RP_TOUCH_EDGE_X),0,W-1);
-    if(RP_TOUCH_EDGE_Y>0) ry=constrain((ry-RP_TOUCH_EDGE_Y)*(H-1)/(H-1-2*RP_TOUCH_EDGE_Y),0,H-1);
-    switch(getRotation()&3){
+    { int l=rpEdgeL, r=rpEdgeR, t=rpEdgeT, b=rpEdgeB;
+      if(l>0||r>0) rx=constrain((rx-l)*(W-1)/(W-1-l-r),0,W-1);
+      if(t>0||b>0) ry=constrain((ry-t)*(H-1)/(H-1-t-b),0,H-1); }
+switch(getRotation()&3){
       case 1:  x=ry;       y=W-1-rx;  break;   // landscape
       case 2:  x=W-1-rx;   y=H-1-ry;  break;
       case 3:  x=H-1-ry;   y=rx;      break;
@@ -4183,6 +4187,10 @@ extern int brightness;
 void loadOrRunCalibration(){
 #if RP_TOUCH_CAPACITIVE
   // FT6236 (kapasitif): koordinat sudah absolut -> tanpa wizard & tanpa NVS touch_cal.
+  { Preferences ep; ep.begin("touch_cal",true);
+    rpEdgeL=constrain(ep.getInt("el",RP_TOUCH_EDGE_X),0,60); rpEdgeR=constrain(ep.getInt("er",RP_TOUCH_EDGE_X),0,60);
+    rpEdgeT=constrain(ep.getInt("et",RP_TOUCH_EDGE_Y),0,60); rpEdgeB=constrain(ep.getInt("eb",RP_TOUCH_EDGE_Y),0,60);
+    ep.end(); }
   display.touchBegin();
   return;
 #endif
@@ -12418,6 +12426,79 @@ int settRowN=0, settTotalH=0;
 float settScroll=0;
 int settTouchMode=0;            // 0 diam, 1 menunggu (tap/scroll), 2 geser slider, 3 scroll
 int settTouchX0=0, settTouchY0=0, settTouchLastY=0;
+#if RP_TOUCH_CAPACITIVE
+// TOUCH_EDGE_V2: wizard "Kalibrasi Tepi Sentuh" (blocking, gambar langsung ke display). Pengguna menggeser jari menyusuri
+// keempat tepi layar; margin mati tiap sisi dihitung dari min/max koordinat raw lalu disimpan ke NVS & langsung dipakai.
+static void rpTouchEdgeWizard(){
+  const int W=display.width(), H=display.height();
+  const int NW=RP_DISP_NATIVE_W, NH=RP_DISP_NATIVE_H;
+  const int oL=rpEdgeL, oR=rpEdgeR, oT=rpEdgeT, oB=rpEdgeB;
+  rpEdgeL=rpEdgeR=rpEdgeT=rpEdgeB=0;
+  { lgfx::touch_point_t tp; uint32_t w=millis(); while(display.getTouch(&tp) && millis()-w<1500) delay(10); }
+  rpRawX=rpRawY=-1; rpRawMinX=rpRawMinY=9999; rpRawMaxX=rpRawMaxY=-1;
+  const int bw=(W-32)/3, bh=44, by=H-120, bx0=8;
+  const int bx[3]={bx0, bx0+bw+8, bx0+2*(bw+8)};
+  const char* bl[3]={"Batal","Ulang","Simpan"};
+  const uint16_t bc[3]={TFT_RED,TFT_DARKGREY,TFT_DARKGREEN};
+  int sig=-1; bool wasDown=false; uint32_t lastTouch=millis(), lastDraw=0;
+  for(;;){
+    lgfx::touch_point_t tp; bool down=display.getTouch(&tp);
+    if(down) lastTouch=millis();
+    if(millis()-lastTouch>120000UL){ rpEdgeL=oL; rpEdgeR=oR; rpEdgeT=oT; rpEdgeB=oB; break; }
+    if(down && !wasDown){
+      int hit=-1;
+      for(int k=0;k<3;k++) if(tp.x>=bx[k] && tp.x<bx[k]+bw && tp.y>=by && tp.y<by+bh) hit=k;
+      if(hit==0){ rpEdgeL=oL; rpEdgeR=oR; rpEdgeT=oT; rpEdgeB=oB; break; }
+      if(hit==1){ rpRawMinX=rpRawMinY=9999; rpRawMaxX=rpRawMaxY=-1; sig=-1; }
+      if(hit==2){
+        bool full = rpRawMinX<NW/4 && rpRawMaxX>NW*3/4 && rpRawMinY<NH/4 && rpRawMaxY>NH*3/4;
+        if(!full){ showToast(RPTR("Belum lengkap: sentuh keempat tepi"),1800); }
+        else {
+          int L=constrain(rpRawMinX,0,60), R=constrain(NW-1-rpRawMaxX,0,60), T2=constrain(rpRawMinY,0,60), B=constrain(NH-1-rpRawMaxY,0,60);
+          { Preferences ep; ep.begin("touch_cal",false); ep.putInt("el",L); ep.putInt("er",R); ep.putInt("et",T2); ep.putInt("eb",B); ep.end(); }
+          rpEdgeL=L; rpEdgeR=R; rpEdgeT=T2; rpEdgeB=B;
+          showToast(RPTR("Kalibrasi tepi tersimpan"),1600);
+          break;
+        }
+      }
+    }
+    wasDown=down;
+    int cs=rpRawX*7+rpRawY*13+rpRawMinX*17+rpRawMaxX*19+rpRawMinY*23+rpRawMaxY*29;
+    if(cs!=sig || millis()-lastDraw>1000){
+      sig=cs; lastDraw=millis();
+      char l1[40], l2[40], l3[40];
+      snprintf(l1,sizeof l1,"raw  %d , %d",rpRawX,rpRawY);
+      snprintf(l2,sizeof l2,"X %d..%d   Y %d..%d",rpRawMinX,rpRawMaxX,rpRawMinY,rpRawMaxY);
+      bool okx=rpRawMinX<NW/4 && rpRawMaxX>NW*3/4, oky=rpRawMinY<NH/4 && rpRawMaxY>NH*3/4;
+      if(okx&&oky) snprintf(l3,sizeof l3,"Kiri %d  Kanan %d  Atas %d  Bawah %d",rpRawMinX,NW-1-rpRawMaxX,rpRawMinY,NH-1-rpRawMaxY);
+      else snprintf(l3,sizeof l3,"Belum semua tepi tersentuh");
+      display.startWrite();
+      display.fillScreen(TFT_BLACK);
+      display.setFont(&lgfx::fonts::FreeSans9pt7b); display.setTextSize(1);
+      display.setTextDatum(lgfx::textdatum_t::top_left);
+      display.setTextColor(TFT_WHITE,TFT_BLACK);
+      display.drawString("Kalibrasi Tepi Sentuh",12,28);
+      display.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
+      display.drawString("Geser jari menyusuri keempat",12,56);
+      display.drawString("tepi layar sampai mentok.",12,76);
+      display.setTextColor(TFT_YELLOW,TFT_BLACK);
+      display.drawString(l1,12,by-120); display.drawString(l2,12,by-96);
+      display.setTextColor((okx&&oky)?TFT_GREEN:TFT_ORANGE,TFT_BLACK);
+      display.drawString(l3,12,by-66);
+      for(int k=0;k<3;k++){
+        display.fillRoundRect(bx[k],by,bw,bh,8,bc[k]);
+        display.setTextColor(TFT_WHITE,bc[k]);
+        display.setTextDatum(lgfx::textdatum_t::middle_center);
+        display.drawString(bl[k],bx[k]+bw/2,by+bh/2);
+        display.setTextDatum(lgfx::textdatum_t::top_left);
+      }
+      display.endWrite();
+    }
+    delay(8);
+  }
+  display.setFont(&lgfx::fonts::Font0); display.setTextSize(1); display.setTextDatum(lgfx::textdatum_t::top_left);
+}
+#endif
 unsigned long settTouchT0=0, settTcalArmUntil=0, settFactArmUntil=0;   // FACTORY_RESET_V1
 // SETT_UX_V1: sorotan baris yang ditekan + momentum scroll
 int settPressRow=-1;
@@ -12481,7 +12562,7 @@ const char* settKeys(int t){
     case SR_WSTAT: case SR_SCAN: case SR_SSID: case SR_PASS: case SR_CONNECT:
                       return "wifi wi-fi jaringan network ssid sandi password sambung connect";
     case SR_MPU:      return "kalibrasi calibrate sensor gerak motion mpu";
-    case SR_TCAL:     return "kalibrasi calibrate layar sentuh touch";
+    case SR_TCAL:     return "kalibrasi calibrate layar sentuh touch tepi edge";
     case SR_KBTAP:    return "offset ketuk tap keyboard";
     case SR_KBSIZE:   return "ukuran keyboard besar kecil tinggi tuts size jari typo";
     case SR_ABOUT:    return "about tentang info versi version";
@@ -13117,7 +13198,11 @@ void drawSettings(LGFX_Sprite& s){
         else settChevron(s,xr-4,ty+4,T().subtext);
         break;
       case SR_TCAL:
+#if RP_TOUCH_CAPACITIVE
+        settPrintFit(s,xl,ty,RPTR("Kalibrasi Tepi Sentuh"),xr-xl,T().text);   // TOUCH_EDGE_V2
+#else
         settPrintFit(s,xl,ty,RPTR("Kalibrasi Layar Sentuh"),xr-xl-(millis()<settTcalArmUntil?(int)s.textWidth(RPTR("Ketuk lagi"))+10:0),T().danger);   // SETT_FIT_V1
+#endif
         if(millis()<settTcalArmUntil){ settTextR(s,xr,ty,RPTR("Ketuk lagi"),T().danger); needRedraw=true; }
         break;
     }
@@ -13315,11 +13400,15 @@ void settTap(int x,int y){
       else showToast(devImuType==DP_IMU_LSM6DS3?RPTR("Sensor LSM6DS3 tidak terdeteksi"):RPTR("Sensor MPU6050 tidak terdeteksi"));
       break;
     case SR_TCAL:
+#if RP_TOUCH_CAPACITIVE
+      rpTouchEdgeWizard(); settTcalArmUntil=0; needRedraw=true;   // TOUCH_EDGE_V2: layar kapasitif -> kalibrasi tepi, tanpa restart
+#else
       // aman dari salah ketuk: harus diketuk 2x dalam 2,5 detik (ini me-restart perangkat)
       if(millis()<settTcalArmUntil){
         Preferences p; p.begin("touch_cal",false); p.putBool("done",false); p.end();
         ESP.restart();
       } else { settTcalArmUntil=millis()+2500; showToast(RPTR("Ketuk lagi untuk kalibrasi layar")); needRedraw=true; }
+#endif
       break;
   }
 }
