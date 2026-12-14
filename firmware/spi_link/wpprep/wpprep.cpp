@@ -401,7 +401,7 @@ int main(int argc, char** argv) {
   while (rl > 1 && rootBuf[rl - 1] == '/') rootBuf[--rl] = 0;
   root = rootBuf;
 
-  if (edit) { printf("wpprep: GALEDIT_V1\n"); return ge_run(root, edit); }   // penanda dicari updater.sh
+  if (edit) { printf("wpprep: GALEDIT_V2\n"); return ge_run(root, edit); }   // penanda dicari updater.sh
 
   if (gallery || zoom) {                                  // GALRGA_V1
     printf("wpprep: GALRGA_V1\n");   // penanda ini dicari updater.sh

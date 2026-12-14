@@ -1,4 +1,4 @@
-// GALEDIT_V1: mode edit foto wpprep. Di-include oleh wpprep.cpp.
+// GALEDIT_V2: mode edit foto wpprep. Di-include oleh wpprep.cpp.
 #include <sys/statvfs.h>
 #include "galedit_core.h"
 #include "jpeg_write.h"
@@ -26,7 +26,8 @@ static const uint8_t* ge_base_row(GeCtx* c, int y) {          // baris setelah g
 static void ge_out_row(void* u, int y, uint8_t* out) {
   GeCtx* c = (GeCtx*)u;
   const uint8_t* m = ge_base_row(c, y);
-  if (!c->p.v[GE_SHARP]) { memcpy(out, m, (size_t)c->ow * 3); return; }
+  const int k100 = c->p.v[GE_SHARP];   // GE_SHARP 0..100 (100 = kekuatan V1)
+  if (!k100) { memcpy(out, m, (size_t)c->ow * 3); return; }
   const uint8_t* a = ge_base_row(c, y > 0 ? y - 1 : 0);
   const uint8_t* b = ge_base_row(c, y < c->oh - 1 ? y + 1 : y);
   m = ge_base_row(c, y);
@@ -34,7 +35,7 @@ static void ge_out_row(void* u, int y, uint8_t* out) {
     const int xl = (x > 0 ? x - 1 : 0) * 3, xr = (x < c->ow - 1 ? x + 1 : x) * 3;
     for (int k = 0; k < 3; k++) {
       const int v = m[x * 3 + k];
-      out[x * 3 + k] = (uint8_t)ge_clamp(v + (4 * v - a[x * 3 + k] - b[x * 3 + k] - m[xl + k] - m[xr + k]) / 4, 0, 255);
+      out[x * 3 + k] = (uint8_t)ge_clamp(v + (4 * v - a[x * 3 + k] - b[x * 3 + k] - m[xl + k] - m[xr + k]) * k100 / 400, 0, 255);
     }
   }
 }
@@ -57,8 +58,7 @@ static int ge_run(const char* root, const char* job) {
   fclose(f);
   src[strcspn(src, "\r\n")] = 0; dst[strcspn(dst, "\r\n")] = 0;
   int* v = c.p.v;
-  ok = ok && sscanf(line, "%lu %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &id, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5],
-                    &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &c.p.scrW, &c.p.scrH) == 15;
+  ok = ok && ge_parse(line, &id, &c.p);
   if (!ok || !ge_path_ok(src) || !ge_path_ok(dst) || c.p.scrW < 16 || c.p.scrH < 16) { ge_result(root, id, "ERR permintaan"); return 1; }
   struct statvfs sv;
   if (statvfs(root, &sv) == 0 && (uint64_t)sv.f_bavail * sv.f_frsize < 3ull * 1024 * 1024) { ge_result(root, id, "ERR ruang"); return 1; }
