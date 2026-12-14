@@ -127,6 +127,25 @@ confirm() {
   return 1
 }
 
+# AUTOFREE_V1: ESP32 menulis $UP/FREE ("<nama> <byte>") sebelum mengunggah. Bila ruang kurang, program LAMA bernama itu dihapus.
+# Hanya program tanpa rollback (doom, wpprep, rgatest); splfsd, conf, dan updater tidak pernah dihapus.
+mkroom() {
+  read -r n sz <"$UP/FREE"
+  case "$n" in
+    doom|wpprep|rgatest)
+      case "$sz" in ''|*[!0-9]*) ;; *)
+        need=$((sz / 1024 + 64))
+        for d in "$UP" "$BASE"; do
+          k=$(freekb "$d")
+          if [ -n "$k" ] && [ "$k" -lt "$need" ]; then
+            rm -f "$(path_of "$n")"; sync; vers; echo "ruang kurang: $n lama dihapus" >>"$LOG"; break
+          fi
+        done ;;
+      esac ;;
+  esac
+  rm -f "$UP/FREE"
+}
+
 apply() {
   read -r name want <"$UP/READY"; rm -f "$UP/READY" "$UP/ok"
   new=$UP/$name.new
@@ -194,6 +213,7 @@ while true; do
   playcap
   wppcap
   [ -f "$UP/PLAY" ] && play
+  [ -f "$UP/FREE" ] && mkroom
   [ -f "$UP/READY" ] && apply
   [ -f "$UP/WPPREP" ] && wppre
   [ -f "$UP/GALZOOM" ] && galzoom

@@ -52,6 +52,12 @@ n=0; while [ -f "$UP/wpp.run" ] && [ $n -lt 12 ]; do sleep 1; n=$((n+1)); done
 echo '48x 320' >"$UP/WPPREP"; sleep 3                       # ukuran tak valid ditolak
 [ "$(wc -l <"$T/wpp.args")" = 1 ] || die "ukuran tak valid seharusnya ditolak"
 fake "$T/new" v5; good splfsd                # daemon file hidup lagi dan updater tetap sehat
+# AUTOFREE_V1: ruang cukup -> program lama dibiarkan; ruang kurang -> dihapus; splfsd tidak pernah dihapus
+freeq() { echo "$1" >"$UP/FREE"; n=0; while [ -f "$UP/FREE" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done; [ ! -f "$UP/FREE" ] || die "FREE tidak diproses"; }
+freeq "wpprep 1000"; [ -f "$T/wpprep" ] || die "wpprep dihapus padahal ruang cukup"
+freeq "splfsd 999999999999"; [ -f "$T/splfsd" ] || die "splfsd tidak boleh dihapus"
+freeq "wpprep 999999999999"; [ ! -f "$T/wpprep" ] || die "wpprep lama seharusnya dihapus"
+[ ! -f "$UP/ver.wpprep" ] || die "ver.wpprep seharusnya hilang"
 stop
 fake "$T/splfsd" rusak; fake "$T/splfsd.old" v4; echo x >"$T/splfsd.trial"
 echo rusak >"$T/updater.sh"; cp "$L/updater.sh" "$T/updater.sh.old"; echo x >"$T/updater.sh.trial"; boot

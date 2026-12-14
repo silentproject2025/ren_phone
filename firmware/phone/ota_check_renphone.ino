@@ -927,8 +927,8 @@ static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "conf",    "splfsd.conf", "", 0 },
   { "splfsd",  "splfsd",      "", 0 },
   { "doom",    "doom",        "", 0 },
-  { "rgatest", "rga_test",    "", 0 },   // RGA_OTA_V1
   { "wpprep",  "wpprep",      "", 0 },   // WPPIPE_V1
+  { "rgatest", "rga_test",    "", 0 },   // RGA_OTA_V1; terakhir: kalau ruang kurang tidak menahan yg lain
 };
 
 static int lfxuNum = 0, lfxuTotal = 0;   // LFXU_PROGRESS_V1: "Update x (n/total)..." di layar tunggu
@@ -950,6 +950,16 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   if (!err) {
     const String ready = String(it.name) + " " + it.sha;
     lfxSD.remove("/.update/state");
+    // AUTOFREE_V1: berkas baru sudah terunduh & lolos SHA-256; minta Luckfox buang versi lama bila ruang kurang.
+    // Updater lama mengabaikan permintaan ini: setelah 10 dtk dibatalkan dan unggahan tetap jalan.
+    if (!strcmp(it.name, "doom") || !strcmp(it.name, "rgatest") || !strcmp(it.name, "wpprep")) {
+      const String req = String(it.name) + " " + String(it.size);
+      if (lfxuWrite("/.update/FREE.tmp", (const uint8_t*)req.c_str(), req.length()) && lfxSD.rename("/.update/FREE.tmp", "/.update/FREE")) {
+        const uint32_t t0 = millis();
+        while (lfxSD.exists("/.update/FREE") && millis() - t0 < 10000) delay(500);
+        lfxSD.remove("/.update/FREE");
+      }
+    }
     if (!lfxuWrite((String("/.update/") + it.name + ".new").c_str(), buf, it.size) ||
         !lfxuWrite("/.update/READY.tmp", (const uint8_t*)ready.c_str(), ready.length()) ||
         !lfxSD.rename("/.update/READY.tmp", "/.update/READY")) err = "Gagal kirim ke Luckfox";
