@@ -21,7 +21,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
 | **Built-in apps** | 51 entries in the app table, 52 on Accretion v3 (adds *Terminal*); 3 more when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`. Home Layout and Developer options are hidden from the Home grid and opened from Settings, so the default Home grid shows 49 icons (50 on Accretion v3) |
-| **Code size** | 91,616 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware (counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h` and `boot_logo.h`, excluded) |
+| **Code size** | 93,091 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware (counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h` and `boot_logo.h`, excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
 | **Version** | 1.0.7 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
@@ -133,10 +133,14 @@ Status markers used throughout the documentation:
 | | [Security hardening](./docs/security.md): Web File Manager login (salted PBKDF2 hash, escalating lockout, only active while File Explorer is open), encrypted Gemini/NASA API keys, random Remote Control WiFi password, optional signed OTA updates (ECDSA P-256) | `OK` |
 | | [SysMem](./docs/sysmem.md): per-feature memory accounting, budgets, reserve floor and one reclaim path for the main firmware | `OK` |
 | | [WiFi CSI](./docs/features/system-ui.md#wifi-csi-app-wcsi_v1-beta): five tabs (**Amp**, **Heat**, **Fase**, **Orang**, **Info**) show the CSI amplitude of 52 subcarriers, a waterfall, the cleaned phase, and motion / presence / breathing detection (router as transmitter, no camera; 15 s calibration saved per router); **Rek** records raw I/Q to the SD card | `BETA` |
+| **Gallery and glass UI** | Photo editor with sliders, free crop, filter thumbnails and Undo/Redo (on Accretion v3 it needs the updated `wpprep` on the Luckfox); delete a whole album folder; blurred bars around photos that do not fill the screen | `BETA` |
+| | Glass cards over the blurred wallpaper in Phone, Gallery, About Phone, Chat and Books (`-DRP_GLASS_APPS=0` turns it off) | `BETA` |
+| | Delete a Chat message for yourself or for everyone | `BETA` |
 | **Boards** | ES3C35P (Elecrow / LCDwiki / Hosyond 3.5″, ST77922 QSPI, `-DRP_BOARD_ES3C35P`) with ES8311 audio | `BETA` |
 | | Ren Phone Lite for the M5Stack Cardputer ADV (separate sketch) | `BETA` |
 | **Accretion v3** | Storage through the Luckfox, DOOM running on the Luckfox | `OK` |
 | | Terminal (command catalog, free input behind a warning toggle), HWmonitor Luckfox tab, shared shutdown, Luckfox update from the phone | `OK` |
+| | Wallpaper, Gallery thumbnails and photo edits prepared on the Luckfox (`wpprep`, uses the RGA when its self-test passes) | `BETA` |
 | **Newer features** | *Langit Malam* night sky (motion aiming, pinch zoom, *Kunci auto*) | `BETA` |
 | | Music 7-band equalizer with presets, keyboard size setting, low-RAM / high-performance profile switch | `BETA` |
 | **Games** | [Inferno, NES, DOOM, Maze, classics, PPU demo](./docs/features/games.md) | `OK` |
@@ -201,7 +205,7 @@ Connecting to WiFi costs about 8 KB of internal RAM and 66 KB of PSRAM. HWmonito
 | Extras | Vibration motor, Neopixel |
 | Partition scheme | `app3M_fat9M_16MB` |
 
-The ILI9341 build is named **Accretion v1** and the 3.5″ ST7796 build **Accretion v2**. **Accretion v3** is v2 plus a Luckfox Pico Mini B as a second coprocessor (SPI link, `-DRP_BOARD_ACCRETION_V3`); the Aether Board keeps its own name. *About Phone* shows the board it is running on. Pin maps, assembly notes and the ST7796 and Aether Board variants are in [docs/hardware.md](./docs/hardware.md).
+The ILI9341 build is named **Accretion v1** and the 3.5″ ST7796 build **Accretion v2**. **Accretion v3** is v2 plus a Luckfox Pico Mini B as a second coprocessor (SPI link, `-DRP_BOARD_ACCRETION_V3`); the Aether Board keeps its own name. The **ES3C35P** (ST77922 QSPI 320×480, ES8311 audio) is a further board profile, not yet tested on a device. *About Phone* shows the board it is running on. Pin maps, assembly notes and the ST7796 and Aether Board variants are in [docs/hardware.md](./docs/hardware.md).
 
 ## Quick start
 
@@ -216,7 +220,7 @@ Every push triggers the **Build Firmware Binaries** workflow, which publishes a 
 | `cam_merged.bin` | Complete ESP32-CAM image (from the **Build CAM BT Co-Processor** workflow). |
 | `<id>.zip`, `<id>.elf`, `<id>.manifest.txt`, `nyxapps.json` | Example Nyx Apps, in the rolling pre-release `nyxapps` (from the **Build Nyx Apps (ELF)** workflow, `main`/`master` only). Each zip holds `apps/<id>/{app.elf,manifest.txt}`; the raw `.elf`/`.manifest.txt` files and the `nyxapps.json` index (with SHA-256) are what the on-phone **Nyx Store** downloads. |
 
-The file names above are the ILI9341 build. The 3.5″ ST7796 build publishes `firmware-st7796.bin` and `ren_phone_s3_st7796_merged.bin` in `st7796-N` prereleases, the Aether Board build publishes `firmware-aether.bin` and `ren_phone_s3_aether_merged.bin` in `aether-N` prereleases, and the Accretion v3 build publishes `firmware-accretion3.bin` and `ren_phone_s3_accretion3_merged.bin` in `accretion3-N` prereleases. Pick the one that matches your display: the phone refuses OTA firmware built for a different display (see [docs/hardware.md](./docs/hardware.md)).
+The file names above are the ILI9341 build. The 3.5″ ST7796 build publishes `firmware-st7796.bin` and `ren_phone_s3_st7796_merged.bin` in `st7796-N` prereleases, the Aether Board build publishes `firmware-aether.bin` and `ren_phone_s3_aether_merged.bin` in `aether-N` prereleases, and the Accretion v3 build publishes `firmware-accretion3.bin` and `ren_phone_s3_accretion3_merged.bin` in `accretion3-N` prereleases, and the ES3C35P build (`BETA`) publishes `firmware-es3c35p.bin` and `ren_phone_s3_es3c35p_merged.bin` in `es3c35p-N` prereleases. Pick the one that matches your display: the phone refuses OTA firmware built for a different display (see [docs/hardware.md](./docs/hardware.md)).
 
 Prebuilt images already contain the custom core libraries **if** they existed when the build ran (see [the CI section](#what-the-automatic-build-does-and-does-not-do)). The build log of that run (steps *Pasang* and *Verifikasi*) tells you which case you have.
 
@@ -238,7 +242,7 @@ arduino-cli compile --fqbn esp32:esp32:esp32s3 \
   <assembled-sketch-dir>
 ```
 
-The 3.5″ ST7796 display, the Aether Board and Accretion v3 are selected with the `-DRP_DISPLAY_ST7796`, `-DRP_BOARD_AETHER` and `-DRP_BOARD_ACCRETION_V3` compiler flags (all settings live in `firmware/phone/display_conf.h`); CI builds each variant in its own job.
+The 3.5″ ST7796 display, the Aether Board, Accretion v3 and the ES3C35P are selected with the `-DRP_DISPLAY_ST7796`, `-DRP_BOARD_AETHER`, `-DRP_BOARD_ACCRETION_V3` and `-DRP_BOARD_ES3C35P` compiler flags (all settings live in `firmware/phone/display_conf.h`); CI builds each variant in its own job.
 
 A local build uses the **stock** core libraries unless you install the custom package yourself (see [docs/building.md](./docs/building.md#custom-core-libraries-mbedtls-in-psram)); without it, HTTPS has less free internal RAM and Nyx Apps report that the loader is missing.
 
@@ -275,7 +279,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 
 ```text
 .
-├── .github/workflows/        CI: firmware, CAM, custom core libs, Nyx Apps (ELF), SPI link, web flasher, PC tests
+├── .github/workflows/        CI: firmware, CAM, custom core libs, Nyx Apps (ELF), icon packs, SPI link, Luckfox release, Cardputer, web flasher, PC tests
 ├── docs/                     Documentation (architecture, hardware, features, ...)
 ├── examples/
 │   └── native/               Example Nyx Apps (hello, bounce, memhog, notes, leaky, theme) and an ESP-IDF template
@@ -285,13 +289,13 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── phone/                NyxOS sketch for the ESP32-S3 (phone.ino + one .ino per feature)
 │   │   └── extras/           Sources the CI copies into the sketch's src/ folder
 │   ├── cam_bt_coprocessor/   ESP32-CAM coprocessor sketch (Bluetooth audio + camera)
-│   ├── spi_link/             Accretion v3 Luckfox side (file daemon, updater, DOOM) and the standalone SPI link tests
+│   ├── spi_link/             Accretion v3 Luckfox side (file daemon, updater, DOOM, `wpprep`, RGA test) and the standalone SPI link tests
 │   ├── cardputer_adv/        Separate lite firmware for the M5Stack Cardputer ADV
 │   └── prebuilt/             Alternative prebuilt firmware (Bruce fork), separate from NyxOS
 ├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql), profile photos (avatar.sql), the creator badge list (creator.sql), Nyx Score uploads (nyx_scores.sql) and the Chat/Chess broker login (broker_config.sql), plus the `gempa` Edge Function (functions/gempa/index.ts, the BMKG proxy for the Earthquake app)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
 ├── yt_server/                Optional server for a planned Tube app (FastAPI + yt-dlp + ffmpeg, Dockerfile for Render); not part of the firmware build
-├── tests/                    Host-side (PC) tests: accent, avatar, backup, camera, chess, creator, devpins, dictionary, ebook, flight, gempa, gutenberg, iconpack, nyxapp, sat, security, splink, sysmem, tcbpool, wallpaper, wificsi
+├── tests/                    Host-side (PC) tests: accent, avatar, backup, camera, chess, creator, devpins, dictionary, ebook, es8311, flight, galedit, gempa, gutenberg, iconpack, langit, nyxapp, sat, security, splink, sysmem, tcbpool, vtx_sparse, wallpaper, wificsi, wpprep
 ├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, icons and icon packs, RAM report, Nyx App packaging)
 │   ├── count_loc.sh          Count the firmware lines exactly as the *Code size* row above does
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}
@@ -301,7 +305,9 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── patches/              Idempotent patch scripts for the firmware, all already applied (`--check` reports "sudah terpasang"); the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history. The newer ones sit in subfolders by area (boot, lock-and-control-center, dynamic-island-and-pager, music, icons, ai-voice, build-and-libs, debug, ui-and-misc, diffs); run any of them from the repository root
 │   ├── ci/                   Helper scripts used by the CI workflows
 │   └── legacy-patches/       Archived one-shot patch scripts, including elf_loader.patch (see its README)
-├── CHANGELOG.md              Release notes; the matching section is shown on the phone during an OTA update
+├── apply_*.py                Newer one-shot patch scripts (Gallery, glass UI, Luckfox); run from the repository root
+├── CHANGELOG.md              Release notes; the *Unreleased* section (else the current version) is shown on the phone during an OTA update
+├── CHANGELOG-accretion-v3.md Changes specific to Accretion v3
 ├── CONTRIBUTING.md
 ├── LICENSE                   AGPL-3.0
 └── VERSION                   Project version (read by CI)
@@ -315,13 +321,16 @@ The folder name `firmware/phone/` matches `phone.ino` so the sketch can also be 
 
 | Workflow | What it does |
 |---|---|
-| **Build Firmware Binaries** (`build-firmware.yml`) | Every push: compiles the S3 firmware (ILI9341, ST7796, Aether Board and Accretion v3 variants), publishes a Release and the OTA channel, then calls the web flasher. |
+| **Build Firmware Binaries** (`build-firmware.yml`) | Every push: compiles the S3 firmware (ILI9341, ST7796, Aether Board, Accretion v3 and ES3C35P variants), publishes a Release and the OTA channel, then calls the web flasher. |
 | **Build CAM BT Co-Processor** (`build-cam-coprocessor.yml`) | Compiles the ESP32-CAM coprocessor firmware. |
 | **Build Arduino Libs** (`build-arduino-libs.yml`) | Manual: builds the custom core libraries (mbedTLS in PSRAM, cache sizes, WiFi/lwIP in PSRAM, optional `elf_loader` 2.0.0, optional WiFi CSI with the `wifi_csi` input; or a ready-made `profile`: `hemat-ram`, `high-performance` or `both`). Re-run only when the core version or the options change. |
 | **Build Nyx Apps (ELF)** (`build-nyxapps.yml`) | Compiles each `examples/native/<id>/` with ESP-IDF to an ELF, checks it (magic, Xtensa, ≤ 1 MB), and on `main`/`master` publishes zips to the `nyxapps` pre-release and refreshes the web flasher. Pushes and pull requests only prove the apps still compile. |
 | **Build Icon Packs** (`build-iconpacks.yml`) | When `tools/gen_iconpacks.py`, `tools/gen_icons.py`, `iconpack_core.h` or `tests/iconpack/**` changes: generates the `.icp` icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor, SVG from npm through jsDelivr), runs the PC tests, and on `main`/`master` (or a manual run) publishes them to the `iconpacks` pre-release that the *Icons* tab of the Theme app reads. |
 | **Build SPI Link** (`build-spi-link.yml`) | When `firmware/spi_link/**` or `tests/splink/**` changes: checks that both copies of `splink.h` are identical, runs the PC framing tests with ASan + UBSan, compiles the Luckfox master test and the ESP32-S3 slave sketch. |
 | **Web Flasher (GitHub Pages)** (`flasher-pages.yml`) | Builds the flasher page: stable vs. test firmware, `.bin` downloads, SHA-256, and the Nyx Apps tab. |
+| **Release Luckfox** (`release-luckfox.yml`) | On `main`, when the Luckfox sources change (or manually): builds `splfsd`, DOOM, the RGA test and `wpprep`, then uploads them with `info.txt` to the `luckfox-latest` pre-release that the phone updates from. |
+| **Build Cardputer ADV Test** (`build-cardputer-adv.yml`) | When `firmware/cardputer_adv/**` changes (or manually): compiles the lite firmware and publishes a `cardputer-N` pre-release. |
+| **es8311-tests** (`es8311-tests.yml`) | Runs the PC tests of the ES8311 audio codec code when it changes. |
 | **nyxapp-tests**, **sysmem-tests**, **security-tests** | Run the PC test suites when the related files change. `security-tests` also checks the OTA signing flow (key generation, signing, device-style verification). |
 
 ### What the automatic build does and does not do

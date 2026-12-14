@@ -3,6 +3,14 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
+- Fixed: *Update > Luckfox* never installed the last item (`wpprep`) but still reported success (LFXU_PROGRESS_V1). The screen now shows the item number and total.
+- New: before uploading DOOM, `wpprep` or the RGA test, the phone asks the Luckfox to remove the old copy of that program if space is short (AUTOFREE_V1). `splfsd`, its config and the updater are never removed.
+- New: the HWmonitor Luckfox tab warns when storage is full or an update failed (LFX_SPACE_WARN_V1).
+- Changed: Terminal shows the full output, opens the command catalog from a *Menu* chip and remembers the free-input mode (LFX_TERM_V3, TERM_FREE_SAVE_V1).
+- Changed: DOOM on the Luckfox can render above 35 fps by interpolating the camera between game tics (DOOM_UNCAPPED_V1, `-DDOOM_UNCAPPED_V1=0` turns it off), and shows an FPS counter (DOOM_LFX_FPS_V1, `-DDOOM_LFX_FPS_HUD=0` hides it).
+- New: smooth look-around by dragging in DOOM on the Luckfox (DOOM_LFX_SPARSE_MOUSE_V1); needs matching phone and Luckfox versions.
+- Fixed: DOOM on the Luckfox could fail to start for lack of a contiguous internal RAM block although one was shown as free (DOOM_LFX_RAM_V1).
+- Fixed: `wpprep` picks the right red/blue order for the RGA (RGA_BGR_V1) and runs the RGA self-test in a child process, so a crash in `librga` falls back to the CPU (RGA_GUARD_V1).
 - New (GALRGA_V1, not yet tested on a device): `wpprep` prepares Gallery thumbnails and screen-sized copies on the Luckfox, and a sharp image for the double-tap zoom. Script: `apply_gal_rga.py`
 - New: **Terminal** app (LFX_TERM_V2): terminal-style screen with a `username@luckfox` prompt and command chips; free input is locked behind a toggle with a 5 s warning. Needs the new `splfsd`.
 - New: DOOM runs on the Luckfox from the phone menu, with quick save, quick load and autosave.
