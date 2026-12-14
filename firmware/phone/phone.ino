@@ -10107,6 +10107,7 @@ static void wpCacheSave(const char* srcPath){
 // dipotong pas layar + salinan buram untuk kaca widget Home, jadi HP tidak decode JPEG dan tidak bake blur. Cache tidak ada / usang /
 // rusak -> wpcTryLoad() gagal dengan tenang (tanpa menyentuh apa pun) dan jalur JPEG lama dipakai; setelah itu wpcRequest() meminta
 // Luckfox menyiapkannya. Cuma tipe primitif di parameter fungsi (aturan prototipe otomatis arduino-cli, lihat gallery_renphone.ino).
+static void wpcRequest();   // definisi di bawah
 static bool wpcTryLoad(const char* srcPath){
   if(!sdReady) return false;
   char cp[200];
@@ -10141,6 +10142,7 @@ static bool wpcTryLoad(const char* srcPath){
   }
 #endif
   c.close();
+  if(!wpcRevOk(h)) wpcRequest();   // BLUR_DITHER_V1: cache masih revisi blur lama -> dipakai dulu, wpprep diminta membuat ulang (blur baru terpasang otomatis)
   return true;
 }
 // Minta Luckfox menyiapkan cache (menulis /.update/WPPREP berisi ukuran layar). Hanya bila program wpprep terpasang (tanda /.update/wpp.ok).

@@ -166,7 +166,7 @@ static bool cache_valid(const char* root, const char* name, int W, int H, uint32
   struct stat st; uint8_t h[WPC_HDR];
   if (stat(p, &st) != 0) return false;
   FILE* f = fopen(p, "rb"); if (!f) return false;
-  bool ok = fread(h, 1, sizeof h, f) == sizeof h && wpcCheckHdr(h, W, H, srcSize, (size_t)st.st_size) == 0 && wpcBlurMatches(h);
+  bool ok = fread(h, 1, sizeof h, f) == sizeof h && wpcCheckHdr(h, W, H, srcSize, (size_t)st.st_size) == 0 && wpcBlurMatches(h) && wpcRevOk(h);   // BLUR_DITHER_V1: revisi lama = usang
   fclose(f); return ok;
 }
 

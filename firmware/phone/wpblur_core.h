@@ -165,6 +165,9 @@ static inline void wpbComposeSpan(const uint16_t* blur, int bw, int bh, int x0, 
 // parameter blur beda (wpcBlurMatches() false -> HP membuat salinan buramnya sendiri).
 // =====================================================================
 #define WPC_HDR 16
+// BLUR_DITHER_V1: revisi isi salinan buram (header byte 15). 0 = RGB565 polos (lama), 1 = dihitung dari RGB888 + dither. Cache revisi lama tetap
+// boleh dipakai HP (format sama), tapi wpprep menganggapnya usang dan HP meminta wpprep membuatnya ulang -> blur baru terpasang otomatis.
+#define WPC_BLUR_REV 1
 static inline size_t wpcImgBytes(int w, int h)  { return (size_t)w * (size_t)h * 2u; }
 static inline size_t wpcBlurBytes(int w, int h) { return (size_t)wpbDimW(w) * (size_t)wpbDimH(h) * 2u; }
 static inline size_t wpcFileSize(int w, int h)  { return (size_t)WPC_HDR + wpcImgBytes(w, h) + wpcBlurBytes(w, h); }
@@ -187,8 +190,9 @@ static inline uint32_t wpcGet32(const uint8_t* p) { return (uint32_t)p[0] | ((ui
 
 static inline void wpcPutHdr(uint8_t* p, int w, int h, uint32_t srcSize) {
   memcpy(p, "RPW1", 4); wpcPut16(p + 4, (uint32_t)w); wpcPut16(p + 6, (uint32_t)h); wpcPut32(p + 8, srcSize);
-  p[12] = (uint8_t)WPB_DIV; p[13] = (uint8_t)WPB_RADIUS; p[14] = (uint8_t)WPB_PASSES; p[15] = 0;
+  p[12] = (uint8_t)WPB_DIV; p[13] = (uint8_t)WPB_RADIUS; p[14] = (uint8_t)WPB_PASSES; p[15] = (uint8_t)WPC_BLUR_REV;
 }
+static inline int wpcRevOk(const uint8_t* p) { return p[15] == (uint8_t)WPC_BLUR_REV; }
 // 0 = cache cocok utk layar w x h dan file sumber sebesar srcSize; selain itu jangan dipakai. fileSize = ukuran berkas cache.
 static inline int wpcCheckHdr(const uint8_t* p, int w, int h, uint32_t srcSize, size_t fileSize) {
   if (memcmp(p, "RPW1", 4) != 0) return 1;

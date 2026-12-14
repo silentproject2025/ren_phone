@@ -17,6 +17,9 @@ int main(int argc, char** argv) {
   assert(wpcCheckHdr(h, 480, 320, 123457, sz) != 0);                     // sumber berubah
   assert(wpcCheckHdr(h, 480, 320, 123456, sz - 1) != 0);                 // terpotong
   h[0] = 'X'; assert(wpcCheckHdr(h, 480, 320, 123456, sz) != 0);
+  h[0] = 'R'; assert(wpcRevOk(h));                                                   // BLUR_DITHER_V1: header baru = revisi terkini
+  h[15] = 0; assert(!wpcRevOk(h)); h[15] = WPC_BLUR_REV;                 // cache lama (byte 15 = 0) dianggap usang tapi format tetap terbaca
+  assert(wpcCheckHdr(h, 480, 320, 123456, sz) == 0);
   h[0] = 'R'; h[12]++; assert(wpcBlurMatches(h) == 0);
   if (argc == 4) {                                                       // salinan buram di berkas = hasil wpbDownscaleBE + wpbBlur pada gambarnya
     int W = atoi(argv[2]), H = atoi(argv[3]); FILE* f = fopen(argv[1], "rb"); assert(f);

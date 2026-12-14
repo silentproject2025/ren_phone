@@ -122,5 +122,20 @@ try:
     if not (e_dith < 1.6 and e_dith < e_plain * 0.6): die(f"dither tidak mengurangi pita: {e_plain:.2f} -> {e_dith:.2f}")
 finally:
     shutil.rmtree(root, ignore_errors=True)
+# BLUR_DITHER_V1: cache revisi lama (byte 15 = 0) harus dibuat ulang oleh wpprep, cache revisi baru dibiarkan
+root = tempfile.mkdtemp(prefix="wpp_rev_")
+try:
+    make_src(os.path.join(root, "wallpaper.jpg"))
+    run(CPU, root, "-w", "480", "-h", "320")
+    f = os.path.join(root, ".wpc", "wallpaper.jpg_480x320.wp"); d = bytearray(open(f, "rb").read())
+    if d[15] != 1: die("header cache baru seharusnya revisi 1")
+    m1 = os.stat(f).st_mtime_ns; out = run(CPU, root, "-w", "480", "-h", "320")
+    if os.stat(f).st_mtime_ns != m1 or "sudah terbaru" not in out: die("cache revisi baru tidak boleh ditulis ulang")
+    d[15] = 0; open(f, "wb").write(d); m2 = os.stat(f).st_mtime_ns
+    run(CPU, root, "-w", "480", "-h", "320")
+    if open(f, "rb").read()[15] != 1 or os.stat(f).st_mtime_ns == m2: die("cache revisi lama seharusnya dibuat ulang")
+    print("  revisi cache: lama dibuat ulang, baru dibiarkan")
+finally:
+    shutil.rmtree(root, ignore_errors=True)
 print("LULUS test_wpprep (+dither)")
 
