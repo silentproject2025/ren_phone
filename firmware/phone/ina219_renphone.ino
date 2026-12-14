@@ -112,6 +112,7 @@ uint32_t inaSessionStart = 0;
 
 static uint8_t  inaFail = 0;
 static uint32_t inaLastPoll = 0, inaLastInt = 0, inaLastRetry = 0, inaLastSave = 0;
+static uint32_t inaExitSaveAt = 0;   // BATT_EXIT_FAST_V1: simpan counter ditunda sampai animasi tutup selesai (0 = tak ada)
 static bool     inaCountersDirty = false;
 static float    inaUnsavedMah = 0;
 static bool     inaPrevCharging = false;
@@ -353,6 +354,10 @@ void inaBegin() {
 // =====================================================================
 void inaPoll() {
   uint32_t now = millis();
+  if (inaExitSaveAt && (int32_t)(now - inaExitSaveAt) >= 0) {   // BATT_EXIT_FAST_V1
+    inaExitSaveAt = 0;
+    if (curScreen() != SCR_BATTERY) inaSaveCounters(false);     // kalau app dibuka lagi, biarkan penyimpanan berkala yang jalan
+  }
   if (!inaOk) {
     if (now - inaLastRetry > 10000UL) { inaLastRetry = now; inaTryInit(false); }
     return;
@@ -1011,7 +1016,9 @@ static void inaDrawList(LGFX_Sprite& s, uint8_t tab, int top) {
 // Entry app Baterai (dipanggil lewat tabel apps[] di phone.ino)
 // =====================================================================
 void battEnter() { battUpdate(); needRedraw = true; }
-void battExit()  { inaSaveCounters(false); }
+// BATT_EXIT_FAST_V1: dulu menulis 5 nilai ke NVS di sini (flash, ratusan ms) SEBELUM animasi tutup jalan. Sekarang ditunda ~1.5 dtk
+// dan ditulis dari inaPoll() di belakang layar. Penyimpanan berkala (INA_SAVE_MAH / INA_SAVE_MS) tidak berubah.
+void battExit()  { inaExitSaveAt = millis() + 1500UL; if (!inaExitSaveAt) inaExitSaveAt = 1; }
 
 void drawBatteryApp(LGFX_Sprite& s) {
   s.fillSprite(T().bg);

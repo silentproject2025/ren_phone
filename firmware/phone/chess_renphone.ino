@@ -4298,6 +4298,7 @@ static void chsGemBtn0() {                        // tombol kiri panel: Jeda/Lan
 // SIKLUS HIDUP APP
 // ---------------------------------------------------------------------
 void chessEnter() {
+  const unsigned long ce0 = millis();   // CHESS_FAST_OPEN_V1: ukur waktu buka (log serial)
   if (!chsEnsureInit()) { showToast(RPTR("RAM tidak cukup utk Catur"), 2500); return; }
   chsBrokerLoad();
   if (!chsBrokerOk() && chsBrokerFromSd()) { chsBrokerSave(); showToast(RPTR("Broker Catur dimuat dari /chess.cfg"), 2200); }
@@ -4311,6 +4312,7 @@ void chessEnter() {
   chsReset(); chsEnd = 0;
   { Preferences p; if (p.begin("chess", true)) { chsPanelHidden = p.getBool("hide", false); p.end(); } }
   chsPressId = -1; chsInChk = false;
+  Serial.printf("[chess] chessEnter %lu ms\n", millis() - ce0);   // CHESS_FAST_OPEN_V1
 }
 
 static void chsFreeMasks();
@@ -4327,7 +4329,9 @@ void chessExit() {
   chsVsAI = false; chsAfkAI = false; chsAiQueued = false;
   chsAiFree();
   chsVwClose();             // bobot awal layar Jaringan (PSRAM)
-  chsFreeMasks();           // topeng bidak (PSRAM) dibebaskan saat keluar
+  // CHESS_FAST_OPEN_V1: topeng bidak (~18*sq*sq B, +-25 KB) dipertahankan supaya buka Catur berikutnya tidak membangunnya ulang.
+  // Dibebaskan hanya kalau PSRAM lagi tipis (sisakan utk Doom/NES/dll).
+  if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 2000000UL) chsFreeMasks();
 }
 
 void chessLoopPoll() {
@@ -4580,6 +4584,8 @@ static bool chsBuildMasks(int sq) {
   chsMask = (uint8_t*)heap_caps_malloc(per * 18, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!chsMask) return false;
   const float OW = 0.45f;                         // tebal garis tepi (satuan kotak 10)
+  const float HM = 0.55f * 10.0f / (float)sq;     // CHESS_FAST_OPEN_V1: > jarak maks sub-sampel ke pusat piksel (0.53 px)
+  const unsigned long tb0 = millis();
   const float* q = CHS_PRIM;
   for (int t = 0; t < 6; t++) {
     const float* e = q;
@@ -4589,7 +4595,24 @@ static bool chsBuildMasks(int sq) {
     uint8_t* dm = om + per;
     for (int y = 0; y < sq; y++) for (int x = 0; x < sq; x++) {
       int cf = 0, co = 0, cd = 0;
-      for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {
+      // CHESS_FAST_OPEN_V1: jarak di pusat piksel dulu. Distance field itu 1-Lipschitz, jadi kalau pusatnya cukup jauh (> HM)
+      // dari tiap ambang (0, OW, detail), ke-16 sub-sampel pasti sama -> lewati. Hasil identik dgn 16 sampel penuh (diuji di PC,
+      // ukuran 8..64), tapi ~4x lebih sedikit evaluasi jarak. Hanya piksel di sekitar tepi bidak yg masih disampel penuh.
+      bool decided = false;
+      {
+        float uc = ((float)x + 0.5f) * 10.0f / (float)sq;
+        float vc = ((float)y + 0.5f) * 10.0f / (float)sq - 0.5f;
+        float dfc = 1e9f, ddc = 1e9f;
+        for (const float* r = q; r < e; r += 7) {
+          float d = chsSdPrim(r, uc, vc);
+          if ((int)r[0] >= CHS_PK_DOT) { if (d < ddc) ddc = d; } else if (d < dfc) dfc = d;
+        }
+        if (dfc > OW + HM)                       { decided = true; }                                  // di luar semuanya: 0/0/0
+        else if (dfc > HM && dfc < OW - HM)      { decided = true; co = 16; }                         // seluruhnya di pita tepi
+        else if (dfc < -HM && ddc > HM)          { decided = true; cf = 16; co = 16; }                // seluruhnya di isi, tanpa detail
+        else if (dfc < -HM && ddc < -HM)         { decided = true; cf = 16; co = 16; cd = 16; }       // seluruhnya di isi + detail
+      }
+      if (!decided) for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {
         float u = ((float)x + ((float)sx + 0.5f) / 4.0f) * 10.0f / (float)sq;
         float v = ((float)y + ((float)sy + 0.5f) / 4.0f) * 10.0f / (float)sq - 0.5f;   // geser bidak 0.5 turun: puncak tidak terpotong
         float df = 1e9f, dd = 1e9f;
@@ -4608,6 +4631,7 @@ static bool chsBuildMasks(int sq) {
     yield();
   }
   chsMaskSq = sq;
+  Serial.printf("[chess] topeng bidak sq=%d dibangun %lu ms\n", sq, millis() - tb0);   // CHESS_FAST_OPEN_V1
   return true;
 }
 
