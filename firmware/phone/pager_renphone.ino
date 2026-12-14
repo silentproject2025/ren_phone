@@ -33,6 +33,7 @@
 #define RP_HWL_DEFAULT_MODE 1
 #endif
 #define HP_MAXP 12
+#define HP_SLOTS 5   // HP_SLOTS_V1: slot gambar halaman di PSRAM (dulu 3, ~300 KB per slot). Home <= HP_SLOTS halaman = tiap halaman punya slot sendiri, tak saling timpa.
 
 // ---- HP_PURE_BEGIN ----
 // Susunan halaman: sc[] = scroll vertikal tiap halaman. Mengembalikan jumlah halaman (>=1).
@@ -111,7 +112,7 @@ static float hpX = 0.0f;              // posisi sumbu halaman (px layar), 0..(hp
 static float hpVel = 0.0f;            // px/ms
 static float hpDragRaw = 0.0f, hpTarget = 0.0f, hpFx = 0.0f, hpFxLast = 0.0f, hpFy = 0.0f, hpFyLast = 0.0f, hpAccum = 0.0f;
 static bool  hpCurDirty = true;       // gambar halaman SEKARANG sudah basi (widget hidup berubah); halaman tetangga tidak ikut dibuang
-static unsigned long hpImgAt[3] = { 0, 0, 0 };   // kapan slot dibuat (utk penyegaran tetangga yang tua)
+static unsigned long hpImgAt[HP_SLOTS] = { 0, 0, 0, 0, 0 };   // kapan slot dibuat (utk penyegaran tetangga yang tua)
 #define HP_VGAIN 0.0f   /* HP_NO_VFLIP_V1: 0 = geser vertikal tidak membalik halaman; 2.4f = perilaku lama */ //                // geser vertikal: 1 px jari = 2.4 px sumbu halaman (~200 px jari = 1 halaman)
 static unsigned long hpSampleMs = 0;
 static float hpCatch = 0.0f;   // SMOOTH_START_V1: jarak (px) yang belum dikejar halaman saat geser mendatar baru terkunci
@@ -126,9 +127,9 @@ static const char* hpLastWhy = nullptr;
 static HwsEngine hpEng;
 static int   hwlModeV = -1;
 
-static LGFX_Sprite EXT_RAM_BSS_ATTR hpImg0(&display), hpImg1(&display), hpImg2(&display);
-static LGFX_Sprite* const hpImgP[3] = { &hpImg0, &hpImg1, &hpImg2 };
-static int   hpImgPg[3] = { -1, -1, -1 };     // halaman yang tersimpan di slot (p % 3); -1 = tak sah
+static LGFX_Sprite EXT_RAM_BSS_ATTR hpImg0(&display), hpImg1(&display), hpImg2(&display), hpImg3(&display), hpImg4(&display);   // HP_SLOTS_V1
+static LGFX_Sprite* const hpImgP[HP_SLOTS] = { &hpImg0, &hpImg1, &hpImg2, &hpImg3, &hpImg4 };
+static int   hpImgPg[HP_SLOTS] = { -1, -1, -1, -1, -1 };     // halaman yang tersimpan di slot (p % HP_SLOTS); -1 = tak sah
 
 // ---------------- mode (NVS) ----------------
 static int hwlModeLoad(){
@@ -205,9 +206,9 @@ static void hpNote(const char* why){
 }
 
 // ---------------- halaman ----------------
-static void hpImgInvalidateAll(){ hpImgPg[0] = hpImgPg[1] = hpImgPg[2] = -1; }
+static void hpImgInvalidateAll(){ for(int i = 0; i < HP_SLOTS; i++) hpImgPg[i] = -1; }
 static void hpImgFreeAll(){
-  for(int i = 0; i < 3; i++){ if(hpImgP[i]->getBuffer()) hpImgP[i]->deleteSprite(); hpImgPg[i] = -1; }
+  for(int i = 0; i < HP_SLOTS; i++){ if(hpImgP[i]->getBuffer()) hpImgP[i]->deleteSprite(); hpImgPg[i] = -1; }
   hpCanvasPg = -2;
 }
 static void hpSnapTo(int p){
@@ -294,7 +295,7 @@ static void hpRenderPage(int p){      // gambar Home pada scroll halaman p ke ca
 }
 static LGFX_Sprite* hpImgGet(int p, bool build){
   if(p < 0 || p >= hpN) return nullptr;
-  const int s = p % 3;
+  const int s = p % HP_SLOTS;
   const bool valid = (hpImgPg[s] == p && hpImgP[s]->getBuffer());
   if(valid && !(build && p == hpCur && hpCurDirty && !hpMotionNow())) return hpImgP[s];   // SMOOTH-PAGER: selagi jari/pegas bergerak, halaman kotor tetap dipakai apa adanya (tak ada render+memcpy 300 KB di frame pertama geser); dibangun ulang oleh hpPrewarm() setelah diam   // basi tetap dipakai utk gerakan (tak ada render berat di tengah jari)
   if(!build) return nullptr;
@@ -423,7 +424,7 @@ bool hpFrame(){
     homeScrollY = (float)hpSc[hpCur];
     hpSyncCanvas();                   // canvas = halaman yang tampil (screenshot, frame lambat berikutnya)
     homeBandReady = true;
-    if(hpR0[hpCur] < 0 && millis() - hpImgAt[hpCur % 3] > 1500UL){ hpCurDirty = true; needRedraw = true; }   // widget (jam/baterai) segar lagi begitu mendarat
+    if(hpR0[hpCur] < 0 && millis() - hpImgAt[hpCur % HP_SLOTS] > 1500UL){ hpCurDirty = true; needRedraw = true; }   // widget (jam/baterai) segar lagi begitu mendarat
   }
   rcFrameMark();
   return true;
@@ -630,7 +631,17 @@ static void hpPrewarm(){
   if(cur - 1 >= 0 && !hpImgGet(cur - 1, false)){ if(!hpImgGet(cur - 1, true)) hpBlockUntil = now + 5000UL; return; }
   for(int d = -1; d <= 1; d += 2){                                   // tetangga yang sudah > 30 dtk: segarkan satu per loop
     const int q = cur + d; if(q < 0 || q >= hpN) continue;
-    if(now - hpImgAt[q % 3] > 30000UL){ hpImgPg[q % 3] = -1; if(!hpImgGet(q, true)) hpBlockUntil = now + 5000UL; return; }
+    if(now - hpImgAt[q % HP_SLOTS] > 30000UL){ hpImgPg[q % HP_SLOTS] = -1; if(!hpImgGet(q, true)) hpBlockUntil = now + 5000UL; return; }
+  }
+  {   // HP_SLOTS_V1: sisa halaman ikut dipanaskan (satu per loop, setelah mode cepat aktif) supaya flick melewati beberapa halaman tak perlu render di tengah gerakan
+    static unsigned long hpFarBlock = 0;
+    if(hpEng.active && hpN <= HP_SLOTS && (int32_t)(hpFarBlock - now) <= 0){
+      for(int q = 0; q < hpN; q++){
+        if(hpImgGet(q, false)) continue;
+        if(!hpImgGet(q, true)) hpFarBlock = now + 30000UL;   // PSRAM kurang: jangan coba terus-menerus
+        return;
+      }
+    }
   }
   if(hpCanvasPg != cur){ hpCompose(cur * hpW()); hpCanvasPg = cur; }  // canvas dikembalikan ke halaman sekarang
   if(!hpEng.active){
