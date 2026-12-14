@@ -150,7 +150,9 @@ static int   ppSy = 0, ppLastY = 0;
 static float ppVel = 0;
 static unsigned long ppLastMs = 0;
 
+void ccWarmAdopt(bool shade);   // CC_WARM_V1 (phone.ino)
 void panelPullBegin(bool shade, int startY) {
+  ccWarmAdopt(shade);
   ppShade = shade; ppSy = startY; ppLastY = startY; ppVel = 0; ppLastMs = millis();
   panelPullActive = true;
   if (shade) {

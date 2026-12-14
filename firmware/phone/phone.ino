@@ -16619,6 +16619,42 @@ static void ccBgCapture(){
   ccBgValid=true;
 #endif
 }
+// CC_WARM_V1: latar, blur, dan isi panel disiapkan selagi Home DIAM, supaya tarikan pertama tinggal menyalin.
+// Isi cache hanya dipakai selagi panel bergerak; setelah diam panel digambar langsung lagi (data segar).
+#ifndef CC_WARM_V1
+#define CC_WARM_V1 1
+#endif
+static bool ccWarmReq=false, ccWarmOk=false, ccWarmBlur=false;
+static uint32_t ccWarmKey=0;
+static uint32_t ccWarmKeyNow(){ return (uint32_t)(millis()/60000UL)*2000003UL + (uint32_t)(int)homeScrollY*481UL + (uint32_t)SCR_W; }
+static void ccWarmDrop(){ if(!ccWarmOk) return; ccWarmOk=false; ccCacheValid=false; ccBgValid=false; }
+// dipanggil renderCurrentFrame() tepat saat canvas berisi latar bersih
+static void ccWarmBuild(){
+#if CC_WARM_V1 && CC_CACHE_V1
+  if(!ccWarmReq || canvas.getColorDepth()!=16 || !canvas.getBuffer()) return;
+  ccWarmReq=false;
+  const int W=canvas.width(), H=canvas.height();
+  if(ccBg.getBuffer() && (ccBg.width()!=W || ccBg.height()!=H)) ccBgFree();
+  if(!ccBg.getBuffer()){
+    if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < (size_t)W*(size_t)H*2 + 1500000UL) return;
+    ccBg.setColorDepth(16); ccBg.setPsram(true);
+    if(!ccBg.createSprite(W,H)){ ccBgFree(); return; }
+  }
+  memcpy(ccBg.getBuffer(), canvas.getBuffer(), (size_t)W*(size_t)H*2);
+  ccBlurBuild(canvas); ccWarmBlur=ccBlurValid;
+  ccVolSync(); ccSnapBtnAnim();
+  ccCacheValid=false;
+  ccWarmOk=ccCacheEnsure(canvas);
+#endif
+}
+// dipanggil panelPullBegin(): pakai hasil pemanasan kalau masih cocok
+void ccWarmAdopt(bool shade){
+  const bool ok = !shade && ccWarmOk && ccCacheValid && ccBg.getBuffer() && ccBlurValid==ccWarmBlur
+                  && (!ccBlurValid || ovBlurOwner==1) && ccWarmKey==ccWarmKeyNow();
+  if(ok){ ccBgValid=true; ccWarmOk=false; }   // milik sesi tarik sekarang
+  else ccWarmDrop();
+  Serial.printf("[cc] tarik: cache %s\n", ok ? "siap" : "belum");
+}
 // =====================================================================
 // DI_STRIP_V1 -- frame animasi Dynamic Island cuma menggambar ulang strip atas.
 // diSnap = salinan DI_STRIP_H baris teratas canvas dari frame penuh Home TERAKHIR, diambil tepat SEBELUM pil digambar
@@ -16711,6 +16747,7 @@ void renderCurrentFrame(){
     ptrDraw(canvas); // pull-to-refresh + swipe-back tepi kiri (ptr_renphone.ino)
   }
   ccBgCapture();   // CC_CACHE_V1: latar bersih (tanpa panel) diambil di frame pertama sesi
+  ccWarmBuild();   // CC_WARM_V1
   const bool glassKeep=uiGlassOn; uiGlassOn=false;   // GLASS_PANEL_V1: CC/shade/menu Daya digambar di atas layar -> bukan di atas wallpaper polos
   // v90: 2 overlay baru (Notification Shade + context menu DI) disisipkan
   // di sini, mutually-exclusive dgn Control Center persis pola yg sama.
@@ -16736,7 +16773,7 @@ void renderCurrentFrame(){
   swLastFrameApp = !locked && !appSwitcherOpen && !callOverlayActive() && !powerMenuOpen && !lcOpen && !controlCenterOpen &&
                    !notifShadeOpen && !homeAodActive && !diMenuOpen && curScreen()!=SCR_HOME;
   uiGlassOn=glassKeep;   // GLASS_PANEL_V1: gambar ulang sebagian milik layar tadi tetap kaca
-  if(!controlCenterOpen && !notifShadeOpen && !powerMenuOpen) ccBlurFree();   // CC_GLASS_V1/OVERLAY_GLASS_V1: tak ada overlay -> lepas snapshot blur
+  if(!controlCenterOpen && !notifShadeOpen && !powerMenuOpen && !ccWarmOk) ccBlurFree();   // CC_GLASS_V1/OVERLAY_GLASS_V1: tak ada overlay -> lepas snapshot blur
 }
 
 // v106: gambar & push HANYA pita grid Home (lihat catatan homeBandMode).
@@ -25970,6 +26007,24 @@ unsigned long lastClk=0,lastSen=0,lastMpu=0,lastBatt=0;
 unsigned long hwmonLastPoll=0; // v31: timer polling app HWmonitor (pola sama dgn lastSen dkk)
 unsigned long lastLoopMs=0; // v14: dipakai normalisasi decay momentum scroll thdp waktu nyata (dt)
 
+// CC_WARM_V1: siapkan panel setelah Home diam 600 ms; diulang bila halaman berganti atau tiap menit
+static void ccWarmTick(){
+#if CC_WARM_V1 && CC_CACHE_V1
+  static unsigned long quietSince=0, lastTry=0;
+  const unsigned long now=millis();
+  if(curScreen()!=SCR_HOME || locked || homeAodActive || appSwitcherOpen || powerMenuOpen || callOverlayActive() || notifShadeOpen){
+    ccWarmDrop(); quietSince=0; return;
+  }
+  if(controlCenterOpen || panelPullActive || wasTouched || hpMotionNow() || kbVisible || toastVisibleNow() || fabsf(homeScrollVel)>0.001f){ quietSince=0; return; }
+  if(quietSince==0){ quietSince=now; return; }
+  if(now-quietSince<600UL || (ccWarmOk && ccWarmKey==ccWarmKeyNow()) || now-lastTry<3000UL) return;
+  lastTry=now; ccWarmOk=false; ccWarmReq=true;
+  renderCurrentFrame();               // hanya ke canvas, tanpa push
+  ccWarmReq=false; ccWarmKey=ccWarmKeyNow();
+  Serial.printf("[cc] cache disiapkan %lu ms\n", millis()-now);
+#endif
+}
+
 // ===== KB_FASTPATH_V1: keyboard cepat =====
 static uint32_t s_kbDropBefore=0;
 static bool     s_kbPrev=false;
@@ -26099,7 +26154,8 @@ void loop(){
   creatorNetTick(); // CREATOR_NET_V1: daftar kreator dari server (no-op kalau tak dikonfigurasi)
   avatarTick();     // AVATAR_NET_V1: sinkron foto profil ke database + foto orang lain (no-op kalau tak dikonfigurasi)
   if(curScreen()!=SCR_HOME || locked){ if(homeCache.getBuffer()) homeCacheFree(); }   // HOME_CACHE_V1: PSRAM kembali utk app lain (Doom/NES)
-  if(!controlCenterOpen && !panelPullActive){   // CC_CACHE_V1: sesi selesai -> cache/snapshot basi; PSRAM dibebaskan kalau bukan di Home
+  ccWarmTick();   // CC_WARM_V1
+  if(!controlCenterOpen && !panelPullActive && !ccWarmOk){   // CC_CACHE_V1: sesi selesai -> cache/snapshot basi; PSRAM dibebaskan kalau bukan di Home
     ccCacheValid=false; ccBgValid=false;
     if(ccCache.getBuffer()) ccCacheFree();
     if(ccBg.getBuffer()) ccBgFree();
@@ -26332,7 +26388,7 @@ void loop(){
       panelPullBegin(gStartX < SCR_W/2, gStartY); // PANEL-PULL: panel tumbuh mengikuti jari; lepas -> buka (memantul) / tutup
       gGestureDone=true;
       panelPullHandle(true,tx,ty);
-      if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
+      if(needRedraw){ const unsigned long t0=millis(); renderCurrentFrame(); push(); needRedraw=false; Serial.printf("[cc] frame pertama %lu ms\n", millis()-t0); }
       wasTouched=touched; delay(1); return;
     }
     if(gStartY>SCR_H-16 && dy<-8 && abs(dy)>abs(dx) && dragCloseAllowed()){   // v124: mulai tutup-mengikuti-jari
