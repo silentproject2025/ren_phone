@@ -54,7 +54,8 @@ path_of() {
 }
 sha()     { sha256sum "$1" | cut -d' ' -f1; }
 galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/gal.ok"; else rm -f "$UP/gal.ok"; fi; }
-vers()    { galcap; for n in updater splfsd conf doom rgatest wpprep; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
+editcap() { if [ -x "$BASE/wpprep" ] && grep -q GALEDIT_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/edit.ok"; else rm -f "$UP/edit.ok"; fi; }
+vers()    { galcap; editcap; for n in updater splfsd conf doom rgatest wpprep; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }
@@ -97,6 +98,17 @@ galzoom() {
   case "$zp" in *..*) return ;; esac
   [ -f "$UP/gal.ok" ] || return
   ( "$BASE/wpprep" -z "$zp" -r "$ROOT" -w "$tw" -h "$th" >>"$LOG" 2>&1 & )
+}
+# GALEDIT_V1: $UP/GALEDIT = permintaan edit foto (format: galedit_core.h). Hasil ditulis ke $UP/gedit.res.
+galedit() {
+  [ -f "$UP/gedit.run" ] && return
+  [ -f "$UP/edit.ok" ] || { rm -f "$UP/GALEDIT"; return; }
+  mv -f "$UP/GALEDIT" "$UP/gedit.job" || return
+  touch "$UP/gedit.run"
+  ( ( "$BASE/wpprep" -E "$UP/gedit.job" -r "$ROOT"
+      read -r id rest <"$UP/gedit.job"
+      grep -q "^$id " "$UP/gedit.res" 2>/dev/null || echo "$id ERR proses" >"$UP/gedit.res"   # wpprep crash / dibunuh OOM
+      rm -f "$UP/gedit.run" ) >>"$LOG" 2>&1 & )
 }
 # ESP32 menulis $UP/PLAY (isi: nama file WAD di $ROOT). Daemon file berhenti, doom memakai SPI yang sama,
 # lalu daemon file hidup lagi begitu doom selesai (HP keluar dari app, tombol keluar, atau link putus).
@@ -188,7 +200,7 @@ apply() {
 
 { [ "$BASE" = /userdata ] || [ -n "${PICK:-}" ]; } && pickroot
 mkdir -p "$UP"
-rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
+rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
 [ -f "$CONF" ] || echo "-g 54 -a 55" >"$CONF"
 [ -f "$BIN.trial" ] && restore "$BIN"    # listrik mati di tengah uji coba
 [ -f "$CONF.trial" ] && restore "$CONF"
@@ -218,4 +230,5 @@ while true; do
   [ -f "$UP/WPPREP" ] && wppre
   [ -f "$UP/GALZOOM" ] && galzoom
   [ -f "$UP/GALPREP" ] && galre
+  [ -f "$UP/GALEDIT" ] && galedit
 done

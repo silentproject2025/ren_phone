@@ -3,7 +3,7 @@ name: Release Luckfox (update dari HP)
 on:
   push:
     branches: [ "main" ]
-    paths: [ "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
+    paths: [ "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
   workflow_dispatch:
 
 permissions:

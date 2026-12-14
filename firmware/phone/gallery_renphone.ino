@@ -1417,8 +1417,15 @@ static void galViewSetOwner() {
   ownerSetAvatarUi(op);
 }
 
+#if RP_SD_REMOTE   // GALEDIT_V1
+#include "gallery_edit.h"
+#endif
+
 static void galViewTap(int x, int y) {
   if (!galViewOverlay) { galViewOverlay = true; needRedraw = true; return; }
+#if RP_SD_REMOTE   // GALEDIT_V1
+  if (x < 70 && y >= backY() - 2) { geOpen(); return; }
+#endif
   int cy = SCR_H / 2;
   if (galItemCount > 1) {
     if (galHit(x, y, 0, cy - 24, 36, 48))          { galViewStep(-1); return; }
@@ -1590,6 +1597,9 @@ static void galDrawGrid(LGFX_Sprite& s) {
 }
 
 static void galDrawViewer(LGFX_Sprite& s) {
+#if RP_SD_REMOTE   // GALEDIT_V1
+  if (geOn) { geDraw(s); return; }
+#endif
   if (galSwipeOn) {                                  // foto mengikuti jari (tanpa overlay)
     int off = (int)lroundf(galSwipeDx);
     int dir = (off < 0) ? +1 : -1;
@@ -1664,6 +1674,11 @@ static void galDrawViewer(LGFX_Sprite& s) {
     drawGlassPanel(s, SCR_W - 128, backY(), 60, BACK_H, 8, 0x4208, 150);
     s.setTextColor(T().accent);
     s.setCursor(SCR_W - 128 + 30 - s.textWidth(RPTR("Profil")) / 2, backY() + 8); s.print(RPTR("Profil"));
+#if RP_SD_REMOTE   // GALEDIT_V1
+    drawGlassPanel(s, 4, backY(), 60, BACK_H, 8, 0x4208, 150);
+    s.setTextColor(T().accent);
+    s.setCursor(4 + 30 - s.textWidth("Edit") / 2, backY() + 8); s.print("Edit");
+#endif
     drawBack(s);
   }
   drawToast(s);
@@ -1831,6 +1846,9 @@ void drawGallery(LGFX_Sprite& s) {
 // =====================================================================
 static void galBack() {
   galPtrDown = false;
+#if RP_SD_REMOTE   // GALEDIT_V1: kembali / geser tepi = batal edit
+  if (geOn) { geClose(); return; }
+#endif
   if (galMode == GM_VIEW) {
     galDelArmUntil = 0;
     if (galDirectOpen) { navBack(); return; }
@@ -2010,6 +2028,9 @@ static void galZoomApply(float zTo, float pxTo, float pyTo) {
 
 static void galViewPointer(bool touched, bool wasT, int tx, int ty) {
   const unsigned long now = millis();
+#if RP_SD_REMOTE   // GALEDIT_V1
+  if (geOn) { gePointer(touched, wasT, tx, ty); return; }
+#endif
   if (touched) {
     galLastTouchMs = now;
     if (!wasT) {
@@ -2128,6 +2149,7 @@ void galPointerTick(bool touched, bool wasT, int tx, int ty) {
   if (galMode == GM_VIEW) {
     galViewPointer(touched, wasT, tx, ty);
 #if RP_SD_REMOTE
+    if (geOn) { gePollResult(); return; }   // GALEDIT_V1: tanpa zoom/prefetch selagi mengedit
     if (!touched) galHiStep();
 #endif
     if (!touched && !galSwipeOn && millis() - galLastTouchMs > 350) galPrefetchStep();   // siapkan foto sebelah saat jari diam
@@ -2202,6 +2224,9 @@ void galEnter() {
 }
 
 void galExit() {
+#if RP_SD_REMOTE
+  geClose();   // GALEDIT_V1
+#endif
   ownerPickReset();
   galScanAbort();
   galViewFree();

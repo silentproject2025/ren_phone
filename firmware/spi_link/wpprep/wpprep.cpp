@@ -381,13 +381,14 @@ static void clean_stale(const char* root, char names[][300], int nn) {
 }
 
 #include "galprep.h"
+#include "galedit_prep.h"
 
 int main(int argc, char** argv) {
-  const char* zoom = NULL; bool gallery = false;
+  const char* zoom = NULL; const char* edit = NULL; bool gallery = false;
   const char* root = NULL; int W = 480, H = 320, opt; bool cpuOnly = false, selftest = false;
-  while ((opt = getopt(argc, argv, "r:w:h:cTvgz:N")) != -1) {
+  while ((opt = getopt(argc, argv, "r:w:h:cTvgz:NE:")) != -1) {
     switch (opt) {
-      case 'g': gallery = true; break; case 'z': zoom = optarg; break;
+      case 'g': gallery = true; break; case 'z': zoom = optarg; break; case 'E': edit = optarg; break;
       case 'r': root = optarg; break; case 'w': W = atoi(optarg); break; case 'h': H = atoi(optarg); break;
       case 'c': cpuOnly = true; break; case 'T': selftest = true; break; case 'v': g_verbose = 1; break; case 'N': g_dither = false; break;
       default: fprintf(stderr, "pakai: %s -r <folder> [-w 480 -h 320] [-c] [-N] [-T] [-v]\n", argv[0]); return 2;
@@ -399,6 +400,8 @@ int main(int argc, char** argv) {
   size_t rl = strlen(root); char rootBuf[600]; snprintf(rootBuf, sizeof rootBuf, "%s", root);
   while (rl > 1 && rootBuf[rl - 1] == '/') rootBuf[--rl] = 0;
   root = rootBuf;
+
+  if (edit) { printf("wpprep: GALEDIT_V1\n"); return ge_run(root, edit); }   // penanda dicari updater.sh
 
   if (gallery || zoom) {                                  // GALRGA_V1
     printf("wpprep: GALRGA_V1\n");   // penanda ini dicari updater.sh
