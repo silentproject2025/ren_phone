@@ -10311,8 +10311,10 @@ void accentRefresh(){
   homeCacheValid=false; homeBandReady=false; ccCacheValid=false; ccBgValid=false;
   needRedraw=true;
 }
+uint32_t ccWarmGen=0;   // CC_WARM_V2: naik tiap wallpaper dimuat ulang -> cache CC basi
 bool loadWallpaper(){
   bool ok=loadWallpaperImpl();
+  ccWarmGen++;
   accentRefresh();
   return ok;
 }
@@ -16659,7 +16661,13 @@ static void ccBgCapture(){
 #endif
 static bool ccWarmReq=false, ccWarmOk=false, ccWarmBlur=false;
 static uint32_t ccWarmKey=0;
-static uint32_t ccWarmKeyNow(){ return (uint32_t)(millis()/60000UL)*2000003UL + (uint32_t)(int)homeScrollY*481UL + (uint32_t)SCR_W; }
+static uint32_t ccWarmKeyNow(){   // CC_WARM_V2
+  uint32_t k = (uint32_t)(millis()/60000UL)*2000003UL + (uint32_t)(int)homeScrollY*481UL + (uint32_t)SCR_W;
+  k = k*31UL + ccWarmGen;
+  k = k*31UL + (uint32_t)themeIdx*2UL + (wpbReady ? 1UL : 0UL);
+  k = k*31UL + (uint32_t)(uint16_t)T().accent;
+  return k;
+}
 static void ccWarmDrop(){ if(!ccWarmOk) return; ccWarmOk=false; ccCacheValid=false; ccBgValid=false; }
 // dipanggil renderCurrentFrame() tepat saat canvas berisi latar bersih
 static void ccWarmBuild(){
@@ -26043,17 +26051,18 @@ unsigned long lastLoopMs=0; // v14: dipakai normalisasi decay momentum scroll th
 // CC_WARM_V1: siapkan panel setelah Home diam 600 ms; diulang bila halaman berganti atau tiap menit
 static void ccWarmTick(){
 #if CC_WARM_V1 && CC_CACHE_V1
-  static unsigned long quietSince=0, lastTry=0;
+  static unsigned long quietSince=0, lastTry=0, gap=1000UL;   // CC_WARM_V2
   const unsigned long now=millis();
   if(curScreen()!=SCR_HOME || locked || homeAodActive || appSwitcherOpen || powerMenuOpen || callOverlayActive() || notifShadeOpen){
     ccWarmDrop(); quietSince=0; return;
   }
   if(controlCenterOpen || panelPullActive || wasTouched || hpMotionNow() || kbVisible || toastVisibleNow() || fabsf(homeScrollVel)>0.001f){ quietSince=0; return; }
   if(quietSince==0){ quietSince=now; return; }
-  if(now-quietSince<600UL || (ccWarmOk && ccWarmKey==ccWarmKeyNow()) || now-lastTry<3000UL) return;
+  if(now-quietSince<600UL || (ccWarmOk && ccCacheValid && ccWarmKey==ccWarmKeyNow()) || now-lastTry<gap) return;
   lastTry=now; ccWarmOk=false; ccWarmReq=true;
   renderCurrentFrame();               // hanya ke canvas, tanpa push
   ccWarmReq=false; ccWarmKey=ccWarmKeyNow();
+  gap = ccWarmOk ? 1000UL : 3000UL;
   Serial.printf("[cc] cache disiapkan %lu ms\n", millis()-now);
 #endif
 }
