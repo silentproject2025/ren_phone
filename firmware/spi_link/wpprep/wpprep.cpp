@@ -132,6 +132,7 @@ static bool dma_alloc(DmaBuf* b, size_t len) {
 static void dma_free(DmaBuf* b) { if (b->p) munmap(b->p, b->len); if (b->fd >= 0) close(b->fd); b->p = NULL; b->fd = -1; }
 static void dma_sync(const DmaBuf* b, uint64_t flags) { struct dma_buf_sync s; s.flags = flags; ioctl(b->fd, DMA_BUF_IOCTL_SYNC, &s); }
 
+static int g_rga_fmt = RK_FORMAT_RGB_888;   // RGA_BGR_V1: di sebagian driver merah/biru terbalik; uji RGA memilih format yg benar
 // Hanya bagian yg dipotong (cx,cy,cw,ch) yg disalin ke buffer DMA. Gagal di mana pun -> false, pemanggil memakai CPU.
 static bool rga_scale(const uint8_t* rgb, int stride, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out) {
   const int sa = (cw + 15) & ~15, da = (W + 15) & ~15;            // stride rata 16 piksel
@@ -141,7 +142,7 @@ static bool rga_scale(const uint8_t* rgb, int stride, int cx, int cy, int cw, in
   dma_sync(&sb, DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
   for (int y = 0; y < ch; y++) memcpy(sb.p + (size_t)y * sa * 3, rgb + ((size_t)(cy + y) * stride + cx) * 3, (size_t)cw * 3);
   dma_sync(&sb, DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
-  rga_buffer_t s = wrapbuffer_fd_t(sb.fd, cw, ch, sa, ch, RK_FORMAT_RGB_888);
+  rga_buffer_t s = wrapbuffer_fd_t(sb.fd, cw, ch, sa, ch, g_rga_fmt);
   rga_buffer_t d = wrapbuffer_fd_t(db.fd, W, H, da, H, RK_FORMAT_RGB_565);
   rga_buffer_t pat; memset(&pat, 0, sizeof pat);
   im_rect sr = { 0, 0, cw, ch }, dr = { 0, 0, W, H }, pr; memset(&pr, 0, sizeof pr);
@@ -185,6 +186,15 @@ static bool rga_selftest_run() {
   double t0 = now_ms();
   bool ok = rga_scale(src, sw, 0, 0, sw, sh, W, H, b);
   double ms = now_ms() - t0, d = ok ? diff565(a, b, (size_t)W * H) : -1;
+  if (ok && d > WPP_SELFTEST_TOL) {                    // RGA_BGR_V1: coba urutan merah/biru dibalik
+    g_rga_fmt = RK_FORMAT_BGR_888;
+    t0 = now_ms();
+    if (rga_scale(src, sw, 0, 0, sw, sh, W, H, b)) {
+      const double d2 = diff565(a, b, (size_t)W * H);
+      if (d2 <= WPP_SELFTEST_TOL) { d = d2; ms = now_ms() - t0; LOG("uji RGA: merah/biru terbalik -> pakai BGR"); }
+    }
+    if (d > WPP_SELFTEST_TOL) g_rga_fmt = RK_FORMAT_RGB_888;
+  }
   free(src); free(a); free(b);
   if (!ok) { LOG("uji RGA: perintah gagal -> CPU"); return false; }
   LOG("uji RGA: selisih rata-rata %.2f/255 (batas %.0f), %.2f ms -> %s", d, WPP_SELFTEST_TOL, ms, d <= WPP_SELFTEST_TOL ? "RGA dipakai" : "MENYIMPANG, pakai CPU");
@@ -200,11 +210,13 @@ static bool rga_selftest() {
   fflush(stdout);
   pid_t pid = fork();
   if (pid < 0) { LOG("uji RGA: fork gagal -> CPU"); return false; }
-  if (pid == 0) { bool ok = rga_selftest_run(); fflush(stdout); _exit(ok ? 0 : 1); }
+  if (pid == 0) { bool ok = rga_selftest_run(); fflush(stdout); _exit(!ok ? 1 : g_rga_fmt == RK_FORMAT_BGR_888 ? 2 : 0); }
   int st = 0;
   while (waitpid(pid, &st, 0) < 0) if (errno != EINTR) return false;
   if (WIFSIGNALED(st)) { LOG("uji RGA: crash (sinyal %d) -> CPU", WTERMSIG(st)); return false; }
-  return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+  if (!WIFEXITED(st)) return false;
+  if (WEXITSTATUS(st) == 2) { g_rga_fmt = RK_FORMAT_BGR_888; return true; }
+  return WEXITSTATUS(st) == 0;
 #endif
 }
 
