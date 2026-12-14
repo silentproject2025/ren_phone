@@ -3,6 +3,8 @@
 Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-accretion-v3.md).
 
 ## Unreleased
+- Changed: apps not opened from an icon or widget now grow from the bottom left, bottom right or bottom middle edge (NAV_CORNER_V1). No rounded block is drawn; closing shrinks to the icon if it is on screen, otherwise to the same edge. Not yet tested on a device.
+- Improved: app open/close zoom is shorter (300/260 ms, was 450/360) and a new touch ends it at once on capacitive panels (NAV_FAST_V1). Not yet tested on a device.
 - New: glass cards over the blurred wallpaper in Phone, Gallery, About Phone, Chat and Books (GLASS_APPS_V1). Turn off with `-DRP_GLASS_APPS=0`. Not yet tested on a device. Script: `apply_glass_apps.py`
 - New: delete a whole album folder from inside the Gallery (GAL_DELDIR_V1). The button asks for confirmation first. Not yet confirmed on a device.
 - Improved: photos that do not fill the screen get a blurred, dimmed copy of themselves instead of black bars (GAL_BLURFILL_V1). Turn off with `-DGAL_BLURFILL_V1=0`. Not yet confirmed on a device.

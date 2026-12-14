@@ -1681,6 +1681,8 @@ public:
   // jari berikutnya = slot 1; slot dibebaskan saat jarinya diangkat. Jari tunggal SELALU masuk
   // slot 0 -> semua app lama (yg cuma baca 1 titik via getTouch) berperilaku sama seperti sebelumnya.
   bool getTouch(lgfx::touch_point_t* tp){ return touchSlot(0,tp); }
+  // NAV_FAST_V1: ada jari / ketukan yg belum dibaca? Tidak mengubah status apa pun.
+  bool touchPeek(){ portENTER_CRITICAL(&rpTouchMux); bool d=_sDown[0]||_sHold[0]; portEXIT_CRITICAL(&rpTouchMux); return d; }
   // TOUCH_RESP_V1 (apply_touch_responsive.py)
   bool touchSlot(int s, lgfx::touch_point_t* tp){
     touchPoll();
@@ -4377,13 +4379,13 @@ void navDrawLower(LGFX_Sprite& spr,int sx,int edge){
 // Home memanggil navZoomArm() sesaat sebelum navPush(); playNavTransition(PUSH) memakainya SEKALI.
 // Kalau tidak di-arm (buka dari App Switcher, notifikasi, dll) -> tetap animasi geser lama.
 #ifndef NAV_ZOOM_MS
-#define NAV_ZOOM_MS 450UL   // NAV_IOS_V1b   // NAV_IOS_V1: 340 -> 380   // SMOOTH-ZOOM: 300->340 (kurva quad + strip delta, lebih banyak frame antara)
+#define NAV_ZOOM_MS 300UL   // NAV_IOS_V1b   // NAV_IOS_V1: 340 -> 380   // SMOOTH-ZOOM: 300->340 (kurva quad + strip delta, lebih banyak frame antara)
 #endif
 bool navZoomArmed=false;
 unsigned long navZoomArmMs=0;
 int navZoomCloseApp=-1;     // v118: index app utk tujuan animasi TUTUP (-1 = pakai asal buka). Diisi utk buka dari Switcher / jalur lain
 bool homeIconGeom(int idx,float sc,int& ox,int& oy,int& ow,int& oh,int& orad); // definisi dekat homeArmZoom()
-void navZoomAppOrigin(int ai,int& ox,int& oy,int& ow,int& oh,int& orad);         // v120: asal/tujuan zoom mengikuti kolom ikon app
+bool navZoomAppOrigin(int ai,int& ox,int& oy,int& ow,int& oh,int& orad);         // NAV_CORNER_V1: true = muncul dari tepi (bukan ikon). v120: asal/tujuan zoom mengikuti kolom ikon app
 void navZoomFallbackArm(Screen s);
 uint16_t zoomIconCol(int ai);   // ICONZOOM_V1: warna balok zoom = warna latar ikon (ikut Gaya Ikon)                                              // definisi dekat homeArmZoom()
 void homeWarmMarkReady();                                                       // WARMUP-V1: definisi tepat sebelum loop()
@@ -4392,13 +4394,30 @@ int navZoomX=0,navZoomY=0,navZoomW=0,navZoomH=0,navZoomR=0;
 uint16_t navZoomCol=0;
 // UI-POLISH-V3: salinan asal zoom utk animasi TUTUP (disimpan saat app dibuka dari Home)
 bool navZoomSaved=false;
+bool navZoomEdge=false, navZoomSEdge=false;   // NAV_CORNER_V1: asal = titik di tepi layar (tanpa balok ikon)
 int navZoomSX=0,navZoomSY=0,navZoomSW=0,navZoomSH=0,navZoomSR=0,navZoomScr=0;
 uint16_t navZoomSCol=0;
 void navZoomArm(int x,int y,int w,int h,int r,uint16_t col){
   navZoomX=x; navZoomY=y; navZoomW=w; navZoomH=h; navZoomR=r; navZoomCol=col;
   navZoomCloseApp=-1;
+  navZoomEdge=false;   // NAV_CORNER_V1
   navZoomArmed=true; navZoomArmMs=millis();
 }
+// NAV_FAST_V1: sentuhan BARU di tengah animasi -> animasi langsung selesai, sentuhan diteruskan ke loop().
+// Hanya panel kapasitif (I2C); XPT2046 berbagi bus SPI dgn layar jadi tidak dibaca di sini.
+#if RP_TOUCH_CAPACITIVE
+static bool navTapReady=false;
+static void navTapWatchBegin(){ display.touchPoll(); navTapReady=!display.touchPeek(); }
+static bool navTapWatch(){
+  display.touchPoll();
+  if(!display.touchPeek()){ navTapReady=true; return false; }   // jari yg membuka app harus lepas dulu
+  return navTapReady;
+}
+#else
+static void navTapWatchBegin(){}
+static bool navTapWatch(){ return false; }
+#endif
+void rpPushForceFull();
 // Fase 1: balok berwarna ikon membesar (sudut membulat -> persegi), warnanya pelan2 menyatu ke warna latar app.
 // Fase 2: layar baru "terbuka" di jendela yg terus membesar. Rect hanya TUMBUH, jadi tiap piksel ditulis tanpa sisa.
 void navZoomPushHome(int x,int y,int w,int h);   // SMOOTH-ZOOM: definisi di bawah (tempel potongan canvas ke panel, di-clip)
@@ -4455,6 +4474,8 @@ void navPlayZoomOpen(){
   const uint16_t col=navZoomCol, dst=T().bg;
   navZoomSX=ox; navZoomSY=oy; navZoomSW=ow; navZoomSH=oh; navZoomSR=orad; navZoomSCol=col; // UI-POLISH-V3
   navZoomScr=SCR_W*1000+SCR_H; navZoomSaved=true;
+  const bool edge=navZoomEdge; navZoomSEdge=edge;   // NAV_CORNER_V1
+  navTapWatchBegin(); bool cut=false;               // NAV_FAST_V1
   const unsigned long t0=millis();
   const unsigned long zoomMs = navZoomPlain ? UNLOCK_ZOOM_MS : NAV_ZOOM_MS;   // UNLOCK_FAST_V1
   int lx0=-1,ly0=-1,lx1=-1,ly1=-1;
@@ -4463,6 +4484,7 @@ void navPlayZoomOpen(){
   display.startWrite();
   for(;;){
     uiBoostKick();
+    if(navTapWatch()){ cut=true; break; }   // NAV_FAST_V1
     unsigned long el=millis()-t0;
     bool lastFrame = el>=zoomMs;
     float lin = lastFrame ? 1.0f : (float)el/(float)zoomMs;
@@ -4478,7 +4500,7 @@ void navPlayZoomOpen(){
       lx0=x0; ly0=y0; lx1=x1; ly1=y1;
       int w=x1-x0, h=y1-y0;
       const int rrc=navZoomRadius(ez,orad);             // NAV_ROUND_V1: radius sudut mulus ikon -> 18 -> 0
-      if(ez<0.5f){
+      if(ez<0.5f && !edge){   // NAV_CORNER_V1: dari tepi -> langsung isi app, tanpa balok
         int rr=rrc; if(rr>w/2) rr=w/2; if(rr>h/2) rr=h/2; if(rr<0) rr=0;
         display.fillRoundRect(x0,y0,w,h,rr,blend565(col,dst,(uint8_t)(ez*2.0f*190.0f)));
         prr=0;
@@ -4503,13 +4525,14 @@ void navPlayZoomOpen(){
     yield();
   }
   display.endWrite();
+  if(cut) rpPushForceFull();   // NAV_FAST_V1: panel baru terisi sebagian
   push();                  // frame akhir persis sama dgn 'canvas'
 }
 // UI-POLISH-V3: animasi TUTUP = kebalikan animasi buka. Layar app menyusut (jendela terpotong) lalu jadi balok
 // berwarna ikon yg mengecil ke posisi ikon di Home. Home digambar ulang HANYA di area yg baru "terbuka" (4 strip),
 // jadi tiap piksel ditulis sekali per frame; isi app di dalam jendela tidak perlu digambar ulang.
 #ifndef NAV_ZOOM_CLOSE_MS
-#define NAV_ZOOM_CLOSE_MS 360UL   // NAV_IOS_V1b   // NAV_IOS_V1: 260 -> 300
+#define NAV_ZOOM_CLOSE_MS 260UL   // NAV_IOS_V1b   // NAV_IOS_V1: 260 -> 300
 #endif
 void navZoomPushHome(int x,int y,int w,int h){   // tempel potongan Home (canvas) ke panel
   if(w<=0||h<=0) return;
@@ -4522,9 +4545,11 @@ void navPlayZoomClose(){
   if(rnd) canvas.pushSprite(&transShot,0,0);   // NAV_ROUND_V1: salinan layar app (canvas msh berisi app) utk memulihkan sudut yg tadinya Home
   renderCurrentFrame();   // canvas = Home; panel masih menampilkan layar app (frame terakhir)
   int ox=navZoomSX, oy=navZoomSY, ow=navZoomSW, oh=navZoomSH, orad=navZoomSR;
+  bool edge=navZoomSEdge;   // NAV_CORNER_V1
   if(navZoomCloseApp>=0){   // v118: app dibuka dari Switcher/notif/dll -> menyusut ke ikonnya di Home (kalau kelihatan)
-    navZoomAppOrigin(navZoomCloseApp,ox,oy,ow,oh,orad);   // v120: ikon di luar layar -> tempel ke tepi bawah di kolom yg sama
+    edge=navZoomAppOrigin(navZoomCloseApp,ox,oy,ow,oh,orad);   // NAV_CORNER_V1: ikon tak kelihatan -> ke pojok/tepi bawah
   }
+  navTapWatchBegin(); bool cut=false;   // NAV_FAST_V1
   const uint16_t col=navZoomSCol, dst=T().bg;
   const unsigned long t0=millis();
   int px0=0,py0=0,px1=SCR_W,py1=SCR_H;            // rect frame sebelumnya (selalu mengandung rect baru)
@@ -4532,6 +4557,7 @@ void navPlayZoomClose(){
   display.startWrite();
   for(;;){
     uiBoostKick();
+    if(navTapWatch()){ cut=true; break; }   // NAV_FAST_V1
     unsigned long el=millis()-t0;
     bool lastFrame = el>=NAV_ZOOM_CLOSE_MS;
     float u = lastFrame ? 1.0f : (float)el/(float)NAV_ZOOM_CLOSE_MS;
@@ -4548,7 +4574,7 @@ void navPlayZoomClose(){
       navZoomPushHome(px0,y1,px1-px0,py1-y1);      // strip bawah
       navZoomPushHome(px0,y0,x0-px0,h);            // strip kiri
       navZoomPushHome(x1,y0,px1-x1,h);             // strip kanan
-      if(ez<0.5f){
+      if(ez<0.5f && !edge){
         int rr=navZoomRadius(ez,orad);             // NAV_ROUND_V1
         if(rr>w/2) rr=w/2; if(rr>h/2) rr=h/2; if(rr<0) rr=0;
         if(rr>0){                                  // pojok yg terpotong lengkungan balok -> kembalikan isi Home
@@ -4569,6 +4595,7 @@ void navPlayZoomClose(){
     yield();
   }
   display.endWrite();
+  if(cut) rpPushForceFull();   // NAV_FAST_V1
   push();                  // frame akhir = Home penuh (ikon asli muncul lagi)
 }
 void playNavTransition(NavAnim anim){
@@ -10673,16 +10700,18 @@ bool homeIconGeom(int idx,float sc,int& ox,int& oy,int& ow,int& oh,int& orad){
 // v118: app dibuka TANPA arm dari Home (notifikasi, remote, wake-word, Control Center, dll):
 // dulu jatuh ke animasi geser. Sekarang tetap zoom: balok warna app membesar dari tengah layar,
 // dan saat ditutup menyusut ke ikon app di Home.
-// v120: posisi zoom buka/tutup utk app ai di grid Home. Ikon kelihatan -> persis di ikon.
-// Ikon di luar layar (scroll) -> tetap di kolomnya (kiri/tengah/kanan) tapi ditempel ke tepi
-// bawah (atau atas kalau ada di atas). App tak ada di grid -> bawah-tengah.
-void navZoomAppOrigin(int ai,int& ox,int& oy,int& ow,int& oh,int& orad){
-  if(!(ai>=0 && homeIconGeom(ai,homeScrollY,ox,oy,ow,oh,orad))){
-    ow=oh=40; orad=22; ox=(SCR_W-ow)/2; oy=SCR_H-oh-8; return;
+// NAV_CORNER_V1: ikon app kelihatan di Home -> persis di ikon (return false). Selain itu (return true) titik tanpa
+// ukuran di tepi bawah: kolom kiri -> pojok kiri, kolom kanan -> pojok kanan, tengah / tak ada di grid -> tengah.
+bool navZoomAppOrigin(int ai,int& ox,int& oy,int& ow,int& oh,int& orad){
+  int px=SCR_W/2;
+  if(ai>=0 && homeIconGeom(ai,homeScrollY,ox,oy,ow,oh,orad)){
+    const int cx=ox+ow/2, cy=oy+oh/2;
+    if(cy>=STATUS_H && cy<=homeDockY() && ox>=0 && ox+ow<=SCR_W) return false;
+    if(cx<SCR_W*2/5) px=0;
+    else if(cx>SCR_W*3/5) px=SCR_W;
   }
-  if(ox<0) ox=0; if(ox+ow>SCR_W) ox=SCR_W-ow;
-  if(oy+oh>SCR_H) oy=SCR_H-oh-8;
-  if(oy<STATUS_H) oy=(oy+oh<=STATUS_H) ? SCR_H-oh-8 : STATUS_H+2;   // hilang total di atas -> bawah; separuh kelihatan -> tepi atas
+  ox=px; oy=SCR_H; ow=0; oh=0; orad=18;
+  return true;
 }
 uint16_t zoomIconCol(int ai){   // ICONZOOM_V1: sama dgn aturan di drawAppIcon()
   if(ai < 0) return T().surface2;
@@ -10695,8 +10724,12 @@ void navZoomFallbackArm(Screen s){
   int ai=appIndexForScreen(s);
   uint16_t col = (ai>=0) ? zoomIconCol(ai) : T().surface2;
   int ox,oy,ow,oh,orad;
-  navZoomAppOrigin(ai,ox,oy,ow,oh,orad);
+  if(!navZoomAppOrigin(ai,ox,oy,ow,oh,orad)){   // NAV_CORNER_V1: ikonnya kelihatan tapi tidak diketuk -> tetap dari pojok
+    const int cx=ox+ow/2;
+    ox=(cx<SCR_W*2/5)?0:(cx>SCR_W*3/5)?SCR_W:SCR_W/2; oy=SCR_H; ow=0; oh=0; orad=18;
+  }
   navZoomArm(ox,oy,ow,oh,orad,col);
+  navZoomEdge=true;
   navZoomCloseApp=ai;
 }
 void homeArmZoom(int idx,int tx,int ty,float sc){
