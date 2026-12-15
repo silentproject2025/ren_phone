@@ -703,30 +703,18 @@ static uint8_t* musReadSidecar(const char* song, uint32_t* outLen) {
 }
 
 // MUS_COVER_V2: warna rata-rata cover -> aksen pemutar. Piksel berwarna dihitung lebih berat dari abu-abu.
-static uint16_t musAvgTint(LGFX_Sprite* sp) {
+static uint16_t musAvgTint(LGFX_Sprite* sp) {   // MUS_DOMHUE_V1: hue dominan sampul
   if (!sp || (int)sp->getColorDepth() != 16 || !sp->getBuffer()) return 0;
   const uint16_t* px = (const uint16_t*)sp->getBuffer();
   int w = sp->width(), h = sp->height();
-  uint32_t sr = 0, sg = 0, sb = 0, sw = 0;
-  for (int yy = 4; yy < h; yy += 8) for (int xx = 4; xx < w; xx += 8) {
+  AccHue a; accHueInit(a);
+  for (int yy = 2; yy < h; yy += 4) for (int xx = 2; xx < w; xx += 4) {
     uint16_t v = px[yy * w + xx];
-    v = (uint16_t)((v >> 8) | (v << 8));                         // buffer sprite = RGB565 big-endian
-    int r = ((v >> 11) & 31) * 255 / 31, g = ((v >> 5) & 63) * 255 / 63, b = (v & 31) * 255 / 31;
-    int mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
-    int mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
-    uint32_t wt = 1 + (uint32_t)(mx - mn);
-    sr += (uint32_t)r * wt; sg += (uint32_t)g * wt; sb += (uint32_t)b * wt; sw += wt;
+    accHueAdd(a, (uint16_t)((v >> 8) | (v << 8)));               // buffer sprite = big-endian
   }
-  if (sw == 0) return 0;
-  int r = (int)(sr / sw), g = (int)(sg / sw), b = (int)(sb / sw);
-  int lum = (r * 3 + g * 6 + b) / 10;                            // tambah kejenuhan 25%
-  r = lum + (r - lum) * 5 / 4; g = lum + (g - lum) * 5 / 4; b = lum + (b - lum) * 5 / 4;
-  int mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
-  if (mx < 1) return 0;
-  if (mx < 190) { int k = 190 * 256 / mx; if (k > 768) k = 768; r = r * k >> 8; g = g * k >> 8; b = b * k >> 8; }   // cerahkan
-  if (r < 0) r = 0; if (r > 255) r = 255; if (g < 0) g = 0; if (g > 255) g = 255; if (b < 0) b = 0; if (b > 255) b = 255;
-  uint16_t c = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
-  return c ? c : 1;
+  float hue = 0;
+  if (!accHueDominant(a, hue)) return 0;                          // abu-abu -> aksen tema
+  return accMake(hue, false, false);
 }
 static int musLum565(uint16_t v) { return (((v >> 11) & 31) * 8 * 3 + ((v >> 5) & 63) * 4 * 6 + (v & 31) * 8) / 10; }
 // aksen pemutar: warna cover kalau ada (diberi kontras ke latar tema), kalau tidak aksen tema
@@ -872,6 +860,9 @@ static bool musLoadCover(const char* path) {
 }
 
 // MUS_COVER_V2: cover lagu yang sedang main untuk kartu musik Home / Lock Screen. false = belum ada cover asli (pakai piringan).
+uint16_t homeMusAccent(uint16_t fallback) {   // MUS_DOMHUE_V1
+  return (musStarted && musLoaded && musCoverReady && musCoverTint) ? musAcc() : fallback;
+}
 bool homeMusCoverDraw(LGFX_Sprite& s, int x, int y, int size) {
   if (!musStarted || !musLoaded || !musCoverReady) return false;
   LGFX_Sprite* cv = musCvP[musCoverCur];

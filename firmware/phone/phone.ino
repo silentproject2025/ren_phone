@@ -4317,6 +4317,7 @@ void homeMusTitle(char* out,int cap); void homeMusToggle(); void homeMusNext(); 
 bool sysRecActive();                          // SYSUI_REC_V1 (features_renphone.ino)
 bool lockWxText(char* out,int cap,int level); // SYSUI_LOCK_WX_V1 (features_renphone.ino)
 void sysMusDiPoll();                          // SYSUI_DI_MUSIC_V1 (musicbt_renphone.ino)
+uint16_t homeMusAccent(uint16_t fallback); // MUS_DOMHUE_V1
 bool homeMusCoverDraw(LGFX_Sprite& s,int x,int y,int size); // MUS_COVER_V2 (definisi di musicbt_renphone.ino)
 const char* homeGreeting(int hour);   // definisi di dekat drawHome
 uint16_t appIconInk(uint16_t c);      // definisi di dekat drawAppIcon
@@ -5583,7 +5584,7 @@ int bentoR(int h,int want){ int r=want; if(r>h/2) r=h/2; return r; }
 
 // Kartu musik: cover piringan, judul, status, progres, (opsional) tombol kontrol
 void drawMusicMini(LGFX_Sprite& s,int x,int y,int w,int h,bool ctrl){
-  drawFrostCard(s,x,y,w,h,bentoR(h,22),bentoTint(T().accent2,70),224);   // FROST_WIDGET_V1
+  drawFrostCard(s,x,y,w,h,bentoR(h,22),bentoTint(homeMusAccent(T().accent2),70),224);   // FROST_WIDGET_V1
   int cy=y+h/2;
   bool started=homeMusStarted(), loaded=homeMusLoaded(), playing=homeMusPlaying();
   int cr=(h>=50)?19:15, ccx=x+14+cr;
@@ -7660,7 +7661,7 @@ static void ccDrawMusicCard(LGFX_Sprite& s){
   }
   const int by=y+h/2, nxp=gx+w-15, plp=gx+w-43;
   const uint16_t ic = has ? T().text : T().subtext;
-  if(has) nyxAaCircle(s, plp, by, 11, T().accent);
+  if(has) nyxAaCircle(s, plp, by, 11, homeMusAccent(T().accent));
   const uint16_t pc = has ? T().bg : T().subtext;
   if(pl){ s.fillRect(plp-4,by-5,3,10,pc); s.fillRect(plp+2,by-5,3,10,pc); }
   else nyxAaTri(s, plp-3,by-6, plp-3,by+6, plp+5,by, pc);

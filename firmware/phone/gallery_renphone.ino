@@ -155,6 +155,8 @@ static LGFX_Sprite EXT_RAM_BSS_ATTR galNew(&display);           // frame BARU (d
 static bool      galSnapReady = false, galNewValid = false, galFadeActive = false;
 static int       galAnimKind = 0;              // 0 maju (geser dr kanan), 1 mundur, 2 foto berikutnya, 3 foto sebelumnya
 static int       galPressIdx = -1;             // kartu yg sedang ditekan (umpan balik sentuhan)
+static bool          galPeek = false;    // GAL_PEEK_V1: pratinjau melayang selama ditahan
+static unsigned long galPressT = 0;
 
 // geometri grid (dihitung ulang tiap gambar/sentuh supaya ikut orientasi)
 static int galCols = 4, galX0 = 8, galTop = 42, galBot = 200, galRowH = GAL_THUMB + GAL_GAP;
@@ -1594,6 +1596,17 @@ static void galDrawGrid(LGFX_Sprite& s) {
     int ty = galTop + (int)((float)(trackH - th) * galScrollY / (float)ms);
     nyxAaRR(s, SCR_W - 3, ty, 2, th, 1, T().divider);
   }
+  if (galPeek && galViewReady && galViewW > 0 && galViewH > 0) {   // GAL_PEEK_V1
+    float zx = SCR_W * 0.84f / galViewW, zy = SCR_H * 0.72f / galViewH;
+    float z = zx < zy ? zx : zy; if (z > 1.0f) z = 1.0f;
+    int w = (int)(galViewW * z), h = (int)(galViewH * z);
+    int x = (SCR_W - w) / 2, y = (SCR_H - h) / 2;
+    s.fillRectAlpha(0, 0, SCR_W, SCR_H, 160, 0x0000);
+    s.setClipRect(x, y, w, h);
+    galView.pushRotateZoom(&s, SCR_W * 0.5f, SCR_H * 0.5f, 0.0f, z, z);
+    s.clearClipRect();
+    s.drawRoundRect(x - 1, y - 1, w + 2, h + 2, 4, T().divider);
+  }
 }
 
 static void galDrawViewer(LGFX_Sprite& s) {
@@ -1753,7 +1766,7 @@ static void galZoomOpen() {
   }
   display.endWrite();
   galSnapReady = false; galNewValid = false;
-  galPtrDown = false; galPressIdx = -1;
+  galPtrDown = false; galPressIdx = -1; galPeek = false;
   needRedraw = true;
 }
 
@@ -1786,7 +1799,7 @@ static void galZoomClose() {
   }
   display.endWrite();
   galSnapReady = false; galNewValid = false;
-  galPtrDown = false; galPressIdx = -1;
+  galPtrDown = false; galPressIdx = -1; galPeek = false;
   needRedraw = true;
 }
 
@@ -1831,7 +1844,7 @@ static void galRunTransition(int kind) {
   }
   display.endWrite();
   galSnapReady = false; galNewValid = false;
-  galPtrDown = false; galPressIdx = -1;
+  galPtrDown = false; galPressIdx = -1; galPeek = false;
   needRedraw = true;                                 // frame akhir sama persis; digambar ulang lewat canvas
 }
 
@@ -1845,7 +1858,7 @@ void drawGallery(LGFX_Sprite& s) {
 // SENTUHAN
 // =====================================================================
 static void galBack() {
-  galPtrDown = false;
+  galPtrDown = false; galPeek = false;
 #if RP_SD_REMOTE   // GALEDIT_V1: kembali / geser tepi = batal edit
   if (geOn) { geClose(); return; }
 #endif
@@ -1954,8 +1967,23 @@ static void galTapGrid(int x, int y) {
 static void galGridPointer(bool touched, bool wasT, int tx, int ty, float dt) {
   int n = (galMode == GM_ALBUMS) ? galAlbumCount : galItemCount;
   float ms = (float)galMaxScroll(n);
+  if (galPeek) {                       // GAL_PEEK_V1: lepas jari = tutup, tanpa membuka foto
+    if (!touched) { galPeek = false; galPtrDown = false; galPressIdx = -1; needRedraw = true; }
+    return;
+  }
+  if (touched && wasT && galPtrDown && !galPtrDrag && galMode == GM_GRID && !ownerPickActive()
+      && galPressIdx >= 0 && galPressIdx < galItemCount && galItems[galPressIdx].kind != 2
+      && abs(tx - galPtrSx) <= 8 && abs(ty - galPtrSy) <= 8 && millis() - galPressT >= 420) {
+    galViewIdx = galPressIdx;
+    galDecodeCurrent();                // cache Luckfox kalau ada, kalau tidak decode biasa
+    if (galViewReady) { galPeek = true; vibTap(); }
+    else { galPtrDown = false; galPressIdx = -1; }
+    needRedraw = true;
+    return;
+  }
   if (touched) {
     if (!wasT) {
+      galPressT = millis();
       galPtrDown = (ty >= galTop && ty <= galBot);
       galPtrSx = tx; galPtrSy = ty; galPtrLy = ty; galPtrDrag = false; galScrollVel = 0;
       galPressIdx = galPtrDown ? galCellAt(tx, ty) : -1;
