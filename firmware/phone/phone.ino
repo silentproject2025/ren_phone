@@ -12898,7 +12898,7 @@ const char* settKeys(int t){
     case SR_BACKUP:   return "backup restore cadangan";
     case SR_POWER:    return "daya power matikan restart shutdown";
     case SR_FACTORY:  return "reset pabrik factory hapus";
-    case SR_CLKSTYLE: return "gaya jam clock style outline tebal tumpuk analog segmen titik flip cincin biner kata minimal angka digital dot ring binary word garis neon gradien timbul besar kecil progres romawi orbit layar kunci atur jam posisi ukuran warna geser tanggal rata kiri tengah kanan size color position align";
+    case SR_CLKSTYLE: return "gaya jam clock style outline tebal tumpuk analog segmen titik flip cincin biner kata minimal angka digital dot ring binary word garis neon gradien timbul besar kecil progres romawi orbit kaca glass liquid regang jangkung surya matahari bulan kapsul balon layar kunci atur jam posisi ukuran warna geser tanggal rata kiri tengah kanan size color position align";
     case SR_LOCKSCR:  return "kunci layar lock screen pin pola pattern sandi keamanan security";   // LOCKCRED_V1
     case SR_DEVOPT:   return "developer opsi pengembang pin gpio adc ina219 baterai sensor";   // DEVOPT_IN_SETTINGS_V1
   }
