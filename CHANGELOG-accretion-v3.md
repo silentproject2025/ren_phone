@@ -3,6 +3,8 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
+- Changed: the local Doom engine (ESP-DOOM) is no longer built for Accretion v3 (DOOM_LFX_ONLY_V1). DOOM already runs on the Luckfox here, so the engine only cost about 22 KB of static internal RAM (by `ram_report`) and flash. New macro `RP_DOOM_LOCAL` (0 on v3, 1 on every other variant); `doom_renphone.ino` wraps the local engine in `#if RP_DOOM_LOCAL`, and CI copies only `IDoomInput.h` for `accretion3` and passes `-DRP_DOOM_LOCAL=<0|1>`. If the Luckfox is not ready the DOOM app shows a message, there is no ESP32 fallback. Back to the old behaviour: see `docs/doom-lfx-only.md`. Not yet tested on a device.
+- CI build size (`accretion3`, high-performance): sketch 3,233,771 bytes (88% of 3,670,016), global variables 92,372 bytes (28% of 327,680), 235,308 bytes left for local variables.
 - New (LFX_SCORE_V1, not yet tested on a device): *Luckfox Score*. After the five ESP32 tests, the Nyx Score card runs six Luckfox tests (SPI link speed and retries, link round-trip, Luckfox CPU and RAM, storage write/read, RGA resize) and lists them under *Luckfox Score* in About Phone; the Nyx Score total stays ESP32 only. Needs the new `splfsd` (`FS_BENCH`); with an older daemon the tests say *perbarui splfsd*. Host test: `tests/lfxscore/run.sh`.
 - Fixed: *Update > Luckfox* never installed the last item (`wpprep`) but still reported success (LFXU_PROGRESS_V1). The screen now shows the item number and total.
 - New: before uploading DOOM, `wpprep` or the RGA test, the phone asks the Luckfox to remove the old copy of that program if space is short (AUTOFREE_V1). `splfsd`, its config and the updater are never removed.
