@@ -55,7 +55,7 @@ static volatile int gutN = 0;               // jumlah buku yang SUDAH utuh (hany
 static int       gutTotal = 0, gutPage = 1;
 static volatile bool gutHasNext = false;
 static String    gutQuery;
-static char      gutQApplied[40] = "";
+static char      gutQApplied[40] EXT_RAM_BSS_ATTR = "";
 static uint8_t   gutLangIdx = 0, gutSortIdx = 0;
 static bool      gutLight = true;           // EPUB tanpa gambar
 static uint8_t   gutView = GUT_V_LIST;

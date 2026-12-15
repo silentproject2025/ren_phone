@@ -33,11 +33,18 @@
 //    tidak ada satupun include DoomSound.h di sini.
 // =================================================================
 
-#include <DoomGlue.h>
 #include "hw_conf.h"
+#if !RP_DOOM_LOCAL && !RP_LFX_LINK
+#error "RP_DOOM_LOCAL=0 butuh RP_LFX_LINK=1 (DOOM hanya bisa jalan lewat Luckfox)"
+#endif
+#if RP_DOOM_LOCAL
+#include <DoomGlue.h>
 extern "C" {
 #include <doomgeneric_fs.h>
 }
+#else   // DOOM_LFX_ONLY_V1: engine lokal tidak ikut di-build, cukup kontrak tombol
+#include <IDoomInput.h>
+#endif
 
 // ---- Kontrak minimal dgn library (lihat IDoomDisplay.h/IDoomInput.h) ----
 // DoomButton:: Up/Down/Left/Right/A/B/Start/Select (dipetakan oleh
@@ -52,6 +59,7 @@ enum { DBTN_UP=0, DBTN_DOWN, DBTN_LEFT, DBTN_RIGHT, DBTN_FIRE, DBTN_USE, DBTN_ST
 // terbuka), jauh lebih hemat overhead drpd buka/tutup transaksi 200x
 // per frame (200 baris konten, lihat DOOM_VIEWPORT_* di hw_conf.h).
 // -----------------------------------------------------------------
+#if RP_DOOM_LOCAL   // DOOM_LFX_ONLY_V1
 class RenPhoneDoomDisplay : public IDoomDisplay {
 public:
   bool begin() override { return true; } // display sudah di-init phone.ino setup()
@@ -78,6 +86,7 @@ public:
 private:
   bool txOpen = false;
 };
+#endif   // RP_DOOM_LOCAL
 
 // -----------------------------------------------------------------
 // INPUT -- 8 tombol digital. `raw[]` diisi dari doomTouch() (dipanggil
@@ -91,12 +100,16 @@ extern volatile uint8_t rcPadMask; // gamepad_renphone.ino: bit i = DBTN_i (UP,D
 uint32_t padExtKeys();      // 31 tombol EXTRA (strafe, run, senjata, F-keys, ...)
 int32_t  padTakeMouseDX();  // geser-lihat (delta sejak panggilan lalu)
 int      padTakeTyped();    // 1 karakter ketikan (0 = kosong)
+#if RP_DOOM_LOCAL   // DOOM_LFX_ONLY_V1
 void DoomGlue_SetHooks(uint32_t (*ext)(void), int32_t (*mouse)(void), int (*typed)(void)); // esp_doom_core/DoomGlue.cpp
 void DoomGlue_SetBandHook(void (*fn)(uint16_t*, int, int, int, int)); // esp_doom_core/DoomGlue.cpp
 bool DoomGlue_BandPathActive();
+#endif
 void doomOvlBuild(); void doomOvlFree(); void doomDrawOverlay();
 uint32_t doomExtKeys();   // DOOM_LAYOUT_V2
+#if RP_DOOM_LOCAL   // DOOM_LFX_ONLY_V1
 extern volatile uint32_t DG_FrameCount, DG_DrawUsAccum; bool DG_VideoBufInternal(); bool DG_ColormapInternal();
+#endif
 void doomBandHook(uint16_t* buf, int px, int py, int w, int h);
 class RenPhoneDoomInput : public IDoomInput {
 public:
@@ -119,8 +132,10 @@ private:
   }
 };
 
+#if RP_DOOM_LOCAL   // DOOM_LFX_ONLY_V1
 static RenPhoneDoomDisplay doomDisplay;
-#if RP_SD_SPI
+#endif
+#if RP_SD_SPI && RP_DOOM_LOCAL
 // Function pointer (bukan fungsi) supaya tidak kena prototipe C++ otomatis Arduino. Didefinisikan di w_file_esp32.cpp.
 extern "C" void (*DG_SdBusRelease)(void);
 extern "C" void (*DG_SdBusAcquire)(void);
@@ -175,6 +190,7 @@ static const char* doomFindWad(){
 }
 
 extern volatile uint32_t padFrames; // gamepad_renphone.ino
+#if RP_DOOM_LOCAL   // DOOM_LFX_ONLY_V1: task engine lokal (DoomGlue) -- tidak dibangun di Accretion v3
 // DOOM_FFAT_PRELOAD_V1: lihat esp_doom_core/w_file_esp32.cpp
 extern "C" int  DG_WadPreload(fs::FS* fs, const char* path);
 extern "C" void DG_WadPreloadFree(void);
@@ -241,6 +257,8 @@ static void doomTaskFunc(void* arg){
   doomBusy = false;   // DOOM_RACE_FIX_V1: display boleh dipakai core 0 lagi
   vTaskDelete(nullptr);
 }
+
+#endif   // RP_DOOM_LOCAL (doomTaskFunc)
 
 // DOOM_MELT_V1: efek melt ala Doom asli. Dipanggil dari doomEnter() SEBELUM task dibuat
 // (core 0 masih boleh menyentuh display). Gagal alokasi -> lewati animasi, tampil "Memuat..." biasa.
@@ -323,7 +341,7 @@ static bool doomLfxEnter();   // LFX_DOOM_V1, didefinisikan di bawah (dekat draw
 #endif
 void doomEnter(){
   doomErrorMsg = "";
-#if RP_SD_SPI
+#if RP_SD_SPI && RP_DOOM_LOCAL
   DG_SdBusRelease = doomSdBusRel; DG_SdBusAcquire = doomSdBusAcq;   // AETHER_SD_FIX_V1
 #endif
   homeCacheFree();   // DOOM_FREECACHE_V1: lepas cache scroll Home (PSRAM) sebelum cek blok kontigu
@@ -336,6 +354,7 @@ void doomEnter(){
 #if RP_LFX_LINK
   if(doomLfxEnter()) return;   // LFX_DOOM_V1: Luckfox siap -> DOOM jalan di Luckfox, HP cuma layar
 #endif
+#if RP_DOOM_LOCAL   // DOOM_LFX_ONLY_V1: dari sini sampai #else = jalur engine lokal (ESP32)
   if(!sdReady && !ffatReady){   // FFAT_UPLOAD_V1
     doomErrorMsg = "Kartu SD tidak terpasang\ndan FFat tidak tersedia.\nDOOM butuh WAD.";
     return;
@@ -438,6 +457,9 @@ void doomEnter(){
     exitGameMode();
     if(currentOrient != doomPrevOrient) applyOrientation(doomPrevOrient, false);
   }
+#else   // DOOM_LFX_ONLY_V1: Luckfox tidak siap (mati / updater lama / program doom belum ada / WAD tidak ada)
+  doomErrorMsg = "DOOM berjalan di Luckfox.\nPastikan Luckfox menyala, updater &\nprogram doom terpasang, dan WAD\n(doom1.wad dst) ada di folder SD Luckfox.";
+#endif
 }
 
 void doomExit(){

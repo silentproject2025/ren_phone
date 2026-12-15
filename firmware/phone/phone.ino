@@ -2610,7 +2610,7 @@ bool looksLikeText(const String& content){
 // Logika murni ada di sec_core.h (tes PC: tests/security).
 #include "mbedtls/base64.h"
 static bool     webUpAuthed = false;
-static char     webPwBuf[SEC_PW_MAX + 1] = "";          // "" = sandi polos tidak diketahui (hanya hash tersimpan)
+static char     webPwBuf[SEC_PW_MAX + 1] EXT_RAM_BSS_ATTR = "";          // "" = sandi polos tidak diketahui (hanya hash tersimpan)
 static uint8_t  webSalt[16], webHash[32];
 static char     webUser[SEC_USER_MAX + 1] = "admin";
 static bool     webCredReady = false;
@@ -11467,7 +11467,7 @@ void flapTouch(int x,int y,bool held,bool isNew){
 // =============================================
 #define G2048_CELL 52
 #define G2048_GAP  6
-int  g2048Board[4][4];
+int  g2048Board[4][4] EXT_RAM_BSS_ATTR;
 int  g2048Score;
 bool g2048Over, g2048Win;
 int  g2048DragStartX, g2048DragStartY;

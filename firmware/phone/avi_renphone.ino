@@ -119,7 +119,7 @@ static unsigned long aviOsdUntil = 0;
 static bool      aviOsdOn = false;
 static char      aviOsdTxt[24];
 static int       aviOsdBar = -1;                               // persen bar OSD (-1 = tanpa bar)
-static char      aviTitle[40];                                 // judul tampilan (nama file)
+static char      aviTitle[40] EXT_RAM_BSS_ATTR;                                 // judul tampilan (nama file)
 static int       aviSplashY = 0;
 static bool      aviReqStop = false, aviReqHome = false;       // diset panel kontrol
 static int       aviVolCur = 80, aviVolPend = -1;              // volume 0..127 (nilai terbaru / belum terkirim)

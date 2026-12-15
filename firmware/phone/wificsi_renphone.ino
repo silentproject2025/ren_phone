@@ -46,7 +46,7 @@ static bool    wcChanFilter = false, wcHeatDelta = true;
 static uint8_t wcPingIdx = 2;               // indeks ke WC_PING_MS
 static const uint16_t WC_PING_MS[5] = { 0, 10, 25, 50, 100 };
 static uint8_t wcBssid[6] = {0, 0, 0, 0, 0, 0};
-static char    wcSsid[33] = "";
+static char    wcSsid[33] EXT_RAM_BSS_ATTR = "";
 static uint8_t wcCh = 0, wcCwb = 0, wcSig = 0;
 static uint16_t wcLen = 0;
 static unsigned long wcRedrawMs = 0;
@@ -58,7 +58,7 @@ static TaskHandle_t      wcPingTask = NULL;
 
 static bool     wcRec = false;
 static File     wcRecFile;
-static char     wcRecName[40] = "";
+static char     wcRecName[40] EXT_RAM_BSS_ATTR = "";
 static int      wcRecLen = 0;
 static uint32_t wcRecRows = 0, wcRecBytes = 0;
 static unsigned long wcRecSyncMs = 0;

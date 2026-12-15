@@ -41,7 +41,7 @@ static bool              thFresh = true;       // daftar harus dimuat ulang
 static uint8_t           thSrc = 0;            // 0 Picsum, 1 Unsplash
 static uint8_t           thStyle = 0;          // 0 normal, 1 hitam-putih, 2 blur
 static String            thQuery;              // teks di kotak cari
-static char              thQApplied[WL_QUERY_LEN + 1] = "";
+static char              thQApplied[WL_QUERY_LEN + 1] EXT_RAM_BSS_ATTR = "";
 static char              thKey[96] EXT_RAM_BSS_ATTR = "";
 static char              thPingId[WL_ID_LEN] = "";   // foto yg sudah dipakai, tinggal dilaporkan ke Unsplash
 // pekerjaan yg diberikan loop() ke task
@@ -49,14 +49,14 @@ static uint8_t  thJobSrc = 0, thJobStyle = 0;
 static bool     thJobImg = true, thJobList = false;
 static int      thJobPage = 0, thJobPick = 0;
 static uint32_t thJobSeed = 0;
-static char     thJobQ[WL_QUERY_LEN + 1] = "";
+static char     thJobQ[WL_QUERY_LEN + 1] EXT_RAM_BSS_ATTR = "";
 // foto yg sedang dipratinjau
 static uint8_t  thShownSrc = 0;
 static int      thShownIdx = 0;
 static uint32_t thShownSeed = 0;
 static char     thShownId[WL_ID_LEN] = "", thShownAuthor[WL_AUTH_LEN] = "";
 static char     thNewId[WL_ID_LEN] = "", thNewAuthor[WL_AUTH_LEN] = "";
-static char              thMsg[40] = "";
+static char              thMsg[40] EXT_RAM_BSS_ATTR = "";
 static TaskHandle_t      thWorkerH = NULL;     // WALL_STABLE_V1: worker dibuat SEKALI, tidak pernah dihapus (tak ada TCB/stack statis yg dipakai ulang)
 static volatile bool     thBusy = false;       // worker sedang memproses pekerjaan
 static uint32_t          thT0 = 0;             // awal pekerjaan (untuk penjaga macet)
@@ -91,7 +91,7 @@ static bool              icpHave[ICP_MAX_PACKS];      // pack sudah ada di FFat 
 static uint8_t           icpPrevMask[ICP_MAX_PACKS];  // bit i = pratinjau simbol i tersedia
 static uint8_t*          icpPrevBuf = nullptr;        // ICP_MAX_PACKS x 2048 (PSRAM)
 static int               icpPrevPos = 0;              // pratinjau dimuat satu pack per putaran loop()
-static char              icpMsg[48] = "";
+static char              icpMsg[48] EXT_RAM_BSS_ATTR = "";
 static float             icpScroll = 0;
 static int               icpDownY = 0, icpLastX = 0, icpLastY = 0, icpPrevY = 0;
 static bool              icpDrag = false, icpMoved = false;

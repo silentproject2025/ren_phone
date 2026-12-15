@@ -149,7 +149,7 @@ int             testcontrols_mousespeed;
  
 
  
-wbstartstruct_t wminfo;               	// parms for world map / intermission 
+wbstartstruct_t wminfo EXT_RAM_BSS_ATTR;               	// parms for world map / intermission 
  
 byte		consistancy[MAXPLAYERS][BACKUPTICS] EXT_RAM_BSS_ATTR; 
  
@@ -231,11 +231,11 @@ static doom_boolean  joyarray[MAX_JOY_BUTTONS + 1];
 static doom_boolean *joybuttons = &joyarray[1];		// allow [-1] 
  
 static int      savegameslot; 
-static char     savedescription[32]; 
+static char     savedescription[32] EXT_RAM_BSS_ATTR; 
  
 #define	BODYQUESIZE	32
 
-mobj_t*		bodyque[BODYQUESIZE]; 
+mobj_t*		bodyque[BODYQUESIZE] EXT_RAM_BSS_ATTR; 
 int		bodyqueslot; 
  
 int             vanilla_savegame_limit = 1;
@@ -1543,7 +1543,7 @@ void G_DoWorldDone (void)
 extern doom_boolean setsizeneeded;
 void R_ExecuteSetViewSize (void);
 
-char	savename[256];
+char	savename[256] EXT_RAM_BSS_ATTR;
 
 void G_LoadGame (char* name) 
 { 

@@ -17,6 +17,7 @@
 //
 
 #include <stdlib.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 #include <string.h>
 
 #include "doomfeatures.h"
@@ -117,7 +118,7 @@ static loop_interface_t *loop_interface = NULL;
 // This is distinct from playeringame[] used by the game code, which may
 // modify playeringame[] when playing back multiplayer demos.
 
-static doom_boolean local_playeringame[NET_MAXPLAYERS];
+static doom_boolean local_playeringame[NET_MAXPLAYERS] EXT_RAM_BSS_ATTR;
 
 // Requested player class "sent" to the server on connect.
 // If we are only doing a single player game then this needs to be remembered

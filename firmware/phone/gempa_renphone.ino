@@ -51,7 +51,7 @@ static volatile int  gmpHttp = 0;
 static volatile int      gmpTlsErr = 0;
 static volatile int      gmpDnsOk = -1;           // -1 belum dites, 0 gagal, 1 ok
 static volatile uint32_t gmpHeapBlk = 0, gmpHeapFree = 0;
-static char              gmpTlsMsg[40] = {0};
+static char              gmpTlsMsg[40] EXT_RAM_BSS_ATTR = {0};
 static unsigned long gmpLastTry = 0, gmpLastOk = 0;
 static bool  gmpAgain = false;                       // tab diganti selagi unduhan lama jalan -> ambil ulang segera
 static char  gmpSelKey[32] = "";                     // "tanggal jam" gempa terpilih (bertahan antar penyegaran)

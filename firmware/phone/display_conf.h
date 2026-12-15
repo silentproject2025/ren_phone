@@ -215,6 +215,9 @@
   #define RP_CH_SUFFIX        "-accretion3"
   #define RP_SD_REMOTE        1
   #define RP_LFX_LINK         1
+  #ifndef RP_DOOM_LOCAL
+  #define RP_DOOM_LOCAL       0          // DOOM_LFX_ONLY_V1: engine Doom ESP32 tidak ikut di-build; DOOM hanya lewat Luckfox
+  #endif
   // Link SPI ke Luckfox (S3 = slave). Pin bebas di v2 setelah SD dipindah. Timpa dgn -DRP_LFX_PIN_*=<pin>.
   #ifndef RP_LFX_PIN_CLK
   #define RP_LFX_PIN_CLK      39       // bekas SD CLK
@@ -251,6 +254,9 @@
 #endif
 #ifndef RP_SD_REMOTE
 #define RP_SD_REMOTE        0          // 1 = kartu SD ada di coprocessor (Accretion v3), S3 tidak me-mount SD
+#endif
+#ifndef RP_DOOM_LOCAL
+#define RP_DOOM_LOCAL       1          // DOOM_LFX_ONLY_V1: 1 = engine Doom ESP32 (lib ESP-DOOM) ikut di-build; 0 = hanya via Luckfox
 #endif
 #ifndef RP_LFX_LINK
 #define RP_LFX_LINK         0          // 1 = ada link SPI ke Luckfox (hanya Accretion v3)

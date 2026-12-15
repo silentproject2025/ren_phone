@@ -17,6 +17,7 @@
 //
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
@@ -58,7 +59,7 @@ static const iwad_t iwads[] =
 #define MAX_IWAD_DIRS 128
 
 static doom_boolean iwad_dirs_built = false;
-static char *iwad_dirs[MAX_IWAD_DIRS];
+static char *iwad_dirs[MAX_IWAD_DIRS] EXT_RAM_BSS_ATTR;
 static int num_iwad_dirs = 0;
 
 static void AddIWADDir(char *dir)

@@ -61,7 +61,7 @@ volatile uint8_t rcPadMask = 0;
 volatile uint32_t rcPadExt = 0;          // tombol EXTRA DOOM (OR semua klien)
 static volatile int32_t padMouseDx = 0;  // akumulasi geser-lihat, dikonsumsi task DOOM
 #define PAD_TQ 256
-static volatile uint8_t padTq[PAD_TQ];   // ring teks ketikan (producer: loop(), consumer: task DOOM)
+static volatile uint8_t padTq[PAD_TQ] EXT_RAM_BSS_ATTR;   // ring teks ketikan (producer: loop(), consumer: task DOOM)
 static volatile uint16_t padTh = 0, padTt = 0;
 
 #define PAD_MAXC       5

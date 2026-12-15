@@ -76,9 +76,9 @@ static int    otaExpSize = 0;
 // tanda tangan ditolak, jalur rilis lama & URL manual ditolak. Pembuatan kunci: tools/ota_keygen.sh.
 #define OTA_SIG_REQUIRED (sizeof(OTA_PUBKEY_PEM) > 1)
 static bool    otaSigOk      = false;    // info.txt utk otaExpUrl lolos verifikasi tanda tangan
-static uint8_t otaExpSha[32];            // SHA-256 firmware yg diharapkan (dari info.txt)
+static uint8_t otaExpSha[32] EXT_RAM_BSS_ATTR;            // SHA-256 firmware yg diharapkan (dari info.txt)
 static bool    otaExpShaSet  = false;
-static BkSha   otaShaCtx;                // hash berjalan selama unduhan
+static BkSha   otaShaCtx EXT_RAM_BSS_ATTR;                // hash berjalan selama unduhan
 static bool    otaShaOn      = false;
 
 static bool otaVerifySig(const uint8_t* hash32, const uint8_t* sig, size_t sl) {
@@ -569,7 +569,7 @@ bool otaSigVerified() { return otaCheckedOk && otaSigOk; }           // info.txt
 // =====================================================================
 // PEMERIKSAAN SEBELUM/SELAMA FLASH (dipanggil dari updInstallFromURL / FromSD)
 // =====================================================================
-static uint8_t otaHdrBuf[36];
+static uint8_t otaHdrBuf[36] EXT_RAM_BSS_ATTR;
 static size_t  otaHdrFill = 0;
 static bool    otaHdrDone = false;
 

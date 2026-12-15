@@ -18,6 +18,7 @@
 
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 
 #include "z_zone.h"
 
@@ -348,7 +349,7 @@ static patch_t*		percent;
 static patch_t*		colon;
 
 // 0-9 graphic
-static patch_t*		num[10];
+static patch_t*		num[10] EXT_RAM_BSS_ATTR;
 
 // minus sign
 static patch_t*		wiminus;
@@ -861,7 +862,7 @@ int WI_fragSum(int playernum)
 
 
 static int		dm_state;
-static int		dm_frags[MAXPLAYERS][MAXPLAYERS];
+static int		dm_frags[MAXPLAYERS][MAXPLAYERS] EXT_RAM_BSS_ATTR;
 static int		dm_totals[MAXPLAYERS];
 
 

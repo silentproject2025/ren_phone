@@ -151,7 +151,7 @@ NsRow nsRows[NOTIF_HIST_MAX];
 int   nsRowN = 0;
 struct NsKey { bool used; bool hasLink; Screen scr; char icon; };
 #define NS_EXP_MAX 6
-NsKey nsExp[NS_EXP_MAX];  // grup yg sedang dibuka (diingat per kunci, bukan per index, krn index histori bergeser)
+NsKey nsExp[NS_EXP_MAX] EXT_RAM_BSS_ATTR;  // grup yg sedang dibuka (diingat per kunci, bukan per index, krn index histori bergeser)
 
 // SENGAJA semua fungsi di bawah menerima INDEX histori (int), bukan NotifEntry&:
 // prototype otomatis Arduino disisipkan di puncak phone.ino, sebelum struct NotifEntry

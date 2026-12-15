@@ -20,6 +20,7 @@
 
 
 #include <math.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 
 #include "z_zone.h"
 
@@ -104,9 +105,9 @@ byte*		rejectmatrix;
 // Maintain single and multi player starting spots.
 #define MAX_DEATHMATCH_STARTS	10
 
-mapthing_t	deathmatchstarts[MAX_DEATHMATCH_STARTS];
+mapthing_t	deathmatchstarts[MAX_DEATHMATCH_STARTS] EXT_RAM_BSS_ATTR;
 mapthing_t*	deathmatch_p;
-mapthing_t	playerstarts[MAXPLAYERS];
+mapthing_t	playerstarts[MAXPLAYERS] EXT_RAM_BSS_ATTR;
 
 
 

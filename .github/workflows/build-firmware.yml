@@ -425,8 +425,15 @@ jobs:
             ! -name "stubs.c" \
             -exec cp {} build_sketch/src/ \;
 
-          find third_party/esp_doom_core \( -name "*.c" -o -name "*.cpp" -o -name "*.h" \) \
-            -exec cp {} build_sketch/src/ \;
+          # DOOM_LFX_ONLY_V1: Accretion v3 menjalankan DOOM di Luckfox -> engine lokal tidak ikut di-build
+          DOOM_LOCAL=1; [ "$VARIANT" = "accretion3" ] && DOOM_LOCAL=0
+          if [ "$DOOM_LOCAL" = "1" ]; then
+            find third_party/esp_doom_core \( -name "*.c" -o -name "*.cpp" -o -name "*.h" \) \
+              -exec cp {} build_sketch/src/ \;
+          else
+            cp third_party/esp_doom_core/IDoomInput.h build_sketch/src/
+            echo "DOOM_LFX_ONLY_V1: engine Doom lokal TIDAK disertakan (varian $VARIANT)"
+          fi
 
           # Percepat inti emulator/DOOM: -O2 per-file lewat pragma HANYA untuk file panas
           # (sisa sketch tetap -Os supaya partisi app 3 MB tidak penuh). File DOOM render
@@ -440,10 +447,12 @@ jobs:
           done
 
           # Hemat flash: logika game DOOM (bukan jalur render) diturunkan dari O3 ke -Os.
-          sed -i '1s/O3/Os/' build_sketch/src/p_maputl.c
+          if [ "$DOOM_LOCAL" = "1" ]; then   # DOOM_LFX_ONLY_V1
+            sed -i '1s/O3/Os/' build_sketch/src/p_maputl.c
 
-          grep -q "DoomGlue_Begin" build_sketch/src/DoomGlue.cpp || \
-            (echo "::error::esp_doom_core tidak lengkap -- DoomGlue.cpp tidak ketemu di build_sketch/src" && exit 1)
+            grep -q "DoomGlue_Begin" build_sketch/src/DoomGlue.cpp || \
+              (echo "::error::esp_doom_core tidak lengkap -- DoomGlue.cpp tidak ketemu di build_sketch/src" && exit 1)
+          fi
 
           sed -i \
             's/while (false == console\.quit)/extern volatile bool nesExitRequested;\n while (false == console.quit \&\& !nesExitRequested)/' \
@@ -477,6 +486,8 @@ jobs:
           [ "$VARIANT" = "aether" ] && DISP_FLAG="-DRP_BOARD_AETHER"
           [ "$VARIANT" = "accretion3" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3"
           [ "$VARIANT" = "es3c35p" ] && DISP_FLAG="-DRP_BOARD_ES3C35P"
+          # DOOM_LFX_ONLY_V1: harus sama dengan keputusan di langkah penyalinan sumber (accretion3 = tanpa engine lokal)
+          DISP_FLAG="${DISP_FLAG} -DRP_DOOM_LOCAL=$([ "$VARIANT" = "accretion3" ] && echo 0 || echo 1)"
           # LIBS_PERF_UI_V1: tandai profil library HANYA bila library kustom benar-benar terpasang
           LIBP_FLAG=""
           if [ "${LIBS_INSTALLED:-0}" = "1" ]; then
@@ -585,6 +596,7 @@ jobs:
           [ "$VARIANT" = "aether" ] && DISP_FLAG="-DRP_BOARD_AETHER"
           [ "$VARIANT" = "accretion3" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3"
           [ "$VARIANT" = "es3c35p" ] && DISP_FLAG="-DRP_BOARD_ES3C35P"
+          DISP_FLAG="${DISP_FLAG} -DRP_DOOM_LOCAL=$([ "$VARIANT" = "accretion3" ] && echo 0 || echo 1)"   # DOOM_LFX_ONLY_V1
           # CI_GUARD_V1
           for h in firmware/phone/*.h; do [ -e "build_sketch/$(basename "$h")" ] || cp "$h" build_sketch/; done
           python3 tools/ci/check_sketch_files.py firmware/phone build_sketch

@@ -18,6 +18,7 @@
 //
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 
 #include "i_system.h"
 #include "deh_main.h"
@@ -90,9 +91,9 @@ const switchlist_t alphSwitchList[] =
     {"\0",		"\0",		0}
 };
 
-int		switchlist[MAXSWITCHES * 2];
+int		switchlist[MAXSWITCHES * 2] EXT_RAM_BSS_ATTR;
 int		numswitches;
-button_t        buttonlist[MAXBUTTONS];
+button_t        buttonlist[MAXBUTTONS] EXT_RAM_BSS_ATTR;
 
 //
 // P_InitSwitchList

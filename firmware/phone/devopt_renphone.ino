@@ -64,7 +64,7 @@ void loadMpuCal();
 
 struct DvHit { int16_t x, y, w, h; uint8_t act; int8_t arg; bool fixed; };
 
-static int8_t   dvEdit[DP_COUNT];            // nilai pin yang sedang diedit (belum tentu diterapkan)
+static int8_t   dvEdit[DP_COUNT] EXT_RAM_BSS_ATTR;            // nilai pin yang sedang diedit (belum tentu diterapkan)
 static uint8_t  dvTab = 0;
 static uint8_t  dvModal = 0;                 // 0 tidak ada, 1 konfirmasi terapkan, 2 konfirmasi reset semua
 static DvHit    dvHits[DV_MAX_HIT] EXT_RAM_BSS_ATTR;

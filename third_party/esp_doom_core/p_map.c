@@ -18,6 +18,7 @@
 //
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 #include <stdlib.h>
 
 #include "deh_misc.h"
@@ -82,7 +83,7 @@ line_t*		ceilingline;
 // keep track of special lines as they are hit,
 // but don't process them until the move is proven valid
 
-line_t*		spechit[MAXSPECIALCROSS];
+line_t*		spechit[MAXSPECIALCROSS] EXT_RAM_BSS_ATTR;
 int		numspechit;
 
 

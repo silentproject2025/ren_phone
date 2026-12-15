@@ -38,7 +38,7 @@ const char* devRegId();                     // devreg_renphone.ino
 #define BS_RESP_MAX      150000             // balasan get_backup terbesar yg diterima
 
 static volatile bool bsBusy = false, bsReady = false, bsRestart = false;
-static char          bsMsg[48] = "";
+static char          bsMsg[48] EXT_RAM_BSS_ATTR = "";
 static uint8_t       bsOp = 0;
 static bool          bsSec = false;
 static bool          bsFallback = false;

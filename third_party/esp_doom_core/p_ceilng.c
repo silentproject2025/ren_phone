@@ -18,6 +18,7 @@
 
 
 #include "z_zone.h"
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 #include "doomdef.h"
 #include "p_local.h"
 
@@ -35,7 +36,7 @@
 //
 
 
-ceiling_t*	activeceilings[MAXCEILINGS];
+ceiling_t*	activeceilings[MAXCEILINGS] EXT_RAM_BSS_ATTR;
 
 
 //

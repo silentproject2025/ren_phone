@@ -15,6 +15,7 @@
 //
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 
 #include "doomtype.h"
 #include "doomkeys.h"
@@ -115,7 +116,7 @@ int key_spy = KEY_F12;
 // Multiplayer chat keys:
 
 int key_multi_msg = 't';
-int key_multi_msgplayer[8];
+int key_multi_msgplayer[8] EXT_RAM_BSS_ATTR;
 
 // Weapon selection keys:
 

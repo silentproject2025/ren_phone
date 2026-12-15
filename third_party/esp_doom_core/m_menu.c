@@ -19,6 +19,7 @@
 
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 FILE *DG_Fopen(const char *path, const char *mode); // DOOM_FFAT_PRELOAD_V1
 #include <stdlib.h>
 #include <ctype.h>
@@ -123,9 +124,9 @@ doom_boolean			menuactive;
 #define LINEHEIGHT		16
 
 extern doom_boolean		sendpause;
-char			savegamestrings[10][SAVESTRINGSIZE];
+char			savegamestrings[10][SAVESTRINGSIZE] EXT_RAM_BSS_ATTR;
 
-char	endstring[160];
+char	endstring[160] EXT_RAM_BSS_ATTR;
 
 //static doom_boolean opldev;
 
@@ -669,7 +670,7 @@ void M_SaveGame (int choice)
 //
 //      M_QuickSave
 //
-char    tempstring[80];
+char    tempstring[80] EXT_RAM_BSS_ATTR;
 
 void M_QuickSaveResponse(int key)
 {

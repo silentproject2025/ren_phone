@@ -18,6 +18,7 @@
 
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 
 #include "deh_main.h"
 
@@ -257,8 +258,8 @@ static fixed_t scale_ftom;
 
 static player_t *plr; // the player represented by an arrow
 
-static patch_t *marknums[10]; // numbers used for marking by the automap
-static mpoint_t markpoints[AM_NUMMARKPOINTS]; // where the points are
+static patch_t *marknums[10] EXT_RAM_BSS_ATTR; // numbers used for marking by the automap
+static mpoint_t markpoints[AM_NUMMARKPOINTS] EXT_RAM_BSS_ATTR; // where the points are
 static int markpointnum = 0; // next point to be assigned
 
 static int followplayer = 1; // specifies whether to follow the player around

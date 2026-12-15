@@ -22,6 +22,7 @@
 
 
 #include <stdlib.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 
 #include "doomdef.h"
 #include "doomstat.h"
@@ -126,7 +127,7 @@ const animdef_t	animdefs[] =
     {-1,        "",             "",             0},
 };
 
-anim_t		anims[MAXANIMS];
+anim_t		anims[MAXANIMS] EXT_RAM_BSS_ATTR;
 anim_t*		lastanim;
 
 
@@ -1367,7 +1368,7 @@ int EV_DoDonut(line_t*	line)
 //  that spawn thinkers
 //
 short		numlinespecials;
-line_t*		linespeciallist[MAXLINEANIMS];
+line_t*		linespeciallist[MAXLINEANIMS] EXT_RAM_BSS_ATTR;
 
 
 // Parses command line parameters.

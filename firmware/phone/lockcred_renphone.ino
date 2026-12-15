@@ -43,7 +43,7 @@ static bool     lcGate = false;            // dibuka dari lock screen (true) / d
 static uint8_t  lcView = LCV_MENU, lcPurpose = LCP_GATE, lcKind = LCM_PIN, lcTarget = LCM_NONE;
 static char     lcBuf[LC_PAT_MAX + 1], lcFirst[LC_PAT_MAX + 1];
 static uint8_t  lcLen = 0;
-static char     lcMsg[40];
+static char     lcMsg[40] EXT_RAM_BSS_ATTR;
 static bool     lcMsgBad = false;
 static int      lcPress = -1;
 static unsigned long lcLastMs = 0, lcMsgMs = 0;

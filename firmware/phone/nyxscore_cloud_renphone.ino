@@ -36,7 +36,7 @@ struct NsccJob {
   uint16_t mhz;
   char     profil[24];
 };
-static NsccJob       nccJob, nccSend;
+static NsccJob       nccJob EXT_RAM_BSS_ATTR, nccSend EXT_RAM_BSS_ATTR;
 static volatile bool nccPending = false, nccBusy = false;
 static volatile uint32_t nccSeq = 0;
 static uint32_t      nccSentSeq = 0;

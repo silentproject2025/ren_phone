@@ -413,9 +413,9 @@ static volatile bool     memoRec = false, memoStopReq = false, memoListDirty = t
 static volatile bool     memoRecFail = false;
 static volatile uint32_t memoRecBytes = 0;
 static volatile float    memoLevel = 0;
-static char     memoCurPath[48];
-static char     memoPlayPath[48];
-static char     memoFailMsg[40];
+static char     memoCurPath[48] EXT_RAM_BSS_ATTR;
+static char     memoPlayPath[48] EXT_RAM_BSS_ATTR;
+static char     memoFailMsg[40] EXT_RAM_BSS_ATTR;
 static StackType_t* memoTaskStack = nullptr;
 static StaticTask_t* memoTaskTCB = nullptr;
 static unsigned long memoDelArmUntil = 0, memoLastRedraw = 0;

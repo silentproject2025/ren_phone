@@ -44,7 +44,7 @@ static int         kmsFixIdx = -1;           // slot saran yang akan dipakai aut
 static uint32_t    kmsSigLast = 0;
 static char        kmsSeen[12][KMS_MAXW + 1] EXT_RAM_BSS_ATTR;  // kata asing yang pernah dikonfirmasi 1x (dipelajari saat kedua kali)
 static int         kmsSeenPos = 0;
-static struct { bool valid; char orig[KMS_MAXW + 1]; char fixed[KMS_MAXW + 1]; char sep; } kmsAc = { false, "", "", 0 };
+static struct { bool valid; char orig[KMS_MAXW + 1]; char fixed[KMS_MAXW + 1]; char sep; } kmsAc EXT_RAM_BSS_ATTR = { false, "", "", 0 };
 
 // ---------------------------------------------------------------- NVS / SD
 static void kmsSaveUser() {

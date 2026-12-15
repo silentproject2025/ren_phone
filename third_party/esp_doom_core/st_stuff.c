@@ -21,6 +21,7 @@
 
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 
 #include "i_system.h"
 #include "i_video.h"
@@ -308,19 +309,19 @@ static doom_boolean		st_fragson;
 static patch_t*		sbar;
 
 // 0-9, tall numbers
-static patch_t*		tallnum[10];
+static patch_t*		tallnum[10] EXT_RAM_BSS_ATTR;
 
 // tall % sign
 static patch_t*		tallpercent;
 
 // 0-9, short, yellow (,different!) numbers
-static patch_t*		shortnum[10];
+static patch_t*		shortnum[10] EXT_RAM_BSS_ATTR;
 
 // 3 key-cards, 3 skulls
 static patch_t*		keys[NUMCARDS]; 
 
 // face status patches
-static patch_t*		faces[ST_NUMFACES];
+static patch_t*		faces[ST_NUMFACES] EXT_RAM_BSS_ATTR;
 
 // face background
 static patch_t*		faceback;
@@ -329,38 +330,38 @@ static patch_t*		faceback;
 static patch_t*		armsbg;
 
 // weapon ownership patches
-static patch_t*		arms[6][2]; 
+static patch_t*		arms[6][2] EXT_RAM_BSS_ATTR; 
 
 // ready-weapon widget
-static st_number_t	w_ready;
+static st_number_t	w_ready EXT_RAM_BSS_ATTR;
 
  // in deathmatch only, summary of frags stats
-static st_number_t	w_frags;
+static st_number_t	w_frags EXT_RAM_BSS_ATTR;
 
 // health widget
-static st_percent_t	w_health;
+static st_percent_t	w_health EXT_RAM_BSS_ATTR;
 
 // arms background
-static st_binicon_t	w_armsbg; 
+static st_binicon_t	w_armsbg EXT_RAM_BSS_ATTR; 
 
 
 // weapon ownership widgets
-static st_multicon_t	w_arms[6];
+static st_multicon_t	w_arms[6] EXT_RAM_BSS_ATTR;
 
 // face status widget
-static st_multicon_t	w_faces; 
+static st_multicon_t	w_faces EXT_RAM_BSS_ATTR; 
 
 // keycard widgets
-static st_multicon_t	w_keyboxes[3];
+static st_multicon_t	w_keyboxes[3] EXT_RAM_BSS_ATTR;
 
 // armor widget
-static st_percent_t	w_armor;
+static st_percent_t	w_armor EXT_RAM_BSS_ATTR;
 
 // ammo widgets
-static st_number_t	w_ammo[4];
+static st_number_t	w_ammo[4] EXT_RAM_BSS_ATTR;
 
 // max ammo widgets
-static st_number_t	w_maxammo[4]; 
+static st_number_t	w_maxammo[4] EXT_RAM_BSS_ATTR; 
 
 
 

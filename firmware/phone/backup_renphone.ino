@@ -83,7 +83,7 @@ static int           bkR[BKR_N][4] EXT_RAM_BSS_ATTR;
 static int           bkArmKind   = 0;          // 0 tidak ada | 1 menunggu konfirmasi Pulihkan | 2 ... Hapus
 static unsigned long bkArmUntil  = 0;
 static unsigned long bkRestartAt = 0;          // != 0 -> restart saat waktunya (diurus drawBackup)
-static char          bkMsg[44]   = "";
+static char          bkMsg[44] EXT_RAM_BSS_ATTR   = "";
 static bool          bkDown = false, bkMoved = false, bkDragList = false;
 static int           bkPx = 0, bkPy = 0, bkLy = 0;
 static nvs_iterator_t bkIt = NULL;

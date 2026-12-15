@@ -3340,8 +3340,8 @@ static volatile bool    chsActive = false;     // sesi online berjalan (task jar
 static volatile uint8_t chsConn = 0;           // 0 menyambung, 1 siap, 2 error
 static volatile bool    chsReady = false;      // riwayat retained sudah sempat masuk
 static volatile bool    chsDirty = false;
-static char   chsErr[44] = "";
-static char   chsBase[40] = "";                // "renphone/chess/<room>/"
+static char   chsErr[44] EXT_RAM_BSS_ATTR = "";
+static char   chsBase[40] EXT_RAM_BSS_ATTR = "";                // "renphone/chess/<room>/"
 static char   chsRoom[10] = "";
 static char   chsPid[9] = "";
 static String chsRoomStr = "";                 // kolom ketik kode room
@@ -4161,8 +4161,8 @@ static uint8_t       chsGemBad = 0;              // balasan tak sah beruntun utk
 static char          chsGemBadMv[14] = "";
 static unsigned long chsGemReqMs = 0, chsGemDueMs = 0, chsGemSecMs = 0;
 static bool          chsGemQueued = false, chsGemRec = false;
-static char          chsGemMsg[48] = "";
-static uint16_t      chsGemStat[5][4];           // per level: mesin menang | Gemini menang | seri | Gemini kalah krn tak sah
+static char          chsGemMsg[48] EXT_RAM_BSS_ATTR = "";
+static uint16_t      chsGemStat[5][4] EXT_RAM_BSS_ATTR;           // per level: mesin menang | Gemini menang | seri | Gemini kalah krn tak sah
 
 static void chsGemSetMsg(const char* a, const char* b) {
   size_t k = 0;
@@ -5294,7 +5294,7 @@ static bool    chsVwDelta = false;        // true = tampilkan selisih dari bobot
 static int8_t  chsVwSel = -1;             // neuron tersembunyi terpilih (tab 0)
 static int16_t chsVwCell = -1;            // sel / petak terpilih (tab 1, 2)
 static float*  chsVwInit = nullptr;
-static char    chsVwInfo[80] = "";
+static char    chsVwInfo[80] EXT_RAM_BSS_ATTR = "";
 
 static const char* const chsFeatName[CHS_NIN] = {
   "makan", "tukar untung", "ke tengah", "dorong pion", "maju", "kembang", "rokade", "menteri", "benteng", "raja jalan",

@@ -17,6 +17,7 @@
 
 
 #include <ctype.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 
 #include "doomdef.h"
 #include "doomkeys.h"
@@ -86,18 +87,18 @@ char*	player_names[] =
 char			chat_char; // remove later.
 static player_t*	plr;
 patch_t*		hu_font[HU_FONTSIZE];
-static hu_textline_t	w_title;
+static hu_textline_t	w_title EXT_RAM_BSS_ATTR;
 doom_boolean			chat_on;
-static hu_itext_t	w_chat;
+static hu_itext_t	w_chat EXT_RAM_BSS_ATTR;
 static doom_boolean		always_off = false;
 static char		chat_dest[MAXPLAYERS];
-static hu_itext_t w_inputbuffer[MAXPLAYERS];
+static hu_itext_t w_inputbuffer[MAXPLAYERS] EXT_RAM_BSS_ATTR;
 
 static doom_boolean		message_on;
 doom_boolean			message_dontfuckwithme;
 static doom_boolean		message_nottobefuckedwith;
 
-static hu_stext_t	w_message;
+static hu_stext_t	w_message EXT_RAM_BSS_ATTR;
 static int		message_counter;
 
 extern int		showMessages;
@@ -474,7 +475,7 @@ void HU_Ticker(void)
 
 #define QUEUESIZE		128
 
-static char	chatchars[QUEUESIZE];
+static char	chatchars[QUEUESIZE] EXT_RAM_BSS_ATTR;
 static int	head = 0;
 static int	tail = 0;
 

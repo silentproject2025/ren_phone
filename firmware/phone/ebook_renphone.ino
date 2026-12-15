@@ -119,7 +119,7 @@ static EbkEntry* ebkLib = nullptr;   static int ebkLibN = 0;
 static EbkProg*  ebkProgs = nullptr; static int ebkProgN = 0;
 static EbkMeta*  ebkMetas = nullptr; static int ebkMetaN = 0; static bool ebkMetaDirty = false; static int ebkJobsSinceSave = 0;
 static int*      ebkView = nullptr;  static int ebkViewN = 0; static bool ebkViewDirty = true;   // indeks ke ebkLib (hasil cari/urut)
-static String    ebkQuery;           static char ebkQApplied[40] = "";
+static String    ebkQuery;           static char ebkQApplied[40] EXT_RAM_BSS_ATTR = "";
 static uint8_t   ebkSortMode = EBK_SORT_RECENT;
 static uint32_t  ebkSeq = 0;
 static float     ebkScroll = 0;      // px (perpustakaan / daftar isi)
@@ -148,7 +148,7 @@ static LGFX_Sprite* ebkCpwSpr = nullptr; static uint32_t ebkCpwKey[256] EXT_RAM_
 static bool      ebkAnimPending = false, ebkAnimActive = false; static int ebkAnimDir = 1; static uint32_t ebkAnimFrom = 0; static unsigned long ebkAnimT0 = 0;
 static LGFX_Sprite* ebkAnimA = nullptr; static LGFX_Sprite* ebkAnimB = nullptr;
 // halaman gambar
-static LGFX_Sprite* ebkImgSpr = nullptr; static int ebkImgKey = -1, ebkImgW = 0, ebkImgH = 0; static char ebkImgErr[40] = "";
+static LGFX_Sprite* ebkImgSpr = nullptr; static int ebkImgKey = -1, ebkImgW = 0, ebkImgH = 0; static char ebkImgErr[40] EXT_RAM_BSS_ATTR = "";
 // sentuhan
 static bool ebkDown = false, ebkMoved = false, ebkSlide = false;
 static int  ebkSx = 0, ebkSy = 0, ebkLx = 0, ebkLy = 0, ebkPy = 0;

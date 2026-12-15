@@ -17,6 +17,7 @@
 //
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 
 #include "i_system.h"
 #include "z_zone.h"
@@ -35,7 +36,7 @@
 #include "sounds.h"
 
 
-plat_t*		activeplats[MAXPLATS];
+plat_t*		activeplats[MAXPLATS] EXT_RAM_BSS_ATTR;
 
 
 

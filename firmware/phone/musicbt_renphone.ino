@@ -85,7 +85,7 @@ static volatile bool     musCamRxErrOk = false;
 static uint32_t          musFastErr0 = 0, musFastErrAt = 0;
 static volatile uint32_t musRingKb = 0;                  // ukuran ring MP3 di CAM (KB), dari status v3 (0 = CAM versi lama)
 static volatile uint32_t musCamHeapKb = 0, musCamBlkKb = 0;   // RAM internal CAM: bebas & blok kontigu terbesar
-static char              musRstMsg[40] = {0};            // alasan restart CAM terakhir (crash/brownout/watchdog)
+static char              musRstMsg[40] EXT_RAM_BSS_ATTR = {0};            // alasan restart CAM terakhir (crash/brownout/watchdog)
 static volatile uint32_t musRstAt = 0;
 static volatile bool     musCamDecErr = false;           // CAM melapor decoder mati (memori)
 static volatile uint8_t  musCamSeq = 0;                  // seq track yg sedang ditangani CAM (status byte 12)
@@ -174,7 +174,7 @@ static SemaphoreHandle_t musRamMtx = nullptr;   // melindungi musRamBuf antara t
 static volatile bool musNetMode = false;     // true = yg diputar berasal dari daftar Jamendo (jamTracks), bukan playlist SD
 static volatile int  musNetCur  = -1;        // indeks di daftar Jamendo
 static char          musNetTitle[64] EXT_RAM_BSS_ATTR = "";
-static char          musNetArtist[40] = "";
+static char          musNetArtist[40] EXT_RAM_BSS_ATTR = "";
 static char          musNetUrl[JAM_URL_LEN] EXT_RAM_BSS_ATTR = "";   // MUS_PLST_V2: salinan lagu online yg sedang diputar (indeks musNetCur bisa basi kalau daftar dicari ulang)
 static char          musNetImg[JAM_IMG_LEN] EXT_RAM_BSS_ATTR = "";
 static int           musNetDurSec = 0;
@@ -190,7 +190,7 @@ static volatile bool musScanning = false;
 static volatile bool musConnecting = false;
 static volatile uint32_t musConnectStart = 0;
 
-static char          musMsg[48];
+static char          musMsg[48] EXT_RAM_BSS_ATTR;
 static volatile bool musMsgPending = false;
 static volatile bool musPrefsDirty = false;
 static volatile uint32_t musPrefsMs = 0;

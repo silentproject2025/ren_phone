@@ -92,8 +92,8 @@ static volatile uint8_t  chatConn = 0;              // 0 menyambung, 1 siap, 2 e
 static volatile bool     chatDirty = false;         // ada data baru -> redraw
 static volatile bool     chatSendPending = false;
 static volatile bool     chatToastFlag = false;
-static char              chatErrBuf[44] = "";
-static char              chatToastBuf[44] = "";
+static char              chatErrBuf[44] EXT_RAM_BSS_ATTR = "";
+static char              chatToastBuf[44] EXT_RAM_BSS_ATTR = "";
 // indikator "sedang mengetik"
 // status pesan yg KITA kirim: bubble sementara "Mengirim..." -> hilang digantikan bubble asli (+tanda terkirim)
 // begitu pesannya kembali dari broker; kalau gagal/10 dtk tak kembali -> "Gagal" + ketuk untuk kirim ulang.

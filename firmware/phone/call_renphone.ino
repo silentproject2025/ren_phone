@@ -103,7 +103,7 @@ static volatile uint8_t  callRegState = 0;   // 0 mati, 1 mendaftar, 2 terdaftar
 static volatile bool     callDirty = false;
 static volatile bool     callIncomingNew = false;
 static volatile bool     callEndedNew = false;
-static char              callDbgRx[40] = "";            // SIP terakhir yg diterima (utk diagnosa)
+static char              callDbgRx[40] EXT_RAM_BSS_ATTR = "";            // SIP terakhir yg diterima (utk diagnosa)
 static volatile uint32_t callDbgRxMs = 0;
 static volatile bool     callMuted = false;
 static volatile bool     callIsLan = false;
@@ -111,10 +111,10 @@ static volatile bool     callAudioOut = false;      // jalur ke TWS hidup
 static volatile uint32_t callStartMs = 0;           // saat ACTIVE
 static volatile uint8_t  callReq = CRQ_NONE;
 static char              callReqArg[72] EXT_RAM_BSS_ATTR = "";
-static char              callRegMsg[40] = "";
-static char              callPeer[44] = "";
+static char              callRegMsg[40] EXT_RAM_BSS_ATTR = "";
+static char              callPeer[44] EXT_RAM_BSS_ATTR = "";
 static char              callPeerUser[17] = "";   // AVATAR_NET_V1: username lawan (header SIP X-Ren-User) -> foto dari database ("" = tak ada / bukan NyxOS)
-static char              callStatus[44] = "";
+static char              callStatus[44] EXT_RAM_BSS_ATTR = "";
 static volatile uint8_t  callMicLvl = 0;            // 0..100 utk meter kecil di layar
 static volatile uint8_t  callRxLvl  = 0;            // CALL_RXLEVEL_V1: 0..100 level suara lawan bicara
 static uint8_t  callShownMic = 0, callShownRx = 0;  // level yg terakhir digambar (utk memutuskan redraw)
@@ -128,7 +128,7 @@ static inline void callMarkT(uint32_t n) { callCrumbT = 0xC4110000u | n; }
 static inline void callMarkU(uint32_t n) { callCrumbU = 0xC4110000u | n; }
 static bool     callBootCap = false;
 static uint32_t callBootT = 0, callBootU = 0;
-static char     callBootMsg[56] = "";
+static char     callBootMsg[56] EXT_RAM_BSS_ATTR = "";
 static bool     callBootShown = false;
 static void callCaptureBoot() {                 // panggil SEBELUM ada callMark pertama
   if (callBootCap) return;
@@ -531,7 +531,7 @@ static int16_t* jbPcm = nullptr;        // CALL_JB x 320 sampel
 static bool     callBufOk = false;
 
 // registrasi
-static char     regCallId[40] = "", regTag[12] = "";
+static char     regCallId[40] EXT_RAM_BSS_ATTR = "", regTag[12] EXT_RAM_BSS_ATTR = "";
 static uint32_t regCseq = 0;
 static bool     regPending = false, regAuthSent = false;
 static uint32_t regSentAt = 0, regNextAt = 0, regKeepAt = 0, regBackoff = 500;
@@ -1379,7 +1379,7 @@ static uint8_t   turnKey[16];
 static uint32_t  turnRefreshAt = 0;
 static uint8_t   turnStale = 0;
 static char      turnPermIp[16] = "";
-static char      turnErr[40] = "";
+static char      turnErr[40] EXT_RAM_BSS_ATTR = "";
 static uint8_t   turnReq[512] EXT_RAM_BSS_ATTR, turnRsp[600] EXT_RAM_BSS_ATTR, turnTx[256] EXT_RAM_BSS_ATTR, turnTid[12] EXT_RAM_BSS_ATTR;   // hanya dipakai callTask
 
 static inline void turnPut16(uint8_t* b, int v) { b[0] = (uint8_t)(v >> 8); b[1] = (uint8_t)v; }

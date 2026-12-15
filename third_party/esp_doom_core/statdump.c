@@ -20,6 +20,7 @@
  */
 
 #include <stdio.h>
+#include "esp_attr.h"   /* PSRAM_BSS_V5 */
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,7 +59,7 @@ static const char *player_colors[] =
 // StatCopy() ngecek num_captured_stats < MAX_CAPTURES), yg tidak pernah
 // dipakai di firmware ini -> cukup 1 slot.
 #define MAX_CAPTURES 1
-static wbstartstruct_t captured_stats[MAX_CAPTURES];
+static wbstartstruct_t captured_stats[MAX_CAPTURES] EXT_RAM_BSS_ATTR;
 static int num_captured_stats = 0;
 
 #if ORIGCODE

@@ -21,7 +21,7 @@ static String   wxaQuery;
 static volatile bool wxaBusy = false;
 static bool     wxaSearched = false;
 static bool     wxaPending = false;          // kota baru dipilih saat unduhan lama masih jalan -> ambil ulang
-static char     wxaErr[40] = "";
+static char     wxaErr[40] EXT_RAM_BSS_ATTR = "";
 static char     wxaQBuf[48] = "";
 static int      wxaN = 0;
 static char     wxaRName[WXA_MAXRES][32] EXT_RAM_BSS_ATTR;
