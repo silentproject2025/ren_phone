@@ -11338,12 +11338,19 @@ void snakeTouch(int x,int y,bool held,bool isNew){
 #define FLAP_BIRD_X  50
 #define FLAP_BIRD_R  8
 #define FLAP_PIPE_COUNT 3
+// FLAP_FIX_V1: (1) pipa yg keluar layar dulu dimunculkan lagi di SCR_W+10, padahal pipa terjauh bisa ada di SCR_W+~250 ->
+// dua pipa nyaris menempel dgn celah tak sejajar = "tabung menutup". Sekarang selalu FLAP_SPACING di belakang pipa terjauh.
+// (2) fisika dulu 1 langkah per frame, jadi di fps rendah game terasa lambat. Sekarang langkah tetap tiap FLAP_TICK_MS.
+#define FLAP_SPACING 140    // jarak x antar pipa
+#define FLAP_MAX_DY  70     // beda tinggi celah maksimum antar pipa berurutan (supaya selalu bisa dilewati)
+#define FLAP_TICK_MS 33     // fisika 30x/detik, tidak tergantung fps layar
 
 struct FlapPipe{ int x, gapY; bool passed; };
 FlapPipe flapPipes[FLAP_PIPE_COUNT];
 float flapY, flapVel;
 int   flapScore;
 bool  flapOver, flapStarted;
+unsigned long flapLastMs=0, flapAcc=0;   // FLAP_FIX_V1
 
 // v20: dulu batas random gapY pakai angka ajaib lepas (STATUS_H+60,
 // SCR_H-60) yg TIDAK terikat ke FLAP_GAP sama sekali -- kebetulan aman di
@@ -11361,12 +11368,24 @@ int flapRandomGapY(){
   return random(minY, maxY+1);
 }
 
+// FLAP_FIX_V1: tinggi celah berikutnya paling jauh FLAP_MAX_DY dari celah sebelumnya (tetap di dalam batas layar)
+int flapNextGapY(int prevGapY){
+  const int margin = 14;
+  const int minY = STATUS_H + FLAP_GAP/2 + margin;
+  int maxY = SCR_H - FLAP_GAP/2 - margin; if(maxY < minY) maxY = minY;
+  int lo = prevGapY - FLAP_MAX_DY; if(lo < minY) lo = minY;
+  int hi = prevGapY + FLAP_MAX_DY; if(hi > maxY) hi = maxY;
+  if(hi < lo) hi = lo;
+  return random(lo, hi+1);
+}
+
 void flapReset(){
   flapY = SCR_H/2; flapVel=0;
   flapScore=0; flapOver=false; flapStarted=false;
+  flapAcc=0; flapLastMs=millis();
   for(int i=0;i<FLAP_PIPE_COUNT;i++){
-    flapPipes[i].x = SCR_W + 60 + i*140;
-    flapPipes[i].gapY = flapRandomGapY();
+    flapPipes[i].x = SCR_W + 60 + i*FLAP_SPACING;
+    flapPipes[i].gapY = (i==0) ? flapRandomGapY() : flapNextGapY(flapPipes[i-1].gapY);
     flapPipes[i].passed=false;
   }
 }
@@ -11381,8 +11400,10 @@ void flapTick(){
   for(int i=0;i<FLAP_PIPE_COUNT;i++){
     flapPipes[i].x -= 3;
     if(flapPipes[i].x < -FLAP_PIPE_W){
-      flapPipes[i].x = SCR_W+10;
-      flapPipes[i].gapY = flapRandomGapY();
+      int far = -9999, farGap = flapPipes[i].gapY;   // FLAP_FIX_V1: muncul FLAP_SPACING di belakang pipa terjauh
+      for(int j=0;j<FLAP_PIPE_COUNT;j++) if(j!=i && flapPipes[j].x > far){ far = flapPipes[j].x; farGap = flapPipes[j].gapY; }
+      flapPipes[i].x = max(SCR_W+10, far + FLAP_SPACING);
+      flapPipes[i].gapY = flapNextGapY(farGap);
       flapPipes[i].passed=false;
     }
     bool xOverlap = (FLAP_BIRD_X+FLAP_BIRD_R > flapPipes[i].x) && (FLAP_BIRD_X-FLAP_BIRD_R < flapPipes[i].x+FLAP_PIPE_W);
@@ -11399,7 +11420,15 @@ void flapTick(){
 
 void drawFlap(LGFX_Sprite& s){
   s.fillSprite(T().bg); drawStatusBar(s);
-  flapTick();
+  {   // FLAP_FIX_V1: langkah fisika tetap berbasis waktu (maks 4 langkah susulan per frame)
+    const unsigned long nowF = millis();
+    if(flapStarted && !flapOver){
+      flapAcc += nowF - flapLastMs;
+      if(flapAcc > (unsigned long)FLAP_TICK_MS*4) flapAcc = (unsigned long)FLAP_TICK_MS*4;
+      while(flapAcc >= FLAP_TICK_MS && !flapOver){ flapTick(); flapAcc -= FLAP_TICK_MS; }
+    }
+    flapLastMs = nowF;
+  }
   for(int i=0;i<FLAP_PIPE_COUNT;i++){
     int gy=flapPipes[i].gapY;
     iosRR(s,flapPipes[i].x, STATUS_H, FLAP_PIPE_W, max(0,gy-FLAP_GAP/2-STATUS_H), 4, T().good);
@@ -11429,7 +11458,7 @@ void flapTouch(int x,int y,bool held,bool isNew){
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
   if(flapOver){ flapReset(); return; }
-  flapStarted=true;
+  if(!flapStarted){ flapStarted=true; flapAcc=0; flapLastMs=millis(); }   // FLAP_FIX_V1
   flapVel = FLAP_IMPULSE;
 }
 
