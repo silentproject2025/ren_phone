@@ -6589,6 +6589,8 @@ static bool lockIpString(char* out,size_t n){
 extern int notifHistCount;   // phone_notif_center.ino
 void drawLockScreen(LGFX_Sprite& s);
 void drawHome(LGFX_Sprite& s,float sc);
+#include "clock_styles_renphone.h"
+
 static void aodFaceText(LGFX_Sprite& s,uint8_t k){   // hanya teks (tanpa mengisi latar); k = 0..255 kecerahan
   struct tm t; bool ok=ntpSynced&&getLocalTime(&t);
   char tb[6]; if(ok) sprintf(tb,"%02d:%02d",t.tm_hour,t.tm_min); else strcpy(tb,"--:--");
@@ -6739,9 +6741,8 @@ static void wpDepthApply(LGFX_Sprite& s,int x,int y,int w,int h);   // DEPTH_FX_
 // CLOCK_OUTLINE_V1: jam Lock Screen gaya outline (vektor + anti-alias, logika di clock_outline_core.h).
 // Bitmap alpha dibuat sekali per menit / per ukuran layar (PSRAM), lalu dicampur ke layar tiap frame.
 #include "clock_outline_core.h"
-static uint8_t* clkOA = nullptr;
-static int  clkOW = 0, clkOH = 0, clkOScr = 0;
-static char clkOKey[12] = "";
+struct ClkCache { uint8_t* a; int w, h, scr, fill; char key[12]; };
+static ClkCache clkC[3] = {};   // 0 = jam satu baris, 1 = tumpuk atas (jam), 2 = tumpuk bawah (menit)
 static void clkOGeom(const char* tb, int& tw, int& fh, float& sc){
   const float wu = coMeasure(tb);
   sc = (SCR_W * 0.62f) / wu;
@@ -6752,11 +6753,11 @@ static void clkOGeom(const char* tb, int& tw, int& fh, float& sc){
   tw = (int)ceilf(wu * sc);
   fh = (int)ceilf(CO_HU * sc) + 6;
 }
-static bool clkOBuild(const char* tb, int tw, int fh, float sc){
+static bool clkOBuild(ClkCache& c, const char* tb, int tw, int fh, float sc, int fill){
   const int pad = 4, bw = tw + 2 * pad, bh = fh;
-  if(clkOA && clkOW == bw && clkOH == bh && clkOScr == SCR_W * 1000 + SCR_H && !strncmp(clkOKey, tb, sizeof(clkOKey) - 1)) return true;
-  if(clkOA){ heap_caps_free(clkOA); clkOA = nullptr; }
-  clkOKey[0] = 0;
+  if(c.a && c.w == bw && c.h == bh && c.fill == fill && c.scr == SCR_W * 1000 + SCR_H && !strncmp(c.key, tb, sizeof(c.key) - 1)) return true;
+  if(c.a){ heap_caps_free(c.a); c.a = nullptr; }
+  c.key[0] = 0;
   const size_t cnt = (size_t)bw * bh;
   uint8_t* a  = (uint8_t*)heap_caps_malloc(cnt, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   uint8_t* d  = (uint8_t*)heap_caps_malloc(cnt, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -6772,28 +6773,28 @@ static bool clkOBuild(const char* tb, int tw, int fh, float sc){
   const float ring = (sc * 0.028f > 1.5f) ? sc * 0.028f : 1.5f;
   const int n = coBuild(tb, sc, (float)pad, 3.0f, sg, CO_MAXSEG);
   coDistField(sg, n, d, bw, bh, rpx + ring + 2.0f);
-  coRing(d, a, cnt, rpx, ring, 46);
+  coRing(d, a, cnt, rpx, ring, fill);
   heap_caps_free(d); heap_caps_free(sg);
-  clkOA = a; clkOW = bw; clkOH = bh; clkOScr = SCR_W * 1000 + SCR_H;
-  strncpy(clkOKey, tb, sizeof(clkOKey) - 1); clkOKey[sizeof(clkOKey) - 1] = 0;
+  c.a = a; c.w = bw; c.h = bh; c.fill = fill; c.scr = SCR_W * 1000 + SCR_H;
+  strncpy(c.key, tb, sizeof(c.key) - 1); c.key[sizeof(c.key) - 1] = 0;
   return true;
 }
 // false = gagal alokasi (pemanggil menggambar teks biasa)
-static bool clkODraw(LGFX_Sprite& s, const char* tb, int tx, int ty, int tw, int fh, float sc, uint16_t fg){
-  if(!clkOBuild(tb, tw, fh, sc)) return false;
-  const int bw = clkOW, bh = clkOH, x0 = tx - 4;
+static bool clkODraw(ClkCache& c, LGFX_Sprite& s, const char* tb, int tx, int ty, int tw, int fh, float sc, uint16_t fg, int fill){
+  if(!clkOBuild(c, tb, tw, fh, sc, fill)) return false;
+  const int bw = c.w, bh = c.h, x0 = tx - 4;
   const int SW = s.width(), SH = s.height();
   uint16_t* buf = (s.getColorDepth() == 16) ? (uint16_t*)s.getBuffer() : nullptr;
   const int fr = (fg >> 11) & 31, fgn = (fg >> 5) & 63, fb = fg & 31;
   for(int j = 0; j < bh; j++){
     const int y = ty + j;
     if(y < 0 || y >= SH) continue;
-    const uint8_t* row = clkOA + (size_t)j * bw;
+    const uint8_t* row = c.a + (size_t)j * bw;
     for(int i = 0; i < bw; i++){
       const int x = x0 + i;
       if(x < 0 || x >= SW) continue;
       const int a = row[i];
-      const int sa = (i > 0 && j > 0) ? clkOA[(size_t)(j - 1) * bw + i - 1] : 0;
+      const int sa = (i > 0 && j > 0) ? c.a[(size_t)(j - 1) * bw + i - 1] : 0;
       int sh = ((sa * 100) >> 8);
       sh = (sh * (255 - a)) >> 8;            // bayangan tipis 1 px supaya garis putih tetap terbaca di latar terang
       if(!a && !sh) continue;
@@ -6877,16 +6878,14 @@ void drawLockScreen(LGFX_Sprite& s){
   // jam besar: ukuran terbesar (2..4) yg lebarnya <= 62% layar
   s.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b));
   // CLOCK_OUTLINE_V1: jam outline vektor (lihat clock_outline_core.h); tw/fh = ukuran kotak jam
-  int tw, fh; float clkSc; clkOGeom(tb, tw, fh, clkSc);
+  int tw, fh; float clkSc; clkStyleGeom(clkStyle, tb, tw, fh, clkSc);
   int tx = SCR_W/2 - tw/2;
   // tumpukan (atas->bawah): gembok 20px, jarak 6, tanggal 18px, jarak 8, jam. Diletakkan di sekitar 34% tinggi layar.
   int stackH = 52+fh;
   int top = SCR_H*34/100 - stackH/2; if(top<34) top=34;
   top -= lift;
   int ty = top+52;
-  if(!clkODraw(s,tb,tx,ty,tw,fh,clkSc,fg)){   // CLOCK_OUTLINE_V1 (gagal alokasi PSRAM -> teks biasa)
-    s.setTextSize(3); s.setTextColor(fg); s.setCursor(SCR_W/2-(int)s.textWidth(tb)/2,ty); s.print(tb);
-  }
+  clkStyleDraw(s, clkStyle, tb, ok, tx, ty, tw, fh, clkSc, fg);
   wpDepthApply(s, tx-2, ty, tw+8, fh+5);   // DEPTH_FX_V1: objek di depan jam
 
   // gembok + tanggal DI ATAS jam
@@ -12693,7 +12692,7 @@ void devoptSetOn(bool on){
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */, SR_KBSIZE /* KB_SIZE_V1 */,
-       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */ };
+       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE };
 #define SETT_MAXROWS 52   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
 int settRT[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRG[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRY[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRH[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRA[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 const char* settRL[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
@@ -12785,6 +12784,7 @@ bool settKeepPage=false; float settKeepScroll=0;   // dari sub-layar (Profil/Abo
 
 void settingsEnter(){ 
   settTouchMode=0; settTcalArmUntil=0;
+  clkPickOpen=false;
   if(settKeepPage){ settScroll=settKeepScroll; } else { settPage=0; settQuery=""; settScroll=0; }   // UI-REVAMP
   settKeepPage=false; settFocus=-1;
   settPressRow=-1; settGlide=false; settVel=0;   // SETT_UX_V1
@@ -12844,6 +12844,7 @@ const char* settKeys(int t){
     case SR_BACKUP:   return "backup restore cadangan";
     case SR_POWER:    return "daya power matikan restart shutdown";
     case SR_FACTORY:  return "reset pabrik factory hapus";
+    case SR_CLKSTYLE: return "gaya jam clock style outline tebal tumpuk analog layar kunci";
     case SR_LOCKSCR:  return "kunci layar lock screen pin pola pattern sandi keamanan security";   // LOCKCRED_V1
     case SR_DEVOPT:   return "developer opsi pengembang pin gpio adc ina219 baterai sensor";   // DEVOPT_IN_SETTINGS_V1
   }
@@ -12865,6 +12866,7 @@ bool settMatch(int t){   // semua kata di kolom pencarian harus ada di kata kunc
 // back / swipe-back: tutup keyboard -> hapus pencarian -> kembali ke menu utama -> baru keluar app
 bool settSubBack(){
   if(kbVisible){ kbVisible=false; kbTarget=nullptr; settFocus=-1; return true; }
+  if(clkPickOpen){ clkPickOpen=false; return true; }
   if(settQuery.length()>0){ settQuery=""; settScroll=0; return true; }
   if(settPage!=0){ settPage=0; settScroll=0; return true; }
   return false;
@@ -12918,7 +12920,7 @@ void settBuildLayout(){
       SGRP();
     }
     if(sq || pg==4){   // SENSOR & LAYAR
-      SADD(SR_MPU,34); SADD(SR_TCAL,34); SADD(SR_KBTAP,38); SADD(SR_KBSIZE,38); SADD(SR_LOCKSCR,34);   /* LOCKCRED_V1 */
+      SADD(SR_MPU,34); SADD(SR_TCAL,34); SADD(SR_KBTAP,38); SADD(SR_KBSIZE,38); SADD(SR_CLKSTYLE,34); SADD(SR_LOCKSCR,34);   /* LOCKCRED_V1 */
       SGRP();
     }
     if(sq || pg==5){   // SISTEM
@@ -12972,7 +12974,7 @@ bool settPressable(int t){
   switch(t){
     case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_HEAPLOG: case SR_SPIAPPLY: case SR_WALL:
     case SR_SCAN: case SR_WIFI: case SR_SSID: case SR_PASS: case SR_CONNECT: case SR_MPU: case SR_TCAL:
-    case SR_OWNER: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_FACTORY: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR:
+    case SR_OWNER: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_FACTORY: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE:
       return true;
   }
   return false;
@@ -12980,7 +12982,7 @@ bool settPressable(int t){
 bool settHasChip(int t){
   switch(t){
     case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_ACCENT:
-    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR:
+    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE:
       return true;
   }
   return false;
@@ -13012,6 +13014,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_POWER:    col=CHIP_RED;    break;
     case SR_FACTORY:  col=CHIP_RED;    break;   // FACTORY_RESET_V1
     case SR_DEVOPT:   col=CHIP_GREEN;  break;   // DEVOPT_IN_SETTINGS_V1
+    case SR_CLKSTYLE: col=CHIP_BLUE;   break;
     case SR_LOCKSCR:  col=CHIP_BLUE;   break;   // LOCKCRED_V1
     default: return;
   }
@@ -13030,7 +13033,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       case SR_TCAL:   us=UIC_TAP; break;      case SR_BACKUP: us=UIC_CLOUD_UP; break; case SR_KBTAP: us=UIC_KEYBOARD; break; case SR_KBSIZE: us=UIC_KEYBOARD; break;
       case SR_HWS:    us=UIC_ARROWS_UD; break; case SR_HEAPLOG: us=UIC_CHART; break;  case SR_ABOUT: us=UIC_INFO; break;
       case SR_FACTORY: us=UIC_TRASH; break;   case SR_DEVOPT: us=UIC_CODE; break;     case SR_POWER: us=UIC_POWER; break;
-      case SR_LOCKSCR: us=UIC_LOCK; break;   // LOCKCRED_V1
+      case SR_LOCKSCR: case SR_CLKSTYLE: us=UIC_LOCK; break;   // LOCKCRED_V1
     }
     if(us>=0 && uiIconDraw(s, us, cx, cy, 11, W)) return;
   }
@@ -13124,6 +13127,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
 
 void drawSettings(LGFX_Sprite& s){
   checkWifiScanComplete();
+  if(clkPickOpen){ clkPickDraw(s); return; }
   // CC-LONGPRESS: dibuka dari tahan-lama tile Control Center -> buka sub-menu terkait (sekali pakai)
   if(settJumpCode){
     settQuery=""; settScroll=0;
@@ -13453,6 +13457,11 @@ void drawSettings(LGFX_Sprite& s){
         settTextR(s,xr-12,ty,vl,T().subtext);
         } break;
         break;
+      case SR_CLKSTYLE:
+        settPrintFit(s,xl,ty,RPTR("Gaya Jam"),xr-xl-70,T().text);
+        settTextR(s,xr-12,ty,clkStyleName(clkStyle),T().subtext);
+        settChevron(s,xr-4,ty+4,T().subtext);
+        break;
       case SR_LOCKSCR:   // LOCKCRED_V1
         settPrintFit(s,xl,ty,RPTR("Kunci Layar"),xr-xl-70,T().text);
         settTextR(s,xr-12,ty,lockcredModeLabel(),T().subtext);
@@ -13660,6 +13669,8 @@ void settTap(int x,int y){
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_ABOUT); break;
     case SR_BACKUP:
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_BACKUP); break;
+    case SR_CLKSTYLE:
+      clkPickOpen=true; clkPickSel=clkStyle; needRedraw=true; break;
     case SR_LOCKSCR:   // LOCKCRED_V1
       lockcredOpenMenu(); break;
     case SR_DEVOPT:   // DEVOPT_IN_SETTINGS_V1
@@ -13690,6 +13701,7 @@ void settTap(int x,int y){
 
 // Dipanggil tiap iterasi loop() selagi layar Pengaturan terbuka (tanpa keyboard)
 void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
+  if(clkPickOpen){ if(touched && !wasT) clkPickTouch(tx,ty); return; }
   if(wifiScanning) checkWifiScanComplete();
   settBuildLayout();
   if(settGlide && !touched){   // SETT_UX_V1: scroll meluncur setelah jari diangkat
@@ -26180,6 +26192,7 @@ void setup(){
 #endif
   loadTheme();
   loadFontPref();
+  clkStyleLoad();
   loadLangPref(); // I18N_V1: bahasa UI (default English)
   initAppColors();
   drawColor=T().text;
