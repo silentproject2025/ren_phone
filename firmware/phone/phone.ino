@@ -6736,6 +6736,81 @@ void drawChargeAnim(LGFX_Sprite& s){
 }
 
 static void wpDepthApply(LGFX_Sprite& s,int x,int y,int w,int h);   // DEPTH_FX_V1
+// CLOCK_OUTLINE_V1: jam Lock Screen gaya outline (vektor + anti-alias, logika di clock_outline_core.h).
+// Bitmap alpha dibuat sekali per menit / per ukuran layar (PSRAM), lalu dicampur ke layar tiap frame.
+#include "clock_outline_core.h"
+static uint8_t* clkOA = nullptr;
+static int  clkOW = 0, clkOH = 0, clkOScr = 0;
+static char clkOKey[12] = "";
+static void clkOGeom(const char* tb, int& tw, int& fh, float& sc){
+  const float wu = coMeasure(tb);
+  sc = (SCR_W * 0.62f) / wu;
+  const float sh = (SCR_H * 0.30f) / CO_HU;
+  if(sh < sc) sc = sh;
+  if(sc > 90.0f) sc = 90.0f;
+  if(sc < 8.0f)  sc = 8.0f;
+  tw = (int)ceilf(wu * sc);
+  fh = (int)ceilf(CO_HU * sc) + 6;
+}
+static bool clkOBuild(const char* tb, int tw, int fh, float sc){
+  const int pad = 4, bw = tw + 2 * pad, bh = fh;
+  if(clkOA && clkOW == bw && clkOH == bh && clkOScr == SCR_W * 1000 + SCR_H && !strncmp(clkOKey, tb, sizeof(clkOKey) - 1)) return true;
+  if(clkOA){ heap_caps_free(clkOA); clkOA = nullptr; }
+  clkOKey[0] = 0;
+  const size_t cnt = (size_t)bw * bh;
+  uint8_t* a  = (uint8_t*)heap_caps_malloc(cnt, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  uint8_t* d  = (uint8_t*)heap_caps_malloc(cnt, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  CoSeg*   sg = (CoSeg*)heap_caps_malloc(sizeof(CoSeg) * CO_MAXSEG, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if(!a || !d || !sg){
+    if(a) heap_caps_free(a);
+    if(d) heap_caps_free(d);
+    if(sg) heap_caps_free(sg);
+    return false;
+  }
+  memset(d, 255, cnt);
+  const float rpx = CO_R * sc;
+  const float ring = (sc * 0.028f > 1.5f) ? sc * 0.028f : 1.5f;
+  const int n = coBuild(tb, sc, (float)pad, 3.0f, sg, CO_MAXSEG);
+  coDistField(sg, n, d, bw, bh, rpx + ring + 2.0f);
+  coRing(d, a, cnt, rpx, ring, 46);
+  heap_caps_free(d); heap_caps_free(sg);
+  clkOA = a; clkOW = bw; clkOH = bh; clkOScr = SCR_W * 1000 + SCR_H;
+  strncpy(clkOKey, tb, sizeof(clkOKey) - 1); clkOKey[sizeof(clkOKey) - 1] = 0;
+  return true;
+}
+// false = gagal alokasi (pemanggil menggambar teks biasa)
+static bool clkODraw(LGFX_Sprite& s, const char* tb, int tx, int ty, int tw, int fh, float sc, uint16_t fg){
+  if(!clkOBuild(tb, tw, fh, sc)) return false;
+  const int bw = clkOW, bh = clkOH, x0 = tx - 4;
+  const int SW = s.width(), SH = s.height();
+  uint16_t* buf = (s.getColorDepth() == 16) ? (uint16_t*)s.getBuffer() : nullptr;
+  const int fr = (fg >> 11) & 31, fgn = (fg >> 5) & 63, fb = fg & 31;
+  for(int j = 0; j < bh; j++){
+    const int y = ty + j;
+    if(y < 0 || y >= SH) continue;
+    const uint8_t* row = clkOA + (size_t)j * bw;
+    for(int i = 0; i < bw; i++){
+      const int x = x0 + i;
+      if(x < 0 || x >= SW) continue;
+      const int a = row[i];
+      const int sa = (i > 0 && j > 0) ? clkOA[(size_t)(j - 1) * bw + i - 1] : 0;
+      int sh = ((sa * 100) >> 8);
+      sh = (sh * (255 - a)) >> 8;            // bayangan tipis 1 px supaya garis putih tetap terbaca di latar terang
+      if(!a && !sh) continue;
+      if(buf){
+        uint16_t v = buf[(size_t)y * SW + x];
+        v = (uint16_t)((v >> 8) | (v << 8));   // buffer sprite = RGB565 byte tertukar
+        int r = v >> 11, g = (v >> 5) & 63, b = v & 31;
+        if(sh){ r -= (r * sh) >> 8; g -= (g * sh) >> 8; b -= (b * sh) >> 8; }
+        if(a){ r += ((fr - r) * a) / 255; g += ((fgn - g) * a) / 255; b += ((fb - b) * a) / 255; }
+        v = (uint16_t)((r << 11) | (g << 5) | b);
+        buf[(size_t)y * SW + x] = (uint16_t)((v >> 8) | (v << 8));
+      } else if(a > 127) s.drawPixel(x, y, fg);
+    }
+  }
+  return true;
+}
+
 void drawLockScreen(LGFX_Sprite& s){
   struct tm t; bool ok=ntpSynced&&getLocalTime(&t);
   char tb[6]; if(ok) sprintf(tb,"%02d:%02d",t.tm_hour,t.tm_min); else strcpy(tb,"--:--");
@@ -6801,24 +6876,17 @@ void drawLockScreen(LGFX_Sprite& s){
 
   // jam besar: ukuran terbesar (2..4) yg lebarnya <= 62% layar
   s.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b));
-  int csz=4;
-  for(;csz>2;csz--){ s.setTextSize(csz); if((int)s.textWidth(tb)<=SCR_W*62/100) break; }
-  s.setTextSize(csz);
-  int tw = s.textWidth(tb);
-  int fh = s.fontHeight();
+  // CLOCK_OUTLINE_V1: jam outline vektor (lihat clock_outline_core.h); tw/fh = ukuran kotak jam
+  int tw, fh; float clkSc; clkOGeom(tb, tw, fh, clkSc);
   int tx = SCR_W/2 - tw/2;
   // tumpukan (atas->bawah): gembok 20px, jarak 6, tanggal 18px, jarak 8, jam. Diletakkan di sekitar 34% tinggi layar.
   int stackH = 52+fh;
   int top = SCR_H*34/100 - stackH/2; if(top<34) top=34;
   top -= lift;
   int ty = top+52;
-  {
-    uint16_t under=glassSampleAvg(s,tx,ty,tw,fh,3);
-    uint16_t sh=blend565(under,0x0000,170);
-    s.setTextColor(sh); s.setCursor(tx+3,ty+3); s.print(tb);
-    s.setTextColor(blend565(under,0x0000,110)); s.setCursor(tx+2,ty+2); s.print(tb);
+  if(!clkODraw(s,tb,tx,ty,tw,fh,clkSc,fg)){   // CLOCK_OUTLINE_V1 (gagal alokasi PSRAM -> teks biasa)
+    s.setTextSize(3); s.setTextColor(fg); s.setCursor(SCR_W/2-(int)s.textWidth(tb)/2,ty); s.print(tb);
   }
-  s.setTextColor(fg); s.setCursor(tx,ty); s.print(tb);
   wpDepthApply(s, tx-2, ty, tw+8, fh+5);   // DEPTH_FX_V1: objek di depan jam
 
   // gembok + tanggal DI ATAS jam
