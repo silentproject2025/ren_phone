@@ -6897,8 +6897,9 @@ void drawLockScreen(LGFX_Sprite& s){
     char pb[8]; sprintf(pb,"%d%%",battPercent);
     int extra=battCharging?9:0;
     int pw=(int)s.textWidth(pb)+36+extra, px=SCR_W-pw-10, py=8;
-    drawGlassCard(s,px,py,pw,20,10,T().surface,140);
+    // LOCKBATT_NOPILL_V1: tanpa pil latar; bayangan 1 px supaya terbaca di wallpaper terang
     uint16_t bc=battColor();
+    nyxAaRRRing(s, px+10,py+6,16,10,3,0x0000);
     nyxAaRRRing(s, px+9,py+5,16,10,3,fg2);
     s.fillRect(px+25,py+8,2,4,fg2);
     int fw=(10*battPercent)/100; if(fw>0) nyxAaRR(s, px+11,py+7,fw,6,1,bc);
@@ -6908,6 +6909,7 @@ void drawLockScreen(LGFX_Sprite& s){
       nyxAaTri(s, tx2+2,py+10, tx2+6,py+10, tx2+2,py+16, T().good);
       tx2+=9;
     }
+    s.setTextColor(0x0000); s.setCursor(tx2+1,py+7); s.print(pb);   // LOCKBATT_NOPILL_V1: bayangan
     s.setTextColor(fg); s.setCursor(tx2,py+6); s.print(pb);
   }
 
