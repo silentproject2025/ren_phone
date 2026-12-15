@@ -1997,6 +1997,7 @@ bool isWallpaperPath(const String& p);
 bool wallpaperFileExists(const char* path);
 #if RP_SD_REMOTE
 void wpcInvalidate(const char* srcPath);   // WPPIPE_V1: buang cache wallpaper buatan Luckfox utk file sumber ini
+static void wpOffForget();   // WP_OFFLOAD_V1
 #endif
 extern bool wallpaperReady;
 extern LGFX_Sprite wallpaperImg; // dipakai drawLockScreen() (v48) & drawHome(), definisi aslinya dekat drawHome()
@@ -3115,6 +3116,7 @@ void handleUploadStream() {
     if (isWallpaperPath(fn)) {   // WALLPAPER_2WAY_V1
 #if RP_SD_REMOTE
       wpcInvalidate(fn.c_str());   // WPPIPE_V1: file sumber berubah -> cache Luckfox usang
+      wpOffForget();   // WP_OFFLOAD_V1
 #endif
       loadWallpaper();
     } else if (fn.endsWith(".depth.png")) loadWallpaper();   // DEPTH_FX_V1
@@ -10174,6 +10176,9 @@ const char* WALLPAPER_FILE   = "/wallpaper.jpg";         // umum / cadangan untu
 const char* WALLPAPER_FILE_L = "/wallpaper2.jpg";    // horizontal (landscape)
 const char* WALLPAPER_FILE_P = "/wallpaper1.jpg";    // vertikal (portrait)
 bool isWallpaperPath(const String& p){ return p==WALLPAPER_FILE || p==WALLPAPER_FILE_L || p==WALLPAPER_FILE_P; }
+#if RP_SD_REMOTE
+static void wpOffForget();   // WP_OFFLOAD_V1
+#endif
 // WP_FFAT_V1: di Accretion v3 salinan di FFat menang atas berkas bernama sama di Luckfox
 static bool wpFfatOn(const char* path){
 #if RP_SD_REMOTE
@@ -10190,7 +10195,7 @@ bool wallpaperFileExists(const char* path){
 static const char* wallpaperResolve(){
   // THEME_V1: wallpaper dari app Theme (folder data app) menang atas file di root
   const char* thm = (SCR_W>=SCR_H) ? "/apps/theme/data/wallpaper2.jpg" : "/apps/theme/data/wallpaper1.jpg";
-  if(wallpaperFileExists(thm)) return thm;
+  if(!(ffatReady && FFat.exists((SCR_W>=SCR_H) ? "/wpoff_l" : "/wpoff_p")) && wallpaperFileExists(thm)) return thm;   // WP_OFFLOAD_V1
   const char* pref = (SCR_W>=SCR_H) ? WALLPAPER_FILE_L : WALLPAPER_FILE_P;
   if(wallpaperFileExists(pref)) return pref;
   if(wallpaperFileExists(WALLPAPER_FILE)) return WALLPAPER_FILE;
@@ -10298,6 +10303,123 @@ void wpcInvalidate(const char* srcPath){
   if(wpcName(srcPath, SCR_H, SCR_W, n, sizeof n)==0) SD_MMC.remove(n);
 }
 // WPPIPE_END
+
+// WP_OFFLOAD_BEGIN
+// WP_OFFLOAD_V1: JPG di FFat dipinjamkan ke Luckfox (folder app Theme, tidak menimpa berkas pengguna), wpprep memprosesnya,
+// hasil .wp ditarik ke FFat, lalu berkas pinjaman dihapus. Disalin sedikit-sedikit tiap loop supaya UI tidak macet.
+static const char* wpOffCache(){ return (SCR_W>=SCR_H) ? "/wp_l.wp" : "/wp_p.wp"; }
+static int  wpOffState = 0;            // 0 diam, 1 kirim JPG, 2 tunggu wpprep, 3 tarik hasil
+static bool wpOffWant = false;
+static uint8_t wpOffTried = 0;         // bit per orientasi: sekali coba per boot / upload
+static int  wpOffW = 0;
+static unsigned long wpOffT = 0, wpOffPoll = 0;
+static File wpOffIn, wpOffOut;
+static char wpOffSrc[48], wpOffRes[200];
+
+static void wpOffCleanup(){
+  if(wpOffIn) wpOffIn.close();
+  if(wpOffOut) wpOffOut.close();
+  wpOffState = 0;
+  FFat.remove("/wp.tmp");
+  const bool land[2] = { true, false };
+  for(int i=0;i<2;i++){
+    const char* mark = land[i] ? "/wpoff_l" : "/wpoff_p";
+    if(!FFat.exists(mark)) continue;
+    const char* tmp = land[i] ? "/apps/theme/data/wallpaper2.jpg" : "/apps/theme/data/wallpaper1.jpg";
+    wpcInvalidate(tmp);
+    SD_MMC.remove(tmp);
+    if(!SD_MMC.exists(tmp)) FFat.remove(mark);
+  }
+}
+// 1 = selesai, 0 = lanjut, -1 = gagal
+static int wpOffCopy(){
+  static uint8_t b[4096];
+  for(int i=0;i<2;i++){
+    const size_t r = wpOffIn.read(b, sizeof b);
+    if(!r) return 1;
+    if(wpOffOut.write(b, r)!=r) return -1;
+  }
+  return 0;
+}
+static void wpOffStep(){
+  if(!ffatReady || !sdReady) return;
+  const unsigned long now = millis();
+  if(wpOffState && (SCR_W!=wpOffW || now-wpOffT>90000UL)){ wpOffCleanup(); return; }
+  if(wpOffState==0){
+    if(now-wpOffPoll<3000) return;
+    wpOffPoll = now;
+    if(FFat.exists("/wpoff_l") || FFat.exists("/wpoff_p")){ wpOffCleanup(); return; }   // sisa bila listrik mati
+    const uint8_t bit = (SCR_W>=SCR_H) ? 1 : 2;
+    if(!wpOffWant || (wpOffTried&bit) || !SD_MMC.exists("/.update/wpp.ok")) return;
+    wpOffWant = false; wpOffTried |= bit;
+    const char* tmp = (SCR_W>=SCR_H) ? "/apps/theme/data/wallpaper2.jpg" : "/apps/theme/data/wallpaper1.jpg";
+    if(SD_MMC.exists(tmp)) return;
+    wpOffIn = FFat.open(wpOffSrc, FILE_READ);
+    if(!wpOffIn) return;
+    if(wpOffIn.size() > 1024UL*1024UL){ wpOffIn.close(); return; }   // penyimpanan Luckfox sempit
+    SD_MMC.mkdir("/apps"); SD_MMC.mkdir("/apps/theme"); SD_MMC.mkdir("/apps/theme/data");
+    File m = FFat.open((SCR_W>=SCR_H) ? "/wpoff_l" : "/wpoff_p", FILE_WRITE);
+    if(!m){ wpOffIn.close(); return; }
+    m.write((const uint8_t*)"1", 1); m.close();
+    wpOffOut = SD_MMC.open(tmp, FILE_WRITE);
+    wpOffW = SCR_W; wpOffT = now; wpOffState = 1;
+    if(!wpOffOut || wpcName(tmp, SCR_W, SCR_H, wpOffRes, sizeof wpOffRes)!=0) wpOffCleanup();
+    return;
+  }
+  if(wpOffState==2){
+    if(now-wpOffPoll<1000) return;
+    wpOffPoll = now;
+    if(!SD_MMC.exists(wpOffRes)) return;
+    wpOffIn = SD_MMC.open(wpOffRes, FILE_READ);
+    wpOffOut = FFat.open("/wp.tmp", FILE_WRITE);
+    if(!wpOffIn || !wpOffOut){ wpOffCleanup(); return; }
+    wpOffState = 3;
+    return;
+  }
+  const int r = wpOffCopy();
+  if(r==0) return;
+  if(r<0){ wpOffCleanup(); return; }
+  wpOffIn.close(); wpOffOut.close();
+  if(wpOffState==1){ wpcRequest(); wpOffState = 2; return; }
+  FFat.remove(wpOffCache());
+  FFat.rename("/wp.tmp", wpOffCache());
+  wpOffCleanup();
+  loadWallpaper();
+  needRedrawNow();
+}
+static bool wpOffTryCache(const char* srcPath){
+  File s = FFat.open(srcPath, FILE_READ);
+  if(!s) return false;
+  const uint32_t srcSize = (uint32_t)s.size();
+  s.close();
+  File c = FFat.open(wpOffCache(), FILE_READ);
+  if(!c) return false;
+  uint8_t h[WPC_HDR];
+  if(c.read(h, WPC_HDR)!=WPC_HDR || wpcCheckHdr(h, SCR_W, SCR_H, srcSize, (size_t)c.size())!=0){ c.close(); return false; }
+  const size_t imgB = wpcImgBytes(SCR_W, SCR_H);
+  wallpaperImg.setPsram(true);
+  if(!wallpaperImg.createSprite(SCR_W,SCR_H)){ c.close(); return false; }
+  uint8_t* dst = (uint8_t*)wallpaperImg.getBuffer();
+  if(!dst || wallpaperImg.getColorDepth()!=16 || c.read(dst, imgB)!=imgB){ wallpaperImg.deleteSprite(); c.close(); return false; }
+#if WP_BLUR_CARD
+  const size_t blurB = wpcBlurBytes(SCR_W, SCR_H);
+  if(wpcBlurMatches(h) && (size_t)c.size()==(size_t)WPC_HDR+imgB+blurB && wpbDimW(SCR_W)<=WPB_MAX_W){
+    uint16_t* b=(uint16_t*)heap_caps_malloc(blurB, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(b){
+      if(c.read((uint8_t*)b, blurB)==blurB){ wpbBuf=b; wpbBw=wpbDimW(SCR_W); wpbBh=wpbDimH(SCR_H); wpbReady=true; }
+      else heap_caps_free(b);
+    }
+  }
+#endif
+  c.close();
+  return true;
+}
+// wallpaper baru diunggah: buang hasil lama
+static void wpOffForget(){
+  FFat.remove("/wp_l.wp"); FFat.remove("/wp_p.wp");
+  wpOffTried = 0;
+}
+// WP_OFFLOAD_END
 #endif
 static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di bawah
   const uint32_t tWp0=millis();   // WPPIPE_V1: waktu muat utk log serial
@@ -10319,6 +10441,12 @@ static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di
   if(!wpPath) return false;                  // gak ada sumber valid -> Home Screen balik ke warna solid tema, WAJAR bukan error
   const bool onFfat = wpFfatOn(wpPath);   // WP_FFAT_V1
 #if RP_SD_REMOTE
+  if(onFfat && wpOffTryCache(wpPath)){   // WP_OFFLOAD_V1
+    if(!wpbReady) wpBlurBake();
+    wallpaperReady=true;
+    needRedrawNow();
+    return true;
+  }
   if(sdReady && !onFfat && wpcTryLoad(wpPath)){   // WPPIPE_V1: cache dari Luckfox -> tanpa decode JPEG
     if(!wpbReady) wpBlurBake();
     wallpaperReady=true;
@@ -10357,6 +10485,7 @@ static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di
 #if RP_SD_REMOTE
   if(sdReady && !onFfat) wpCacheSave(wpPath);
   if(onFfat && FFat.exists(wpCachePath())) FFat.remove(wpCachePath());   // WP_FFAT_V1: salinan boot tak perlu   // LFX_WPCACHE_V1
+  if(onFfat){ strncpy(wpOffSrc, wpPath, sizeof(wpOffSrc)-1); wpOffWant = true; }   // WP_OFFLOAD_V1
   if(sdReady && !onFfat){ wpcRequest(); Serial.printf("WPPIPE: jalur JPEG (%lu ms)\n", (unsigned long)(millis()-tWp0)); }   // WPPIPE_V1
 #endif
   needRedrawNow();
@@ -26415,6 +26544,7 @@ void loop(){
   rpHLLoopPoll();
 #if RP_SD_REMOTE
   lfxTick();
+  wpOffStep();   // WP_OFFLOAD_V1
 #endif
   { static Screen s_hePrev=SCR_HOME; Screen s_heC=curScreen();   // v130: home anim -- catat saat masuk Home
     if(s_heC!=s_hePrev){ if(s_heC==SCR_HOME) homeEnterMs=millis(); s_hePrev=s_heC; } }
