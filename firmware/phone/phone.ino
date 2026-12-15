@@ -3087,7 +3087,7 @@ void handleUploadStream() {
     // file lain, atau wallpaper.jpg pas SD ADA) tetap ke SD_MMC spt biasa.
     ffatUpFail = false;
     ffatUpName = filename;
-    ffatUpToFfat = ffatReady && (webServer.arg("fs") == "ffat" || (!sdReady && isWallpaperPath(filename)));   // FFAT_UPLOAD_V1
+    ffatUpToFfat = ffatReady && (webServer.arg("fs") == "ffat" || filename.endsWith(".depth.png") || (!sdReady && isWallpaperPath(filename)));   // FFAT_UPLOAD_V1
     if (filename.lastIndexOf('/') > 0) {   // NYXFS_DUAL_V1: buat folder induk (mkdir -p)
       String dp = filename.substring(0, filename.lastIndexOf('/'));
       for (int i = 1; i <= (int)dp.length(); i++) {
@@ -3117,7 +3117,7 @@ void handleUploadStream() {
       wpcInvalidate(fn.c_str());   // WPPIPE_V1: file sumber berubah -> cache Luckfox usang
 #endif
       loadWallpaper();
-    }
+    } else if (fn.endsWith(".depth.png")) loadWallpaper();   // DEPTH_FX_V1
     needRedrawNow();
   }
 }
@@ -6733,6 +6733,7 @@ void drawChargeAnim(LGFX_Sprite& s){
   s.setCursor(cx-lw/2,cy+(int)ringR+38); s.print(lb);
 }
 
+static void wpDepthApply(LGFX_Sprite& s,int x,int y,int w,int h);   // DEPTH_FX_V1
 void drawLockScreen(LGFX_Sprite& s){
   struct tm t; bool ok=ntpSynced&&getLocalTime(&t);
   char tb[6]; if(ok) sprintf(tb,"%02d:%02d",t.tm_hour,t.tm_min); else strcpy(tb,"--:--");
@@ -6816,6 +6817,7 @@ void drawLockScreen(LGFX_Sprite& s){
     s.setTextColor(blend565(under,0x0000,110)); s.setCursor(tx+2,ty+2); s.print(tb);
   }
   s.setTextColor(fg); s.setCursor(tx,ty); s.print(tb);
+  wpDepthApply(s, tx-2, ty, tw+8, fh+5);   // DEPTH_FX_V1: objek di depan jam
 
   // gembok + tanggal DI ATAS jam
   s.setTextSize(1);
@@ -10408,8 +10410,57 @@ void accentRefresh(){
   needRedraw=true;
 }
 uint32_t ccWarmGen=0;   // CC_WARM_V2: naik tiap wallpaper dimuat ulang -> cache CC basi
+// DEPTH_FX_V1: /wallpaper1.depth.png (potret), /wallpaper2.depth.png (lanskap) atau /wallpaper.depth.png = objek dgn latar transparan,
+// ukuran PERSIS layar. FFat diutamakan (tidak memakai penyimpanan Luckfox). Tidak cocok dgn wallpaper aktif -> diabaikan.
+#include "depth_core.h"
+static uint8_t* wpDepthMask = nullptr;
+static void wpDepthLoad(){
+  if(wpDepthMask){ heap_caps_free(wpDepthMask); wpDepthMask = nullptr; }
+  if(!wallpaperReady || wallpaperImg.width()!=SCR_W || wallpaperImg.height()!=SCR_H || wallpaperImg.getColorDepth()!=16) return;
+  const char* names[2] = { (SCR_W>=SCR_H) ? "/wallpaper2.depth.png" : "/wallpaper1.depth.png", "/wallpaper.depth.png" };
+  File f;
+  for(int i=0;i<2 && !f;i++){
+    if(ffatReady && FFat.exists(names[i])) f = FFat.open(names[i], FILE_READ);
+    else if(sdReady && SD_MMC.exists(names[i])) f = SD_MMC.open(names[i], FILE_READ);
+  }
+  if(!f) return;
+  const size_t n = f.size();
+  uint8_t* png = (n>=24 && n<=1024*1024) ? (uint8_t*)heap_caps_malloc(n, MALLOC_CAP_SPIRAM) : nullptr;
+  bool ok = png && f.read(png, n)==n;
+  f.close();
+  if(ok){   // ukuran dari IHDR
+    const uint32_t w = ((uint32_t)png[18]<<8)|png[19], h = ((uint32_t)png[22]<<8)|png[23];
+    ok = png[1]=='P' && png[2]=='N' && png[3]=='G' && w==(uint32_t)SCR_W && h==(uint32_t)SCR_H;
+    if(!ok) Serial.printf("DEPTH: ukuran PNG %ux%u, harus %dx%d\n", (unsigned)w, (unsigned)h, SCR_W, SCR_H);
+  }
+  if(ok){
+    LGFX_Sprite k(&display), p(&display);
+    k.setPsram(true); p.setPsram(true); k.setColorDepth(16); p.setColorDepth(16);
+    if(k.createSprite(SCR_W,SCR_H) && p.createSprite(SCR_W,SCR_H)){
+      k.fillSprite(0x0000); p.fillSprite(0xFFFF);
+      k.drawPng(png, (uint32_t)n, 0, 0); p.drawPng(png, (uint32_t)n, 0, 0);
+      const size_t px = (size_t)SCR_W*SCR_H;
+      const uint16_t *a=(const uint16_t*)k.getBuffer(), *b=(const uint16_t*)p.getBuffer(), *wp=(const uint16_t*)wallpaperImg.getBuffer();
+      uint8_t* m = (uint8_t*)heap_caps_calloc((px+7)/8, 1, MALLOC_CAP_SPIRAM);
+      if(m){
+        uint32_t cnt=0, sum=0;
+        for(size_t i=0;i<px;i++) if(dpOpaque(a[i],b[i])){ m[i>>3] |= (uint8_t)(1<<(i&7)); cnt++; sum += dpDiff(a[i], wp[i]); }
+        if(cnt && sum/cnt < 30) wpDepthMask = m;
+        else { heap_caps_free(m); Serial.println("DEPTH: potongan tidak cocok dgn wallpaper -> diabaikan"); }
+      }
+    }
+    k.deleteSprite(); p.deleteSprite();
+  }
+  if(png) heap_caps_free(png);
+}
+static void wpDepthApply(LGFX_Sprite& s,int x,int y,int w,int h){
+  if(!wpDepthMask || !wallpaperReady || s.width()!=SCR_W || s.height()!=SCR_H || s.getColorDepth()!=16) return;
+  dpApply((uint16_t*)s.getBuffer(), (const uint16_t*)wallpaperImg.getBuffer(), wpDepthMask, SCR_W, SCR_H, x, y, w, h);
+}
+
 bool loadWallpaper(){
   bool ok=loadWallpaperImpl();
+  wpDepthLoad();
   ccWarmGen++;
   accentRefresh();
   return ok;
