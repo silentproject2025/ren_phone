@@ -627,7 +627,7 @@ static void hpPrewarm(){
      || hpWhyNot() != nullptr || !homeBandReady){ hpIdleSince = 0; return; }
   if((int32_t)(hpBlockUntil - now) > 0) return;
   if(hpIdleSince == 0){ hpIdleSince = now; return; }
-  if(now - hpIdleSince < 250UL) return;                          // Home sudah diam >= 250 ms
+  if(now - hpIdleSince < (hpEng.active ? 60UL : 250UL)) return;   // HP_WARM_FAST_V1: mode cepat sudah aktif (tinggal memanaskan halaman jauh) -> cukup diam 60 ms; masuk mode tetap 250 ms
   // satu langkah per loop: gambar halaman sekarang, lalu tetangga, lalu masuk mode
   const int cur = hpCur;
   if(!hpImgGet(cur, false) || hpCurDirty){ if(!hpImgGet(cur, true)){ hpBlockUntil = now + 5000UL; Serial.println("[hp] pemanasan gagal (PSRAM kurang?)"); } return; }
@@ -640,10 +640,13 @@ static void hpPrewarm(){
   {   // HP_SLOTS_ADAPT_V1: sisa halaman ikut dipanaskan (satu per loop, setelah mode cepat aktif) supaya flick melewati beberapa halaman tak perlu render di tengah gerakan
     static unsigned long hpFarBlock = 0;
     if(hpEng.active && (int32_t)(hpFarBlock - now) <= 0){
-      for(int q = 0; q < hpN; q++){
-        if(hpImgGet(q, false)) continue;
-        if(!hpImgGet(q, true)){ hpFarBlock = now + 30000UL; Serial.printf("[hp] slot halaman %d gagal (PSRAM kurang?), coba lagi 30 dtk\n", q); }   // jangan coba terus-menerus
-        return;
+      for(int dd = 2; dd < hpN; dd++){   // HP_WARM_FAST_V1: terdekat dulu (kanan lalu kiri), bukan dari halaman 0
+        for(int sg = 0; sg < 2; sg++){
+          const int q = sg ? cur - dd : cur + dd;
+          if(q < 0 || q >= hpN || hpImgGet(q, false)) continue;
+          if(!hpImgGet(q, true)){ hpFarBlock = now + 30000UL; Serial.printf("[hp] slot halaman %d gagal (PSRAM kurang?), coba lagi 30 dtk\n", q); }   // jangan coba terus-menerus
+          return;
+        }
       }
     }
   }
