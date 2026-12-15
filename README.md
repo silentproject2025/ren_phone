@@ -194,6 +194,8 @@ Connecting to WiFi costs about 8 KB of internal RAM and 66 KB of PSRAM. HWmonito
 
 **Build size, Accretion v3 (CI compile log).** `accretion3` high-performance variant, `app3M_fat9M_16MB` partition scheme: sketch 3,233,771 bytes (88%) of 3,670,016 bytes of program storage; global variables 92,372 bytes (28%) of 327,680 bytes of dynamic memory, leaving 235,308 bytes for local variables. These are compile-time figures from the Arduino build, not the runtime HWmonitor reading above, and they are not comparable with other variants.
 
+**Accretion v3 reading (HWmonitor, ESP32 tab, photo from the maintainer's device).** Taken 1 minute 1 second after boot at 240 MHz with WiFi, Bluetooth and the SD icon on: internal RAM 154 of 245 KB in use (62%), largest contiguous free block 45 KB (+ 32 KB reserve), PSRAM 2,144 of 7,939 KB (28%), chip at 63.8 C, battery 57%. One reading on one unit, not a controlled before/after of `DOOM_LFX_ONLY_V1` or `PSRAM_BSS_V5`: total internal RAM (245 KB) differs from the readings above because it is another variant and profile, so compare the free amount (about 91 KB) and the largest block, not the in-use figure.
+
 ## Hardware
 
 | Part | Specification |
