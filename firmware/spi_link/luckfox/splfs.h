@@ -16,8 +16,22 @@
 enum { FS_PING = 1, FS_LIST, FS_STAT, FS_READ, FS_WRITE, FS_REMOVE, FS_MKDIR, FS_RENAME,
        FS_POWEROFF,      // LFX_POWER_V1: S3 minta Luckfox shutdown (balasan OK dikirim dulu, baru sync + poweroff)
        FS_SYSINFO,       // LFX_HWMON_V1: statistik Luckfox untuk app HWmonitor (lihat FS_SYSINFO_LEN)
-       FS_EXEC };        // LFX_TERM_V1: arg 1 = jalankan (data = perintah), 0 = baca output (off), 2 = stop.
+       FS_EXEC,          // LFX_TERM_V1: arg 1 = jalankan (data = perintah), 0 = baca output (off), 2 = stop.
                          //   balasan: off = 1 bila masih jalan, arg = exit code
+       FS_BENCH };       // LFX_BENCH_V1: uji untuk Luckfox Score (arg = mode FB_*, off = parameter). Daemon lama membalas FS_EBADOP.
+
+// FS_BENCH (LFX_BENCH_V1). Tiap uji paling lama sekitar 0,4 detik (link S3 menunggu balasan maksimal 1 detik).
+//   FB_RD   : balas off byte (maks FS_CHUNK) berpola tetap              -> kecepatan Luckfox -> S3
+//   FB_WR   : data yang dikirim dibuang; balasan arg = dlen yang diterima -> kecepatan S3 -> Luckfox
+//   FB_CPU  : loop integer off ms (10..400); balasan off = ribu iterasi, arg = mikrodetik terpakai
+//   FB_RAM  : salin blok 128 KB bolak-balik off ms (10..400); balasan off = KB tersalin, arg = mikrodetik
+//   FB_DISK : tulis + fsync lalu baca balik off KB (4..256) di folder layanan; balasan off = mikrodetik tulis, arg = mikrodetik baca
+//             (file uji dihapus lagi; status FS_ENOSPC bila penyimpanan penuh)
+#define FB_RD   0
+#define FB_WR   1
+#define FB_CPU  2
+#define FB_RAM  3
+#define FB_DISK 4
 
 // FS_SYSINFO: balasan tanpa path, dlen = FS_SYSINFO_LEN, delapan u32 little-endian:
 //   0 cpu_permil (0..1000; FS_SI_NONE = belum ada pembanding)   4 suhu miliderajat C (int32; FS_SI_NONE = tidak ada sensor)

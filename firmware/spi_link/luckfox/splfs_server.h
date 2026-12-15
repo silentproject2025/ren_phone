@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <signal.h>
+#include <time.h>
 #include <sys/wait.h>
 #include "splfs.h"
 
@@ -123,6 +124,83 @@ static inline int fs_term_start(const char* cmd) {
   return 0;
 }
 
+// LFX_BENCH_V1: uji Luckfox Score. Berjalan di dalam fs_serve, jadi link diam selama uji (maks ~0,4 dtk;
+// klien menunggu sampai 1 dtk). Permintaan yang diulang dijawab dari cache, tidak dijalankan lagi.
+static volatile uint32_t fs_bench_sink = 0;
+static inline uint64_t fs_now_us(void) {
+  struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000ull + (uint64_t)t.tv_nsec / 1000ull;
+}
+static inline uint32_t fs_bench_ms(uint32_t v) { return v < 10 ? 10 : (v > 400 ? 400 : v); }
+static inline void fs_bench(const char* root, const fs_msg_t* q, fs_msg_t* r, uint8_t* out) {
+  const uint32_t mode = q->arg, par = q->off;
+  uint8_t* data = out + FS_HDR;
+  r->data = data;
+  switch (mode) {
+    case FB_RD: {
+      uint32_t n = par > FS_CHUNK ? FS_CHUNK : par;
+      for (uint32_t i = 0; i < n; i++) data[i] = (uint8_t)(i * 31u + q->id);
+      r->dlen = (uint16_t)n;
+    } break;
+    case FB_WR: r->arg = q->dlen; break;
+    case FB_CPU: {
+      const uint64_t lim = (uint64_t)fs_bench_ms(par) * 1000ull;
+      uint32_t x = 2463534242u, a = 1; uint64_t n = 0, el, t0 = fs_now_us();
+      do {
+        for (int i = 0; i < 1000; i++) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; a += x * 2654435761u; }
+        n += 1000; el = fs_now_us() - t0;
+      } while (el < lim);
+      fs_bench_sink = a ^ x;
+      r->off = (uint32_t)(n / 1000u); r->arg = (uint32_t)el;
+    } break;
+    case FB_RAM: {
+      static uint8_t ba[131072], bb[131072];
+      const uint64_t lim = (uint64_t)fs_bench_ms(par) * 1000ull;
+      uint64_t kb = 0, el, t0 = fs_now_us(); uint8_t k = 0;
+      do {
+        for (int i = 0; i < 8; i++) {
+          ba[0] ^= ++k; memcpy(bb, ba, sizeof ba); __asm__ volatile("" ::: "memory");
+          bb[1] ^= k;   memcpy(ba, bb, sizeof bb); __asm__ volatile("" ::: "memory");
+        }
+        kb += 8u * 2u * 128u; el = fs_now_us() - t0;
+      } while (el < lim);
+      fs_bench_sink = ba[0] ^ bb[1];
+      r->off = (uint32_t)kb; r->arg = (uint32_t)el;
+    } break;
+    case FB_DISK: {
+      const uint32_t kb = par < 4 ? 4 : (par > 256 ? 256 : par);
+      char path[700]; snprintf(path, sizeof path, "%s/.bench.tmp", root);
+      static uint8_t blk[4096];
+      for (int i = 0; i < 4096; i++) blk[i] = (uint8_t)(i * 7 + 1);
+      int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+      if (fd < 0) { r->status = fs_err(); break; }
+      errno = 0;
+      int bad = 0; uint64_t t0 = fs_now_us();
+      for (uint32_t i = 0; i < kb / 4; i++) if (write(fd, blk, sizeof blk) != (ssize_t)sizeof blk) { bad = 1; break; }
+      if (!bad && fsync(fd) != 0) bad = 1;
+      const uint64_t tw = fs_now_us() - t0;
+      int e = errno ? errno : ENOSPC;
+      if (close(fd) != 0 && !bad) { bad = 1; e = errno; }
+      if (bad) { unlink(path); errno = e; r->status = fs_err(); break; }
+      uint64_t tr = 0;
+      fd = open(path, O_RDONLY);
+      if (fd >= 0) {
+#ifdef POSIX_FADV_DONTNEED
+        posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);   // buang cache supaya yang terbaca benar-benar dari penyimpanan
+#endif
+        static uint8_t rb[4096];
+        t0 = fs_now_us();
+        while (read(fd, rb, sizeof rb) > 0) {}
+        tr = fs_now_us() - t0;
+        close(fd);
+      }
+      unlink(path);
+      r->off = (uint32_t)tw; r->arg = (uint32_t)tr;
+    } break;
+    default: r->status = FS_EBADOP;
+  }
+}
+
 // Memproses satu permintaan, menulis balasan ke out (SL_PAYLOAD byte). Mengembalikan panjang balasan.
 static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t inlen, uint8_t* out) {
   fs_msg_t q, r; memset(&r, 0, sizeof r);
@@ -140,6 +218,10 @@ static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t in
   }
   if (q.op == FS_POWEROFF) {                 // balasan OK dulu; daemon mematikan Linux sesudah balasan terkirim
     fs_poweroff_pending = 1;
+    return fs_pack(out, &r);
+  }
+  if (q.op == FS_BENCH) {                    // LFX_BENCH_V1
+    fs_bench(root, &q, &r, out);
     return fs_pack(out, &r);
   }
   if (q.op == FS_SYSINFO) {

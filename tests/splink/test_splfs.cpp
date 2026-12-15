@@ -57,6 +57,18 @@ int main() {
     assert(sl_get32(r.data + 8) != FS_SI_NONE && sl_get32(r.data + 8) > 0);     // RAM total
     assert(sl_get32(r.data + 24) != FS_SI_NONE);                                // penyimpanan total
     assert(sl_get32(r.data + 0) == FS_SI_NONE || sl_get32(r.data + 0) <= 1000); // CPU permil
+    // LFX_BENCH_V1: uji Luckfox Score
+    {
+      static uint8_t wb[FS_CHUNK]; memset(wb, 0x5A, sizeof wb);
+      assert(call(&c, FS_BENCH, "", FS_CHUNK, FB_RD, 0, 0, &r) == FS_OK && r.dlen == FS_CHUNK);
+      assert(call(&c, FS_BENCH, "", 100, FB_RD, 0, 0, &r) == FS_OK && r.dlen == 100);
+      assert(call(&c, FS_BENCH, "", 0, FB_WR, wb, FS_CHUNK, &r) == FS_OK && r.arg == FS_CHUNK);
+      assert(call(&c, FS_BENCH, "", 20, FB_CPU, 0, 0, &r) == FS_OK && r.off > 0 && r.arg >= 20000);
+      assert(call(&c, FS_BENCH, "", 20, FB_RAM, 0, 0, &r) == FS_OK && r.off > 0 && r.arg >= 20000);
+      assert(call(&c, FS_BENCH, "", 16, FB_DISK, 0, 0, &r) == FS_OK && r.off > 0);
+      assert(call(&c, FS_STAT, "/.bench.tmp", 0, 0, 0, 0, &r) == FS_ENOENT);       // file uji sudah dihapus
+      assert(call(&c, FS_BENCH, "", 0, 99, 0, 0, &r) == FS_EBADOP);
+    }
     // LFX_POWER_V1: server hanya menandai permintaan; yang mematikan Linux adalah daemon, setelah balasan terkirim.
     assert(!fs_poweroff_pending);
     assert(call(&c, FS_POWEROFF, "", 0, 0, 0, 0, &r) == FS_OK && fs_poweroff_pending);

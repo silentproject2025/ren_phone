@@ -117,6 +117,12 @@ public:
     *n = 0; return lfxCli.xfer ? lfxOp(FS_EXEC, nullptr, off, 0, nullptr, 0, running, code, out, cap, n) : (int)FS_ELINK;
   }
   void termStop() { if (lfxCli.xfer) lfxOp(FS_EXEC, nullptr, 0, 2, nullptr, 0); }
+  // LFX_BENCH_V1: satu uji FS_BENCH (mode = FB_*, param = parameter uji). Hasil = status FS_* (FS_EBADOP bila daemon lama).
+  // ra/rb = off/arg balasan; out/n = data balasan (FB_RD). data/dlen = isi yang dikirim (FB_WR).
+  int bench(uint32_t mode, uint32_t param, const void* data, uint16_t dlen, uint32_t* ra, uint32_t* rb,
+            uint8_t* out = nullptr, size_t cap = 0, uint16_t* n = nullptr) {
+    return lfxCli.xfer ? lfxOp(FS_BENCH, nullptr, param, mode, data, dlen, ra, rb, out, cap, n) : (int)FS_ELINK;
+  }
   uint32_t linkRetries() { return lfxCli.retries; }
   void end() {}
   uint64_t totalBytes() { uint32_t t = 0, f = 0; lfxOp(FS_PING, nullptr, 0, 0, nullptr, 0, &t, &f); return (uint64_t)t * 1024; }

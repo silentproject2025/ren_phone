@@ -209,6 +209,12 @@ static bool creatorIsMe() {
 // lalu dibebaskan; RAM internal cuma 8 KB sesaat. Hasil disimpan di NVS "nyxscore".
 // =====================================================================
 #define NSC_PHASES      5
+#if RP_SD_REMOTE
+#define NLF_PHASES      6                    // LFX_SCORE_V1: Luckfox Score (Accretion v3), jalan sesudah 5 uji ESP32
+#else
+#define NLF_PHASES      0
+#endif
+#define NSC_ALL_PHASES  (NSC_PHASES + NLF_PHASES)
 #define NSC_BUDGET_US   280000UL
 #define NSC_VER         2
 #define NSC_CARD_H_INT  92
@@ -347,6 +353,227 @@ static void nscSave() {
   p.end();
 }
 
+
+// =====================================================================
+// LFX_SCORE_V1 (Accretion v3): Luckfox Score. Jalan otomatis sesudah 5 uji ESP32 di atas, skornya TERPISAH
+// (total Nyx Score tetap hanya ESP32, jadi tetap sebanding antar board). 6 uji:
+//   Link SPI  = baca + tulis blok 3,8 KB bergantian lewat FS_BENCH       -> KB/dtk (+ jumlah retry)
+//   Ping link = rata-rata 30 bolak-balik FS_PING                         -> mikrodetik (makin kecil makin baik)
+//   CPU       = loop integer di Luckfox (daemon splfsd, FB_CPU)          -> kilo-iterasi/dtk
+//   RAM       = salin 128 KB bolak-balik di Luckfox (FB_RAM)             -> KB/dtk
+//   Storage   = tulis+fsync lalu baca 128 KB di folder layanan (FB_DISK) -> KB/dtk (tulis; baca jadi info)
+//   RGA       = menjalankan /userdata/rga_test (resize 1280x960 -> 480x320) lewat FS_EXEC, ambil baris "RGA : x ms"
+// Total Luckfox = rata-rata berbobot dari uji yang berhasil. NLF_REF_* di bawah PERKIRAAN awal (belum dikalibrasi di
+// perangkat). Uji yang gagal tampil dengan alasannya (daemon lama, storage penuh, rga_test tak terpasang). Hasil disimpan
+// di NVS "nyxscore" kunci "lfx"; angka mentah juga ke Serial ([LFX-SCORE]).
+// =====================================================================
+#if RP_SD_REMOTE
+#define NLF_VER       1
+#define NLF_REF_LINK  1500UL      // KB/dtk
+#define NLF_REF_PING  2500UL      // mikrodetik per bolak-balik (terbalik: makin kecil makin tinggi skornya)
+#define NLF_REF_CPU   120000UL    // kilo-iterasi/dtk
+#define NLF_REF_RAM   450000UL    // KB/dtk
+#define NLF_REF_DISK  2000UL      // KB/dtk (tulis)
+#define NLF_REF_RGA   25000UL     // frame/dtk x 100
+#define NLF_S_NOBIN   900         // status buatan: rga_test tidak terpasang
+#ifndef NLF_RGA_CMD
+#define NLF_RGA_CMD   "/userdata/rga_test 2>&1"   // dipasang updater.sh di $BASE (= /userdata)
+#endif
+enum { NLF_LINK = 0, NLF_PING, NLF_CPU, NLF_RAM, NLF_DISK, NLF_RGA };
+static const uint8_t nlfW[NLF_PHASES] = { 25, 10, 15, 10, 15, 25 };
+static const char* const nlfName[NLF_PHASES] = { "Link SPI", "Ping link", "CPU Luckfox", "RAM Luckfox", "Storage", "RGA resize" };
+
+static bool     nlfHave = false, nlfDead = false;
+static uint8_t  nlfNote[NLF_PHASES];     // 0 = ok, 1 = gagal, 2 = daemon lama, 3 = storage penuh, 4 = rga_test tak ada
+static uint32_t nlfRaw[NLF_PHASES], nlfAux[NLF_PHASES], nlfSc[NLF_PHASES];
+static uint32_t nlfTotal = 0, nlfRetry = 0;
+static uint8_t  nlfRgaSt = 0;
+static unsigned long nlfRgaT0 = 0;
+static uint32_t nlfOff = 0;
+static uint16_t nlfOutN = 0;
+static char     nlfOut[256];
+
+static uint32_t nlfScoreOf(int ph, uint32_t raw) {
+  if (!raw) return 0;
+  uint64_t v = 0;
+  switch (ph) {
+    case NLF_LINK: v = (uint64_t)raw * 1000ULL / NLF_REF_LINK; break;
+    case NLF_PING: v = (uint64_t)NLF_REF_PING * 1000ULL / raw; break;
+    case NLF_CPU:  v = (uint64_t)raw * 1000ULL / NLF_REF_CPU;  break;
+    case NLF_RAM:  v = (uint64_t)raw * 1000ULL / NLF_REF_RAM;  break;
+    case NLF_DISK: v = (uint64_t)raw * 1000ULL / NLF_REF_DISK; break;
+    default:       v = (uint64_t)raw * 1000ULL / NLF_REF_RGA;  break;
+  }
+  return v > 9999ULL ? 9999U : (uint32_t)v;
+}
+static uint8_t nlfNoteOf(int s) {
+  if (s == FS_EBADOP) return 2;
+  if (s == FS_ENOSPC) return 3;
+  if (s == NLF_S_NOBIN) return 4;
+  return 1;
+}
+
+static int nlfTestLink(uint32_t* raw) {
+  uint8_t* b = (uint8_t*)ps_malloc(FS_CHUNK);
+  if (!b) return FS_EIO;
+  for (int i = 0; i < FS_CHUNK; i++) b[i] = (uint8_t)(i * 13 + 5);
+  const uint32_t re0 = lfxSD.linkRetries();
+  uint64_t bytes = 0; uint32_t t0 = micros(), el = 0; int st = FS_OK;
+  do {
+    uint16_t n = 0; uint32_t got = 0;
+    st = lfxSD.bench(FB_RD, FS_CHUNK, nullptr, 0, nullptr, nullptr, b, FS_CHUNK, &n);
+    if (st == FS_OK && n != FS_CHUNK) st = FS_EIO;
+    if (st != FS_OK) break;
+    st = lfxSD.bench(FB_WR, 0, b, FS_CHUNK, nullptr, &got);
+    if (st == FS_OK && got != FS_CHUNK) st = FS_EIO;
+    if (st != FS_OK) break;
+    bytes += 2ULL * FS_CHUNK; el = micros() - t0;
+  } while (el < NSC_BUDGET_US);
+  free(b);
+  nlfRetry = lfxSD.linkRetries() - re0;
+  if (st != FS_OK) return st;
+  if (!el) return FS_EIO;
+  *raw = (uint32_t)(bytes * 1000000ULL / el / 1024ULL);
+  return FS_OK;
+}
+static int nlfTestPing(uint32_t* raw) {
+  const int N = 30; const uint32_t t0 = micros();
+  for (int i = 0; i < N; i++) if (!lfxSD.ping()) return FS_ELINK;
+  const uint32_t us = (micros() - t0) / N;
+  *raw = us ? us : 1;
+  return FS_OK;
+}
+// Uji RGA tanpa memblokir UI: dipanggil berulang dari nscStep sampai true (selesai, hasil di *st/*raw/*aux).
+static bool nlfRgaStep(int* st, uint32_t* raw, uint32_t* aux) {
+  if (nlfRgaSt == 0) {
+    nlfOutN = 0; nlfOut[0] = 0; nlfOff = 0;
+    const int s = lfxSD.termStart(NLF_RGA_CMD);
+    if (s != FS_OK) { *st = s; return true; }            // mis. terminal Luckfox sedang dipakai
+    nlfRgaT0 = millis(); nlfRgaSt = 1;
+    return false;
+  }
+  uint8_t tmp[128]; uint16_t n = 0; uint32_t run = 1, code = 0;
+  const int s = lfxSD.termRead(nlfOff, tmp, sizeof tmp, &n, &run, &code);
+  if (s != FS_OK) { nlfRgaSt = 0; *st = s; return true; }
+  for (uint16_t i = 0; i < n && nlfOutN < sizeof nlfOut - 1; i++) nlfOut[nlfOutN++] = (char)tmp[i];
+  nlfOut[nlfOutN] = 0;
+  nlfOff += n;
+  if (n > 0) return false;                               // masih ada output yang belum terbaca
+  if (run) {
+    if (millis() - nlfRgaT0 > 25000UL) { lfxSD.termStop(); nlfRgaSt = 0; *st = FS_EIO; return true; }
+    return false;
+  }
+  nlfRgaSt = 0;
+  const char* pr = strstr(nlfOut, "RGA : ");
+  const char* pc = strstr(nlfOut, "CPU : ");
+  const float tr = pr ? (float)atof(pr + 6) : 0.0f, tc = pc ? (float)atof(pc + 6) : 0.0f;
+  if (tr <= 0.0f) { *st = (strstr(nlfOut, "not found") || strstr(nlfOut, "No such")) ? NLF_S_NOBIN : FS_EIO; return true; }
+  *raw = (uint32_t)(100000.0f / tr);                     // frame/dtk x 100
+  *aux = tc > 0.0f ? (uint32_t)(tc * 10.0f) : 0;         // waktu CPU per frame (ms x 10), buat perbandingan
+  *st = FS_OK;
+  return true;
+}
+static void nlfAbort() {
+  if (nlfRgaSt == 1) lfxSD.termStop();
+  nlfRgaSt = 0;
+}
+static void nlfBegin() {
+  memset(nlfNote, 0, sizeof nlfNote); memset(nlfRaw, 0, sizeof nlfRaw);
+  memset(nlfAux, 0, sizeof nlfAux);   memset(nlfSc, 0, sizeof nlfSc);
+  nlfTotal = 0; nlfRetry = 0; nlfHave = false; nlfRgaSt = 0;
+  nlfDead = !lfxSD.ping();
+}
+// Satu fase Luckfox. true = fase selesai (berhasil atau gagal dicatat); false = belum (RGA masih jalan).
+static bool nlfStep(uint8_t ph) {
+  uint32_t raw = 0, aux = 0, a = 0, b = 0; int s = FS_OK;
+  if (nlfDead) { nlfNote[ph] = 1; return true; }
+  switch (ph) {
+    case NLF_LINK: s = nlfTestLink(&raw); break;
+    case NLF_PING: s = nlfTestPing(&raw); break;
+    case NLF_CPU:
+      s = lfxSD.bench(FB_CPU, 250, nullptr, 0, &a, &b);
+      if (s == FS_OK) { if (b) raw = (uint32_t)((uint64_t)a * 1000000ULL / b); else s = FS_EIO; }
+      break;
+    case NLF_RAM:
+      s = lfxSD.bench(FB_RAM, 250, nullptr, 0, &a, &b);
+      if (s == FS_OK) { if (b) raw = (uint32_t)((uint64_t)a * 1000000ULL / b); else s = FS_EIO; }
+      break;
+    case NLF_DISK:
+      s = lfxSD.bench(FB_DISK, 128, nullptr, 0, &a, &b);
+      if (s == FS_OK) {
+        if (a) { raw = (uint32_t)(128ULL * 1000000ULL / a); aux = b ? (uint32_t)(128ULL * 1000000ULL / b) : 0; } else s = FS_EIO;
+      }
+      break;
+    default:
+      if (!nlfRgaStep(&s, &raw, &aux)) return false;
+      break;
+  }
+  if (s == FS_OK) { nlfNote[ph] = 0; nlfRaw[ph] = raw; nlfAux[ph] = aux; nlfSc[ph] = nlfScoreOf(ph, raw); }
+  else {
+    nlfNote[ph] = nlfNoteOf(s); nlfRaw[ph] = 0; nlfAux[ph] = 0; nlfSc[ph] = 0;
+    if (nlfNote[ph] == 1 && !lfxSD.ping()) nlfDead = true;   // link putus: sisa fase langsung gagal
+  }
+  Serial.printf("[LFX-SCORE] %s status=%d raw=%u aux=%u skor=%u\n", nlfName[ph], s, (unsigned)raw, (unsigned)aux, (unsigned)nlfSc[ph]);
+  return true;
+}
+
+static void nlfLoad() {
+  nlfHave = false;
+  Preferences p;
+  if (!p.begin("nyxscore", true)) return;
+  uint32_t d[22]; memset(d, 0, sizeof d);
+  const size_t n = p.getBytes("lfx", d, sizeof d);
+  p.end();
+  if (n != sizeof d || d[0] != NLF_VER) return;
+  nlfTotal = d[1];
+  for (int i = 0; i < NLF_PHASES; i++) {
+    nlfSc[i] = d[2 + i]; nlfRaw[i] = d[8 + i]; nlfAux[i] = d[14 + i];
+    nlfNote[i] = (uint8_t)((d[21] >> (4 * i)) & 15u);
+  }
+  nlfRetry = d[20];
+  nlfHave = true;
+}
+static void nlfSave() {
+  uint32_t d[22]; memset(d, 0, sizeof d);
+  d[0] = NLF_VER; d[1] = nlfTotal; d[20] = nlfRetry;
+  for (int i = 0; i < NLF_PHASES; i++) {
+    d[2 + i] = nlfSc[i]; d[8 + i] = nlfRaw[i]; d[14 + i] = nlfAux[i];
+    d[21] |= (uint32_t)(nlfNote[i] & 15u) << (4 * i);
+  }
+  Preferences p;
+  if (!p.begin("nyxscore", false)) return;
+  p.putBytes("lfx", d, sizeof d);
+  p.end();
+}
+
+static void nlfAboutRows() {
+  if (!nlfHave) return;
+  static const char* const why[5] = { "", "gagal", "perbarui splfsd", "storage penuh", "rga_test tak ada" };
+  char a[ABOUT_VAL_LEN];
+  bool any = false;
+  for (int i = 0; i < NLF_PHASES; i++) if (!nlfNote[i]) any = true;
+  aboutHead("Luckfox Score");
+  if (any) { snprintf(a, sizeof(a), "%u", (unsigned)nlfTotal); aboutAdd("Total Luckfox", a); }
+  else aboutAdd("Total Luckfox", "tidak terhubung");
+  for (int i = 0; i < NLF_PHASES; i++) {
+    if (nlfNote[i]) { aboutAdd(nlfName[i], why[nlfNote[i] > 4 ? 1 : nlfNote[i]]); continue; }
+    switch (i) {
+      case NLF_LINK: snprintf(a, sizeof(a), "%u  (%.2f MB/s, retry %u)", (unsigned)nlfSc[i], nlfRaw[i] / 1024.0f, (unsigned)nlfRetry); break;
+      case NLF_PING: snprintf(a, sizeof(a), "%u  (%.2f ms)", (unsigned)nlfSc[i], nlfRaw[i] / 1000.0f); break;
+      case NLF_CPU:  snprintf(a, sizeof(a), "%u  (%.1f M it/s)", (unsigned)nlfSc[i], nlfRaw[i] / 1000.0f); break;
+      case NLF_RAM:  snprintf(a, sizeof(a), "%u  (%.0f MB/s)", (unsigned)nlfSc[i], nlfRaw[i] / 1024.0f); break;
+      case NLF_DISK: snprintf(a, sizeof(a), "%u  (tulis %.1f MB/s, baca %.1f)", (unsigned)nlfSc[i], nlfRaw[i] / 1024.0f, nlfAux[i] / 1024.0f); break;
+      default: {
+        const float ms = nlfRaw[i] ? 100000.0f / nlfRaw[i] : 0.0f;
+        if (nlfAux[i] && ms > 0.0f) snprintf(a, sizeof(a), "%u  (%.0f fps, %.1fx CPU)", (unsigned)nlfSc[i], nlfRaw[i] / 100.0f, (nlfAux[i] / 10.0f) / ms);
+        else snprintf(a, sizeof(a), "%u  (%.0f fps)", (unsigned)nlfSc[i], nlfRaw[i] / 100.0f);
+      } break;
+    }
+    aboutAdd(nlfName[i], a);
+  }
+}
+#endif   // RP_SD_REMOTE (LFX_SCORE_V1)
+
 // baris hasil di daftar About Phone (nilai mentah, buat kalibrasi & pamer)
 static void nscAboutRows() {
   if (!nscHave) return;
@@ -358,6 +585,9 @@ static void nscAboutRows() {
   snprintf(a, sizeof(a), "%u  (%.1f MB/s)",   (unsigned)nscSc[3], nscRaw[3] / 1024.0f); aboutAdd("PSRAM", a);
   snprintf(a, sizeof(a), "%u  (%u /s)",       (unsigned)nscSc[4], (unsigned)nscRaw[4]); aboutAdd("Render UI", a);
   snprintf(a, sizeof(a), "%u MHz", (unsigned)nscMHz); aboutAdd("Clock saat tes", a);
+#if RP_SD_REMOTE
+  nlfAboutRows();   // LFX_SCORE_V1
+#endif
 }
 
 static void aboutRefresh() {
@@ -827,12 +1057,33 @@ static void eggTouch(int x, int y, bool held, bool isNew) {
 // ---------------------------------------------------------------------
 // ---- NYXSCORE_V1: jalannya benchmark (bertahap dari aboutLoopPoll) ----
 void nscCloudQueue(uint32_t, const uint32_t*, const uint32_t*, uint16_t, const char*);   // NYXSCORE_CLOUD_V1 (nyxscore_cloud_renphone.ino)
+#if RP_SD_REMOTE
+// LFX_SCORE_V1: semua fase Luckfox selesai.
+static void nlfFinish() {
+  uint32_t sw = 0, w = 0;
+  for (int i = 0; i < NLF_PHASES; i++) if (!nlfNote[i]) { sw += (uint32_t)nlfW[i] * nlfSc[i]; w += nlfW[i]; }
+  nlfTotal = w ? sw / w : 0;
+  nlfHave = true; nscRunning = false;
+  nlfSave();
+  Serial.printf("[LFX-SCORE] total=%u retry=%u\n", (unsigned)nlfTotal, (unsigned)nlfRetry);
+  char b[40];
+  if (w) snprintf(b, sizeof b, "Luckfox Score: %u", (unsigned)nlfTotal); else snprintf(b, sizeof b, "Luckfox tidak terhubung");
+  showToast(b, 1600);
+  aboutRefresh(); aboutClampScroll();
+  needRedraw = true;
+}
+#endif
 static void nscFinish() {
   uint32_t t = (30UL * nscSc[0] + 15UL * nscSc[1] + 15UL * nscSc[2] + 20UL * nscSc[3] + 20UL * nscSc[4]) / 100UL;
   nscTotal = t;
   nscNewBest = (t > nscBest);
   if (nscNewBest) nscBest = t;
-  nscHave = true; nscRunning = false;
+  nscHave = true;
+#if RP_SD_REMOTE
+  nscRunning = true; nlfBegin();                // LFX_SCORE_V1: lanjut ke fase Luckfox, kartu tetap "berjalan"
+#else
+  nscRunning = false;
+#endif
   nscSave();
   Serial.printf("[NYX-SCORE] total=%u cpu=%u(%u) fpu=%u(%u) ram=%u(%u) psram=%u(%u) gfx=%u(%u) mhz=%u profil=%s\n",
     (unsigned)t, (unsigned)nscSc[0], (unsigned)nscRaw[0], (unsigned)nscSc[1], (unsigned)nscRaw[1],
@@ -856,12 +1107,23 @@ static void nscStart() {
 static void nscCancel() {
   nscRunning = false;
   nscLoad();                                   // kembalikan hasil lama dari NVS
+#if RP_SD_REMOTE
+  nlfAbort(); nlfLoad();                       // LFX_SCORE_V1
+#endif
   needRedraw = true;
 }
 static void nscStep() {
   if ((long)(millis() - nscLastEnd) < 90L) return;   // beri 1 frame untuk menggambar progres
   uiBoostKick();
   int ph = nscPhase;
+#if RP_SD_REMOTE
+  if (ph >= NSC_PHASES) {                      // LFX_SCORE_V1: fase Luckfox
+    if (nlfStep((uint8_t)(ph - NSC_PHASES))) nscPhase = (uint8_t)(ph + 1);
+    nscLastEnd = millis(); needRedraw = true;
+    if (nscPhase >= NSC_ALL_PHASES) nlfFinish();
+    return;
+  }
+#endif
   uint32_t v = 0;
   switch (ph) {
     case 0: v = nscTestCpu(); break;
@@ -880,6 +1142,9 @@ static void nscStep() {
 
 void aboutEnter() {
   nscLoad(); nscRunning = false; nscNewBest = false; nscTapCand = false;   // NYXSCORE_V1
+#if RP_SD_REMOTE
+  nlfLoad();                                                                // LFX_SCORE_V1
+#endif
   aboutEggOpen = false; eggTaps = 0; eggDragging = false;   // EGG_ABOUT_V1
   aboutScroll = 0;
   aboutDragging = false; aboutGlide = false; aboutVel = 0;
@@ -890,6 +1155,9 @@ void aboutEnter() {
 
 void aboutExit() {
   nscRunning = false; nscTapCand = false;   // NYXSCORE_V1
+#if RP_SD_REMOTE
+  nlfAbort();                               // LFX_SCORE_V1
+#endif
   aboutDragging = false; aboutGlide = false; aboutVel = 0;
 }
 
@@ -990,9 +1258,9 @@ static void nscDrawCard(LGFX_Sprite& s, int px, int cy, int pw, int top, int bot
   s.setTextColor(ac); s.setCursor(bx + 11, by + 4); s.print(bl);
 
   if (nscRunning) {
-    snprintf(t, sizeof t, "%d/%d", (int)nscPhase + 1 > NSC_PHASES ? NSC_PHASES : (int)nscPhase + 1, NSC_PHASES);
-    s.setTextSize(3); s.setTextColor(ac2);
-    s.setCursor(x0, cy + 26); s.print(t);
+    snprintf(t, sizeof t, "%d/%d", (int)nscPhase + 1 > NSC_ALL_PHASES ? NSC_ALL_PHASES : (int)nscPhase + 1, NSC_ALL_PHASES);
+    s.setTextSize(NSC_ALL_PHASES > 9 ? 2 : 3); s.setTextColor(ac2);   // LFX_SCORE_V1: "11/11" tidak muat di ukuran 3
+    s.setCursor(x0, cy + (NSC_ALL_PHASES > 9 ? 30 : 26)); s.print(t);
   } else if (nscHave) {
     snprintf(t, sizeof t, "%u", (unsigned)nscTotal);
     s.setTextSize(3); s.setTextColor(T().text);
@@ -1008,6 +1276,7 @@ static void nscDrawCard(LGFX_Sprite& s, int px, int cy, int pw, int top, int bot
   s.setCursor(x1, cy + 32); s.print(t);
   if (nscNewBest && nscHave && !nscRunning) { s.setTextColor(T().good); s.setCursor(x1, cy + 46); s.print(RPTR("Rekor baru!")); }
   else if (nscHave && !nscRunning) { snprintf(t, sizeof t, "%u MHz", (unsigned)nscMHz); s.setCursor(x1, cy + 46); s.print(t); }
+  else if (nscRunning && (int)nscPhase >= NSC_PHASES) { s.setTextColor(ac2); s.setCursor(x1, cy + 46); s.print("Luckfox"); }   // LFX_SCORE_V1
 
   static const char* const lab[5] = { "CPU", "FPU", "RAM", "PSRAM", "GFX" };
   const int gap = 6, cw = (iw - 4 * gap) / 5;

@@ -3,6 +3,7 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
+- New (LFX_SCORE_V1, not yet tested on a device): *Luckfox Score*. After the five ESP32 tests, the Nyx Score card runs six Luckfox tests (SPI link speed and retries, link round-trip, Luckfox CPU and RAM, storage write/read, RGA resize) and lists them under *Luckfox Score* in About Phone; the Nyx Score total stays ESP32 only. Needs the new `splfsd` (`FS_BENCH`); with an older daemon the tests say *perbarui splfsd*. Host test: `tests/lfxscore/run.sh`.
 - Fixed: *Update > Luckfox* never installed the last item (`wpprep`) but still reported success (LFXU_PROGRESS_V1). The screen now shows the item number and total.
 - New: before uploading DOOM, `wpprep` or the RGA test, the phone asks the Luckfox to remove the old copy of that program if space is short (AUTOFREE_V1). `splfsd`, its config and the updater are never removed.
 - New: the HWmonitor Luckfox tab warns when storage is full or an update failed (LFX_SPACE_WARN_V1).
