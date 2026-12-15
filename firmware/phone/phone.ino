@@ -6903,27 +6903,16 @@ void drawLockScreen(LGFX_Sprite& s){
   // jam besar: ukuran terbesar (2..4) yg lebarnya <= 62% layar
   s.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b));
   // CLOCK_OUTLINE_V1: jam outline vektor (lihat clock_outline_core.h); tw/fh = ukuran kotak jam
-  int tw, fh; float clkSc; clkStyleGeom(clkStyle, tb, tw, fh, clkSc);
-  int tx = SCR_W/2 - tw/2;
-  // tumpukan (atas->bawah): gembok 20px, jarak 6, tanggal 18px, jarak 8, jam. Diletakkan di sekitar 34% tinggi layar.
-  int stackH = 52+fh;
-  int top = SCR_H*34/100 - stackH/2; if(top<34) top=34;
-  top -= lift;
-  int ty = top+52;
-  clkStyleDraw(s, clkStyle, tb, ok, tx, ty, tw, fh, clkSc, fg);
+  // CLKEDIT_V1: posisi/ukuran/warna jam + rata tanggal diatur user (clkPlace di clock_styles_renphone.h).
+  // Bawaan tetap sama: tumpukan gembok > tanggal > jam, di sekitar 34% tinggi layar.
+  ClkPlace clkP = clkPlace(tb, lift);
+  int tw = clkP.tw, fh = clkP.fh, tx = clkP.tx, ty = clkP.ty;
+  const int tyBase = clkP.tyBase;
+  clkStyleDraw(s, clkStyle, tb, ok, tx, ty, tw, fh, clkP.sc, clkFgColor(fg));
   wpDepthApply(s, tx-2, ty, tw+8, fh+5);   // DEPTH_FX_V1: objek di depan jam
 
   // gembok + tanggal DI ATAS jam
-  s.setTextSize(1);
-  {
-    int lockIconY = top+10;
-    nyxAaRRRing(s, SCR_W/2-7,lockIconY-1,14,11,2,fg);
-    nyxAaArc(s, SCR_W/2,lockIconY-3,6,5,180,360,fg);
-    if(ok){
-      int dw=(int)s.textWidth(db);
-      uiText(s,SCR_W/2-dw/2,top+26,db,fg2,true,false);
-    }
-  }
+  clkDrawDateBlock(s, clkP, ok ? db : "", fg, fg2);
   s.setFont(emjF(&lgfx::fonts::Font0)); // lock screen selalu Klasik (bukan font custom pilihan user)
 
   // NOTIF-LOCK: kartu notifikasi di antara jam dan kartu musik (atau hint kalau tak ada musik)
@@ -6943,7 +6932,7 @@ void drawLockScreen(LGFX_Sprite& s){
         wxPush=12;
       }
     }
-    lockNotifTop=ty+lift+fh+10+wxPush;
+    lockNotifTop=tyBase+lift+fh+10+wxPush;   // CLKEDIT_V1: kartu notifikasi tetap di posisi bawaan
     lockNotifBottom=(homeMusStarted() && homeMusLoaded()) ? SCR_H-100-6 : SCR_H-52-6;
     lockNotifDraw(s,lift,fg,fg2);
   }
@@ -12809,7 +12798,7 @@ bool settKeepPage=false; float settKeepScroll=0;   // dari sub-layar (Profil/Abo
 
 void settingsEnter(){ 
   settTouchMode=0; settTcalArmUntil=0;
-  clkPickOpen=false;
+  clkPickOpen=false; clkEditOpen=false;   // CLKEDIT_V1
   if(settKeepPage){ settScroll=settKeepScroll; } else { settPage=0; settQuery=""; settScroll=0; }   // UI-REVAMP
   settKeepPage=false; settFocus=-1;
   settPressRow=-1; settGlide=false; settVel=0;   // SETT_UX_V1
@@ -12869,7 +12858,7 @@ const char* settKeys(int t){
     case SR_BACKUP:   return "backup restore cadangan";
     case SR_POWER:    return "daya power matikan restart shutdown";
     case SR_FACTORY:  return "reset pabrik factory hapus";
-    case SR_CLKSTYLE: return "gaya jam clock style outline tebal tumpuk analog layar kunci";
+    case SR_CLKSTYLE: return "gaya jam clock style outline tebal tumpuk analog layar kunci atur jam posisi ukuran warna geser tanggal rata kiri tengah kanan size color position align";
     case SR_LOCKSCR:  return "kunci layar lock screen pin pola pattern sandi keamanan security";   // LOCKCRED_V1
     case SR_DEVOPT:   return "developer opsi pengembang pin gpio adc ina219 baterai sensor";   // DEVOPT_IN_SETTINGS_V1
   }
@@ -12891,6 +12880,7 @@ bool settMatch(int t){   // semua kata di kolom pencarian harus ada di kata kunc
 // back / swipe-back: tutup keyboard -> hapus pencarian -> kembali ke menu utama -> baru keluar app
 bool settSubBack(){
   if(kbVisible){ kbVisible=false; kbTarget=nullptr; settFocus=-1; return true; }
+  if(clkEditOpen){ clkEditOpen=false; clkEditSave(); return true; }   // CLKEDIT_V1
   if(clkPickOpen){ clkPickOpen=false; return true; }
   if(settQuery.length()>0){ settQuery=""; settScroll=0; return true; }
   if(settPage!=0){ settPage=0; settScroll=0; return true; }
@@ -13152,6 +13142,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
 
 void drawSettings(LGFX_Sprite& s){
   checkWifiScanComplete();
+  if(clkEditOpen){ clkEditDraw(s); return; }   // CLKEDIT_V1
   if(clkPickOpen){ clkPickDraw(s); return; }
   // CC-LONGPRESS: dibuka dari tahan-lama tile Control Center -> buka sub-menu terkait (sekali pakai)
   if(settJumpCode){
@@ -13726,6 +13717,7 @@ void settTap(int x,int y){
 
 // Dipanggil tiap iterasi loop() selagi layar Pengaturan terbuka (tanpa keyboard)
 void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
+  if(clkEditOpen){ clkEditPointer(touched,wasT,tx,ty); return; }   // CLKEDIT_V1
   if(clkPickOpen){ if(touched && !wasT) clkPickTouch(tx,ty); return; }
   if(wifiScanning) checkWifiScanComplete();
   settBuildLayout();

@@ -1379,3 +1379,10 @@ Bidik di langit asli: ::: Aim in the real sky:
 Tengah layar ke benda itu, tahan diam ::: Screen centre on it, hold still
 Terkunci ke ::: Locked to
 atau pilih benda, ketuk Kunci auto lalu bidik ::: or pick an object, tap Auto lock, then aim
+# CLKEDIT_V1
+Atur jam ::: Edit clock
+Tanggal ::: Date
+Kiri ::: Left
+Tengah ::: Center
+Kanan ::: Right
+Seret jam untuk memindahkan ::: Drag the clock to move it

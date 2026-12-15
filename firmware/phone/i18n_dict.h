@@ -1324,5 +1324,11 @@ static const I18nPair I18N_DICT[] = {
   { "Tengah layar ke benda itu, tahan diam", "Screen centre on it, hold still" },
   { "Terkunci ke", "Locked to" },
   { "atau pilih benda, ketuk Kunci auto lalu bidik", "or pick an object, tap Auto lock, then aim" },
+  { "Atur jam", "Edit clock" },
+  { "Tanggal", "Date" },
+  { "Kiri", "Left" },
+  { "Tengah", "Center" },
+  { "Kanan", "Right" },
+  { "Seret jam untuk memindahkan", "Drag the clock to move it" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));
