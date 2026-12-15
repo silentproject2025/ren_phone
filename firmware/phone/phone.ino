@@ -12838,7 +12838,7 @@ bool settKeepPage=false; float settKeepScroll=0;   // dari sub-layar (Profil/Abo
 
 void settingsEnter(){ 
   settTouchMode=0; settTcalArmUntil=0;
-  clkPickOpen=false; clkEditOpen=false;   // CLKEDIT_V1
+  clkPickOpen=false; clkEditOpen=false; clkPickFree();   // CLKEDIT_V1 + CLKPICK_STRIP_V1
   if(settKeepPage){ settScroll=settKeepScroll; } else { settPage=0; settQuery=""; settScroll=0; }   // UI-REVAMP
   settKeepPage=false; settFocus=-1;
   settPressRow=-1; settGlide=false; settVel=0;   // SETT_UX_V1
@@ -12921,7 +12921,7 @@ bool settMatch(int t){   // semua kata di kolom pencarian harus ada di kata kunc
 bool settSubBack(){
   if(kbVisible){ kbVisible=false; kbTarget=nullptr; settFocus=-1; return true; }
   if(clkEditOpen){ clkEditOpen=false; clkEditSave(); return true; }   // CLKEDIT_V1
-  if(clkPickOpen){ clkPickOpen=false; return true; }
+  if(clkPickOpen){ clkPickOpen=false; clkPickFree(); return true; }   // CLKPICK_STRIP_V1
   if(settQuery.length()>0){ settQuery=""; settScroll=0; return true; }
   if(settPage!=0){ settPage=0; settScroll=0; return true; }
   return false;
@@ -13726,7 +13726,7 @@ void settTap(int x,int y){
     case SR_BACKUP:
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_BACKUP); break;
     case SR_CLKSTYLE:
-      clkPickOpen=true; clkPickSel=clkStyle; needRedraw=true; break;
+      clkPickOpen=true; clkPickOpenInit(); needRedraw=true; break;   // CLKPICK_STRIP_V1
     case SR_LOCKSCR:   // LOCKCRED_V1
       lockcredOpenMenu(); break;
     case SR_DEVOPT:   // DEVOPT_IN_SETTINGS_V1
@@ -13758,7 +13758,7 @@ void settTap(int x,int y){
 // Dipanggil tiap iterasi loop() selagi layar Pengaturan terbuka (tanpa keyboard)
 void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
   if(clkEditOpen){ clkEditPointer(touched,wasT,tx,ty); return; }   // CLKEDIT_V1
-  if(clkPickOpen){ if(touched && !wasT) clkPickTouch(tx,ty); return; }
+  if(clkPickOpen){ clkPickPointer(touched,wasT,tx,ty); return; }   // CLKPICK_STRIP_V1
   if(wifiScanning) checkWifiScanComplete();
   settBuildLayout();
   if(settGlide && !touched){   // SETT_UX_V1: scroll meluncur setelah jari diangkat
