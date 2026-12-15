@@ -4,6 +4,8 @@ Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-ac
 
 ## Unreleased
 
+- Fixed: the internal-RAM DMA descriptor queue of the display bus is now reserved at boot (SPI_DMAQ_PREGROW_V1), to avoid a crash while swiping when internal RAM is low. Not yet tested on a device.
+- New: build variant for the 2.8" ST7789 320x240 display with XPT2046 touch (ST7789_V1, `-DRP_PANEL_ST7789=1`, OTA channel suffix `-st7789`). Same pins and UI as the ILI9341 build. Not yet tested on a device.
 - CC_WARM_V2: cache Control Center disiapkan ulang lebih cepat (jeda 1 dtk) dan ikut basi saat wallpaper, tema, atau aksen berubah. Belum dites di perangkat.
 - Changed: apps not opened from an icon or widget now grow from the bottom left, bottom right or bottom middle edge (NAV_CORNER_V1). No rounded block is drawn; closing shrinks to the icon if it is on screen, otherwise to the same edge. Not yet tested on a device.
 - Improved: app open/close zoom is shorter (300/260 ms, was 450/360) and a new touch ends it at once on capacitive panels (NAV_FAST_V1). Not yet tested on a device.

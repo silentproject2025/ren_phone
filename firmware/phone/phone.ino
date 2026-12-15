@@ -1593,6 +1593,8 @@ class LGFX : public lgfx::LGFX_Device {
   lgfx::Panel_ST77922 _panel_instance;   // ES3C35P_V1
 #elif defined(RP_DISPLAY_ST7796)
   lgfx::Panel_ST7796  _panel_instance;
+#elif RP_PANEL_ST7789
+  lgfx::Panel_ST7789  _panel_instance;   // ST7789_V1
 #else
   lgfx::Panel_ILI9341 _panel_instance;
 #endif
@@ -1636,6 +1638,8 @@ public:
       cfg.readable=(RP_PANEL_ST77922==0);   // ST77922 QSPI: tidak ada baca balik
 #if defined(RP_DISPLAY_ST7796)
       cfg.invert=(RP_ST7796_INVERT!=0); cfg.rgb_order=(RP_ST7796_RGB_ORDER!=0);
+#elif RP_PANEL_ST7789
+      cfg.invert=(RP_ST7789_INVERT!=0); cfg.rgb_order=(RP_ST7789_RGB_ORDER!=0);
 #else
       cfg.invert=false; cfg.rgb_order=false;
 #endif
@@ -1879,6 +1883,24 @@ public:
     _bus_instance.config(cfg);
     _panel_instance.setBus(&_bus_instance);
   }
+#if !RP_PANEL_ST77922
+  // SPI_DMAQ_PREGROW_V1: Bus_SPI memperbesar antrean deskriptor DMA saat dibutuhkan (mis. swipe) tanpa
+  // mengecek hasil malloc -> crash kalau RAM internal sempit. Pesan sekali saat boot selagi heap lega.
+  // Ada 2 antrean yang dipakai bergantian, jadi diulang 2x. CS tidak aktif: panel mengabaikan datanya.
+  void dmaQueuePregrow(){
+    uint8_t* d = (uint8_t*)heap_caps_malloc(4, MALLOC_CAP_DMA);
+    if(!d) return;
+    memset(d, 0, 4);
+    for(int r=0;r<2;r++){
+      _bus_instance.beginTransaction();
+      for(int i=0;i<RP_DISP_NATIVE_H+8;i++) _bus_instance.addDMAQueue(d, 4);   // 1 per baris, rotasi apa pun
+      _bus_instance.execDMAQueue();
+      _bus_instance.wait();
+      _bus_instance.endTransaction();
+    }
+    heap_caps_free(d);
+  }
+#endif
   // DEVPINS_V1: pasang pin dari rpPinV[] (konstruktor memakai macro bawaan, karena NVS belum siap saat konstruktor global jalan).
   // Dipanggil di setup() SESUDAH devpinsBoot() dan SEBELUM display.init().
   void applyPins(){
@@ -26138,6 +26160,11 @@ void setup(){
   display.applyPins();   // DEVPINS_V1: pin layar/sentuh dari rpPinV[] (konstruktor global memakai bawaan compile-time)
   display.init();
   rpSpiDriveBoost();   // SPI_DRIVE_V1
+#if !RP_PANEL_ST77922
+  { size_t a = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    display.dmaQueuePregrow();   // SPI_DMAQ_PREGROW_V1: sebelum WiFi & sebelum smHoldTake()
+    Serial.printf("[DMAQ] dipesan, RAM internal %u -> %u B\n", (unsigned)a, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL)); }
+#endif
   rpHL("setelah_display_init");
   vibInit(); // v23: motor getar di GPIO 18
 

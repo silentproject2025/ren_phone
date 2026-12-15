@@ -165,6 +165,8 @@ static void drTask(void*){
   const char* hw =
 #ifdef RP_DISPLAY_ST7796
     "st7796";
+#elif RP_PANEL_ST7789
+    "st7789";
 #else
     "ili9341";
 #endif

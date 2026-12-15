@@ -215,7 +215,7 @@ static const char* otaTargetSuffix() {
 }
 bool otaCrossDispOn() { return otaCrossDisp; }
 void otaDispLabel(char* out, int n) {
-  snprintf(out, n, "%s", strcmp(otaTargetDispId(), "st7796") == 0 ? "7796" : "9341");
+  snprintf(out, n, "%s", strcmp(otaTargetDispId(), "st7796") == 0 ? "7796" : strcmp(otaTargetDispId(), "st7789") == 0 ? "7789" : "9341");
 }
 void otaCrossDispToggle() {
   otaCrossDisp = !otaCrossDisp;

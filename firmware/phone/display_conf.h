@@ -165,6 +165,19 @@
 #ifndef RP_PANEL_ST77922
 #define RP_PANEL_ST77922    0
 #endif
+// ST7789_V1: layar 2,8" ST7789 320x240 + XPT2046. Pin, UI, dan sentuh = build ILI9341; hanya panelnya beda.
+#ifndef RP_PANEL_ST7789
+#define RP_PANEL_ST7789     0
+#endif
+#if RP_PANEL_ST7789 && defined(RP_DISPLAY_ST7796)
+  #error "RP_PANEL_ST7789 tidak bisa digabung dengan build ST7796"
+#endif
+#ifndef RP_ST7789_INVERT
+#define RP_ST7789_INVERT    0      // warna negatif (hitam jadi putih) -> 1
+#endif
+#ifndef RP_ST7789_RGB_ORDER
+#define RP_ST7789_RGB_ORDER 0      // merah <-> biru tertukar -> 1
+#endif
 #ifndef RP_DISP_OFFSET_ROT
 #define RP_DISP_OFFSET_ROT  0     // ES3C35P_V1: landscape terbalik/cermin -> coba 1..7 (cfg.offset_rotation LovyanGFX)
 #endif
@@ -350,11 +363,19 @@
   // Inferno: lebar maksimum kolom raycaster
   #define RP_INF_MAX_COLS     480
 #else
+ #if RP_PANEL_ST7789
+  #define RP_DISP_ID          "st7789"
+  #define RP_DISP_NAME        "ST7789 320x240, sentuh XPT2046"
+  #ifndef RP_BOARD_NAME
+  #define RP_BOARD_NAME       "Accretion v1 ST7789"
+  #endif
+ #else
   #define RP_DISP_ID          "ili9341"
   #define RP_DISP_NAME        "ILI9341 320x240, sentuh XPT2046"
   #ifndef RP_BOARD_NAME
   #define RP_BOARD_NAME       "Accretion v1"
   #endif
+ #endif
   #define RP_DISP_NATIVE_W    240
   #define RP_DISP_NATIVE_H    320
   #define RP_TOUCH_CAPACITIVE 0
@@ -370,7 +391,11 @@
   #define RP_SENS_I2C_HZ      400000
   #endif
   #define RP_SENS_WIRE        Wire
+  #if RP_PANEL_ST7789
+  #define RP_CH_SUFFIX        "-st7789"    // channel OTA sendiri, tidak tertukar dgn ILI9341
+  #else
   #define RP_CH_SUFFIX        ""
+  #endif
   #ifndef RP_PUSH_DIFF
   #define RP_PUSH_DIFF        0            // ST7796_DIFFPUSH_V1: ILI9341 = perilaku lama
   #endif
