@@ -168,7 +168,7 @@ static int clkBaseTy(int fh, int lift){        // posisi bawaan (tengah ~34% tin
 static void clkOffRange(int tw, int fh, int& xl, int& xh, int& yl, int& yh){
   xl = -(SCR_W/2 - tw/2) + 2; xh = (SCR_W/2 - tw/2) - 2; if(xh < xl){ xl = 0; xh = 0; }
   const int b0 = clkBaseTy(fh, 0);
-  yl = 74 - b0;                        // sisakan ruang utk gembok + tanggal di atas jam
+  yl = 58 - b0;                        // sisakan ruang utk tanggal di atas jam (di bawah chip baterai/WiFi)
   yh = (SCR_H - fh - 24) - b0;         // sisakan ruang utk home bar
   if(yh < yl) yh = yl;
 }
@@ -184,12 +184,10 @@ static int clkAlignX(int tx, int tw, int w){
   int x = clkDateAlign==0 ? tx : clkDateAlign==2 ? tx+tw-w : tx+tw/2-w/2;
   return clkClampI(x, 6, SCR_W-6-w);
 }
-// gembok + tanggal di atas jam, rata sesuai pilihan. Panggil saat font sudah FreeSansBold9pt (seperti sebelumnya).
+// tanggal di atas jam (ikon gembok dihapus), rata sesuai pilihan. Panggil saat font sudah FreeSansBold9pt.
 static void clkDrawDateBlock(LGFX_Sprite& s, const ClkPlace& p, const char* db, uint16_t fg, uint16_t fg2){
   s.setTextSize(1);
-  const int ix = clkAlignX(p.tx, p.tw, 14), iy = p.ty - 42;
-  nyxAaRRRing(s, ix, iy-1, 14, 11, 2, fg);
-  nyxAaArc(s, ix+7, iy-3, 6, 5, 180, 360, fg);
+  (void)fg;
   if(db && db[0]){
     const int dw = (int)s.textWidth(db);
     uiText(s, clkAlignX(p.tx, p.tw, dw), p.ty-26, db, fg2, true, false);
