@@ -601,6 +601,12 @@ jobs:
           name: diagnostik-prototipe-${{ matrix.variant }}${{ env.LIBS_SFX }}
           path: diag/
 
+      - name: Upload ELF
+        uses: actions/upload-artifact@v4
+        with:
+          name: elf-${{ matrix.variant }}${{ env.LIBS_SFX }}
+          path: build/*.elf
+
       - name: Upload Binary Artifacts
         uses: actions/upload-artifact@v4
         with:
