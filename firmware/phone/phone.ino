@@ -3087,7 +3087,7 @@ void handleUploadStream() {
     // file lain, atau wallpaper.jpg pas SD ADA) tetap ke SD_MMC spt biasa.
     ffatUpFail = false;
     ffatUpName = filename;
-    ffatUpToFfat = ffatReady && (webServer.arg("fs") == "ffat" || filename.endsWith(".depth.png") || (!sdReady && isWallpaperPath(filename)));   // FFAT_UPLOAD_V1
+    ffatUpToFfat = ffatReady && (webServer.arg("fs") == "ffat" || filename.endsWith(".depth.png") || ((!sdReady || RP_SD_REMOTE) && isWallpaperPath(filename)));   // FFAT_UPLOAD_V1
     if (filename.lastIndexOf('/') > 0) {   // NYXFS_DUAL_V1: buat folder induk (mkdir -p)
       String dp = filename.substring(0, filename.lastIndexOf('/'));
       for (int i = 1; i <= (int)dp.length(); i++) {
@@ -10174,7 +10174,16 @@ const char* WALLPAPER_FILE   = "/wallpaper.jpg";         // umum / cadangan untu
 const char* WALLPAPER_FILE_L = "/wallpaper2.jpg";    // horizontal (landscape)
 const char* WALLPAPER_FILE_P = "/wallpaper1.jpg";    // vertikal (portrait)
 bool isWallpaperPath(const String& p){ return p==WALLPAPER_FILE || p==WALLPAPER_FILE_L || p==WALLPAPER_FILE_P; }
+// WP_FFAT_V1: di Accretion v3 salinan di FFat menang atas berkas bernama sama di Luckfox
+static bool wpFfatOn(const char* path){
+#if RP_SD_REMOTE
+  return ffatReady && isWallpaperPath(path) && FFat.exists(path);
+#else
+  return false;
+#endif
+}
 bool wallpaperFileExists(const char* path){
+  if(wpFfatOn(path)) return true;
   if(sdReady) return SD_MMC.exists(path);
   return ffatReady && FFat.exists(path);
 }
@@ -10308,8 +10317,9 @@ static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di
   if(!wpPath && sdReady && ffatReady && FFat.exists(wpCachePath()) && lfxSD.ping()) FFat.remove(wpCachePath());   // wallpaper memang sudah dihapus
 #endif
   if(!wpPath) return false;                  // gak ada sumber valid -> Home Screen balik ke warna solid tema, WAJAR bukan error
+  const bool onFfat = wpFfatOn(wpPath);   // WP_FFAT_V1
 #if RP_SD_REMOTE
-  if(sdReady && wpcTryLoad(wpPath)){   // WPPIPE_V1: cache dari Luckfox -> tanpa decode JPEG
+  if(sdReady && !onFfat && wpcTryLoad(wpPath)){   // WPPIPE_V1: cache dari Luckfox -> tanpa decode JPEG
     if(!wpbReady) wpBlurBake();
     wallpaperReady=true;
     if(ffatReady && !FFat.exists(wpCachePath())) wpCacheSave(wpPath);   // salinan JPEG utk boot saat Luckfox belum siap
@@ -10318,8 +10328,8 @@ static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di
     return true;
   }
 #endif
-  if(sdReady) f = SD_MMC.open(wpPath,FILE_READ);
-  else        f = FFat.open(wpPath,FILE_READ);
+  if(sdReady && !onFfat) f = SD_MMC.open(wpPath,FILE_READ);
+  else                   f = FFat.open(wpPath,FILE_READ);
   if(!f) return false;
 
   wallpaperImg.setPsram(true);
@@ -10345,8 +10355,9 @@ static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di
   wpBlurBake(); // WP_BLUR_V1: bake salinan buram utk kaca widget (gagal = jalur lama, tidak fatal)
   wallpaperReady=true;
 #if RP_SD_REMOTE
-  if(sdReady) wpCacheSave(wpPath);   // LFX_WPCACHE_V1
-  if(sdReady){ wpcRequest(); Serial.printf("WPPIPE: jalur JPEG (%lu ms)\n", (unsigned long)(millis()-tWp0)); }   // WPPIPE_V1
+  if(sdReady && !onFfat) wpCacheSave(wpPath);
+  if(onFfat && FFat.exists(wpCachePath())) FFat.remove(wpCachePath());   // WP_FFAT_V1: salinan boot tak perlu   // LFX_WPCACHE_V1
+  if(sdReady && !onFfat){ wpcRequest(); Serial.printf("WPPIPE: jalur JPEG (%lu ms)\n", (unsigned long)(millis()-tWp0)); }   // WPPIPE_V1
 #endif
   needRedrawNow();
   return true;

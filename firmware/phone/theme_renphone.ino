@@ -441,6 +441,9 @@ static void thApplyNow(){
     if(ok) wpcInvalidate(dst);                   // WPPIPE_V1: cache Luckfox utk file ini usang
 #endif
     if(ok){
+#if RP_SD_REMOTE   // WP_FFAT_V1
+      if(sdReady && ffatReady && FFat.exists(dst)) FFat.remove(dst);
+#endif
       if(thFsExists("/apps/theme/data/wallpaper1.jpg")) thRm("/apps/theme/data/wallpaper1.jpg");   // sisa app ELF lama: menang atas file di root
       if(thFsExists("/apps/theme/data/wallpaper2.jpg")) thRm("/apps/theme/data/wallpaper2.jpg");
       ok = loadWallpaper();
@@ -457,6 +460,9 @@ static void thApplyNow(){
 }
 static void thReset(){
   thRm("/wallpaper1.jpg"); thRm("/wallpaper2.jpg");
+#if RP_SD_REMOTE   // WP_FFAT_V1
+  if(ffatReady){ FFat.remove("/wallpaper1.jpg"); FFat.remove("/wallpaper2.jpg"); }
+#endif
   thRm("/apps/theme/data/wallpaper1.jpg"); thRm("/apps/theme/data/wallpaper2.jpg");
   loadWallpaper();                               // tidak ada sumber -> Home kembali ke warna solid tema
   thState = TH_IDLE; thMsg[0] = 0;
