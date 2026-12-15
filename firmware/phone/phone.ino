@@ -6589,7 +6589,6 @@ static bool lockIpString(char* out,size_t n){
 extern int notifHistCount;   // phone_notif_center.ino
 void drawLockScreen(LGFX_Sprite& s);
 void drawHome(LGFX_Sprite& s,float sc);
-#include "clock_styles_renphone.h"
 
 static void aodFaceText(LGFX_Sprite& s,uint8_t k){   // hanya teks (tanpa mengisi latar); k = 0..255 kecerahan
   struct tm t; bool ok=ntpSynced&&getLocalTime(&t);
@@ -6753,7 +6752,8 @@ static void clkOGeom(const char* tb, int& tw, int& fh, float& sc){
   tw = (int)ceilf(wu * sc);
   fh = (int)ceilf(CO_HU * sc) + 6;
 }
-static bool clkOBuild(ClkCache& c, const char* tb, int tw, int fh, float sc, int fill){
+static bool clkOBuild(int slot, const char* tb, int tw, int fh, float sc, int fill){
+  ClkCache& c = clkC[slot];
   const int pad = 4, bw = tw + 2 * pad, bh = fh;
   if(c.a && c.w == bw && c.h == bh && c.fill == fill && c.scr == SCR_W * 1000 + SCR_H && !strncmp(c.key, tb, sizeof(c.key) - 1)) return true;
   if(c.a){ heap_caps_free(c.a); c.a = nullptr; }
@@ -6780,8 +6780,9 @@ static bool clkOBuild(ClkCache& c, const char* tb, int tw, int fh, float sc, int
   return true;
 }
 // false = gagal alokasi (pemanggil menggambar teks biasa)
-static bool clkODraw(ClkCache& c, LGFX_Sprite& s, const char* tb, int tx, int ty, int tw, int fh, float sc, uint16_t fg, int fill){
-  if(!clkOBuild(c, tb, tw, fh, sc, fill)) return false;
+static bool clkODraw(int slot, LGFX_Sprite& s, const char* tb, int tx, int ty, int tw, int fh, float sc, uint16_t fg, int fill){
+  ClkCache& c = clkC[slot];
+  if(!clkOBuild(slot, tb, tw, fh, sc, fill)) return false;
   const int bw = c.w, bh = c.h, x0 = tx - 4;
   const int SW = s.width(), SH = s.height();
   uint16_t* buf = (s.getColorDepth() == 16) ? (uint16_t*)s.getBuffer() : nullptr;
@@ -6811,6 +6812,8 @@ static bool clkODraw(ClkCache& c, LGFX_Sprite& s, const char* tb, int tx, int ty
   }
   return true;
 }
+
+#include "clock_styles_renphone.h"
 
 void drawLockScreen(LGFX_Sprite& s){
   struct tm t; bool ok=ntpSynced&&getLocalTime(&t);

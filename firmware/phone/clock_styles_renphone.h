@@ -48,10 +48,10 @@ static void clkStyleDraw(LGFX_Sprite& s, int st, const char* tb, bool ok,
   if(st==CLK_TUMPUK){
     char hh[3]={tb[0],tb[1],0}, mm[3]={tb[3],tb[4],0};
     const int half=fh/2;
-    bool a=clkODraw(clkC[1], s, hh, tx, ty, tw, half, sc, fg, 255);
-    bool b=clkODraw(clkC[2], s, mm, tx, ty+half, tw, half, sc, hi, 255);
+    bool a=clkODraw(1, s, hh, tx, ty, tw, half, sc, fg, 255);
+    bool b=clkODraw(2, s, mm, tx, ty+half, tw, half, sc, hi, 255);
     if(a && b) return;
-  } else if(clkODraw(clkC[0], s, tb, tx, ty, tw, fh, sc, fg, st==CLK_TEBAL ? 255 : 46)) return;
+  } else if(clkODraw(0, s, tb, tx, ty, tw, fh, sc, fg, st==CLK_TEBAL ? 255 : 46)) return;
   // gagal alokasi PSRAM -> teks biasa
   s.setTextSize(3); s.setTextColor(fg); s.setCursor(SCR_W/2-(int)s.textWidth(tb)/2,ty); s.print(tb);
   s.setTextSize(1);
