@@ -54,7 +54,7 @@
 #include <linux/dma-buf.h>
 #endif
 
-#define WPP_MAX_SRC_BYTES (8u * 1024u * 1024u)
+#define WPP_MAX_SRC_BYTES (12u * 1024u * 1024u)
 #define WPP_MAX_PIXELS    6000000ull          // RGB888 6 MP = 18 MB; RAM Luckfox Pico Mini B cuma 64 MB
 #define WPP_SELFTEST_TOL  10.0                // selisih rata-rata maksimum (skala 0..255) RGA vs CPU
 
@@ -224,14 +224,19 @@ static bool rga_selftest() {
 struct Decoded { char path[256]; uint8_t* rgb; int w, h, stride; bool failed; };
 static void dec_free(Decoded* d) { free(d->rgb); d->rgb = NULL; d->path[0] = 0; d->failed = false; }
 
+#ifdef WPP_LIBJPEG
+#define WPP_BAD_TAG " J1"
+#else
+#define WPP_BAD_TAG ""
+#endif
 static void write_bad(const char* root, const char* name, uint32_t srcSize) {
   char p[1100]; snprintf(p, sizeof p, "%s%s.bad", root, name);
-  FILE* f = fopen(p, "wb"); if (f) { fprintf(f, "%u\n", srcSize); fclose(f); }
+  FILE* f = fopen(p, "wb"); if (f) { fprintf(f, "%u%s\n", srcSize, WPP_BAD_TAG); fclose(f); }
 }
 static bool is_bad(const char* root, const char* name, uint32_t srcSize) {
   char p[1100], l[32]; snprintf(p, sizeof p, "%s%s.bad", root, name);
   FILE* f = fopen(p, "rb"); if (!f) return false;
-  bool same = fgets(l, sizeof l, f) && (uint32_t)strtoul(l, NULL, 10) == srcSize;
+  bool same = fgets(l, sizeof l, f) && (uint32_t)strtoul(l, NULL, 10) == srcSize && strstr(l, WPP_BAD_TAG);
   fclose(f); return same;
 }
 static bool cache_valid(const char* root, const char* name, int W, int H, uint32_t srcSize) {
@@ -243,6 +248,47 @@ static bool cache_valid(const char* root, const char* name, int W, int H, uint32
   fclose(f); return ok;
 }
 
+#ifdef WPP_LIBJPEG   // WPP_BIGJPEG_V1
+#include <setjmp.h>
+#include <jpeglib.h>
+struct JErr { struct jpeg_error_mgr m; jmp_buf j; };
+static void jerr_exit(j_common_ptr c) { longjmp(((JErr*)c->err)->j, 1); }
+// JPEG di atas WPP_MAX_PIXELS: diperkecil 1/2, 1/4 atau 1/8 saat decode. 0 = ok, 1 = tak bisa diproses, 2 = RAM kurang
+static int big_jpeg(Decoded* d, const uint8_t* jpg, size_t n, bool useRga, const char* src) {
+  struct jpeg_decompress_struct c; JErr e;
+  uint8_t* volatile rgb = NULL;
+  c.err = jpeg_std_error(&e.m); e.m.error_exit = jerr_exit;
+  if (setjmp(e.j)) { jpeg_destroy_decompress(&c); free(rgb); LOG("%s: decode JPEG besar gagal", src); return 1; }
+  jpeg_create_decompress(&c);
+  jpeg_mem_src(&c, (unsigned char*)jpg, n);
+  jpeg_read_header(&c, TRUE);
+  unsigned den = 1;
+  while (den < 8 && (uint64_t)((c.image_width + den - 1) / den) * ((c.image_height + den - 1) / den) > WPP_MAX_PIXELS) den *= 2;
+  c.scale_num = 1; c.scale_denom = den; c.out_color_space = JCS_RGB;
+  jpeg_calc_output_dimensions(&c);
+  const int w = (int)c.output_width, h = (int)c.output_height;
+  const int stride = (useRga && (w & 15)) ? ((w + 15) & ~15) : w;
+  size_t coef = 0;                                  // JPEG progresif menahan semua koefisien di RAM
+  if (jpeg_has_multiple_scans(&c))
+    for (int i = 0; i < c.num_components; i++) coef += (size_t)c.comp_info[i].width_in_blocks * c.comp_info[i].height_in_blocks * 128u;
+  const long need = (long)((n + coef + (size_t)stride * h * 3) / 1024) + 2048, avail = mem_avail_kb();
+  if ((uint64_t)w * h > WPP_MAX_PIXELS || (avail > 0 && need > avail * 85 / 100)) {
+    LOG("%s: RAM kurang (perlu ~%ld KB, ada %ld KB) -> dilewati", src, need, avail); jpeg_destroy_decompress(&c); return 2;
+  }
+  rgb = (uint8_t*)calloc((size_t)stride * h, 3);
+  if (!rgb) { jpeg_destroy_decompress(&c); return 2; }
+  jpeg_start_decompress(&c);
+  while (c.output_scanline < c.output_height) {
+    JSAMPROW row = rgb + (size_t)c.output_scanline * stride * 3;
+    jpeg_read_scanlines(&c, &row, 1);
+  }
+  jpeg_finish_decompress(&c); jpeg_destroy_decompress(&c);
+  d->rgb = rgb; d->w = w; d->h = h; d->stride = stride;
+  LOG("%s: decode diperkecil 1/%u -> %dx%d", src, den, w, h);
+  return 0;
+}
+#endif
+
 // true = Decoded siap. false = gagal/dilewati (failed=true bila sumbernya memang tak bisa diproses -> tandai .bad)
 static bool ensure_decoded(Decoded* d, const char* root, const char* src, bool useRga) {
   if (!strcmp(d->path, src)) return d->rgb != NULL;
@@ -251,6 +297,12 @@ static bool ensure_decoded(Decoded* d, const char* root, const char* src, bool u
   size_t n = 0; uint8_t* jpg = read_all(full, WPP_MAX_SRC_BYTES, &n);
   if (!jpg) { LOG("%s: tak bisa dibaca / > %u byte", src, WPP_MAX_SRC_BYTES); d->failed = true; return false; }
   int w = 0, h = 0, c = 0;
+#ifdef WPP_LIBJPEG   // WPP_BIGJPEG_V1
+  if (n > 2 && jpg[0] == 0xFF && jpg[1] == 0xD8 && stbi_info_from_memory(jpg, (int)n, &w, &h, &c) && (uint64_t)w * h > WPP_MAX_PIXELS) {
+    const int r = big_jpeg(d, jpg, n, useRga, src);
+    free(jpg); if (r == 1) d->failed = true; return r == 0;
+  }
+#endif
   if (!stbi_info_from_memory(jpg, (int)n, &w, &h, &c) || w <= 0 || h <= 0 || (uint64_t)w * h > WPP_MAX_PIXELS) {
     LOG("%s: bukan JPEG yang didukung atau > %llu piksel", src, WPP_MAX_PIXELS); free(jpg); d->failed = true; return false;
   }

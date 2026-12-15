@@ -54,10 +54,20 @@ jobs:
             git -C /tmp/librga checkout 562b2cd11b2e639b27a2a7f26f3798f77d17299f
           fi || true
           F="-O2 -static -Wno-format-truncation -Ifirmware/phone"
-          arm-linux-gnueabihf-g++ $F -I/tmp/librga/include firmware/spi_link/wpprep/wpprep.cpp \
+          J=""; JL=""
+          if git clone https://github.com/libjpeg-turbo/libjpeg-turbo /tmp/ljt &&
+             git -C /tmp/ljt checkout f29eda648547b36aa594c4116c7764a6c8a079b9 &&
+             cmake -S /tmp/ljt -B /tmp/ljt/build -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
+               -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=0 -DWITH_TURBOJPEG=0 -DWITH_SIMD=0 &&
+             cmake --build /tmp/ljt/build --target jpeg-static -j4; then
+            J="-DWPP_LIBJPEG -I/tmp/ljt -I/tmp/ljt/build"; JL=/tmp/ljt/build/libjpeg.a
+          else
+            echo "::warning::libjpeg gagal dibuild -> wallpaper > 6 MP tetap dilewati"
+          fi
+          arm-linux-gnueabihf-g++ $F $J -I/tmp/librga/include firmware/spi_link/wpprep/wpprep.cpp $JL \
             /tmp/librga/libs/Linux/gcc-armhf/librga.a -lpthread -o out/wpprep || {
             echo "::warning::wpprep dengan RGA gagal dibuild -> versi CPU saja"
-            arm-linux-gnueabihf-g++ $F -DWPP_NO_RGA firmware/spi_link/wpprep/wpprep.cpp -o out/wpprep
+            arm-linux-gnueabihf-g++ $F $J -DWPP_NO_RGA firmware/spi_link/wpprep/wpprep.cpp $JL -o out/wpprep
           }
       - name: Publikasikan
         env:
