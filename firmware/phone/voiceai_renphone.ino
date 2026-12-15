@@ -184,7 +184,7 @@ static TimerHandle_t    vaTimer     = NULL;
 static char   vaUserBuf[256] EXT_RAM_BSS_ATTR = "";
 static char   vaReplyBuf[512] EXT_RAM_BSS_ATTR = "";
 static char   vaErrBuf[64] EXT_RAM_BSS_ATTR   = "";
-static String vaHist[VA_HIST_MAX];
+static String vaHist[VA_HIST_MAX] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 static int    vaHistN = 0;
 
 static uint8_t* vaWav    = nullptr;            // hasil rekam (PSRAM)

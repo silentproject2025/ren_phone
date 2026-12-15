@@ -93,7 +93,7 @@ extern anim_t*	lastanim;
 //  and end entry, in the order found in
 //  the WAD file.
 //
-animdef_t		animdefs[] =
+const animdef_t	animdefs[] =
 {
     {false,	"NUKAGE3",	"NUKAGE1",	8},
     {false,	"FWATER4",	"FWATER1",	8},
@@ -151,8 +151,8 @@ void P_InitPicAnims (void)
     {
         char *startname, *endname;
 
-        startname = DEH_String(animdefs[i].startname);
-        endname = DEH_String(animdefs[i].endname);
+        startname = DEH_String((char *)animdefs[i].startname);
+        endname = DEH_String((char *)animdefs[i].endname);
 
 	if (animdefs[i].istexture)
 	{

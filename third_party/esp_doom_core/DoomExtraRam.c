@@ -19,6 +19,8 @@
 // DOOM_DYN_V1: tabel yg dulu array statis di RAM internal; sekarang dialokasi per-sesi (dilacak, dibebaskan FreeFast)
 extern void P_InterceptsInitRam(void);   // p_maputl.c
 extern void G_KeysInitRam(void);         // g_game.c
+extern void Sounds_InitPsram(void);      // sounds.c   (PSRAM_MOVE_V2)
+extern void M_ConfigInitPsram(void);     // m_config.c (PSRAM_MOVE_V2)
 
 // Harus sama dengan MAXWIDTH/MAXHEIGHT di r_draw.c
 #define DXR_MAXWIDTH  1120
@@ -120,4 +122,8 @@ void DoomExtraRam_Init(void)
     P_InterceptsInitRam();   // intercepts[189]       (~2,2 KB)
     R_ViewAngleInitRam();    // xtoviewangle[321]     (~1,3 KB)
     G_KeysInitRam();         // gamekeydown[256]      (~1,0 KB)
+
+    // PSRAM_MOVE_V2 (~11 KB RAM internal kembali; tabel disalin dari flash tiap sesi)
+    Sounds_InitPsram();      // S_sfx[] + S_music[]   (~6,3 KB)
+    M_ConfigInitPsram();     // doom/extra defaults   (~4,8 KB)
 }

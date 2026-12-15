@@ -512,7 +512,7 @@ static volatile uint32_t doomQsUntil = 0, doomQlUntil = 0;   // tahan ~120 ms su
 // Tiap tombol di-render SEKALI ke sprite kecil, lalu dikonversi ke format kabel (R/B ditukar spt palet
 // DOOM). Per frame cuma menyalin piksel non-transparan -> jauh lebih murah drpd gambar lingkaran+teks.
 struct DoomOvl { int x, y, w, h; uint16_t* pix; uint16_t key; bool toast; };   // DOOM_BACK_GUARD_V1: +toast
-static DoomOvl doomOvl[5];
+static DoomOvl doomOvl[5] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 static int doomOvlN = 0;
 
 static uint16_t doomWireFixRB(uint16_t wire){

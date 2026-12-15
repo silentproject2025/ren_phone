@@ -29,7 +29,7 @@ static bool nesVideoActive = false;
 // v88: ROM PICKER -- scan ROOT SD card, list semua *.nes yg ketemu,
 // biar user bisa pilih ROM apa aja tanpa perlu isi 1 nama file hardcode.
 #define NES_MAX_ROMS 40
-static String nesRomList[NES_MAX_ROMS];
+static String nesRomList[NES_MAX_ROMS] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 static int    nesRomCount  = 0;
 static int    nesListPage  = 0;
 static bool   nesShowingPicker = true;

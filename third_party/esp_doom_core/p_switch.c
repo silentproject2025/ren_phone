@@ -39,7 +39,7 @@
 //
 // CHANGE THE TEXTURE OF A WALL SWITCH TO ITS OPPOSITE
 //
-switchlist_t alphSwitchList[] =
+const switchlist_t alphSwitchList[] =
 {
     // Doom shareware episode 1 switches
     {"SW1BRCOM",	"SW2BRCOM",	1},
@@ -126,17 +126,17 @@ void P_InitSwitchList(void)
 #if 0	// UNUSED - debug?
 	    int		value;
 			
-	    if (R_CheckTextureNumForName(alphSwitchList[i].name1) < 0)
+	    if (R_CheckTextureNumForName(((char *)alphSwitchList[i].name1)) < 0)
 	    {
 		I_Error("Can't find switch texture '%s'!",
-			alphSwitchList[i].name1);
+			((char *)alphSwitchList[i].name1));
 		continue;
 	    }
 	    
-	    value = R_TextureNumForName(alphSwitchList[i].name1);
+	    value = R_TextureNumForName(((char *)alphSwitchList[i].name1));
 #endif
-	    switchlist[index++] = R_TextureNumForName(DEH_String(alphSwitchList[i].name1));
-	    switchlist[index++] = R_TextureNumForName(DEH_String(alphSwitchList[i].name2));
+	    switchlist[index++] = R_TextureNumForName(DEH_String(((char *)alphSwitchList[i].name1)));
+	    switchlist[index++] = R_TextureNumForName(DEH_String(((char *)alphSwitchList[i].name2)));
 	}
     }
 }

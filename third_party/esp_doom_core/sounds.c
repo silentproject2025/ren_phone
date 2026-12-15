@@ -22,7 +22,9 @@
 
 
 #include "doomtype.h"
+#include <string.h>
 #include "sounds.h"
+#include "DoomExtraRam.h"
 
 //
 // Information about all the music
@@ -31,7 +33,7 @@
 #define MUSIC(name) \
     { name, 0, NULL, NULL }
 
-musicinfo_t S_music[] =
+static const musicinfo_t S_music_rom[] =
 {
     MUSIC(NULL),
     MUSIC("e1m1"),
@@ -111,9 +113,9 @@ musicinfo_t S_music[] =
 #define SOUND(name, priority) \
   { NULL, name, priority, NULL, -1, -1, 0, 0, -1, NULL }
 #define SOUND_LINK(name, priority, link_id, pitch, volume) \
-  { NULL, name, priority, &S_sfx[link_id], pitch, volume, 0, 0, -1, NULL }
+  { NULL, name, priority, (sfxinfo_t *)&S_sfx_rom[link_id], pitch, volume, 0, 0, -1, NULL }
 
-sfxinfo_t S_sfx[] =
+static const sfxinfo_t S_sfx_rom[] =
 {
   // S_sfx[0] needs to be a dummy for odd reasons.
   SOUND("none",   0),
@@ -227,3 +229,32 @@ sfxinfo_t S_sfx[] =
   SOUND("radio",  60),
 };
 
+
+// -----------------------------------------------------------------
+// PSRAM_MOVE_V2: S_sfx[] (~5,2 KB) & S_music[] (~1,1 KB) dulu array .data di
+// RAM internal -- terpakai terus walau Doom jarang dibuka. Sekarang cuma pointer;
+// isinya disalin dari tabel const di atas ke PSRAM (pola sama dgn info.c).
+// Dipanggil dari DoomExtraRam_Init() (<- Z_Init) SEBELUM S_Init.
+// Disalin ulang tiap sesi: lumpnum/usefulness/driver_data kembali bersih.
+// Anggota 'link' menunjuk ke elemen lain di tabel yg sama -> dipindah ke salinan.
+// -----------------------------------------------------------------
+sfxinfo_t   *S_sfx   = NULL;
+musicinfo_t *S_music = NULL;
+
+void Sounds_InitPsram(void)
+{
+    const int nsfx = (int)(sizeof(S_sfx_rom) / sizeof(S_sfx_rom[0]));
+    int i;
+
+    if (!S_sfx)   S_sfx   = (sfxinfo_t *)   DoomExtraRam_Alloc(sizeof(S_sfx_rom));
+    if (!S_music) S_music = (musicinfo_t *) DoomExtraRam_Alloc(sizeof(S_music_rom));
+
+    memcpy(S_sfx,   S_sfx_rom,   sizeof(S_sfx_rom));
+    memcpy(S_music, S_music_rom, sizeof(S_music_rom));
+
+    for (i = 0; i < nsfx; i++)
+    {
+        if (S_sfx_rom[i].link)
+            S_sfx[i].link = S_sfx + (S_sfx_rom[i].link - S_sfx_rom);
+    }
+}

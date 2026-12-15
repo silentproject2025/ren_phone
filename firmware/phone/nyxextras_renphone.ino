@@ -1495,7 +1495,7 @@ static void nyxAaQuadRingOld(lgfx::LGFXBase& g, int cx, int cy, int sx, int sy, 
 //   lo = i pertama beralpha>0, fe = akhir deretan alpha 255 dari lo, hi = 1 + i terakhir beralpha>0 (lo==hi: baris kosong).
 // Radius > NYX_AA_RMAX atau malloc gagal -> jalur lama (nyxAaQuad*Old), jadi hasil tak pernah lebih buruk dari sebelumnya.
 #define NYX_AA_RMAX 80
-static uint8_t* nyxAaTabs[2][NYX_AA_RMAX + 1];   // [0]=isi, [1]=cincin
+static uint8_t* nyxAaTabs[2][NYX_AA_RMAX + 1] EXT_RAM_BSS_ATTR;   // [0]=isi, [1]=cincin
 
 static uint8_t* nyxAaTabGet(int r, bool ring) {
   if (r < 2 || r > NYX_AA_RMAX) return nullptr;

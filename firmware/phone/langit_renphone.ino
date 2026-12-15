@@ -91,7 +91,7 @@ static int64_t  lngRsKey = -1;
 static double   lngRsRise = 0, lngRsSet = 0;
 
 // ---- ringkasan "Malam ini"
-static char     lngTn[5][76];
+static char     lngTn[5][76] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 static int64_t  lngTnKey = -1;
 static char     lngTnWhen[16];
 
@@ -115,7 +115,7 @@ static uint16_t lngMix(uint16_t a, uint16_t b, int t255) { return blend565(a, b,
 bool mpuReadRaw();                                                     // phone.ino
 static float    lngCost = 0.0f;                                        // rata-rata ms menggambar satu frame (tanpa pushSprite)
 static bool     lngLite = false;                                       // frame terlalu berat: AA garis & cahaya lembut dimatikan sementara
-static float    lngStXf[LG_NSTARS], lngStYf[LG_NSTARS];                // posisi bintang sub-piksel frame ini
+static float    lngStXf[LG_NSTARS] EXT_RAM_BSS_ATTR, lngStYf[LG_NSTARS] EXT_RAM_BSS_ATTR;                // posisi bintang sub-piksel frame ini
 static float    lngBXf[LG_NBODY], lngBYf[LG_NBODY];                    // posisi benda tata surya sub-piksel frame ini
 static float    lngFovT = 65.0f;                                       // FOV tujuan: zoom tombol +/- berlari halus menuju nilai ini
 static bool     lngInOn = false;                                       // inersia geser (mode Geser)

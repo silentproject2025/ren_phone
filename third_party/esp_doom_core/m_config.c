@@ -36,6 +36,7 @@ FILE *DG_Fopen(const char *path, const char *mode); // DOOM_FFAT_PRELOAD_V1
 #include "m_misc.h"
 
 #include "z_zone.h"
+#include "DoomExtraRam.h"
 
 //
 // DEFAULTS
@@ -110,7 +111,7 @@ typedef struct
 
 //! @begin_config_file default
 
-static default_t	doom_defaults_list[] =
+static const default_t doom_defaults_rom[] =   // PSRAM_MOVE_V2: template di flash, salinan kerja di PSRAM (M_ConfigInitPsram)
 {
     //!
     // Mouse sensitivity.  This value is used to multiply input mouse
@@ -676,14 +677,14 @@ static default_t	doom_defaults_list[] =
 
 static default_collection_t doom_defaults =
 {
-    doom_defaults_list,
-    arrlen(doom_defaults_list),
+    NULL,                               // diisi M_ConfigInitPsram()
+    arrlen(doom_defaults_rom),
     NULL,
 };
 
 //! @begin_config_file extended
 
-static default_t extra_defaults_list[] =
+static const default_t extra_defaults_rom[] =    // PSRAM_MOVE_V2
 {
     //!
     // @game heretic hexen strife
@@ -1555,16 +1556,32 @@ static default_t extra_defaults_list[] =
 
 static default_collection_t extra_defaults =
 {
-    extra_defaults_list,
-    arrlen(extra_defaults_list),
+    NULL,                               // diisi M_ConfigInitPsram()
+    arrlen(extra_defaults_rom),
     NULL,
 };
+
+// PSRAM_MOVE_V2: tabel kerja (~4,8 KB, dulu .data di RAM internal) ada di PSRAM.
+// Disalin dari template const tiap sesi (dipanggil dari DoomExtraRam_Init <- Z_Init,
+// jauh sebelum D_BindVariables). Blok dialokasi sekali & dipakai ulang antar sesi.
+void M_ConfigInitPsram(void)
+{
+    if (!doom_defaults.defaults)
+        doom_defaults.defaults = (default_t *) DoomExtraRam_Alloc(sizeof(doom_defaults_rom));
+    if (!extra_defaults.defaults)
+        extra_defaults.defaults = (default_t *) DoomExtraRam_Alloc(sizeof(extra_defaults_rom));
+
+    memcpy(doom_defaults.defaults, doom_defaults_rom, sizeof(doom_defaults_rom));
+    memcpy(extra_defaults.defaults, extra_defaults_rom, sizeof(extra_defaults_rom));
+}
 
 // Search a collection for a variable
 
 static default_t *SearchCollection(default_collection_t *collection, char *name)
 {
     int i;
+
+    if (!collection->defaults) M_ConfigInitPsram();   // jaga-jaga bila dipanggil sebelum Z_Init
 
     for (i=0; i<collection->numdefaults; ++i) 
     {

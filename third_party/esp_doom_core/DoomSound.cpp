@@ -206,7 +206,7 @@ static void DG_SoundShutdown(void)
 
     // driver_data points into the zone. Without this, reopening Doom
     // leaves dangling pointers behind.
-    for (int i = 0; i < NUMSFX; i++)
+    for (int i = 0; S_sfx && i < NUMSFX; i++)   // PSRAM_MOVE_V2
         S_sfx[i].driver_data = NULL;
 }
 

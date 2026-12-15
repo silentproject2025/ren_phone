@@ -582,6 +582,25 @@ static void chsAiReport(int d, uint32_t nm, uint32_t nh, uint32_t ms, int cores)
 #ifndef CHS_AI_FREE
 #define CHS_AI_FREE(p) free(p)
 #endif
+// PSRAM_MOVE_V2: alokasi blok tabel "panas" mesin (save-state/killer/LMR/static-eval per ply). RAM internal dulu
+// (jalur pencarian tetap secepat sebelumnya), tapi HANYA selama catur dipakai; heap internal tipis -> PSRAM.
+#ifndef CHS_AI_HOT_ALLOC
+#if defined(ARDUINO) || defined(ESP_PLATFORM)
+#ifndef CHS_HOT_RESERVE
+#define CHS_HOT_RESERVE (48u * 1024u)          // sisakan heap internal utk WiFi/lwIP/TLS/stack task lain
+#endif
+static inline void* chsHotAllocImpl(size_t n) {
+  void* p = nullptr;
+  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) > n + CHS_HOT_RESERVE)
+    p = heap_caps_aligned_alloc(8, n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!p) p = heap_caps_aligned_alloc(8, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  return p;
+}
+#define CHS_AI_HOT_ALLOC(n) chsHotAllocImpl(n)
+#else
+#define CHS_AI_HOT_ALLOC(n) CHS_AI_ALLOC(n)    // PC (uji)
+#endif
+#endif
 
 #define CHS_NF        20                       // fitur langkah
 #define CHS_NC        6                        // fitur konteks posisi
@@ -680,7 +699,9 @@ static ChsTT*    chsAiTT = nullptr;
 static uint32_t  chsAiTTMask = 0;
 static uint8_t   chsAiAge = 0;
 static uint32_t* chsAiPath = nullptr;  // [CHS_AI_PLY + 2] hash jalur pencarian (deteksi pengulangan)
-static uint16_t  chsAiKil[CHS_AI_PLY + 2][2];
+static uint16_t  (*chsAiKil)[2] = nullptr;   // PSRAM_MOVE_V2: bagian blok "panas" (chsAiHotEnsure di bawah)
+static bool chsAiHotEnsure();
+static void chsAiHotFree();
 static int16_t*  chsAiHis = nullptr;   // [2][64][64] history heuristic
 
 static uint32_t chsAiNodes = 0, chsAiDeadline = 0;
@@ -729,6 +750,7 @@ static float*   chsAiGv = nullptr;             // 256 keserakahan langkah (scrat
 
 static bool chsAiEnsure() {
   if (chsAiMem) return true;
+  if (!chsAiHotEnsure()) return false;                             // PSRAM_MOVE_V2
   size_t szMv = (size_t)CHS_AI_PLY * 256 * 2, szFB = (size_t)256 * CHS_NIN * 4;
   size_t szPath = (size_t)(CHS_AI_PLY + 2) * 4, szHis = (size_t)2 * 4096 * 2;
   size_t total = szMv * 2 + 512 + 1024 * 2 + 256 * 2 + szFB + 1024 + (size_t)CHS_AI_HIST * 4 + (size_t)CHS_NP * 4 + 2048 + (size_t)CHS_RB_N * CHS_RB_SZ + 64 + szPath + szHis;
@@ -769,6 +791,7 @@ static void chsNnFree();
 static void chsAiFree() {
   CHS_AI_BEFORE_FREE();
   chsNnFree();
+  chsAiHotFree();                                                  // PSRAM_MOVE_V2 (pencarian sudah berhenti: BEFORE_FREE menghentikan pembantu)
   if (chsAiMem) CHS_AI_FREE(chsAiMem);
   if (chsAiTT) CHS_AI_FREE(chsAiTT);
   chsAiTT = nullptr; chsAiTTMask = 0; chsAiPath = nullptr; chsAiHis = nullptr;
@@ -818,8 +841,8 @@ static bool chsRepThree(const char* mv) {
 }
 // Versi per-ply utk rekursi pencarian: salinan papan ada di array global (RAM internal), bukan di stack -> frame lebih kecil.
 struct ChsSv { bool w; uint8_t c; int8_t e; uint16_t h; };
-alignas(8) static int8_t chsAiSvB[CHS_AI_PLY + 2][64];
-static ChsSv  chsAiSvS[CHS_AI_PLY + 2];
+static int8_t (*chsAiSvB)[64] = nullptr;      // PSRAM_MOVE_V2: blok "panas" (alokasi 8-byte selaras: salin papan = beberapa instruksi kata)
+static ChsSv*  chsAiSvS = nullptr;
 #define CHS_SAVE_AT(pl) do { memcpy(chsAiSvB[pl], chsBd, 64); chsAiSvS[pl].w = chsWhite; chsAiSvS[pl].c = chsCastle; chsAiSvS[pl].e = chsEp; chsAiSvS[pl].h = chsHalf; } while (0)
 #define CHS_REST_AT(pl) do { memcpy(chsBd, chsAiSvB[pl], 64); chsWhite = chsAiSvS[pl].w; chsCastle = chsAiSvS[pl].c; chsEp = chsAiSvS[pl].e; chsHalf = chsAiSvS[pl].h; } while (0)
 
@@ -2395,9 +2418,42 @@ static inline bool chsAiIsCap(uint16_t m) {
 #define CHS_X_PVSROOT 1       // akar: jendela nol + pakai hasil iterasi yg terpotong waktu (hanya margin 0)
 #endif
 
-static int16_t chsAiStAt[CHS_AI_PLY + 2];
-static uint8_t chsAiLmr[32][64];
+static int16_t* chsAiStAt = nullptr;           // PSRAM_MOVE_V2: blok "panas"
+static uint8_t (*chsAiLmr)[64] = nullptr;      // PSRAM_MOVE_V2: blok "panas"
 static bool chsAiLmrOk = false;
+// ---- PSRAM_MOVE_V2: blok "panas" (SvB + SvS + Lmr + Kil + StAt, ~4,6 KB per salinan mesin) ----
+// Dulu array statis di RAM internal pada KEDUA salinan mesin (utama + pembantu SMP) = ~9,3 KB terpakai terus
+// walau catur tak dibuka. Sekarang satu blok per salinan: dialokasi di chsAiEnsure(), dibebaskan di chsAiFree()
+// (keluar app / chsSmpShutdown). Kecepatan pencarian sama (internal), kecuali heap internal tipis -> PSRAM.
+#define CHS_HOT_KIL_SZ  ((size_t)(CHS_AI_PLY + 2) * 2 * sizeof(uint16_t))
+#define CHS_HOT_STAT_SZ ((size_t)(CHS_AI_PLY + 2) * sizeof(int16_t))
+static uint8_t* chsAiHot = nullptr;
+static bool chsAiHotEnsure() {
+  if (chsAiHot) return true;
+  const size_t szSvB = (size_t)(CHS_AI_PLY + 2) * 64;
+  const size_t szSvS = (((size_t)(CHS_AI_PLY + 2) * sizeof(ChsSv)) + 7) & ~(size_t)7;
+  const size_t szLmr = (size_t)32 * 64;
+  const size_t szKil = (CHS_HOT_KIL_SZ + 7) & ~(size_t)7;
+  const size_t szSt  = (CHS_HOT_STAT_SZ + 7) & ~(size_t)7;
+  const size_t total = szSvB + szSvS + szLmr + szKil + szSt;
+  uint8_t* m = (uint8_t*)CHS_AI_HOT_ALLOC(total);
+  if (!m) return false;
+  memset(m, 0, total);                                             // sama dgn array statis lama (nol)
+  uint8_t* p = m;
+  chsAiSvB  = (int8_t(*)[64])p;   p += szSvB;
+  chsAiSvS  = (ChsSv*)p;          p += szSvS;
+  chsAiLmr  = (uint8_t(*)[64])p;  p += szLmr;
+  chsAiKil  = (uint16_t(*)[2])p;  p += szKil;
+  chsAiStAt = (int16_t*)p;
+  chsAiLmrOk = false;                                              // tabel LMR kosong lagi -> hitung ulang di pencarian berikutnya
+  chsAiHot = m;
+  return true;
+}
+static void chsAiHotFree() {
+  if (chsAiHot) CHS_AI_FREE(chsAiHot);
+  chsAiHot = nullptr; chsAiSvB = nullptr; chsAiSvS = nullptr; chsAiLmr = nullptr; chsAiKil = nullptr; chsAiStAt = nullptr;
+  chsAiLmrOk = false;
+}
 static void chsAiLmrInit() {
   for (int d = 0; d < 32; d++) for (int n = 0; n < 64; n++) {
     int v = (d < 1 || n < 1) ? 0 : (int)(0.55f + logf((float)d) * logf((float)n) / 2.3f);
@@ -3082,10 +3138,10 @@ static void chsAiHelperRun(int maxDepth, uint32_t deadline) {
   for (int i = 0; i < n; i++) chsAiPick(chsAiRm, chsAiKy, n, i);
   { char c0; chsAiSp0 = (uintptr_t)&c0; }
   chsAiDeadline = deadline; chsAiNodes = 0; chsAiCheckTime = true; chsAiAbort = false;
-  memset(chsAiKil, 0, sizeof(chsAiKil)); if (chsAiHis) memset(chsAiHis, 0, 2 * 4096 * 2);
+  memset(chsAiKil, 0, CHS_HOT_KIL_SZ); if (chsAiHis) memset(chsAiHis, 0, 2 * 4096 * 2);
   if (chsAiPath) chsAiPath[0] = (uint32_t)chsAiH64();
   if (!chsAiLmrOk) chsAiLmrInit();
-  memset(chsAiStAt, 0, sizeof(chsAiStAt));
+  memset(chsAiStAt, 0, CHS_HOT_STAT_SZ);
   int hd = 1;                                                      // kedalaman terakhir yg SELESAI
   while (!chsAiAbort && hd < maxDepth) {
     int d = chsSmpMainDepthV + 1; if (d <= hd) d = hd + 1; if (d < 2) d = 2; if (d > maxDepth) d = maxDepth;
@@ -3128,11 +3184,11 @@ static uint16_t chsAiChoose(int maxDepth, uint32_t budgetMs, int margin, int mod
   uint32_t t0 = CHS_AI_NOW();
   { char c0; chsAiSp0 = (uintptr_t)&c0; }
   chsAiDeadline = t0 + (margin > 0 ? budgetMs * 85 / 100 : budgetMs); chsAiNodes = 0;     // margin > 0: 15% waktu utk verifikasi kandidat sesudah pencarian utama
-  chsAiAge++; memset(chsAiKil, 0, sizeof(chsAiKil)); if (chsAiHis) memset(chsAiHis, 0, 2 * 4096 * 2);
+  chsAiAge++; memset(chsAiKil, 0, CHS_HOT_KIL_SZ); if (chsAiHis) memset(chsAiHis, 0, 2 * 4096 * 2);
   if (chsAiPath) chsAiPath[0] = (uint32_t)chsAiH64();
   if (!chsAiLmrOk) chsAiLmrInit();
   chsXTrust = (mode == 3) ? 1 : 0;                  // Nyx: skor TT dari langkah sebelumnya dipercaya (efek mirip pondering: pohon yg sudah dihitung tak dibuang)
-  memset(chsAiStAt, 0, sizeof(chsAiStAt));
+  memset(chsAiStAt, 0, CHS_HOT_STAT_SZ);
 #if CHS_NN_AVAIL
   chsNnOn = false;
   if (chsNnForce == 1 || (chsNnForce < 0 && CHS_NN_NYX && mode == 3)) chsNnOn = chsNnEnsure();

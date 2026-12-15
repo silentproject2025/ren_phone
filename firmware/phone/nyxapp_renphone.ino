@@ -55,7 +55,7 @@ enum { NYXC_NONE = 0, NYXC_START = 1, NYXC_FRAME = 2, NYXC_STOP = 3 };
 
 // ---------------------------- state global ----------------------------
 static int   nyxState = NYX_ST_LIST;
-static char  nyxErr[112];
+static char  nyxErr[112] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 static char  nyxIds[NYXAPP_MAX_LIST][24] EXT_RAM_BSS_ATTR;
 static char  nyxNames[NYXAPP_MAX_LIST][NYX_MF_NAME_MAX] EXT_RAM_BSS_ATTR;
 static char  nyxSyms[NYXAPP_MAX_LIST];
@@ -93,7 +93,7 @@ struct NyxFsReq { int op; int h; const char* path; int mode; void* buf; int n; i
 static NyxFsReq nyxFsReq;
 static TaskHandle_t nyxFsTask = nullptr;
 static volatile TaskHandle_t nyxFsWaiter = nullptr;
-static File nyxFiles[8];
+static File nyxFiles[8] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 
 static void nyxPickFs() {
   if (sdReady && SD_MMC.exists("/apps"))        { nyxAppFs = &SD_MMC; nyxFsFlash = false; return; }

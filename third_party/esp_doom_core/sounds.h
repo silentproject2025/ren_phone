@@ -23,10 +23,13 @@
 #include "i_sound.h"
 
 // the complete set of sound effects
-extern sfxinfo_t	S_sfx[];
+// PSRAM_MOVE_V2: tabel ini dulu array .data (~6,3 KB RAM internal). Sekarang pointer ke salinan di PSRAM;
+// isi awalnya dari tabel const di flash (sounds.c), disalin ulang tiap sesi lewat Sounds_InitPsram().
+extern sfxinfo_t	*S_sfx;
 
 // the complete set of music
-extern musicinfo_t	S_music[];
+extern musicinfo_t	*S_music;
+void Sounds_InitPsram(void);
 
 //
 // Identifiers for all music in game.

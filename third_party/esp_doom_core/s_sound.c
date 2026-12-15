@@ -165,7 +165,7 @@ void S_Shutdown(void)
     mus_playing = NULL;
     mus_paused = 0;
 
-    for (i = 0; i < NUMMUSIC; i++)
+    for (i = 0; S_music && i < NUMMUSIC; i++)   // PSRAM_MOVE_V2: S_music baru ada setelah Z_Init
     {
         S_music[i].data = NULL;
         S_music[i].handle = NULL;

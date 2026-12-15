@@ -1,6 +1,9 @@
 // Stub MINIMAL hanya untuk cek-sintaks nyxapp_renphone.ino di PC (BUKAN emulator Arduino).
 // Memastikan tipe/nama yang dipakai glue konsisten dengan API Arduino-ESP32 & phone.ino.
 #pragma once
+#ifndef EXT_RAM_BSS_ATTR
+#define EXT_RAM_BSS_ATTR   // atribut PSRAM: tidak ada di PC
+#endif
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>

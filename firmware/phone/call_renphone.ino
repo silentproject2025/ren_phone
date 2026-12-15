@@ -569,7 +569,7 @@ static bool     rxInit = false; static uint16_t rxExpect = 0; static uint32_t rx
 static int      rxLoss = 0;
 static uint32_t lastRtpRx = 0, micYieldAt = 0, lastLvlMs = 0;
 static uint32_t rxLvlMs = 0; static int32_t rxPkAcc = 0;      // CALL_RXLEVEL_V1
-static int16_t  rxLast[CALL_SAMPLES];
+static int16_t  rxLast[CALL_SAMPLES] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 static int      jbLen[CALL_JB]; static uint16_t jbSeq[CALL_JB]; static bool jbUsed[CALL_JB];
 static float    micDcX = 0, micDcY = 0, micH[4] = {0, 0, 0, 0};
 static int      micPhase = 0;

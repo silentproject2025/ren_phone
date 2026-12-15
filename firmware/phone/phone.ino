@@ -1936,7 +1936,7 @@ public:
 LGFX display;
 LGFX_Sprite canvas(&display);      // frame buffer utama (full screen)
 LGFX_Sprite EXT_RAM_BSS_ATTR canvasApp(&display);   // buffer khusus app Canvas (drawing)
-LGFX_Sprite transShot(&display);   // snapshot layar lama, dipakai animasi transisi antar-layar
+LGFX_Sprite EXT_RAM_BSS_ATTR transShot(&display);   // snapshot layar lama, dipakai animasi transisi antar-layar
 
 // =============================================
 // ORIENTASI
@@ -10032,7 +10032,7 @@ bool homeBandReady=false;
 #ifndef RP_HOME_CACHE
 #define RP_HOME_CACHE 1
 #endif
-LGFX_Sprite homeCache(&display);
+LGFX_Sprite EXT_RAM_BSS_ATTR homeCache(&display);
 bool homeCacheValid=false;
 int  homeCacheW=0, homeCacheH=0;
 static void homeCacheFree(){ if(homeCache.getBuffer()) homeCache.deleteSprite(); homeCacheValid=false; homeCacheW=homeCacheH=0; }
@@ -10293,7 +10293,7 @@ static const char* wallpaperResolve(){
   if(wallpaperFileExists(WALLPAPER_FILE)) return WALLPAPER_FILE;
   return nullptr;
 }
-LGFX_Sprite wallpaperImg(&display);
+LGFX_Sprite EXT_RAM_BSS_ATTR wallpaperImg(&display);
 bool wallpaperReady = false;
 PsramJpeg wallpaperJpeg;
 
@@ -15373,7 +15373,7 @@ void fileExpTouch(int x,int y,bool held,bool isNew){
 // =============================================
 const char* MJPEG_FOLDER = "/"; // scan langsung di root SD Card
 #define MJPEG_MAX_FILES 30
-String  mjpegFileList[MJPEG_MAX_FILES];
+String  mjpegFileList[MJPEG_MAX_FILES] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 uint32_t mjpegFileSizes[MJPEG_MAX_FILES] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V1
 int mjpegFileCount   = 0;
 int mjpegScrollPage  = 0;
@@ -15885,7 +15885,7 @@ void mjpegTouch(int x,int y,bool held,bool isNew){
 // =============================================
 const char* UPDATE_FOLDER = "/update";
 #define UPDATE_MAX_FILES 15
-String   updFileList[UPDATE_MAX_FILES];
+String   updFileList[UPDATE_MAX_FILES] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 uint32_t updFileSizes[UPDATE_MAX_FILES] EXT_RAM_BSS_ATTR;
 int updFileCount  = 0;
 int updScrollPage = 0;
@@ -17208,7 +17208,7 @@ void ccWarmAdopt(bool shade){
 // diSnapValid = nol-kan di awal tiap renderCurrentFrame() & tiap frame pita/pager Home (canvas strip berubah tanpa snapshot).
 // =====================================================================
 #define DI_STRIP_H 44
-LGFX_Sprite diSnap(&display);
+LGFX_Sprite EXT_RAM_BSS_ATTR diSnap(&display);
 bool diSnapValid = false;
 bool diStripOk = false;   // DI_STRIP_READY_V1: frame penuh Home polos (pil boleh menjorok ke pita, asal di dalam strip)
 bool toastVisibleNow();   // definisi di bawah

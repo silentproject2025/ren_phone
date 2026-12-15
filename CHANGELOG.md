@@ -4,6 +4,7 @@ Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-ac
 
 ## Unreleased
 
+- Improved: about 25 KB of static internal RAM freed (PSRAM_MOVE_V2). Doom's `S_sfx`/`S_music` sound tables and the `m_config` defaults tables (~11 KB) now live in PSRAM, copied from const templates in flash at the start of each Doom session; small read-only Doom tables (`alphSwitchList`, `animdefs`, `mapnames*`, `pars`/`cpars`) became `const` (flash). The chess engine's hot tables (per-ply save-state, killer, LMR, static-eval; ~4.6 KB per engine copy, two copies) are now one block per copy, allocated when chess is opened and freed on exit, in internal RAM (same search speed) unless internal heap is low, then PSRAM. Small buffers and sprite headers moved to PSRAM with `EXT_RAM_BSS_ATTR` (file lists, `transShot`/`homeCache`/`wallpaperImg`/`diSnap`, Langit star arrays, call/NYX buffers). Not yet tested on a device; check the Doom, chess and Langit Malam apps after flashing.
 - Fixed: the internal-RAM DMA descriptor queue of the display bus is now reserved at boot (SPI_DMAQ_PREGROW_V1), to avoid a crash while swiping when internal RAM is low. Not yet tested on a device.
 - New: build variant for the 2.8" ST7789 320x240 display with XPT2046 touch (ST7789_V1, `-DRP_PANEL_ST7789=1`, OTA channel suffix `-st7789`). Same pins and UI as the ILI9341 build. Not yet tested on a device.
 - CC_WARM_V2: cache Control Center disiapkan ulang lebih cepat (jeda 1 dtk) dan ikut basi saat wallpaper, tema, atau aksen berubah. Belum dites di perangkat.
