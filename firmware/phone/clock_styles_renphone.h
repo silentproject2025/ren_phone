@@ -684,33 +684,67 @@ static void clkPickSelect(int i){
   needRedraw = true;
 }
 
-// Bangun SATU thumbnail per panggilan. true = masih ada yang belum dibuat.
+// CLKPICK_FAST_V1 -- bangun SATU thumbnail per panggilan (yang terdekat dari gaya terpilih dulu).
+// true = satu thumbnail berhasil dibuat; false = tidak ada lagi yang perlu / bisa dibuat.
+static int clkThPickNext(){
+  for(int d = 0; d < CLK_COUNT; d++){
+    const int a = clkPickSel + d, b = clkPickSel - d;
+    if(a < CLK_COUNT && !clkTh[a]) return a;
+    if(b >= 0 && !clkTh[b]) return b;
+  }
+  return -1;
+}
+static inline uint16_t clkSw16(uint16_t v){ return (uint16_t)((v >> 8) | (v << 8)); }
+static int clkBufMode = -1;   // cara baca buffer sprite: 0 mentah, 1 byte-swap, 2 readPixel (dideteksi otomatis)
+
 static bool clkThBuildOne(const ClkPickLay& L, const char* tb, bool ok){
-  while(clkThNext < CLK_COUNT && clkTh[clkThNext]) clkThNext++;
-  if(clkThNext >= CLK_COUNT) return false;
+  if(clkThNext >= CLK_COUNT) return false;                       // CLK_COUNT = berhenti (alokasi gagal)
+  const int st = clkThPickNext();
+  if(st < 0) return false;
   if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 1500000UL){ clkThNext = CLK_COUNT; return false; }   // PSRAM tipis: lewati thumbnail
   if(!clkThScr){
     clkThScr = new LGFX_Sprite(&display);
     clkThScr->setColorDepth(16); clkThScr->setPsram(true);
     if(!clkThScr->createSprite(SCR_W, L.bh)){ delete clkThScr; clkThScr = nullptr; clkThNext = CLK_COUNT; return false; }
   }
-  const int st = clkThNext;
   LGFX_Sprite& g = *clkThScr;
-  // latar = potongan wallpaper yang sama dgn kotak preview, jam ukuran asli (100%)
-  if(wallpaperReady) wallpaperImg.pushSprite(&g, 0, -L.by); else g.fillScreen(0x1A0B);
-  g.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b));
   int tw, fh; float sc;
   const int svPct = clkSizePct; clkSizePct = 100; clkStyleGeom(st, tb, tw, fh, sc); clkSizePct = svPct;
+  float z = (L.thW - 10) / (float)tw; { float z2 = (L.thH - 10) / (float)fh; if(z2 < z) z = z2; }
+  if(z > 0.6f) z = 0.6f;
+  const float cxs = SCR_W * 0.5f, cys = L.bh * 0.5f;
+  // area sumber yang akan dibaca; wallpaper hanya digambar di sini
+  int rx0 = (int)floorf(cxs - L.thW * 0.5f / z) - 1, rx1 = (int)ceilf(cxs + L.thW * 0.5f / z) + 1;
+  int ry0 = (int)floorf(cys - L.thH * 0.5f / z) - 1, ry1 = (int)ceilf(cys + L.thH * 0.5f / z) + 1;
+  if(rx0 < 0) rx0 = 0;
+  if(ry0 < 0) ry0 = 0;
+  if(rx1 > SCR_W) rx1 = SCR_W;
+  if(ry1 > L.bh) ry1 = L.bh;
+  g.setClipRect(rx0, ry0, rx1 - rx0, ry1 - ry0);
+  if(wallpaperReady) wallpaperImg.pushSprite(&g, 0, -L.by); else g.fillScreen(0x1A0B);
+  g.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b));
   clkStyleDraw(g, st, tb, ok, SCR_W/2 - tw/2, (L.bh - fh)/2, tw, fh, sc, 0xFFFF);
   g.setFont(emjF(&lgfx::fonts::Font0)); g.setTextSize(1);
+  g.clearClipRect();
+
+  const uint16_t* buf = (const uint16_t*)g.getBuffer();
+  const int gw = g.width();
+  if(clkBufMode < 0 && buf){                  // deteksi urutan byte buffer dgn membandingkan ke readPixel
+    for(int x = rx0; x < rx1; x += 3){
+      const uint16_t raw = buf[(size_t)(L.bh/2) * gw + x];
+      if(raw == clkSw16(raw)) continue;
+      const uint16_t rp = (uint16_t)g.readPixel(x, L.bh/2);
+      clkBufMode = (rp == clkSw16(raw)) ? 1 : (rp == raw ? 0 : 2);
+      break;
+    }
+  }
+  const int mode = buf ? (clkBufMode < 0 ? 1 : clkBufMode) : 2;
 
   LGFX_Sprite* t = new LGFX_Sprite(&display);
   t->setColorDepth(16); t->setPsram(true);
   if(!t->createSprite(L.thW, L.thH)){ delete t; clkThNext = CLK_COUNT; return false; }
   t->fillScreen(0x0001);                      // 0x0001 = transparan saat di-push (sudut membulat)
-  float z = (L.thW - 10) / (float)tw; { float z2 = (L.thH - 10) / (float)fh; if(z2 < z) z = z2; }
-  if(z > 0.6f) z = 0.6f;
-  const float R = 8.0f, cxs = SCR_W * 0.5f, cys = L.bh * 0.5f;
+  const float R = 8.0f;
   for(int dy = 0; dy < L.thH; dy++){
     for(int dx = 0; dx < L.thW; dx++){
       const float fx = dx + 0.5f, fy = dy + 0.5f;
@@ -721,16 +755,17 @@ static bool clkThBuildOne(const ClkPickLay& L, const char* tb, bool ok){
       int iy0 = (int)floorf(cys + (dy - L.thH * 0.5f) / z), iy1 = (int)ceilf(cys + (dy + 1 - L.thH * 0.5f) / z);
       if(ix1 <= ix0) ix1 = ix0 + 1;
       if(iy1 <= iy0) iy1 = iy0 + 1;
-      if(ix0 < 0) ix0 = 0;
-      if(iy0 < 0) iy0 = 0;
-      if(ix1 > SCR_W) ix1 = SCR_W;
-      if(iy1 > L.bh) iy1 = L.bh;
+      if(ix0 < rx0) ix0 = rx0;
+      if(iy0 < ry0) iy0 = ry0;
+      if(ix1 > rx1) ix1 = rx1;
+      if(iy1 > ry1) iy1 = ry1;
       if(ix1 <= ix0 || iy1 <= iy0){ t->drawPixel(dx, dy, 0x1A0B); continue; }
-      int stx = (ix1 - ix0 + 3) / 4, sty = (iy1 - iy0 + 3) / 4; if(stx < 1) stx = 1; if(sty < 1) sty = 1;
+      int stx = (ix1 - ix0 + 2) / 3, sty = (iy1 - iy0 + 2) / 3; if(stx < 1) stx = 1; if(sty < 1) sty = 1;
       uint32_t r = 0, gg = 0, b = 0, n = 0;
       for(int y = iy0; y < iy1; y += sty){
+        const uint16_t* row = buf ? buf + (size_t)y * gw : nullptr;
         for(int x = ix0; x < ix1; x += stx){
-          uint16_t c = (uint16_t)g.readPixel(x, y);
+          uint16_t c = mode == 2 ? (uint16_t)g.readPixel(x, y) : (mode == 1 ? clkSw16(row[x]) : row[x]);
           r += (c >> 11) & 31; gg += (c >> 5) & 63; b += c & 31; n++;
         }
       }
@@ -773,7 +808,12 @@ static void clkPickDraw(LGFX_Sprite& s){
   }
 
   // strip thumbnail (satu thumbnail baru dibuat per frame sampai lengkap)
-  if(clkThBuildOne(L, tb, ok)) needRedraw = true;
+  // CLKPICK_FAST_V1: bangun thumbnail hanya saat diam, beberapa sekaligus (anggaran ~30 ms per frame)
+  if(clkPkMode == 0 && !clkPkAnim){
+    const unsigned long tb0 = millis(); bool again = false;
+    while(clkThBuildOne(L, tb, ok)){ if(millis() - tb0 >= 30){ again = true; break; } }
+    if(again) needRedraw = true;
+  }
   s.setClipRect(L.bx, L.stripY, L.bw, L.stripH);
   { const int ty0 = L.stripY + 3;
     for(int i = 0; i < CLK_COUNT; i++){
