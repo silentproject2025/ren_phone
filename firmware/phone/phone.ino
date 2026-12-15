@@ -3285,6 +3285,8 @@ void startWebServer(){
 // =============================================
 char WIFI_SSID[64] EXT_RAM_BSS_ATTR="", WIFI_PASSWORD[64] EXT_RAM_BSS_ATTR="";
 const char* NTP_SERVER="pool.ntp.org";
+const char* NTP_SERVER2="time.google.com", *NTP_SERVER3="time.cloudflare.com";   // NTP_RETRY_V1: cadangan kalau pool.ntp.org lambat/gagal
+unsigned long ntpPollMs=0, ntpKickMs=0;
 const long  GMT_OFFSET=7*3600;
 const int   DST_OFFSET=0;
 bool wifiConnected=false, ntpSynced=false;
@@ -3394,8 +3396,8 @@ void wifiConnectStep(){
     if(WiFi.status()==WL_CONNECTED){
       wifiConnecting=false;
       wifiConnected=true;
-      configTime(GMT_OFFSET,DST_OFFSET,NTP_SERVER); // async jg (cuma nyalain SNTP di background, gak nunggu)
-      ntpSyncing=true; ntpSyncStartMs=millis();
+      configTime(GMT_OFFSET,DST_OFFSET,NTP_SERVER,NTP_SERVER2,NTP_SERVER3); // async jg (cuma nyalain SNTP di background, gak nunggu)
+      ntpSyncing=true; ntpSyncStartMs=millis(); ntpPollMs=ntpKickMs=ntpSyncStartMs;
       startWebServer();
       if(wifiAnnounceResult) showToast(RPTR("WiFi Terhubung!"));
       diNotify('I', RPTR("WiFi tersambung"), T().good, 1500, false); // v95: event DI baru -- status WiFi skrg selalu kelihatan di pil, bukan cuma toast pas manual
@@ -3421,10 +3423,19 @@ void wifiConnectStep(){
     // cek CEPAT (timeout 5ms, bukan 5000ms) -- kalau blm sinkron ya balik
     // false hampir instan, DIULANG lagi loop berikutnya, bukan ditunggu
     // sekali lama di sini.
-    if(getLocalTime(&tmChk,5)){
-      ntpSynced=true; ntpSyncing=false;
-    } else if(millis()-ntpSyncStartMs>5000){ // budget sama kaya versi lama
-      ntpSyncing=false; // nyerah -- ntpSynced tetap false, jam di Home cuma nampilin "--:--"
+    // NTP_RETRY_V1: dulu menyerah permanen setelah 5 dtk -> jam "--:--" sampai WiFi konek ulang.
+    // Sekarang terus mencoba selama WiFi tersambung: 5 dtk pertama cek tiap loop, sesudahnya tiap 1 dtk,
+    // dan SNTP dinyalakan ulang tiap 20 dtk (server cadangan: time.google.com, time.cloudflare.com).
+    const unsigned long nowN=millis();
+    const bool lateN = nowN-ntpSyncStartMs>5000;
+    if(!lateN || nowN-ntpPollMs>=1000){
+      ntpPollMs=nowN;
+      if(getLocalTime(&tmChk,5)){
+        ntpSynced=true; ntpSyncing=false;
+      } else if(lateN){
+        if(WiFi.status()!=WL_CONNECTED) ntpSyncing=false;   // WiFi putus: berhenti, konek berikutnya mulai lagi
+        else if(nowN-ntpKickMs>20000){ ntpKickMs=nowN; configTime(GMT_OFFSET,DST_OFFSET,NTP_SERVER,NTP_SERVER2,NTP_SERVER3); }
+      }
     }
   }
 }
