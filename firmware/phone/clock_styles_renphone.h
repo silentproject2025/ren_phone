@@ -684,6 +684,14 @@ static void clkPickSelect(int i){
   needRedraw = true;
 }
 
+// CLKPICK_DEPTH_V1: posisi jam bawaan Layar Kunci (rumus yg sama dgn clkBaseTy, lift = 0) dan potongan
+// wallpaper yang ditampilkan kotak preview/thumbnail: baris layar cropY .. cropY+bh.
+static int clkPickBaseTy(int fh){ int top = SCR_H*34/100 - (52+fh)/2; if(top < 34) top = 34; return top + 52; }
+static int clkPickCropY(const ClkPickLay& L){
+  const int fh0 = SCR_H*38/100;
+  return clkClampI(clkPickBaseTy(fh0) + fh0/2 - L.bh/2, 0, SCR_H - L.bh);
+}
+
 // CLKPICK_FAST_V1 -- bangun SATU thumbnail per panggilan (yang terdekat dari gaya terpilih dulu).
 // true = satu thumbnail berhasil dibuat; false = tidak ada lagi yang perlu / bisa dibuat.
 static int clkThPickNext(){
@@ -712,7 +720,9 @@ static bool clkThBuildOne(const ClkPickLay& L, const char* tb, bool ok){
   const int svPct = clkSizePct; clkSizePct = 100; clkStyleGeom(st, tb, tw, fh, sc); clkSizePct = svPct;
   float z = (L.thW - 10) / (float)tw; { float z2 = (L.thH - 10) / (float)fh; if(z2 < z) z = z2; }
   if(z > 0.6f) z = 0.6f;
-  const float cxs = SCR_W * 0.5f, cys = L.bh * 0.5f;
+  const int cropY = clkPickCropY(L);                             // CLKPICK_DEPTH_V1
+  const int tyS = clkPickBaseTy(fh) - cropY;                     // posisi jam di kanvas sementara
+  const float cxs = SCR_W * 0.5f, cys = tyS + fh * 0.5f;
   // area sumber yang akan dibaca; wallpaper hanya digambar di sini
   int rx0 = (int)floorf(cxs - L.thW * 0.5f / z) - 1, rx1 = (int)ceilf(cxs + L.thW * 0.5f / z) + 1;
   int ry0 = (int)floorf(cys - L.thH * 0.5f / z) - 1, ry1 = (int)ceilf(cys + L.thH * 0.5f / z) + 1;
@@ -721,9 +731,10 @@ static bool clkThBuildOne(const ClkPickLay& L, const char* tb, bool ok){
   if(rx1 > SCR_W) rx1 = SCR_W;
   if(ry1 > L.bh) ry1 = L.bh;
   g.setClipRect(rx0, ry0, rx1 - rx0, ry1 - ry0);
-  if(wallpaperReady) wallpaperImg.pushSprite(&g, 0, -L.by); else g.fillScreen(0x1A0B);
+  if(wallpaperReady) wallpaperImg.pushSprite(&g, 0, -cropY); else g.fillScreen(0x1A0B);
   g.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b));
-  clkStyleDraw(g, st, tb, ok, SCR_W/2 - tw/2, (L.bh - fh)/2, tw, fh, sc, 0xFFFF);
+  clkStyleDraw(g, st, tb, ok, SCR_W/2 - tw/2, tyS, tw, fh, sc, 0xFFFF);
+  wpDepthApplyRows(g, cropY, SCR_W/2 - tw/2 - 2, tyS, tw + 8, fh + 5);   // objek wallpaper di depan jam
   g.setFont(emjF(&lgfx::fonts::Font0)); g.setTextSize(1);
   g.clearClipRect();
 
@@ -784,10 +795,18 @@ static void clkPickDraw(LGFX_Sprite& s){
 
   // kotak preview: potongan wallpaper asli, jam ukuran sebenarnya, ikut jari saat digeser
   s.setClipRect(L.bx, L.by, L.bw, L.bh);
-  if(wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else s.fillRect(L.bx, L.by, L.bw, L.bh, 0x1A0B);
+  const int cropY = clkPickCropY(L);                             // CLKPICK_DEPTH_V1
+  if(wallpaperReady) wallpaperImg.pushSprite(&s, 0, L.by - cropY); else s.fillRect(L.bx, L.by, L.bw, L.bh, 0x1A0B);
   s.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b));
   int tw, fh; float sc; clkStyleGeom(clkPickSel, tb, tw, fh, sc);
-  clkStyleDraw(s, clkPickSel, tb, ok, SCR_W/2 - tw/2 + clkPkOff, L.by + (L.bh - fh)/2, tw, fh, sc, 0xFFFF);
+  const int ptx = SCR_W/2 - tw/2 + clkPkOff, pty = L.by + clkPickBaseTy(fh) - cropY;
+  clkStyleDraw(s, clkPickSel, tb, ok, ptx, pty, tw, fh, sc, 0xFFFF);
+  { int dx0 = ptx - 2, dy0 = pty, dw = tw + 8, dh = fh + 5;     // objek wallpaper di depan jam, dibatasi kotak preview
+    if(dx0 < L.bx){ dw -= L.bx - dx0; dx0 = L.bx; }
+    if(dy0 < L.by){ dh -= L.by - dy0; dy0 = L.by; }
+    if(dx0 + dw > L.bx + L.bw) dw = L.bx + L.bw - dx0;
+    if(dy0 + dh > L.by + L.bh) dh = L.by + L.bh - dy0;
+    wpDepthApplyRows(s, cropY - L.by, dx0, dy0, dw, dh); }
   s.clearClipRect();
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
 

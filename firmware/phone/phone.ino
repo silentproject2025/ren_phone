@@ -6770,6 +6770,7 @@ void drawChargeAnim(LGFX_Sprite& s){
 }
 
 static void wpDepthApply(LGFX_Sprite& s,int x,int y,int w,int h);   // DEPTH_FX_V1
+static bool wpDepthApplyRows(LGFX_Sprite& g,int yOff,int x,int y,int w,int h);   // CLKPICK_DEPTH_V1
 // CLOCK_OUTLINE_V1: jam Lock Screen gaya outline (vektor + anti-alias, logika di clock_outline_core.h).
 // Bitmap alpha dibuat sekali per menit / per ukuran layar (PSRAM), lalu dicampur ke layar tiap frame.
 #include "clock_outline_core.h"
@@ -10690,6 +10691,25 @@ static void wpDepthLoad(){
 static void wpDepthApply(LGFX_Sprite& s,int x,int y,int w,int h){
   if(!wpDepthMask || !wallpaperReady || s.width()!=SCR_W || s.height()!=SCR_H || s.getColorDepth()!=16) return;
   dpApply((uint16_t*)s.getBuffer(), (const uint16_t*)wallpaperImg.getBuffer(), wpDepthMask, SCR_W, SCR_H, x, y, w, h);
+}
+// CLKPICK_DEPTH_V1: sama dgn wpDepthApply, tapi utk sprite selebar layar yang barisnya digeser:
+// baris j sprite = baris (j + yOff) layar. Aturan 55% sama dgn dpApply.
+static bool wpDepthApplyRows(LGFX_Sprite& g,int yOff,int x,int y,int w,int h){
+  if(!wpDepthMask || !wallpaperReady || g.width()!=SCR_W || g.getColorDepth()!=16) return false;
+  uint16_t* d=(uint16_t*)g.getBuffer(); const uint16_t* wp=(const uint16_t*)wallpaperImg.getBuffer();
+  if(!d || !wp) return false;
+  if(x<0){ w+=x; x=0; }
+  if(y<0){ h+=y; y=0; }
+  if(y+yOff<0){ h+=y+yOff; y=-yOff; }
+  if(x+w>SCR_W) w=SCR_W-x;
+  if(y+h>g.height()) h=g.height()-y;
+  if(y+yOff+h>SCR_H) h=SCR_H-yOff-y;
+  if(w<=0 || h<=0) return false;
+  long n=0;
+  for(int j=y;j<y+h;j++) for(int i=x;i<x+w;i++) n+=dpBit(wpDepthMask,(size_t)(j+yOff)*SCR_W+i);
+  if(n*100>(long)w*h*55) return false;
+  for(int j=y;j<y+h;j++) for(int i=x;i<x+w;i++){ size_t k=(size_t)(j+yOff)*SCR_W+i; if(dpBit(wpDepthMask,k)) d[(size_t)j*SCR_W+i]=wp[k]; }
+  return true;
 }
 
 bool loadWallpaper(){
