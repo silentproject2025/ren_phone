@@ -1915,12 +1915,13 @@ static void musFastEnsure() {
   else { musFastErr0 = musCamRxErr; musFastErrAt = millis(); Serial.printf("[MUS] link audio %lu baud\n", (unsigned long)camBaudCur); delay(30); }
 #endif
 }
+void (*musExtWaitHook)() = nullptr;   // AVI_LOADER_V1: app Video memutar animasi loading selama tunggu BT
 int musExtBegin() {
   btCcEnabled();                                   // muat saklar BT dari NVS (kalau belum)
   musBegin();                                      // nyalakan link ke CAM kalau belum (no-op kalau sudah)
   if (!musBtOn) return 1;
   uint32_t t0 = millis();
-  while (millis() - t0 < 2500 && !(musCamAlive && musBtConn)) delay(10);
+  while (millis() - t0 < 2500 && !(musCamAlive && musBtConn)) { if (musExtWaitHook) musExtWaitHook(); delay(10); }
   if (!musCamAlive) return 2;
   if (!musBtConn)   return 3;
   musFastEnsure();                                 // no-op kalau tdk diminta AVI / sudah cepat / pernah gagal
@@ -1933,7 +1934,7 @@ int musExtBegin() {
   musExtFinish = false; musExtFinSent = false; musExtEndedFlag = false; musExtReady = false;
   musPost('E', 0, nullptr);
   t0 = millis();
-  while (!musExtReady && millis() - t0 < 1500) delay(5);
+  while (!musExtReady && millis() - t0 < 1500) { if (musExtWaitHook) musExtWaitHook(); delay(5); }
   return musExtReady ? 0 : 2;
 }
 // dipanggil dari UI thread (callEnsureInit): nyalakan link ke CAM di luar callTask (stack PSRAM, tak boleh sentuh NVS)

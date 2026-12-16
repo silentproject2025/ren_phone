@@ -35,6 +35,7 @@
 #include <new>
 #include <esp_heap_caps.h>
 #include <Preferences.h>
+#include "boot_loader_core.h"   // AVI_LOADER_V1
 
 // ---- API audio eksternal (definisi: musicbt_renphone.ino; file ini dikompilasi LEBIH DULU) ----
 int      musExtBegin();
@@ -46,6 +47,7 @@ bool     musExtEnded();
 uint32_t musExtClockMs();
 void     musExtPause(bool p);
 void     musExtEnd();
+extern void (*musExtWaitHook)();   // AVI_LOADER_V1: dipanggil musExtBegin() tiap putaran tunggu (definisi: musicbt_renphone.ino)
 void     musExtFastLink(bool on);   // true = audio AVI boleh naik ke baud link cepat; false = sesi selesai, turunkan lagi
 int      musExtGetVol();
 void     musExtSetVol(int v);   // 0..127
@@ -632,6 +634,76 @@ static void aviFmtTime(char* out, size_t n, uint32_t ms) {
 }
 
 // ---- layar pembuka ----
+// AVI_LOADER_V1: loading app Video = cincin 3 komet (sama dgn loading boot, boot_loader_core.h) + ikon play di tengah.
+// Digambar ke sprite 49x49 lalu di-push 1x per frame. Ikut berputar selama proses blocking lewat aviLoaderTick()
+// (dipanggil dari loop pengisian antrean, pembuatan indeks, dan tunggu BT di musExtBegin lewat musExtWaitHook).
+static LGFX_Sprite EXT_RAM_BSS_ATTR aviLdSpr(&display);
+static bool          aviLdOn = false, aviLdSprOk = false;
+static int           aviLdCx = 0, aviLdCy = 0;
+static unsigned long aviLdT0 = 0, aviLdLast = 0;
+static uint8_t       aviLdPlay[22 * 22] EXT_RAM_BSS_ATTR;   // cakupan AA segitiga play (0..255)
+
+static void aviLoaderRender(float fade) {
+  if (!aviLdSprOk) return;
+  const int E = BL_EXT;
+  const float t = (float)(millis() - aviLdT0) / 1000.0f;
+  BlParams p; blParams(t, p);
+  const uint16_t c0 = bootRGB(250, 62, 4), c1 = bootRGB(255, 205, 185);
+  aviLdSpr.fillSprite(0x0000);
+  for (int y = -E; y <= E; y++) for (int x = -E; x <= E; x++) {
+    float m; float a = blPixel((float)x, (float)y, p, &m) * fade;
+    if (a <= 0.01f) continue;
+    aviLdSpr.drawPixel(E + x, E + y, lerpColor565(0x0000, lerpColor565(c0, c1, m), a));
+  }
+  for (int y = 0; y < 22; y++) for (int x = 0; x < 22; x++) {
+    uint8_t q = aviLdPlay[y * 22 + x];
+    if (q) aviLdSpr.drawPixel(E - 11 + x, E - 11 + y, lerpColor565(0x0000, 0xFFFF, (float)q / 255.0f * fade * 0.9f));
+  }
+  aviLdSpr.pushSprite(aviLdCx - E, aviLdCy - E);
+}
+static void aviLoaderTick() {
+  if (!aviLdOn) return;
+  unsigned long now = millis();
+  if (now - aviLdLast < 16) return;
+  aviLdLast = now;
+  float fade = (float)(now - aviLdT0) / 250.0f; if (fade > 1.0f) fade = 1.0f;
+  aviLoaderRender(fade);
+}
+static void aviLoaderEnd(bool fade) {
+  if (!aviLdOn) return;
+  if (fade) {
+    unsigned long f0 = millis();
+    for (;;) { float k = 1.0f - (float)(millis() - f0) / 180.0f; if (k <= 0.0f) break; aviLoaderRender(k); delay(1); }
+  }
+  aviLdOn = false;
+  musExtWaitHook = nullptr;
+  if (aviLdSprOk) { aviLdSpr.deleteSprite(); aviLdSprOk = false; }
+}
+static void aviLoaderBegin(int cx, int cy) {
+  if (aviLdOn) aviLoaderEnd(false);
+  const int S = 2 * BL_EXT + 1;
+  aviLdSpr.setColorDepth(16); aviLdSpr.setPsram(false);
+  aviLdSprOk = aviLdSpr.createSprite(S, S);
+  if (!aviLdSprOk) { aviLdSpr.setPsram(true); aviLdSprOk = aviLdSpr.createSprite(S, S); }
+  if (!aviLdSprOk) return;
+  // segitiga play (sedikit digeser ke kanan supaya pusat visualnya di tengah cincin), 4x4 supersampel
+  const float ax = -3.5f, ay = -6.0f, bx = -3.5f, by = 6.0f, qx = 6.5f, qy = 0.0f;
+  for (int y = 0; y < 22; y++) for (int x = 0; x < 22; x++) {
+    int hit = 0;
+    for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {
+      float px = (float)(x - 11) + ((float)sx + 0.5f) / 4.0f, py = (float)(y - 11) + ((float)sy + 0.5f) / 4.0f;
+      float d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+      float d2 = (px - qx) * (by - qy) - (bx - qx) * (py - qy);
+      float d3 = (px - ax) * (qy - ay) - (qx - ax) * (py - ay);
+      bool neg = (d1 < 0) || (d2 < 0) || (d3 < 0), pos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+      if (!(neg && pos)) hit++;
+    }
+    aviLdPlay[y * 22 + x] = (uint8_t)(hit * 255 / 16);
+  }
+  aviLdCx = cx; aviLdCy = cy; aviLdT0 = millis(); aviLdLast = 0; aviLdOn = true;
+  musExtWaitHook = aviLoaderTick;
+  aviLoaderTick();
+}
 static void aviSplashStatus(const char* msg) {
   int W = display.width();
   display.fillRect(0, aviSplashY - 2, W, 14, TFT_BLACK);
@@ -641,9 +713,12 @@ static void aviSplash(const char* status, bool hints) {
   int W = display.width(), H = display.height();
   display.fillScreen(TFT_BLACK);
   int cx = W / 2, cy = H / 2 - 40;
-  display.drawCircle(cx, cy, 28, TFT_WHITE);
-  display.drawCircle(cx, cy, 27, TFT_WHITE);
-  display.fillTriangle(cx - 8, cy - 13, cx - 8, cy + 13, cx + 15, cy, TFT_WHITE);
+  aviLoaderBegin(cx, cy);                         // AVI_LOADER_V1; gagal alokasi sprite -> ikon lama di bawah
+  if (!aviLdOn) {
+    display.drawCircle(cx, cy, 28, TFT_WHITE);
+    display.drawCircle(cx, cy, 27, TFT_WHITE);
+    display.fillTriangle(cx - 8, cy - 13, cx - 8, cy + 13, cx + 15, cy, TFT_WHITE);
+  }
   aviTextC(aviTitle, cx, cy + 42, 2, TFT_WHITE);
   {
     char inf[48], dt[12];
@@ -1023,6 +1098,7 @@ static void aviBuildIndex() {
       }
     }
     done += cnt;
+    aviLoaderTick();   // AVI_LOADER_V1
   }
   aviIdxFrames = vf;
   if (vf == 0) aviCkN = 0;
@@ -1059,12 +1135,14 @@ static const char* aviPrefillSync() {
   unsigned long tp0 = millis();
   while (!aviEof && aviVqCount < want && millis() - tp0 < 4000) {
     if (aviPump() == 0) break;
+    aviLoaderTick();   // AVI_LOADER_V1
   }
   aviAudioClk = false;
   if (aviAudioOn) {
     unsigned long tw = millis();
     while (millis() - tw < 4000 && musExtClockMs() == 0) {
       aviPump();
+      aviLoaderTick();   // AVI_LOADER_V1
       delay(5);
     }
     if (musExtClockMs() > 0) aviAudioClk = true;
@@ -1159,6 +1237,7 @@ static void aviResumeStore(uint32_t ms) {
 
 // layar tanya "Lanjutkan menonton?" -> true = lanjut dari posisi tersimpan, false = dari awal
 static bool aviAskResume(uint32_t ms) {
+  aviLoaderEnd(false);   // AVI_LOADER_V1: dialog ini menggambar layar sendiri
   int W = display.width(), H = display.height();
   uint32_t dur = aviDurMs();
   char a[12], b[12], tt[28];
@@ -1492,6 +1571,7 @@ void aviPlayFile(const String& filename) {
   if (syncMsg) audMsg = syncMsg;
   if (audMsg) showToast(audMsg);
   if (aviCkN <= 0) showToast(RPTR("Tanpa indeks: seek/resume mati"));
+  aviLoaderEnd(true);   // AVI_LOADER_V1: cincin memudar, sprite dibebaskan
   display.fillScreen(TFT_BLACK);
   aviT0 = millis() - aviWallOriginMs;
   aviCurMs = aviWallOriginMs;
