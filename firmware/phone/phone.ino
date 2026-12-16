@@ -18580,6 +18580,7 @@ static void bootWaitLuckfox(){
   canvas.fillSprite(0x0000);
   bootDrawLogoFinal(canvas,cx,my,w,1.0f);        // logo digambar sekali; tiap frame hanya kotak loader yang diganti
   push();
+  loadWifiCreds(); connectWifi();   // BOOT_WIFI_AWAL_V1: asinkron, menyambung di belakang selagi menunggu
   const unsigned long t0=millis();
   unsigned long lastPing=t0, okAt=0; bool ok=false;
   for(;;){
@@ -26498,8 +26499,8 @@ void setup(){
   // wifiConnectStep() di loop(), jadi UI responsif sejak detik pertama,
   // ikon WiFi status bar nyusul update sendiri di background.
   rpHL("sebelum_wifi");
-  loadWifiCreds();
-  connectWifi();
+  if(wifiConnecting) wifiConnectStartMs=millis();   // BOOT_WIFI_AWAL_V1: sudah dimulai, jangan ulang dari nol
+  else { loadWifiCreds(); connectWifi(); }
   rpHL("setelah_connectWifi");
   smHoldTake();   // SYSMEM: pegang cadangan kontigu RAM internal selagi heap masih rapi (dilepas otomatis oleh smWaitContig/smEnsureContig)
   wakeBegin(); // v115: siapin wake word (alokasi PSRAM, load template, jalanin task kalau user sempat ngaktifin)
