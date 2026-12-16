@@ -604,6 +604,7 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               // v31: app HWmonitor -- bar performa per-core (mirip Task
               // Manager Windows 11) + RAM/PSRAM + info chip.
               SCR_HWMON,
+              SCR_MAPS,   // MAPS_V1
               // v56: game baru "Labirin" -- kejar-kejaran ala Pac-Man
               // (permintaan user), lihat blok "GAME: LABIRIN".
               SCR_MAZE,
@@ -8348,6 +8349,12 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       nyxAaRR(s, cx-r+5,cy-r+10,(r-5)*2,(r-10)*2,2,ic);
       break;
     }
+    case '~': { // Peta: pin lokasi  // MAPS_V1
+      nyxAaCircle(s,cx,cy-3,7,ic);
+      nyxAaTri(s,cx-6,cy,cx+6,cy,cx,cy+10,ic);
+      nyxAaCircle(s,cx,cy-3,3,bgCircle);
+      break;
+    }
     case 'M': { // MJPEG: tombol play
       nyxAaTri(s, cx-6,cy-8,cx-6,cy+8,cx+9,cy,ic);
       break;
@@ -8836,6 +8843,7 @@ extern bool micTranscribing;
 // ---- HWMONITOR: forward declarations (BARU di v31) ----
 void hwmonEnter(); void hwmonExit();
 void drawHwmon(LGFX_Sprite&); void hwmonTouch(int,int,bool,bool);
+void mapsEnter(); void mapsExit(); void drawMaps(LGFX_Sprite&); void mapsTouch(int,int,bool,bool); extern bool mapsPending;   // MAPS_V1
 // ---- MJPEG PLAYER: forward declarations ----
 void mjpegEnter(); void mjpegExit();
 void drawMjpegPlayer(LGFX_Sprite&); void mjpegTouch(int,int,bool,bool);
@@ -9068,6 +9076,7 @@ AppDef apps[] = {  // ukuran otomatis
   // ---- Catur: catur online antar HP lewat broker MQTT (permintaan user) ----
   { "Catur",   'q', 0, chessEnter,  chessExit,  drawChess,  chessTouch,  SCR_CHESS  },
   // ---- Nyx Apps: jalankan app native (ELF) dari SD ----  // NYXAPP_V1
+  { "Peta", '~', 0, mapsEnter, mapsExit, drawMaps, mapsTouch, SCR_MAPS },   // MAPS_V1
   { "Nyx Apps", 'n', 0, nyxAppEnter, nyxAppExit, drawNyxApp, nyxAppTouch, SCR_NYX },
   // ---- Opsi Developer: pin yang bisa diubah + pantau ADC / INA219 (disembunyikan dari grid; buka dgn ketuk judul About Phone 7x) ----  // DEVPINS_V1
   { "Opsi Developer", 'd', 0, devoptEnter, devoptExit, drawDevopt, devoptTouch, SCR_DEVOPT },
@@ -27425,6 +27434,7 @@ void loop(){
 #if RP_LFX_LINK
     if(curScreen()==SCR_TERM) termPoll();   // LFX_TERM_V1
 #endif
+    if(curScreen()==SCR_MAPS && mapsPending) needRedraw=true;   // MAPS_V1
     if(curScreen()==SCR_HWMON && millis()-hwmonLastPoll>500){ hwmonPoll(); needRedraw=true; hwmonLastPoll=millis(); }
     ownerLoopPoll(); // Profil: tutup Galeri setelah foto profil dipilih
     backupAutoPoll(); // simpan salinan otomatis seluruh NVS ke SD kalau ada yang berubah (tiap 10 mnt)
