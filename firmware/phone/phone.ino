@@ -25786,7 +25786,7 @@ static uint16_t hwmonCardC()  { return blend565(T().surface2, 0xFFFF, 10); }
 static uint16_t hwmonTrackC() { return blend565(hwmonCardC(), 0xFFFF, 38); }
 
 static void hwmonCard(LGFX_Sprite& s, int x, int y, int w, int h) {
-  nyxAaRR(s, x, y, w, h, 16, hwmonCardC());
+  drawGlassPanel(s, x, y, w, h, 14, T().surface, 150);   // HWMON_GLASS_V1: gaya kartu Pomodoro
 }
 
 static void hwmonBar(LGFX_Sprite& s, int x, int y, int w, int h, int pct, uint16_t col) {
@@ -25942,7 +25942,7 @@ static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
 // strip tab "ESP32 | Luckfox" (y 46..66); area sentuh sama persis di hwmonTouch
 static void hwmonTabStrip(LGFX_Sprite& s) {
   const int x = 6, y = 46, w = SCR_W - 12, h = 20, half = w / 2;
-  nyxAaRR(s, x, y, w, h, 10, hwmonCardC());
+  drawGlassPanel(s, x, y, w, h, 10, T().surface, 150);
   const char* nm[2] = { "ESP32", "Luckfox" };
   for (int i = 0; i < 2; i++) {
     const int sx = x + i * half, sw = i == 0 ? half : w - half;

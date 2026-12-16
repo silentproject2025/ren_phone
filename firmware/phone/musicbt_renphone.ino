@@ -5038,7 +5038,7 @@ static void musEqLayout() {
   eqColW = (W - 24) / EQ_NB;
   eqX0 = (W - eqColW * EQ_NB) / 2;
   eqPerRow = (W >= 300) ? 5 : 3;
-  const int rows = (EQ_NPRE + eqPerRow - 1) / eqPerRow;
+  const int rows = (EQ_NPRE + 1 + eqPerRow - 1) / eqPerRow;
   eqChipH = 20;
   eqChipW = (W - 24 - (eqPerRow - 1) * 3) / eqPerRow;
   eqChipY = bot - (rows * eqChipH + (rows - 1) * 3);
@@ -5092,13 +5092,13 @@ static void musEqDraw(LGFX_Sprite& s) {
   }
 
   // preset
-  for (int p = 0; p < EQ_NPRE; p++) {
+  for (int p = 0; p <= EQ_NPRE; p++) {                        // indeks EQ_NPRE = chip Custom
     const int col = p % eqPerRow, row = p / eqPerRow;
     const int x = 12 + col * (eqChipW + 3), y = eqChipY + row * (eqChipH + 3);
-    const bool sel = (eqPreset == p), dn = (eqPress == p);
+    const bool sel = (eqPreset == (p == EQ_NPRE ? -1 : p)), dn = (eqPress == p);
     nyxAaRR(s, x, y, eqChipW, eqChipH, eqChipH / 2, dn ? cDv : cS2);
     if (sel) nyxAaRRRing(s, x, y, eqChipW, eqChipH, eqChipH / 2, on ? cAc2 : cSb);
-    const char* nm = EQ_PNAME[p]; int tw = s.textWidth(nm);
+    const char* nm = (p == EQ_NPRE) ? "Custom" : EQ_PNAME[p]; int tw = s.textWidth(nm);
     s.setTextColor((sel && on) ? cAc2 : cTx); s.setCursor(x + (eqChipW - tw) / 2, y + (eqChipH - 8) / 2); s.print(nm);
   }
 
@@ -5131,11 +5131,12 @@ static void musEqTouch(int x, int y, bool held, bool isNew) {
   if (isBack(x, y)) { musPage = 0; needRedraw = true; return; }
   if (musHit(x, y, eqTgX - 8, eqHdrY - 4, eqTgW + 16, eqHdrH + 8)) { eqToggle(); musEqPrefsMark(); vibTap(); needRedraw = true; return; }
   if (y >= eqChipY - 3) {
-    for (int p = 0; p < EQ_NPRE; p++) {
+    for (int p = 0; p <= EQ_NPRE; p++) {
       const int col = p % eqPerRow, row = p / eqPerRow;
       const int cx0 = 12 + col * (eqChipW + 3), cy0 = eqChipY + row * (eqChipH + 3);
       if (!musHit(x, y, cx0 - 1, cy0 - 1, eqChipW + 2, eqChipH + 2)) continue;
-      eqApplyPreset(p); eqPress = p; musEqPrefsMark(); vibTap(); needRedraw = true; return;
+      if (p == EQ_NPRE) eqApplyCustom(); else eqApplyPreset(p);
+      eqPress = p; musEqPrefsMark(); vibTap(); needRedraw = true; return;
     }
     return;
   }

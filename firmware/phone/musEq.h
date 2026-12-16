@@ -48,6 +48,14 @@ static volatile int8_t   eqGain[EQ_NB] = { 0, 0, 0, 0, 0, 0, 0 };   // dB, -12..
 static volatile int      eqPreset  = 0;                              // 0..EQ_NPRE-1, -1 = custom
 static volatile uint32_t eqSeq     = 1;                              // naik tiap perubahan
 
+// EQ_CUSTOM_V1: setelan slider terakhir, tidak tertimpa saat memilih preset
+static int8_t eqCustom[EQ_NB] = { 0, 0, 0, 0, 0, 0, 0 };
+static inline void eqApplyCustom() {
+  for (int i = 0; i < EQ_NB; i++) eqGain[i] = eqCustom[i];
+  eqPreset = -1;
+  eqOn = true;
+  eqSeq++;
+}
 static inline bool eqAnyGain() {
   for (int i = 0; i < EQ_NB; i++) if (eqGain[i] != 0) return true;
   return false;
@@ -65,6 +73,7 @@ static inline void eqSetGain(int band, int db) {
   if (db < -EQ_DBMAX) db = -EQ_DBMAX;
   if (db > EQ_DBMAX) db = EQ_DBMAX;
   eqGain[band] = (int8_t)db;
+  for (int i = 0; i < EQ_NB; i++) eqCustom[i] = eqGain[i];   // EQ_CUSTOM_V1
   eqPreset = eqMatchPreset();
   eqSeq++;
 }
@@ -79,16 +88,16 @@ static inline void eqToggle() { eqOn = !eqOn; eqSeq++; }
 
 // ---- simpan / muat (NVS namespace "music", dipanggil dari blok prefs app Musik) ----
 // EQ_FILE_V1: EQ disimpan sebagai berkas di FFat, tidak bergantung NVS (~20 KB, gampang penuh).
-// Isi 8 byte: [eqOn][gain x 7]. Berkas belum ada = baca nilai lama dari NVS.
+// Isi 15 byte: [eqOn][gain x 7][custom x 7]; berkas lama 8 byte tetap terbaca. Berkas belum ada = baca nilai lama dari NVS.
 #define EQ_FILE "/eq.bin"
 static inline void eqPrefsLoad(Preferences& p) {
-  int8_t d[1 + EQ_NB];
+  int8_t d[1 + 2 * EQ_NB];
   memset(d, 0, sizeof(d));
-  bool got = false;
+  bool got = false, gotCustom = false;
 #ifdef ARDUINO
   if (FFat.exists(EQ_FILE)) {
     File f = FFat.open(EQ_FILE, FILE_READ);
-    if (f) { got = f.read((uint8_t*)d, sizeof(d)) == (int)sizeof(d); f.close(); }
+    if (f) { const int n = f.read((uint8_t*)d, sizeof(d)); got = n >= 1 + EQ_NB; gotCustom = n == (int)sizeof(d); f.close(); }
   }
 #endif
   if (got) eqOn = d[0] != 0;
@@ -103,12 +112,16 @@ static inline void eqPrefsLoad(Preferences& p) {
     eqGain[i] = (int8_t)v;
   }
   eqPreset = eqMatchPreset();
+  for (int i = 0; i < EQ_NB; i++) {                          // EQ_CUSTOM_V1
+    int v = gotCustom ? d[1 + EQ_NB + i] : (eqPreset < 0 ? (int)eqGain[i] : 0);
+    eqCustom[i] = (int8_t)(v < -EQ_DBMAX ? -EQ_DBMAX : v > EQ_DBMAX ? EQ_DBMAX : v);
+  }
   eqSeq++;
 }
 static inline void eqPrefsSave(Preferences& p) {
-  int8_t d[1 + EQ_NB];
+  int8_t d[1 + 2 * EQ_NB];
   d[0] = eqOn ? 1 : 0;
-  for (int i = 0; i < EQ_NB; i++) d[1 + i] = eqGain[i];
+  for (int i = 0; i < EQ_NB; i++) { d[1 + i] = eqGain[i]; d[1 + EQ_NB + i] = eqCustom[i]; }
 #ifdef ARDUINO
   File f = FFat.open(EQ_FILE, FILE_WRITE);
   if (f) {
