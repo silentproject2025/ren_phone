@@ -18,7 +18,7 @@ static inline float blSmooth(float x) { return x <= 0.0f ? 0.0f : (x >= 1.0f ? 1
 static inline void blParams(float t, BlParams& p) {
   const float ph = 2.0f * BL_PI * t / 1.6f;
   const float br = 0.5f - 0.5f * cosf(ph);                            // 0..1
-  p.R    = 12.6f + 2.4f * br;
+  p.R    = 14.0f;                  // LOADER_TETAP_V1
   p.hw   = 3.4f;
   p.L    = (40.0f + 48.0f * br) * BL_PI / 180.0f;
   p.head = 2.0f * BL_PI * 0.87f * t + 0.55f * sinf(ph);               // searah jarum jam di layar (y ke bawah)
