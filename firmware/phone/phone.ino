@@ -16099,83 +16099,91 @@ static void updFmtDur(char* out, size_t n, unsigned long sec){
   else          snprintf(out, n, "%lu dtk", sec);
 }
 // label fase di bawah judul (mis. "Menulis ke flash", "Memverifikasi firmware...")
+// UPD_RING_V1: cincin akresi (progres) + 3 komet (menunggu).
+#include "boot_loader_core.h"
+uint16_t bootRGB(uint8_t r,uint8_t g,uint8_t b);
+uint16_t lerpColor565(uint16_t c1, uint16_t c2, float t);
+#define UPR_E 64
+static LGFX_Sprite updRing(&display);
+static uint32_t updRingAt = 0;
+static bool updRingReady(){
+  if(updRing.getBuffer()) return true;
+  updRing.setPsram(true); updRing.setColorDepth(16);
+  return updRing.createSprite(2*UPR_E+1, 2*UPR_E+1) != nullptr;
+}
+// pct < 0 = belum diketahui (hanya komet). Dibatasi ~20 fps supaya unduhan/tulis flash tidak melambat.
+void updRingDraw(int pct){
+  const uint32_t now = millis();
+  if(now - updRingAt < 50 && pct < 100) return;
+  updRingAt = now;
+  if(!updRingReady()) return;
+  const float t = (float)now / 1000.0f;
+  const uint16_t c0 = bootRGB(250,62,4), c1 = bootRGB(255,205,185), trk = bootRGB(38,38,44);
+  updRing.fillSprite(0x0000);
+  if(pct < 0){
+    BlParams p; blParams(t, p);
+    for(int y=-BL_EXT; y<=BL_EXT; y++) for(int x=-BL_EXT; x<=BL_EXT; x++){
+      float m; const float al = blPixel((float)x, (float)y, p, &m);
+      if(al > 0.01f) updRing.drawPixel(UPR_E+x, UPR_E+y, lerpColor565(0x0000, lerpColor565(c0,c1,m), al));
+    }
+  } else {
+    const float R = 54.0f, TAU = 6.2831853f, end = TAU * (pct > 100 ? 100 : pct) / 100.0f;
+    for(int y=-UPR_E; y<=UPR_E; y++) for(int x=-UPR_E; x<=UPR_E; x++){
+      const int q = x*x + y*y;
+      if(q < 48*48 || q > 60*60) continue;
+      float al = 4.0f - fabsf(sqrtf((float)q) - R);          // tebal 7 px, tepi halus 1 px
+      if(al <= 0.0f) continue;
+      if(al > 1.0f) al = 1.0f;
+      float ang = atan2f((float)x, (float)-y); if(ang < 0) ang += TAU;   // 0 = jam 12, searah jarum jam
+      const uint16_t col = ang <= end ? lerpColor565(c1, c0, end > 0 ? ang/end : 1.0f) : trk;
+      updRing.drawPixel(UPR_E+x, UPR_E+y, lerpColor565(0x0000, col, al));
+    }
+    const int hx = UPR_E + (int)lroundf(R*sinf(end)), hy = UPR_E - (int)lroundf(R*cosf(end));
+    updRing.fillCircle(hx, hy, 5 + (int)((now/400) & 1), c0);   // kepala komet di ujung
+    char s[8]; snprintf(s, sizeof s, "%d%%", pct);
+    updRing.setTextSize(3); updRing.setTextColor(TFT_WHITE);
+    updRing.setCursor(UPR_E - (int)strlen(s)*9, UPR_E - 11); updRing.print(s);
+  }
+  updRing.pushSprite(SCR_W/2 - UPR_E, SCR_H/2 - UPR_E);
+}
+static void updCenter(const char* s, int y, uint16_t col){
+  display.fillRect(0, y, SCR_W, 9, TFT_BLACK);
+  display.setTextSize(1); display.setTextColor(col);
+  display.setCursor((SCR_W - display.textWidth(s))/2, y); display.print(s);
+}
+
 static void updDrawPhase(const char* label){
   updPhaseLabel = label;
-  display.fillRect(0, UPD_PG_BARY-70, SCR_W, 10, TFT_BLACK);
-  display.setTextSize(1);
-  display.setTextColor(0xBDF7);
-  display.setCursor((SCR_W-display.textWidth(label))/2, UPD_PG_BARY-70);
-  display.print(label);
+  updCenter(label, SCR_H/2 - 80, 0xBDF7);
 }
 void updDrawProgressFast(size_t written, size_t total){
   updDoneBytes = written; updTotalBytes = total;
-  int pct = (total>0) ? (int)(((uint64_t)written*100)/total) : 0;
-  if(pct > 100) pct = 100;
+  const int pct = (total>0) ? (int)(((uint64_t)written*100)/total) : 0;
+  updRingDraw(pct > 100 ? 100 : pct);   // animasi jalan terus walau angkanya belum berubah
   if(pct == updLastPct) return;
   updLastPct = pct;
-  int fillW = (UPD_PG_BARW-4)*pct/100;
-  if(fillW < updBarFill) updBarFill = 0;
-  if(fillW > updBarFill){
-    display.fillRect(UPD_PG_BARX+2+updBarFill, UPD_PG_BARY+2, fillW-updBarFill, UPD_PG_BARH-4, 0x07F5);
-    updBarFill = fillW;
-  }
-  char buf[40];
-  snprintf(buf, sizeof(buf), "%3d%%", pct);
-  display.setTextSize(4);
-  display.setTextColor(TFT_WHITE, TFT_BLACK);
-  display.setCursor((SCR_W-96)/2, UPD_PG_BARY-52);
-  display.print(buf);
-  // kiri: "1,24 / 2,05 MB"   kanan: "182 KB/s  sisa 5 dtk"  (teks berlatar hitam & lebar tetap -> menimpa tanpa kedip)
-  char a[16], b[16];
-  updFmtSize(a, sizeof(a), written); updFmtSize(b, sizeof(b), total);
-  snprintf(buf, sizeof(buf), "%-18s", (String(a)+" / "+String(b)).c_str());
-  display.setTextSize(1);
-  display.setTextColor(0x8410, TFT_BLACK);
-  display.setCursor(UPD_PG_BARX, UPD_PG_BARY+UPD_PG_BARH+10);
-  display.print(buf);
-  unsigned long el = millis() - updT0;
-  char r[40];
-  if(el > 800UL && written > 0){
-    unsigned long bps = (unsigned long)(((uint64_t)written*1000ULL)/el);   // byte/detik
-    if(bps == 0) bps = 1;
-    unsigned long eta = (unsigned long)((total-written)/bps);
-    if(eta >= 60) snprintf(r, sizeof(r), "%lu KB/s  sisa %lu mnt", bps/1024UL, (eta+30)/60);
-    else          snprintf(r, sizeof(r), "%lu KB/s  sisa %lu dtk", bps/1024UL, eta);
-  } else snprintf(r, sizeof(r), "menghitung...");
-  snprintf(buf, sizeof(buf), "%26s", r);
-  display.setCursor(UPD_PG_BARX+UPD_PG_BARW-26*6, UPD_PG_BARY+UPD_PG_BARH+10);
-  display.print(buf);
+  char x[16], y[16], s[48];
+  updFmtSize(x, sizeof(x), written); updFmtSize(y, sizeof(y), total);
+  snprintf(s, sizeof s, "%s / %s", x, y);
+  updCenter(s, SCR_H/2 + 72, 0x8410);
 }
 
 void updDrawProgress(const char* title, size_t written, size_t total){
   updT0 = millis(); updDoneBytes = written; updTotalBytes = total;
   display.fillScreen(TFT_BLACK);
-  display.setTextSize(1);
-  display.setTextColor(0x07FF);
-  display.setCursor((SCR_W-display.textWidth(title))/2, UPD_PG_BARY-86);
-  display.print(title);
+  updCenter(title, SCR_H/2 - 96, TFT_WHITE);
   updDrawPhase(updPhaseLabel);
-  display.fillRoundRect(UPD_PG_BARX, UPD_PG_BARY, UPD_PG_BARW, UPD_PG_BARH, 3, 0x2104);
-  const char* warn = "JANGAN MATIKAN PERANGKAT!";
-  display.setTextColor(0xFD20);
-  display.setCursor((SCR_W-display.textWidth(warn))/2, UPD_PG_BARY+UPD_PG_BARH+32);
-  display.print(warn);
-  updLastPct = -2; updBarFill = 0;     // paksa gambar angka & batang pertama
+  updCenter("JANGAN MATIKAN PERANGKAT!", SCR_H/2 + 92, 0xFD20);
+  updLastPct = -2; updRingAt = 0;
   updDrawProgressFast(written, total);
 }
 
 // layar tunggu (tanpa persen & tanpa peringatan): dipakai saat cek rilis / menghubungi server
 void updDrawBusy(const char* title){
   display.fillScreen(TFT_BLACK);
-  display.setTextSize(1);
-  display.setTextColor(0x07FF);
-  display.setCursor((SCR_W-display.textWidth(title))/2, SCR_H/2-14);
-  display.print(title);
-  const char* sub = "mohon tunggu";
-  display.setTextColor(0x8410);
-  display.setCursor((SCR_W-display.textWidth(sub))/2, SCR_H/2+4);
-  display.print(sub);
-  for(int i=0;i<3;i++) display.fillCircle(SCR_W/2-14+i*14, SCR_H/2+28, 3, i==0 ? 0x07FF : (i==1 ? 0x0555 : 0x02AA));
+  updCenter(title, SCR_H/2 - 96, TFT_WHITE);
+  updCenter("mohon tunggu", SCR_H/2 + 72, 0x8410);
+  updRingAt = 0; updRingDraw(-1);
 }
 
 bool getInputPoint(lgfx::touch_point_t &tp);   // definisi di bawah (dipakai layar GAGAL utk menunggu ketukan)

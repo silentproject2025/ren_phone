@@ -862,13 +862,18 @@ static String lfxuRead(const char* path) {
   return s;
 }
 // LFX_UPDATE_PROG_V1: layar digambar ulang hanya saat angkanya berubah.
-static void lfxuShow(const char* what, int v, const char* unit) {
+static void lfxuShow(const char* what, int v, const char* unit) {   // UPD_RING_V1
   static char last[48];
   char t[48];
-  snprintf(t, sizeof t, "%s %d%s", what, v, unit);
-  if (strcmp(t, last) == 0) return;
-  strcpy(last, t);
-  updDrawBusy(t);
+  const bool persen = unit[0] == '%';
+  if (persen) snprintf(t, sizeof t, "%s", what); else snprintf(t, sizeof t, "%s %d%s", what, v, unit);
+  if (strcmp(t, last) != 0) {   // hanya baris keterangan yang diganti, tanpa hapus layar (tidak kedip)
+    strcpy(last, t);
+    display.fillRect(0, SCR_H/2 + 86, SCR_W, 9, TFT_BLACK);
+    display.setTextSize(1); display.setTextColor(0xBDF7);
+    display.setCursor((SCR_W - display.textWidth(t))/2, SCR_H/2 + 86); display.print(t);
+  }
+  updRingDraw(persen ? v : -1);
 }
 static bool lfxuWrite(const char* path, const uint8_t* d, size_t n) {
   File f = lfxSD.open(path, "w");
@@ -892,7 +897,7 @@ static bool lfxuWait(const char* word, const String& tail, uint32_t ms) {
     if (s == String(word) + " " + tail) return true;
     if (s == "rollback " + tail || s == "badhash " + tail) return false;
     lfxuShow("Tunggu Luckfox", (int)((millis() - t0) / 1000), " dtk");
-    delay(1000);
+    for (int i = 0; i < 20; i++) { updRingDraw(-1); delay(50); }   // UPD_RING_V1
   }
   return false;
 }
@@ -911,7 +916,7 @@ static const char* lfxuDownload(const String& url, uint8_t* buf, int size) {
     int got = 0; uint32_t last = millis();
     while (got < size && millis() - last < 15000) {
       int a = s->available();
-      if (a <= 0) { delay(5); continue; }
+      if (a <= 0) { updRingDraw((int)((int64_t)got * 100 / size)); delay(5); continue; }
       int r = s->read(buf + got, min(a, size - got));
       if (r > 0) { got += r; last = millis(); lfxuShow("Unduh", (int)((int64_t)got * 10 / size) * 10, "%"); }
     }
