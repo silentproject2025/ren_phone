@@ -1021,6 +1021,20 @@ static bool doomLfxSendPlay(){
   return lfxSD.rename("/.update/PLAY.tmp", "/.update/PLAY");
 }
 
+// VID_HALUS_V1: rata-rata dua warna RGB565, dan loading video = 3 komet (boot_loader_core.h) + ikon play.
+static inline uint16_t vidAvg(uint16_t a, uint16_t b){ return (uint16_t)(((a & 0xF7DE) >> 1) + ((b & 0xF7DE) >> 1) + (a & b & 0x0821)); }
+static void vidLoaderDraw(LGFX_Sprite& g, float t){
+  BlParams p; blParams(t, p);
+  const uint16_t c0 = bootRGB(250,62,4), c1 = bootRGB(255,205,185);
+  const float fade = t < 0.3f ? t / 0.3f : 1.0f;
+  g.fillSprite(0x0000);
+  for(int y = -BL_EXT; y <= BL_EXT; y++) for(int x = -BL_EXT; x <= BL_EXT; x++){
+    float m; const float a = blPixel((float)x, (float)y, p, &m) * fade;
+    if(a > 0.01f) g.drawPixel(BL_EXT + x, BL_EXT + y, lerpColor565(0x0000, lerpColor565(c0, c1, m), a));
+  }
+  g.fillTriangle(BL_EXT - 3, BL_EXT - 5, BL_EXT - 3, BL_EXT + 5, BL_EXT + 5, BL_EXT, lerpColor565(0x0000, 0xFFFF, fade));
+}
+
 // true = sempat menampilkan frame. err terisi bila ada yang perlu dilaporkan ke layar.
 #ifndef DOOM_LFX_SWAP_RB
 #define DOOM_LFX_SWAP_RB 0   // DOOM_LFX_COLOR_V1
@@ -1072,8 +1086,17 @@ static bool doomLfxRun(String& err){
     display.startWrite();
     display.fillScreen(TFT_BLACK);
     doomDrawOverlay();                          // tombol di margin hitam (frame tidak menyentuh area itu)
-    display.setTextSize(2); display.setTextColor(TFT_WHITE);
-    display.setCursor(GX + 20, GY + 88); display.print("Menjalankan di Luckfox...");
+    LGFX_Sprite vidSpr(&display);   // VID_HALUS_V1
+    bool vidSprOk = false;
+    if(emuSys == 3){ vidSpr.setPsram(true); vidSpr.setColorDepth(16); vidSprOk = vidSpr.createSprite(2 * BL_EXT + 1, 2 * BL_EXT + 1) != nullptr; }
+    display.setTextColor(TFT_WHITE);
+    if(vidSprOk){
+      display.setTextSize(1);
+      display.setCursor((display.width() - 12 * 6) / 2, display.height() / 2 + BL_EXT + 14); display.print("Memuat video");
+    } else {
+      display.setTextSize(2);
+      display.setCursor(GX + 20, GY + 88); display.print("Menjalankan di Luckfox...");
+    }
 
     vf_rx_t rx = {};
     const uint32_t t0 = millis();
@@ -1113,7 +1136,16 @@ static bool doomLfxRun(String& err){
         if(armed){ display.setTextSize(1); display.setTextColor(TFT_WHITE); display.setCursor(tx + 8, 16); display.print("Ketuk Back lagi untuk keluar"); }
       }
       if(emuSys == 3 && played && !vidPaused && millis() - tLast > 6000){ vidDone = true; break; }   // VID_END_V1
-      if(!played){   // VID_LOAD_V1
+      if(!played && vidSprOk){   // VID_HALUS_V1
+        static uint32_t ldAt = 0;
+        if(millis() - ldAt >= 16){
+          ldAt = millis();
+          vidLoaderDraw(vidSpr, (float)(ldAt - t0) / 1000.0f);
+          display.waitDMA();
+          vidSpr.pushSprite(display.width() / 2 - BL_EXT, display.height() / 2 - BL_EXT);
+        }
+      }
+      if(!played && !vidSprOk){   // VID_LOAD_V1
         static uint32_t spinAt = 0;
         if(millis() - spinAt >= 90){
           spinAt = millis();
@@ -1133,14 +1165,14 @@ static bool doomLfxRun(String& err){
         if(!lfxArmed && !doomLfxArm(btn, shown, rxb[rcur])) got = false;
         else {
           DLP_T(const uint32_t w0 = micros();)
-          got = lfxReap(100);
+          got = lfxReap((!played && vidSprOk) ? 16 : 100);
           if(got){
             DLP_T(dlpReap = micros(); dlpGapOn = true; dlp.xfer += dlpReap - w0;)
             rxf = rxb[rcur]; rcur ^= 1;
             doomLfxArm(btn, shown, rxb[rcur]);  // gagal pun tidak apa: lfxArmed false -> dipasang lagi di putaran berikutnya
           }
         }
-      } else got = doomLfxXfer(btn, shown, 100);
+      } else got = doomLfxXfer(btn, shown, (!played && vidSprOk) ? 16 : 100);
       if(!got){
         const uint32_t now = millis();
         if(!played && now - t0 > DOOM_LFX_START_MS){
@@ -1194,11 +1226,14 @@ static bool doomLfxRun(String& err){
           if(h <= 0) break;
           display.waitDMA();
           uint16_t* o = dmab[c];
+          static const uint8_t ra[6] = { 0, 0, 1, 2, 2, 3 }, rb[6] = { 0, 1, 1, 2, 3, 3 };   // VID_HALUS_V1
           for(int j = 0; j < 6; j++){
-            const uint8_t* line = src + (r + j * 2 / 3) * VF_W;
+            const uint8_t* la = src + (r + ra[j]) * VF_W;
+            const uint8_t* lb = src + (r + rb[j]) * VF_W;
             for(int x = 0; x < VF_W; x += 2){
-              const uint16_t a = palx[line[x]], b = palx[line[x + 1]];
-              *o++ = a; *o++ = a; *o++ = b;
+              uint16_t a = __builtin_bswap16(palx[la[x]]), b = __builtin_bswap16(palx[la[x + 1]]);
+              if(la != lb){ a = vidAvg(a, __builtin_bswap16(palx[lb[x]])); b = vidAvg(b, __builtin_bswap16(palx[lb[x + 1]])); }
+              *o++ = __builtin_bswap16(a); *o++ = __builtin_bswap16(vidAvg(a, b)); *o++ = __builtin_bswap16(b);
             }
           }
           display.pushImageDMA(ox, dy, 480, h, (const lgfx::swap565_t*)dmab[c]);

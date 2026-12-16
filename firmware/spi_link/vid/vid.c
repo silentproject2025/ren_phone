@@ -17,21 +17,93 @@ static uint16_t pal[256];
 static uint8_t  out_pix[VF_W * VF_H];
 static volatile sig_atomic_t stop;
 
-static void pal_cube(void) {
-  memset(pal, 0, sizeof pal);
-  for (int r = 0; r < 6; r++) for (int g = 0; g < 7; g++) for (int b = 0; b < 6; b++)
-    pal[r * 42 + g * 6 + b] = (uint16_t)((r * 31 / 5) << 11 | (g * 63 / 6) << 5 | (b * 31 / 5));
-}
+// VID_HALUS_V1: palet 256 warna mengikuti isi video (median cut), diganti hanya saat adegan berubah.
 static const uint8_t bayer[4][4] = { {0,8,2,10}, {12,4,14,6}, {3,11,1,9}, {15,7,13,5} };
-// RGB565 little-endian dari ffmpeg -> indeks kubus (dengan dither)
-static void convert(const uint8_t* src) {
+static int16_t  lut[32768];              // warna RGB555 -> indeks palet (-1 = belum dicari)
+static uint32_t hist[32768];
+static uint16_t keys[32768];
+static uint8_t  pr[256], pg[256], pb[256];
+static int      npal, sort_ch, since_pal;
+typedef struct { int lo, n; uint32_t pix; int range, ch; } box_t;
+
+static int chan(uint16_t k, int c) { return (k >> (10 - 5 * c)) & 31; }
+static int cmp_key(const void* a, const void* b) { return chan(*(const uint16_t*)a, sort_ch) - chan(*(const uint16_t*)b, sort_ch); }
+static void box_stat(box_t* b) {
+  int mn[3] = {31, 31, 31}, mx[3] = {0, 0, 0}; b->pix = 0;
+  for (int i = b->lo; i < b->lo + b->n; i++) {
+    b->pix += hist[keys[i]];
+    for (int c = 0; c < 3; c++) { const int v = chan(keys[i], c); if (v < mn[c]) mn[c] = v; if (v > mx[c]) mx[c] = v; }
+  }
+  b->range = 0; b->ch = 0;
+  for (int c = 0; c < 3; c++) if (mx[c] - mn[c] > b->range) { b->range = mx[c] - mn[c]; b->ch = c; }
+}
+static int key_of(uint16_t c) { return ((c >> 11) << 10) | (((c >> 6) & 31) << 5) | (c & 31); }
+
+static void build_palette(const uint16_t* src) {
+  int nk = 0, nb = 1; box_t box[256];
+  memset(hist, 0, sizeof hist);
+  for (int i = 0; i < SRC_W * SRC_H; i++) if (!hist[key_of(src[i])]++) keys[nk++] = (uint16_t)key_of(src[i]);
+  box[0].lo = 0; box[0].n = nk; box_stat(&box[0]);
+  while (nb < 256) {
+    int best = -1; double score = 0;
+    for (int i = 0; i < nb; i++) { const double s = (double)box[i].range * box[i].pix; if (box[i].n > 1 && s > score) { score = s; best = i; } }
+    if (best < 0) break;
+    box_t* b = &box[best];
+    sort_ch = b->ch; qsort(keys + b->lo, (size_t)b->n, 2, cmp_key);
+    uint32_t acc = 0; int cut = 1;
+    for (; cut < b->n - 1; cut++) { acc += hist[keys[b->lo + cut - 1]]; if (acc >= b->pix / 2) break; }
+    box[nb].lo = b->lo + cut; box[nb].n = b->n - cut; b->n = cut;
+    box_stat(b); box_stat(&box[nb]); nb++;
+  }
+  memset(pal, 0, sizeof pal);
+  for (int i = 0; i < nb; i++) {
+    uint64_t s[3] = {0, 0, 0}, n = 0;
+    for (int j = box[i].lo; j < box[i].lo + box[i].n; j++) {
+      const uint32_t h = hist[keys[j]]; n += h;
+      for (int c = 0; c < 3; c++) s[c] += (uint64_t)h * chan(keys[j], c);
+    }
+    if (!n) n = 1;
+    pr[i] = (uint8_t)((s[0] * 255 + n * 31 / 2) / (n * 31));
+    pg[i] = (uint8_t)((s[1] * 255 + n * 31 / 2) / (n * 31));
+    pb[i] = (uint8_t)((s[2] * 255 + n * 31 / 2) / (n * 31));
+    pal[i] = (uint16_t)((pr[i] >> 3) << 11 | (pg[i] >> 2) << 5 | (pb[i] >> 3));
+  }
+  npal = nb; since_pal = 0; memset(lut, -1, sizeof lut);
+}
+static int nearest(int r, int g, int b) {
+  const int k = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+  if (lut[k] < 0) {
+    int best = 0, bd = 1 << 30;
+    for (int i = 0; i < npal; i++) {
+      const int dr = r - pr[i], dg = g - pg[i], db = b - pb[i], d = 2 * dr * dr + 4 * dg * dg + db * db;
+      if (d < bd) { bd = d; best = i; }
+    }
+    lut[k] = (int16_t)best;
+  }
+  return lut[k];
+}
+// rata-rata selisih warna sampel terhadap palet sekarang (besar = adegan sudah berubah)
+static int pal_error(const uint16_t* src) {
+  long sum = 0; int n = 0;
+  for (int i = 0; i < SRC_W * SRC_H; i += 37, n++) {
+    const uint16_t c = src[i];
+    const int r = (c >> 11) * 255 / 31, g = ((c >> 5) & 63) * 255 / 63, b = (c & 31) * 255 / 31, p = nearest(r, g, b);
+    sum += abs(r - pr[p]) + abs(g - pg[p]) + abs(b - pb[p]);
+  }
+  return (int)(sum / n);
+}
+static void convert(const uint8_t* src8) {
+  const uint16_t* src = (const uint16_t*)src8;
+  since_pal++;
+  if (!npal || (since_pal > 8 && pal_error(src) > 20) || (since_pal > 90 && pal_error(src) > 14)) build_palette(src);
   for (int y = 0; y < SRC_H; y++) {
-    const uint8_t* s = src + y * SRC_W * 2; uint8_t* d = out_pix + y * VF_W;
+    const uint16_t* s = src + y * SRC_W; uint8_t* d = out_pix + y * VF_W;
     for (int x = 0; x < SRC_W; x++) {
-      const uint16_t c = (uint16_t)(s[x * 2] | s[x * 2 + 1] << 8);
-      const int dd = bayer[y & 3][x & 3];
-      const int r = ((c >> 11) * 5 * 16 / 31 + dd) >> 4, g = (((c >> 5) & 63) * 6 * 16 / 63 + dd) >> 4, b = ((c & 31) * 5 * 16 / 31 + dd) >> 4;
-      d[x] = (uint8_t)(r * 42 + g * 6 + b);
+      const uint16_t c = s[x];
+      const int dd = (bayer[y & 3][x & 3] - 7) / 2;          // dither tipis supaya gradasi kulit tidak berpita
+      int r = (c >> 11) * 255 / 31 + dd, g = ((c >> 5) & 63) * 255 / 63 + dd, b = (c & 31) * 255 / 31 + dd;
+      r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b;
+      d[x] = (uint8_t)nearest(r, g, b);
     }
   }
 }
@@ -131,9 +203,9 @@ static FILE* open_decoder(const char* ff, const char* file, double ss, int fps) 
   const int w = (rot % 180) ? SRC_H : SRC_W, h = (rot % 180) ? SRC_W : SRC_H;
   char cmd[1024];
   snprintf(cmd, sizeof cmd,
-    "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 -skip_loop_filter all %s -flags2 fast -noautorotate -ss %.2f -i '%s' -an -sn "
-    "-vf 'fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
-    "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_frame noref" : "", ss, file, fps, w, h, w, h);
+    "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 %s -noautorotate -ss %.2f -i '%s' -an -sn "
+    "-vf 'fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease:flags=bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
+    "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_loop_filter all -flags2 fast -skip_frame noref" : "", ss, file, fps, w, h, w, h);
   return popen(cmd, "r");
 }
 
@@ -154,7 +226,6 @@ int main(int argc, char** argv) {
   if (fps < 5) fps = 5;
   if (fps > 30) fps = 30;
   signal(SIGTERM, on_signal); signal(SIGINT, on_signal); signal(SIGPIPE, SIG_IGN);
-  pal_cube();
   pthread_t th;
   if (!dump) {
     if (vtx_open(dev, hz, hs) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
