@@ -1,7 +1,7 @@
 #include "hw_conf.h"   // RP_LFX_LINK
 // MAPS_V1: peta offline. Tile /maps/<z>/<x>/<y>.565 (256x256 RGB565 big-endian) dibuat tools/make_tiles.py
 #include <math.h>
-#define MAP_SLOTS 8
+#define MAP_SLOTS 12   // layar bisa menampilkan sampai 3x3 = 9 tile; <9 slot = tile saling usir tiap frame (kedip)
 #define MAP_TBYTES (256 * 256 * 2)
 struct MapSlot { int z, x, y; bool ok; uint32_t used; uint8_t* px; };
 static MapSlot mapSlot[MAP_SLOTS];
