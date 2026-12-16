@@ -48,7 +48,7 @@ pickroot() {
 
 path_of() {
   case "$1" in
-    updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;;
+    updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;; mapsrender) echo "$BASE/mapsrender" ;;
     *) return 1 ;;
   esac
 }
@@ -56,7 +56,7 @@ sha()     { sha256sum "$1" | cut -d' ' -f1; }
 galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/gal.ok"; else rm -f "$UP/gal.ok"; fi; }
 editcap() { if [ -x "$BASE/wpprep" ] && grep -q GALEDIT_V2 "$BASE/wpprep" 2>/dev/null; then echo 2 >"$UP/edit.ok"; else rm -f "$UP/edit.ok"; fi; }
 vidcap()  { if [ -x "$BASE/wpprep" ] && grep -q VIDTH_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/vid.ok"; else rm -f "$UP/vid.ok"; fi; }
-vers()    { vidcap; galcap; editcap; for n in updater splfsd conf doom rgatest wpprep; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
+vers()    { vidcap; galcap; editcap; for n in updater splfsd conf doom rgatest wpprep mapsrender; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }
@@ -141,11 +141,11 @@ confirm() {
 }
 
 # AUTOFREE_V1: ESP32 menulis $UP/FREE ("<nama> <byte>") sebelum mengunggah. Bila ruang kurang, program LAMA bernama itu dihapus.
-# Hanya program tanpa rollback (doom, wpprep, rgatest); splfsd, conf, dan updater tidak pernah dihapus.
+# Hanya program tanpa rollback (doom, wpprep, rgatest, mapsrender); splfsd, conf, dan updater tidak pernah dihapus.
 mkroom() {
   read -r n sz <"$UP/FREE"
   case "$n" in
-    doom|wpprep|rgatest)
+    doom|wpprep|rgatest|mapsrender)
       case "$sz" in ''|*[!0-9]*) ;; *)
         need=$((sz / 1024 + 64))
         for d in "$UP" "$BASE"; do
@@ -179,7 +179,7 @@ apply() {
         rm -f "$dst.next" "$dst.old"; state nospace "$name" "$want"; return
       fi ;;
   esac
-  if [ "$name" = doom ] || [ "$name" = wpprep ]; then   # program manual: tidak ada uji coba dan tidak ada cadangan
+  if [ "$name" = doom ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
   if [ "$name" = rgatest ]; then         # RGA_OTA_V1: pasang, jalankan sekali, hasil terbaca di HP
@@ -209,7 +209,7 @@ rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # 
 # dan cadangan *.old yang sudah tidak dipakai rollback (hanya bila tidak sedang uji coba).
 for f in "$BASE"/*.next; do [ -e "$f" ] && rm -f "$f"; done
 [ -f "$UP/READY" ] || rm -f "$UP"/*.new
-for f in "$SELF" "$BIN" "$CONF" "$BASE/doom" "$BASE/rga_test" "$BASE/wpprep"; do
+for f in "$SELF" "$BIN" "$CONF" "$BASE/doom" "$BASE/rga_test" "$BASE/wpprep" "$BASE/mapsrender"; do
   [ -f "$f.trial" ] || rm -f "$f.old"
 done
 trap 'kdoom; halt_d; exit 0' TERM INT

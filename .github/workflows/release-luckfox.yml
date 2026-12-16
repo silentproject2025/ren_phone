@@ -3,7 +3,7 @@ name: Release Luckfox (update dari HP)
 on:
   push:
     branches: [ "main" ]
-    paths: [ "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
+    paths: [ "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/mapsrender/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tes launcher + updater
         run: sh tests/splink/test_updater.sh
+      - name: Tes mapsrender (PC)   # MAPS_LFX_V1
+        run: sh tests/mapsrender/run.sh
       - name: Tes wpprep (PC)
         continue-on-error: true
         run: |
@@ -36,6 +38,11 @@ jobs:
         run: |
           make -C firmware/spi_link/accretion_doom/luckfox CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
           cp firmware/spi_link/accretion_doom/luckfox/doom out/
+      - name: Build mapsrender (peta dirender Luckfox; boleh gagal, tidak menahan rilis lain)   # MAPS_LFX_V1
+        continue-on-error: true
+        run: |
+          make -C firmware/spi_link/mapsrender CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+          cp firmware/spi_link/mapsrender/mapsrender out/
       - name: Build tes RGA (boleh gagal, tidak menahan rilis lain)
         continue-on-error: true
         run: |
@@ -78,7 +85,8 @@ jobs:
           [ -f out/doom ] && arm-linux-gnueabihf-strip out/doom
           [ -f out/rga_test ] && arm-linux-gnueabihf-strip out/rga_test
           [ -f out/wpprep ] && arm-linux-gnueabihf-strip out/wpprep
-          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom rgatest:rga_test wpprep:wpprep; do
+          [ -f out/mapsrender ] && arm-linux-gnueabihf-strip out/mapsrender
+          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom rgatest:rga_test wpprep:wpprep mapsrender:mapsrender; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt
