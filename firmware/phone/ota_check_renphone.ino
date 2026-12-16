@@ -929,6 +929,8 @@ static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "doom",    "doom",        "", 0 },
   { "wpprep",  "wpprep",      "", 0 },   // WPPIPE_V1
   { "mapsrender", "mapsrender", "", 0 },   // MAPS_LFX_V1: peta dirender Luckfox
+  { "emugba",  "emugba",      "", 0 },   // EMU_LFX_V1
+  { "emunes",  "emunes",      "", 0 },
   { "rgatest", "rga_test",    "", 0 },   // RGA_OTA_V1; terakhir: kalau ruang kurang tidak menahan yg lain
 };
 
@@ -953,7 +955,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
     lfxSD.remove("/.update/state");
     // AUTOFREE_V1: berkas baru sudah terunduh & lolos SHA-256; minta Luckfox buang versi lama bila ruang kurang.
     // Updater lama mengabaikan permintaan ini: setelah 10 dtk dibatalkan dan unggahan tetap jalan.
-    if (!strcmp(it.name, "doom") || !strcmp(it.name, "rgatest") || !strcmp(it.name, "wpprep") || !strcmp(it.name, "mapsrender")) {
+    if (!strcmp(it.name, "doom") || !strncmp(it.name, "emu", 3) || !strcmp(it.name, "rgatest") || !strcmp(it.name, "wpprep") || !strcmp(it.name, "mapsrender")) {
       const String req = String(it.name) + " " + String(it.size);
       if (lfxuWrite("/.update/FREE.tmp", (const uint8_t*)req.c_str(), req.length()) && lfxSD.rename("/.update/FREE.tmp", "/.update/FREE")) {
         const uint32_t t0 = millis();
@@ -968,7 +970,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   free(buf);
   if (err) return err;
   const String tail = String(it.name) + " " + it.sha;
-  if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
+  if (strcmp(it.name, "doom") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
   if (!lfxuWait("trial", tail, 60000)) return "Luckfox tidak memasang versi baru";
   if (!lfxuWrite("/.update/ok", (const uint8_t*)it.sha.c_str(), it.sha.length()) || !lfxuWait("ok", tail, 30000))
     return "Versi baru gagal, Luckfox rollback";

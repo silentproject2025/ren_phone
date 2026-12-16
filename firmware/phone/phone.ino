@@ -8918,6 +8918,9 @@ void drawInf(LGFX_Sprite&); void infTouch(int,int,bool,bool); void infTouch2(int
 // nes_video/nes_osd/nes_input/nes_app_renphone.ino terpisah)
 void nesEnter(); void nesExit();
 void drawNes(LGFX_Sprite&); void nesTouch(int,int,bool,bool);
+#if RP_LFX_LINK
+void emuEnter(); void emuExit(); void drawEmu(LGFX_Sprite&); void emuTouch(int,int,bool,bool);   // EMU_LFX_V1
+#endif
 void nesWatchdogTick();
 bool nesIsPlaying(); // FIX race SPI: true selagi task nofrendo pegang display langsung
 // ---- DOOM: forward declarations (port doomgeneric, lib ESP-DOOM --
@@ -9042,7 +9045,11 @@ AppDef apps[] = {  // ukuran otomatis
   // ---- v74: Inferno -- FPS raycaster tema gothic/neraka (permintaan user) ----
   { "Inferno",    'R', 0, infEnter,     infExit,      drawInf,          infTouch,      SCR_INF },
   // ---- v86: NES -- emulator NES pakai core Nofrendo (permintaan user) ----
+#if RP_LFX_LINK
+  { "Emulator",   'D', 0, emuEnter,     emuExit,      drawEmu,          emuTouch,      SCR_NES },   // EMU_LFX_V1: GBA/NES jalan di Luckfox
+#else
   { "NES",        'D', 0, nesEnter,     nesExit,      drawNes,          nesTouch,      SCR_NES }, // v98: sym dipindah dr 'Y' (ketabrak ikon centang Trivia) ke 'D' (gamepad)
+#endif
   // ---- DOOM -- port doomgeneric (lib ESP-DOOM), non-audio (permintaan user) ----
   { "DOOM",       'j', 0, doomEnter,    doomExit,     drawDoom,         doomTouch,     SCR_DOOM },
   // ---- v97: PPU Demo -- bukti jalan engine NyxPPU (tile layer + sprite

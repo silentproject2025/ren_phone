@@ -39,7 +39,7 @@ pickroot() {
   [ -n "$new" ] || new=$ROOT
   if [ "$new" != "$old" ]; then
     mkdir -p "$new/.update"
-    rm -f "$new/.update/READY" "$new/.update/ok" "$new/.update/PLAY" "$new/.update/state"
+    rm -f "$new/.update/READY" "$new/.update/ok" "$new/.update/PLAY" "$new/.update/EMU" "$new/.update/state"
     migrate "$old" "$new"; sync
   fi
   echo "$new" >"$SAVED"; ROOT=$new; UP=$ROOT/.update
@@ -49,6 +49,7 @@ pickroot() {
 path_of() {
   case "$1" in
     updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;; mapsrender) echo "$BASE/mapsrender" ;;
+    emugba|emunes) echo "$ROOT/.bin/$1" ;;   # EMU_LFX_V1: di kartu SD, /userdata sempit
     *) return 1 ;;
   esac
 }
@@ -56,7 +57,7 @@ sha()     { sha256sum "$1" | cut -d' ' -f1; }
 galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/gal.ok"; else rm -f "$UP/gal.ok"; fi; }
 editcap() { if [ -x "$BASE/wpprep" ] && grep -q GALEDIT_V2 "$BASE/wpprep" 2>/dev/null; then echo 2 >"$UP/edit.ok"; else rm -f "$UP/edit.ok"; fi; }
 vidcap()  { if [ -x "$BASE/wpprep" ] && grep -q VIDTH_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/vid.ok"; else rm -f "$UP/vid.ok"; fi; }
-vers()    { vidcap; galcap; editcap; for n in updater splfsd conf doom rgatest wpprep mapsrender; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
+vers()    { vidcap; galcap; editcap; for n in updater splfsd conf doom rgatest wpprep mapsrender emugba emunes; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }
@@ -129,6 +130,27 @@ play() {
   state play-ended "$wad"
   start_d
 }
+# EMU_LFX_V1: ESP32 menulis $UP/EMU (baris 1 "gba"/"nes", baris 2 path ROM relatif). Polanya sama dgn play().
+emucap() {
+  if [ -x "$ROOT/.bin/emugba" ] || [ -x "$ROOT/.bin/emunes" ]; then [ -f "$UP/emu.ok" ] || echo 1 >"$UP/emu.ok"; else rm -f "$UP/emu.ok"; fi
+}
+emurun() {
+  { IFS= read -r sys; IFS= read -r rom; } <"$UP/EMU"; rm -f "$UP/EMU"
+  case "$sys" in gba|nes) ;; *) state playerr badname; return ;; esac
+  case "$rom" in ''|/*|*..*) state playerr badname; return ;; esac
+  d=$ROOT/.bin/emu$sys
+  if [ ! -x "$d" ] || [ ! -f "$ROOT/$rom" ]; then state playerr nofile "$rom"; return; fi
+  cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
+  hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
+  sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
+  halt_d
+  "$d" -rom "$ROOT/$rom" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
+  DP=$!
+  state playing "$rom"
+  wait $DP; DP=
+  state play-ended "$rom"
+  start_d
+}
 restore() { [ -f "$1.old" ] && mv -f "$1.old" "$1"; rm -f "$1.trial"; sync; }
 state()   { echo "$*" >"$UP/state"; }
 confirm() {
@@ -145,7 +167,7 @@ confirm() {
 mkroom() {
   read -r n sz <"$UP/FREE"
   case "$n" in
-    doom|wpprep|rgatest|mapsrender)
+    doom|wpprep|rgatest|mapsrender|emugba|emunes)
       case "$sz" in ''|*[!0-9]*) ;; *)
         need=$((sz / 1024 + 64))
         for d in "$UP" "$BASE"; do
@@ -168,8 +190,9 @@ apply() {
   fi
   # SPACE_V1: partisi /userdata cuma ~4.5 MB. <nama>.new DIPINDAH (rename, tanpa salinan kedua) jadi <nama>.next,
   # cadangan <nama>.old cuma untuk yang punya uji coba+rollback (splfsd, conf, updater) dan dibuang setelah terbukti sehat.
+  mkdir -p "${dst%/*}"
   rm -f "$dst.next" "$dst.old"
-  if ! { mv -f "$new" "$dst.next" 2>/dev/null || cp "$new" "$dst.next"; } || ! chmod +x "$dst.next"; then
+  if ! { mv -f "$new" "$dst.next" 2>/dev/null || cp "$new" "$dst.next"; } || { ! chmod +x "$dst.next" && [ ! -x "$dst.next" ]; }; then
     rm -f "$dst.next" "$new"; state nospace "$name" "$want"; return
   fi
   rm -f "$new"
@@ -179,7 +202,7 @@ apply() {
         rm -f "$dst.next" "$dst.old"; state nospace "$name" "$want"; return
       fi ;;
   esac
-  if [ "$name" = doom ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
+  if [ "$name" = doom ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
   if [ "$name" = rgatest ]; then         # RGA_OTA_V1: pasang, jalankan sekali, hasil terbaca di HP
@@ -224,8 +247,10 @@ while true; do
   sleep $TICK
   alive || start_d
   playcap
+  emucap
   wppcap
   [ -f "$UP/PLAY" ] && play
+  [ -f "$UP/EMU" ] && emurun
   [ -f "$UP/FREE" ] && mkroom
   [ -f "$UP/READY" ] && apply
   [ -f "$UP/WPPREP" ] && wppre

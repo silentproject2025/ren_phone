@@ -49,6 +49,8 @@ extern "C" {
 // ---- Kontrak minimal dgn library (lihat IDoomDisplay.h/IDoomInput.h) ----
 // DoomButton:: Up/Down/Left/Right/A/B/Start/Select (dipetakan oleh
 // DoomGlue.cpp ke KEY_UPARROW/DOWNARROW/LEFT/RIGHTARROW/FIRE/USE/ENTER/ESCAPE)
+static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES (layar main dipakai bersama)
+static char emuRom[96] = "";       // path ROM relatif ke folder data Luckfox
 enum { DBTN_UP=0, DBTN_DOWN, DBTN_LEFT, DBTN_RIGHT, DBTN_FIRE, DBTN_USE, DBTN_START, DBTN_SELECT, DBTN_COUNT };
 
 // -----------------------------------------------------------------
@@ -352,6 +354,7 @@ void doomEnter(){
     return;
   }
 #if RP_LFX_LINK
+  if(emuSys){ if(!doomLfxEnter()) doomErrorMsg = "Luckfox tidak menjawab."; return; }   // EMU_LFX_V1
   if(doomLfxEnter()) return;   // LFX_DOOM_V1: Luckfox siap -> DOOM jalan di Luckfox, HP cuma layar
 #endif
 #if RP_DOOM_LOCAL   // DOOM_LFX_ONLY_V1: dari sini sampai #else = jalur engine lokal (ESP32)
@@ -480,6 +483,9 @@ void doomExit(){
   if(spiOcIdx != 0) display.setSpiFreqMHz(SPI_OC_OPTIONS[spiOcIdx]);
   exitGameMode();
   if(currentOrient != doomPrevOrient) applyOrientation(doomPrevOrient, true);
+#if RP_LFX_LINK
+  emuSys = 0;   // EMU_LFX_V1
+#endif
   needRedrawNow();
 }
 
@@ -583,9 +589,9 @@ static void doomOvlAdd(int x, int y, int w, int h, int kind, int r, const char* 
 
 void doomOvlBuild(){
   doomOvlN = 0;
-  doomOvlAdd(doomFireCx()-22, doomFireCy()-22, 45, 45, 0, 22, "F",  0xF800);
-  doomOvlAdd(doomUseCx()-16,  doomUseCy()-16,  33, 33, 0, 16, "U",  0x07E0);
-  doomOvlAdd(doomOkCx()-14,   doomOkCy()-14,   29, 29, 0, 14, "OK", 0x001F);
+  doomOvlAdd(doomFireCx()-22, doomFireCy()-22, 45, 45, 0, 22, emuSys ? "A" : "F",  0xF800);
+  doomOvlAdd(doomUseCx()-16,  doomUseCy()-16,  33, 33, 0, 16, emuSys ? "B" : "U",  0x07E0);
+  doomOvlAdd(doomOkCx()-14,   doomOkCy()-14,   29, 29, 0, 14, emuSys ? "ST" : "OK", 0x001F);
   doomOvlAdd(doomPauseX()-16, doomPauseY()-14, 33, 29, 1, 0,  "",   0);
   // DOOM_BACK_GUARD_V1: toast -- tinggi 22, lebar ~ teks 28 huruf @6px + padding; hanya DITEMPEL saat armed.
   { int tw = 196, th = 22;
@@ -633,6 +639,15 @@ static void doomDrawPadV2(){
   display.fillTriangle(cx-29,cy, cx-19,cy-6, cx-19,cy+6, TFT_WHITE);
   display.fillTriangle(cx+29,cy, cx+19,cy-6, cx+19,cy+6, TFT_WHITE);
   lbl(cx, cy+DOOM_STICK_R+9, "GERAK", EDGE);
+  if(emuSys){                       // EMU: L/R; tombol pause = SELECT
+    for(int i=0;i<2;i++){
+      const int bx = i ? doomWpNextCx() : doomWpPrevCx();
+      display.fillCircle(bx,doomWpCy(),14,BTN); display.drawCircle(bx,doomWpCy(),14,TFT_BLACK);
+      lbl(bx,doomWpCy(), i ? "R" : "L", TFT_WHITE);
+    }
+    lbl(doomPauseX(), doomPauseY()+22, "SELECT", EDGE);
+    return;
+  }
   // senjata sebelumnya / berikutnya
   for(int i=0;i<2;i++){
     int bx = i ? doomWpNextCx() : doomWpPrevCx();
@@ -662,9 +677,9 @@ void doomDrawOverlay(){
     display.setCursor(cx-tw/2, cy-3);
     display.print(label);
   };
-  btn(doomFireCx(),  doomFireCy(),  22, "F",  0xF800 /*red*/);
-  btn(doomUseCx(),   doomUseCy(),   16, "U",  0x07E0 /*green*/);
-  btn(doomOkCx(),    doomOkCy(),    14, "OK", 0x001F /*blue*/);
+  btn(doomFireCx(),  doomFireCy(),  22, emuSys ? "A" : "F",  0xF800 /*red*/);
+  btn(doomUseCx(),   doomUseCy(),   16, emuSys ? "B" : "U",  0x07E0 /*green*/);
+  btn(doomOkCx(),    doomOkCy(),    14, emuSys ? "ST" : "OK", 0x001F /*blue*/);
   display.fillRoundRect(doomPauseX()-16, doomPauseY()-14, 32, 28, 4, 0x4208 /*abu gelap*/);
   display.drawRoundRect(doomPauseX()-16, doomPauseY()-14, 32, 28, 4, TFT_BLACK);
   display.fillRect(doomPauseX()-6, doomPauseY()-8, 4, 16, TFT_WHITE);
@@ -792,10 +807,12 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
       else if(doomLfxMode && doomInCirc(x,y,doomQsCx(),doomQCy(),16)){ doomQsUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }   // DOOM_QSAVE_V1
       else if(doomLfxMode && doomInCirc(x,y,doomQlCx(),doomQCy(),16)){ doomQlUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }   // DOOM_QSAVE_V1
       else if(doomInCirc(x,y,doomStickCx(),doomStickCy(),46))   doomSlotStick[s]=true;
-      else if(doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_PREV); doomSlotBtn[s]=true; }
-      else if(doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_NEXT); doomSlotBtn[s]=true; }
-      else if(doomInCirc(x,y,doomMapCx(),doomMapCy(),20)){      doomExtLatch(DEXT_MAP);      doomSlotBtn[s]=true; }
-      else if(doomInCirc(x,y,doomRunCx(),doomRunCy(),22)){      doomSlotExt[s] = doomSlotExt[s] | DEXT_RUN; doomSlotBtn[s]=true; }
+      else if(emuSys && doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_L; doomSlotBtn[s]=true; }   // EMU: L (ditahan)
+      else if(emuSys && doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_R; doomSlotBtn[s]=true; }   // EMU: R (ditahan)
+      else if(!emuSys && doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_PREV); doomSlotBtn[s]=true; }
+      else if(!emuSys && doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_NEXT); doomSlotBtn[s]=true; }
+      else if(!emuSys && doomInCirc(x,y,doomMapCx(),doomMapCy(),20)){      doomExtLatch(DEXT_MAP);      doomSlotBtn[s]=true; }
+      else if(!emuSys && doomInCirc(x,y,doomRunCx(),doomRunCy(),22)){      doomSlotExt[s] = doomSlotExt[s] | DEXT_RUN; doomSlotBtn[s]=true; }
     }
     if(doomSlotStick[s]){
       // Joystick tetap: atas/bawah = maju/mundur, kiri/kanan = geser (strafe). Zona mati 12 px.
@@ -805,8 +822,8 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
       uint32_t e = 0;
       if(oy < -SD) m |= (1u<<DBTN_UP);
       if(oy >  SD) m |= (1u<<DBTN_DOWN);
-      if(ox < -SD) e |= DEXT_STRAFE_L;
-      if(ox >  SD) e |= DEXT_STRAFE_R;
+      if(ox < -SD){ if(emuSys) m |= (1u<<DBTN_LEFT);  else e |= DEXT_STRAFE_L; }
+      if(ox >  SD){ if(emuSys) m |= (1u<<DBTN_RIGHT); else e |= DEXT_STRAFE_R; }
       doomSlotExt[s] = (doomSlotExt[s] & ~(DEXT_STRAFE_L|DEXT_STRAFE_R)) | e;
       doomApplyMasks(); return;
     }
@@ -824,6 +841,8 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
     if(isNew) m |= (1u<<DBTN_SELECT);
     doomApplyMasks(); return;
   }
+
+  if(emuSys){ doomApplyMasks(); return; }   // EMU: tidak ada geser-toleh
 
   if(isNew){
     doomSlotLeft[s] = (x < SCR_W/2);
@@ -955,6 +974,13 @@ static bool doomLfxXfer(uint16_t buttons, uint16_t fps, uint32_t ms){
 
 // Menulis perintah main. true = terkirim. Setelah ini splfsd bisa berhenti kapan saja: JANGAN ada RPC file lagi.
 static bool doomLfxSendPlay(){
+  if(emuSys){                                              // EMU_LFX_V1: baris 1 = sistem, baris 2 = ROM
+    lfxSD.mkdir("/.update"); lfxSD.remove("/.update/EMU.tmp");
+    File e = lfxSD.open("/.update/EMU.tmp", "w");
+    if(!e) return false;
+    e.print(emuSys == 1 ? "gba\n" : "nes\n"); e.print(emuRom); e.print("\n"); e.close();
+    return lfxSD.rename("/.update/EMU.tmp", "/.update/EMU");
+  }
   String name = doomWadSel ? String(doomWadSel) : String("/doom1.wad");
   if(name.startsWith("/")) name = name.substring(1);
   lfxSD.mkdir("/.update");
@@ -1054,9 +1080,9 @@ static bool doomLfxRun(String& err){
       if(!got){
         const uint32_t now = millis();
         if(!played && now - t0 > DOOM_LFX_START_MS){
-          err = "Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS."; break;
+          err = emuSys ? "Emulator tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\ndan file ROM tidak rusak." : "Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS."; break;
         }
-        if(played && now - tLast > DOOM_LFX_LOST_MS){ err = "DOOM di Luckfox sudah selesai."; break; }
+        if(played && now - tLast > DOOM_LFX_LOST_MS){ err = emuSys ? "Emulator di Luckfox berhenti." : "DOOM di Luckfox sudah selesai."; break; }
         continue;
       }
       sl_hdr_t h;
@@ -1064,7 +1090,7 @@ static bool doomLfxRun(String& err){
       const int ropen = sl_open(rxf, &h);
       DLP_T(dlp.open += micros() - tq;)
       if(ropen != SL_OK || h.type != SL_T_VIDEO || h.len < VF_HDR) continue;   // NOP / sisa frame RPC / rusak
-      doomLfxMouseOK = (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;   // DOOM_LFX_SPARSE_MOUSE_V1
+      doomLfxMouseOK = !emuSys && (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;   // DOOM_LFX_SPARSE_MOUSE_V1
       const uint8_t* p = rxf + SL_HDR;
       const int idx = p[2], y = sl_get16(p + 4), n = sl_get16(p + 6);
       const bool last = (idx == VF_PKTS - 1);
@@ -1177,11 +1203,13 @@ static void doomLfxTaskFunc(void*){
 // true = ditangani (task jalan, atau doomErrorMsg terisi). false = pakai mode lama (DOOM di ESP32).
 static bool doomLfxEnter(){
   if(!sdReady || !lfxSD.ping()) return false;                 // bukan Accretion v3, atau Luckfox mati
+  if(!emuSys){
   if(!lfxSD.exists("/.update/play.ok")) return false;         // updater.sh lama, atau program doom belum dipasang
   doomWadSel = nullptr;
   const size_t n = sizeof(DOOM_WAD_CANDIDATES)/sizeof(DOOM_WAD_CANDIDATES[0]);
   for(size_t i = 0; i < n; i++) if(lfxSD.exists(DOOM_WAD_CANDIDATES[i])){ doomWadSel = DOOM_WAD_CANDIDATES[i]; break; }
   if(!doomWadSel) return false;                               // WAD tidak di folder Luckfox -> mode lama (mungkin di FFat)
+  }
 
   doomPrevOrient = currentOrient;
   if(currentOrient != ORIENT_LANDSCAPE) applyOrientation(ORIENT_LANDSCAPE, false);
@@ -1202,6 +1230,99 @@ static bool doomLfxEnter(){
   }
   return true;
 }
+
+// =================================================================
+// EMU_LFX_V1 -- app "Emulator": daftar ROM .gba / .nes dari folder data Luckfox (/roms dan akar).
+// Pilih ROM -> layar main DOOM dipakai ulang; emulatornya jalan di Luckfox.
+// =================================================================
+#define EMU_MAX 80
+#define EMU_ROW 30
+#define EMU_TOP 40
+static char (*emuList)[96] = nullptr;
+static int emuN = 0, emuScroll = 0, emuDownX, emuDownY, emuDownScroll;
+static bool emuDown = false, emuMoved = false, emuReady = false;
+
+static void emuScan(const char* path, const char* prefix){
+  File d = lfxSD.open(path);
+  if(!d) return;
+  while(emuN < EMU_MAX){
+    File f = d.openNextFile();
+    if(!f) break;
+    String n = f.name();
+    String low = n; low.toLowerCase();
+    if(!f.isDirectory() && !n.startsWith(".") && (low.endsWith(".gba") || low.endsWith(".nes")) && n.length() + strlen(prefix) < 96)
+      snprintf(emuList[emuN++], 96, "%s%s", prefix, n.c_str());
+    f.close();
+  }
+  d.close();
+}
+
+void emuEnter(){
+  emuN = 0; emuScroll = 0; emuDown = false; emuReady = false;
+  if(!emuList) emuList = (char(*)[96])ps_malloc(EMU_MAX * 96);
+  if(emuList && sdReady && lfxSD.ping()){
+    emuReady = lfxSD.exists("/.update/emu.ok");
+    lfxSD.mkdir("/roms");
+    emuScan("/roms", "roms/");
+    emuScan("/", "");
+  }
+  needRedraw = true;
+}
+
+void emuExit(){}
+
+void drawEmu(LGFX_Sprite& s){
+  s.fillSprite(T().bg);
+  s.setTextSize(1);
+  for(int i = 0; i < emuN; i++){
+    const int y = EMU_TOP + i * EMU_ROW - emuScroll;
+    if(y < EMU_TOP - EMU_ROW || y > SCR_H) continue;
+    const char* n = strrchr(emuList[i], '/'); n = n ? n + 1 : emuList[i];
+    const int L = strlen(n);
+    const bool gba = strcasecmp(n + L - 4, ".gba") == 0;
+    char b[48]; snprintf(b, sizeof b, "%.*s", min(L - 4, 40), n);
+    s.fillRoundRect(8, y, SCR_W - 16, EMU_ROW - 4, 8, T().surface);
+    s.setTextColor(T().accent); s.setCursor(16, y + 9); s.print(gba ? "GBA" : "NES");
+    s.setTextColor(T().text); s.setCursor(44, y + 9); s.print(b);
+  }
+  if(emuN == 0){
+    s.setTextColor(T().text); s.setCursor(16, 70); s.print("Belum ada ROM.");
+    s.setTextColor(T().subtext); s.setCursor(16, 86); s.print("Taruh file .gba / .nes di folder roms");
+  }
+  s.fillRect(0, 0, SCR_W, EMU_TOP - 2, T().bg);
+  drawStatusBar(s);
+  s.setTextColor(emuReady ? T().subtext : T().danger); s.setCursor(16, EMU_TOP - 14);
+  s.print(emuReady ? "Emulator - jalan di Luckfox" : "Jalankan Update Luckfox dulu");
+  drawBack(s); drawToast(s);
+}
+
+void emuTouch(int x, int y, bool held, bool isNew){
+  if(isNew){
+    if(isBack(x, y)){ emuDown = false; navBack(); return; }
+    emuDown = true; emuMoved = false; emuDownX = x; emuDownY = y; emuDownScroll = emuScroll;
+    return;
+  }
+  if(!emuDown) return;
+  if(held){
+    if(abs(y - emuDownY) > 8 || abs(x - emuDownX) > 8) emuMoved = true;
+    if(emuMoved){
+      const int mx = max(0, emuN * EMU_ROW - (SCR_H - EMU_TOP - 30));
+      const int v = constrain(emuDownScroll + (emuDownY - y), 0, mx);
+      if(v != emuScroll){ emuScroll = v; needRedraw = true; }
+    }
+    return;
+  }
+  emuDown = false;                                   // jari dilepas
+  if(emuMoved || emuDownY < EMU_TOP) return;
+  const int i = (emuDownY - EMU_TOP + emuScroll) / EMU_ROW;
+  if(i < 0 || i >= emuN) return;
+  if(!emuReady){ showToast("Jalankan Update Luckfox dulu"); return; }
+  strlcpy(emuRom, emuList[i], sizeof emuRom);
+  const int L = strlen(emuRom);
+  emuSys = strcasecmp(emuRom + L - 4, ".gba") == 0 ? 1 : 2;
+  vibTap();
+  navPush(SCR_DOOM);
+}
 #endif  // RP_LFX_LINK
 
 // -----------------------------------------------------------------
@@ -1214,7 +1335,7 @@ static bool doomLfxEnter(){
 void drawDoom(LGFX_Sprite& s){
   s.fillSprite(TFT_BLACK);
   s.setTextColor(TFT_WHITE); s.setTextSize(2);
-  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print("DOOM");
+  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : "DOOM");
   s.setTextSize(1); s.setTextColor(T().subtext);
   if(doomErrorMsg.length()>0){
     // wrap kasar per baris (pesan sengaja pendek, lihat doomEnter())
