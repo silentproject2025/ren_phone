@@ -1113,6 +1113,20 @@ static bool doomLfxRun(String& err){
         if(armed){ display.setTextSize(1); display.setTextColor(TFT_WHITE); display.setCursor(tx + 8, 16); display.print("Ketuk Back lagi untuk keluar"); }
       }
       if(emuSys == 3 && played && !vidPaused && millis() - tLast > 6000){ vidDone = true; break; }   // VID_END_V1
+      if(!played){   // VID_LOAD_V1
+        static uint32_t spinAt = 0;
+        if(millis() - spinAt >= 90){
+          spinAt = millis();
+          static const int8_t px[8] = { 0, 14, 20, 14, 0, -14, -20, -14 };
+          static const int8_t py[8] = { -20, -14, 0, 14, 20, 14, 0, -14 };
+          const int head = (spinAt / 90) % 8, cx = display.width() / 2, cy = GY + 50;
+          display.waitDMA();
+          for(int i = 0; i < 8; i++){
+            const int age = (head - i + 8) % 8;
+            display.fillCircle(cx + px[i], cy + py[i], 4, age == 0 ? TFT_WHITE : age < 3 ? 0x8410 : 0x2104);
+          }
+        }
+      }
       const uint8_t* rxf = lfxDrx;              // paket yang akan diproses
       bool got;
       if(pipeOn){                               // LFX_PIPE_V1: pasang transaksi berikutnya SEBELUM memproses paket ini
