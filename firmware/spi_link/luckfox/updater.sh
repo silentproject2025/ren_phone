@@ -273,8 +273,22 @@ for f in "$BASE"/*.next; do [ -e "$f" ] && rm -f "$f"; done
 for f in "$SELF" "$BIN" "$CONF" "$BASE/doom" "$BASE/rga_test" "$BASE/wpprep" "$BASE/mapsrender"; do
   [ -f "$f.trial" ] || rm -f "$f.old"
 done
+# VID_SWAP_V1: swap 128 MB di SD, diaktifkan di latar belakang (pembuatan pertama ~1 menit; berikutnya langsung).
+swapup() {
+  grep -q " $SDDIR " "$MOUNTS" 2>/dev/null || return
+  sf=$SDDIR/swapfile
+  (
+    grep -q "$sf" /proc/swaps 2>/dev/null && exit 0
+    if [ ! -f "$sf" ]; then
+      [ "$(freekb "$SDDIR")" -ge 262144 ] 2>/dev/null || exit 0
+      { dd if=/dev/zero of="$sf.tmp" bs=1M count=128 && mkswap "$sf.tmp" && mv "$sf.tmp" "$sf"; } >/dev/null 2>&1 || { rm -f "$sf.tmp"; exit 0; }
+    fi
+    swapon "$sf" >/dev/null 2>&1 && echo "swap: aktif 128 MB di $sf" >>"$LOG"
+  ) &
+}
 trap 'kdoom; halt_d; exit 0' TERM INT
 start_d; vers
+swapup
 if [ -f "$SELF.trial" ]; then            # kita versi baru yang sedang diuji
   want=$(cat "$SELF.trial")
   state trial updater "$want"
