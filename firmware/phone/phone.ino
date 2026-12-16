@@ -18549,6 +18549,51 @@ void bootStageGame(int w,int h,unsigned long DUR,unsigned long holdMs){
 }
 #endif
 
+#if RP_SD_REMOTE
+// BOOT_LOADER_V1: Luckfox boot lebih lama dari ESP32-S3. Selama link belum menjawab, tampilkan loading 3 komet di bawah logo.
+// Sudah siap (mis. restart dari menu Daya) -> langsung kembali, tanpa loader. Sentuh layar = lewati (lfxTick() menyambung belakangan).
+#include "boot_loader_core.h"
+#ifndef BOOT_LFX_WAIT_MS
+#define BOOT_LFX_WAIT_MS 20000UL
+#endif
+static void bootLoaderDraw(LGFX_Sprite& g,int cx,int cy,float t,float fade){
+  BlParams p; blParams(t,p);
+  const uint16_t c0=bootRGB(250,62,4), c1=bootRGB(255,205,185);
+  g.fillRect(cx-BL_EXT,cy-BL_EXT,2*BL_EXT+1,2*BL_EXT+1,0x0000);
+  for(int y=-BL_EXT;y<=BL_EXT;y++) for(int x=-BL_EXT;x<=BL_EXT;x++){
+    float m; float a=blPixel((float)x,(float)y,p,&m)*fade;
+    if(a<=0.01f) continue;
+    g.drawPixel(cx+x,cy+y,lerpColor565(0x0000,lerpColor565(c0,c1,m),a));
+  }
+}
+static void bootWaitLuckfox(){
+  if(sdReady || bootSkipReq) return;
+  const int w=canvas.width(), h=canvas.height(), cx=w/2, my=h/2-16-2;
+  const BootLogo* L=bootLogoPick(w);
+  const int lcy=my+L->h/2+BL_EXT+12;             // di bawah wordmark
+  canvas.fillSprite(0x0000);
+  bootDrawLogoFinal(canvas,cx,my,w,1.0f);        // logo digambar sekali; tiap frame hanya kotak loader yang diganti
+  push();
+  const unsigned long t0=millis();
+  unsigned long lastPing=t0, okAt=0; bool ok=false;
+  for(;;){
+    unsigned long now=millis();
+    if(!ok){
+      if(now-lastPing>=500UL){ lastPing=now; if(lfxSD.ping()){ sdReady=true; ok=true; okAt=now; Serial.printf("[boot] Luckfox siap setelah %lu ms\n",now-t0); } }
+      if(!ok && now-t0>=BOOT_LFX_WAIT_MS){ Serial.println("[boot] Luckfox belum menjawab, lanjut tanpa menunggu"); break; }
+      if(!ok && bootSkipPoll()) break;
+    }
+    float fade=(float)(now-t0)/250.0f; if(fade>1.0f) fade=1.0f;
+    if(ok){ float fo=1.0f-(float)(now-okAt)/200.0f; if(fo<=0.0f) break; if(fo<fade) fade=fo; }
+    bootLoaderDraw(canvas,cx,lcy,(float)(now-t0)/1000.0f,fade);
+    push();
+    delay(1); yield();
+  }
+  canvas.fillRect(cx-BL_EXT,lcy-BL_EXT,2*BL_EXT+1,2*BL_EXT+1,0x0000);
+  push();
+}
+#endif
+
 void runBootSequence(){
   int w=display.width(), h=display.height();
   display.setBrightness(0);
@@ -26364,6 +26409,9 @@ void setup(){
   rpHL("sebelum_initSD");
   initSD();
   rpHL("setelah_initSD");
+#if RP_SD_REMOTE
+  bootWaitLuckfox();   // BOOT_LOADER_V1
+#endif
   backupAutoBoot(); // NVS baru/kosong + ada /backup/auto.nbk -> pulihkan semua pengaturan lalu restart sekali
   initFfat(); // v47: siapin fallback wallpaper (flash internal) pas SD Card gak kedetek
   emjInit();  // emoji: muat set dari SD (/emoji.bin) SEBELUM teks apa pun dinormalisasi (loadNote dst)
