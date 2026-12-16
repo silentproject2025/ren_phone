@@ -16101,8 +16101,6 @@ static void updFmtDur(char* out, size_t n, unsigned long sec){
 // label fase di bawah judul (mis. "Menulis ke flash", "Memverifikasi firmware...")
 // UPD_RING_V1: cincin akresi (progres) + 3 komet (menunggu).
 #include "boot_loader_core.h"
-uint16_t bootRGB(uint8_t r,uint8_t g,uint8_t b);
-uint16_t lerpColor565(uint16_t c1, uint16_t c2, float t);
 #define UPR_E 64
 static LGFX_Sprite updRing(&display);
 static uint32_t updRingAt = 0;
