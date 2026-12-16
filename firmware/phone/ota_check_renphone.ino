@@ -850,7 +850,7 @@ void otaGuardPoll() {
 // Ditaruh di file ini supaya memakai helper OTA (info.txt, tanda tangan) tanpa mengubah daftar salin CI.
 // =====================================================================
 #define LFXU_BASE "https://github.com/" OTA_REPO "/releases/download/luckfox-latest/"
-#define LFXU_MAX  (4 * 1024 * 1024)
+#define LFXU_MAX  (6 * 1024 * 1024)   // VID_LFX_V1: ffmpeg statis ~2-4 MB
 
 static String lfxuRead(const char* path) {
   char b[96] = {0};
@@ -957,7 +957,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
     lfxSD.remove("/.update/state");
     // AUTOFREE_V1: berkas baru sudah terunduh & lolos SHA-256; minta Luckfox buang versi lama bila ruang kurang.
     // Updater lama mengabaikan permintaan ini: setelah 10 dtk dibatalkan dan unggahan tetap jalan.
-    if (!strcmp(it.name, "doom") || !strncmp(it.name, "emu", 3) || !strcmp(it.name, "rgatest") || !strcmp(it.name, "wpprep") || !strcmp(it.name, "mapsrender")) {
+    if (!strcmp(it.name, "doom") || !strncmp(it.name, "emu", 3) || !strcmp(it.name, "rgatest") || !strcmp(it.name, "wpprep") || !strcmp(it.name, "mapsrender") || !strcmp(it.name, "vid") || !strcmp(it.name, "ffmpeg")) {   // VID_LFX_V1
       const String req = String(it.name) + " " + String(it.size);
       if (lfxuWrite("/.update/FREE.tmp", (const uint8_t*)req.c_str(), req.length()) && lfxSD.rename("/.update/FREE.tmp", "/.update/FREE")) {
         const uint32_t t0 = millis();
@@ -972,7 +972,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   free(buf);
   if (err) return err;
   const String tail = String(it.name) + " " + it.sha;
-  if (strcmp(it.name, "doom") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
+  if (strcmp(it.name, "doom") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0 || strcmp(it.name, "vid") == 0 || strcmp(it.name, "ffmpeg") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
   if (!lfxuWait("trial", tail, 60000)) return "Luckfox tidak memasang versi baru";
   if (!lfxuWrite("/.update/ok", (const uint8_t*)it.sha.c_str(), it.sha.length()) || !lfxuWait("ok", tail, 30000))
     return "Versi baru gagal, Luckfox rollback";
@@ -1003,7 +1003,7 @@ void lfxUpdateTap() {
   if (lfxuRead("/.update/ver.updater").length() != 64) { showToast(RPTR("Updater di Luckfox belum terpasang"), 3500); return; }
   updDrawBusy("Cek update Luckfox...");
   String body;
-  if (otaHttpGetSmall(String(LFXU_BASE) + "info.txt", body, 1024) != HTTP_CODE_OK) { showToast(RPTR("Gagal cek update"), 2500); return; }
+  if (otaHttpGetSmall(String(LFXU_BASE) + "info.txt", body, 2048) != HTTP_CODE_OK) { showToast(RPTR("Gagal cek update"), 2500); return; }
   if (OTA_SIG_REQUIRED) {
     String sb; const char* why = nullptr;
     if (!otaVerifyInfo(body, sb, why)) { showToast(RPTR(why), 3800); return; }
