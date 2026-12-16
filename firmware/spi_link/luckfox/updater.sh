@@ -130,45 +130,59 @@ play() {
   state play-ended "$wad"
   start_d
 }
+# NOEXEC_SD_V1: kartu SD (FAT) sering di-mount tanpa izin eksekusi (-rw-r--r--, chmod tak berefek), jadi [ -x ] salah dan
+# program di $ROOT/.bin tak pernah jalan. xbin mencetak path yang BISA dijalankan: aslinya kalau sudah executable, kalau tidak
+# disalin ke /tmp (RAM) lalu chmod +x. Kembali 1 kalau file tidak ada / tak bisa disiapkan.
+xbin() {
+  [ -x "$1" ] && { echo "$1"; return 0; }
+  [ -f "$1" ] || return 1
+  t=${TMPX:-/tmp}/x.${1##*/}
+  rm -f "$t"; cp "$1" "$t" 2>/dev/null && chmod +x "$t" 2>/dev/null && [ -x "$t" ] || { rm -f "$t"; return 1; }
+  echo "$t"
+}
 # EMU_LFX_V1: ESP32 menulis $UP/EMU (baris 1 "gba"/"nes", baris 2 path ROM relatif). Polanya sama dgn play().
 emucap() {
-  if [ -x "$ROOT/.bin/emugba" ] || [ -x "$ROOT/.bin/emunes" ]; then [ -f "$UP/emu.ok" ] || echo 1 >"$UP/emu.ok"; else rm -f "$UP/emu.ok"; fi
+  if [ -f "$ROOT/.bin/emugba" ] || [ -f "$ROOT/.bin/emunes" ]; then [ -f "$UP/emu.ok" ] || echo 1 >"$UP/emu.ok"; else rm -f "$UP/emu.ok"; fi
 }
 emurun() {
   { IFS= read -r sys; IFS= read -r rom; } <"$UP/EMU"; rm -f "$UP/EMU"
   case "$sys" in gba|nes) ;; *) state playerr badname; return ;; esac
   case "$rom" in ''|/*|*..*) state playerr badname; return ;; esac
   d=$ROOT/.bin/emu$sys
-  if [ ! -x "$d" ] || [ ! -f "$ROOT/$rom" ]; then state playerr nofile "$rom"; return; fi
+  if [ ! -f "$d" ] || [ ! -f "$ROOT/$rom" ]; then state playerr nofile "$rom"; return; fi
+  x=$(xbin "$d") || { state playerr noexec "$rom"; return; }
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
   halt_d
-  "$d" -rom "$ROOT/$rom" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
+  "$x" -rom "$ROOT/$rom" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
   DP=$!
   state playing "$rom"
   wait $DP; DP=
+  [ "$x" = "$d" ] || rm -f "$x"
   state play-ended "$rom"
   start_d
 }
 # VID_LFX_V1: ESP32 menulis $UP/MP4 (baris 1 path video relatif ke $ROOT, baris 2 detik mulai, opsional). Butuh $ROOT/.bin/vid + ffmpeg.
 mp4cap() {
-  if [ -x "$ROOT/.bin/vid" ] && [ -x "$ROOT/.bin/ffmpeg" ]; then [ -f "$UP/mp4.ok" ] || echo 1 >"$UP/mp4.ok"; else rm -f "$UP/mp4.ok"; fi
+  if [ -f "$ROOT/.bin/vid" ] && [ -f "$ROOT/.bin/ffmpeg" ]; then [ -f "$UP/mp4.ok" ] || echo 1 >"$UP/mp4.ok"; else rm -f "$UP/mp4.ok"; fi
 }
 mp4run() {
   { IFS= read -r vf; IFS= read -r ss; } <"$UP/MP4"; rm -f "$UP/MP4"
   vf=$(printf %s "$vf" | tr -d '\r'); ss=$(printf %s "$ss" | tr -d '\r')
   case "$vf" in ''|/*|*..*|*[!A-Za-z0-9._/-]*) state playerr badname; return ;; esac
   case "$ss" in ''|*[!0-9]*) ss=0 ;; esac
-  if [ ! -x "$ROOT/.bin/vid" ] || [ ! -x "$ROOT/.bin/ffmpeg" ] || [ ! -f "$ROOT/$vf" ]; then state playerr nofile "$vf"; return; fi
+  if [ ! -f "$ROOT/.bin/vid" ] || [ ! -f "$ROOT/.bin/ffmpeg" ] || [ ! -f "$ROOT/$vf" ]; then state playerr nofile "$vf"; return; fi
+  xv=$(xbin "$ROOT/.bin/vid") && xf=$(xbin "$ROOT/.bin/ffmpeg") || { state playerr noexec "$vf"; return; }
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
   halt_d
-  "$ROOT/.bin/vid" -f "$ROOT/$vf" -ff "$ROOT/.bin/ffmpeg" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
+  "$xv" -f "$ROOT/$vf" -ff "$xf" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
   DP=$!
   state playing "$vf"
   wait $DP; DP=
+  [ "$xv" = "$ROOT/.bin/vid" ] || rm -f "$xv"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || rm -f "$xf"
   state play-ended "$vf"
   start_d
 }

@@ -47,6 +47,13 @@ waitfor play-ended; [ ! -f "$UP/MP4" ] || die "MP4 tidak dihapus"
 rm -f "$UP/state"; printf '../x;rm\n' >"$UP/MP4"; waitfor playerr
 rm -f "$UP/state"; printf 'a b.mp4\n' >"$UP/MP4"; waitfor playerr
 rm -f "$UP/state"; printf 'nope.mp4\n' >"$UP/MP4"; waitfor playerr
+# NOEXEC_SD_V1: program di .bin TANPA izin eksekusi (seperti SD FAT) tetap dianggap siap (emu.ok) dan dijalankan lewat salinan di /tmp
+printf '#!/bin/sh\necho "$@" >"%s/emu.args"\nsleep 2\n' "$T" >"$ROOT/.bin/emunes"; chmod -x "$ROOT/.bin/emunes"; touch "$ROOT/game.nes"
+n=0; while [ ! -f "$UP/emu.ok" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+[ -f "$UP/emu.ok" ] || die "emu.ok tidak muncul untuk emunes tanpa izin eksekusi"
+rm -f "$UP/state"; printf 'nes\ngame.nes\n' >"$UP/EMU"; waitfor playing
+grep -q -- "-rom $ROOT/game.nes -hs 54 -spihz 20000000" "$T/emu.args" || die "argumen emu: $(cat "$T/emu.args" 2>/dev/null)"
+waitfor play-ended
 # WPPREP_V1: wpprep terpasang lewat OTA (tanpa uji coba, seperti doom); ESP32 menulis WPPREP -> jalan sekali di latar dgn argumen benar
 printf '#!/bin/sh\necho "$@" >>"%s/wpp.args"\nsleep 4\n' "$T" >"$T/new"; good wpprep doom; [ -x "$T/wpprep" ] || die "wpprep tidak terpasang"
 n=0; while [ ! -f "$UP/wpp.ok" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
