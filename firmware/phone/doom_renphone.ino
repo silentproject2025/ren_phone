@@ -53,7 +53,7 @@ static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3
 // VID_HUD_V1
 static volatile uint32_t vidHudUntil = 0, vidBtnUntil = 0;
 static volatile uint16_t vidBtn = 0;
-static volatile bool vidPaused = false;
+static volatile bool vidPaused = false, vidDone = false;   // VID_END_V1
 #define VID_HUD_H 44
 static char emuRom[96] = "";       // path ROM relatif ke folder data Luckfox
 enum { DBTN_UP=0, DBTN_DOWN, DBTN_LEFT, DBTN_RIGHT, DBTN_FIRE, DBTN_USE, DBTN_START, DBTN_SELECT, DBTN_COUNT };
@@ -878,6 +878,7 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
 
 static void vidTouch(int x, int y, bool isNew){   // VID_HUD_V1
   if(!isNew) return;
+  if(vidDone){ void navBack(); navBack(); return; }
   const uint32_t now = millis();
   const bool shown = vidPaused || (int32_t)(vidHudUntil - now) > 0;
   vidHudUntil = now + 3000;
@@ -1083,7 +1084,7 @@ static bool doomLfxRun(String& err){
 
     const bool vidBig = emuSys == 3 && display.width() >= 480 && display.height() >= 320;   // VID_HUD_V1
     bool hudOn = false, hudPause = false;
-    vidPaused = false; vidBtnUntil = 0; vidHudUntil = 0;
+    vidPaused = false; vidDone = false; vidBtnUntil = 0; vidHudUntil = 0;
     while(!doomStopRequested){
       const uint16_t btn = doomLfxButtons();
       if(emuSys == 3){
@@ -1111,6 +1112,7 @@ static bool doomLfxRun(String& err){
         display.fillRect(tx, 8, tw, th, armed ? 0x4208 : TFT_BLACK);
         if(armed){ display.setTextSize(1); display.setTextColor(TFT_WHITE); display.setCursor(tx + 8, 16); display.print("Ketuk Back lagi untuk keluar"); }
       }
+      if(emuSys == 3 && played && !vidPaused && millis() - tLast > 6000){ vidDone = true; break; }   // VID_END_V1
       const uint8_t* rxf = lfxDrx;              // paket yang akan diproses
       bool got;
       if(pipeOn){                               // LFX_PIPE_V1: pasang transaksi berikutnya SEBELUM memproses paket ini
@@ -1130,6 +1132,8 @@ static bool doomLfxRun(String& err){
         if(!played && now - t0 > DOOM_LFX_START_MS){
           err = emuSys ? "Emulator tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\ndan file ROM tidak rusak." : "Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS."; break;
         }
+        if(emuSys == 3 && played && vidPaused) continue;
+        if(emuSys == 3 && played && now - tLast > DOOM_LFX_LOST_MS){ vidDone = true; break; }
         if(played && now - tLast > DOOM_LFX_LOST_MS){ err = emuSys ? "Emulator di Luckfox berhenti." : "DOOM di Luckfox sudah selesai."; break; }
         continue;
       }
@@ -1436,6 +1440,16 @@ void emuTouch(int x, int y, bool held, bool isNew){
 // -----------------------------------------------------------------
 void drawDoom(LGFX_Sprite& s){
   s.fillSprite(TFT_BLACK);
+  if(emuSys == 3 && vidDone){   // VID_END_V1
+    const int cx = s.width() / 2, cy = s.height() / 2 - 20;
+    s.fillCircle(cx, cy, 36, T().accent);
+    s.fillTriangle(cx - 11, cy - 17, cx - 11, cy + 17, cx + 19, cy, TFT_BLACK);
+    s.setTextSize(2); s.setTextColor(TFT_WHITE);
+    s.setCursor(cx - 78, cy + 52); s.print("Video selesai");
+    s.setTextSize(1); s.setTextColor(T().subtext);
+    s.setCursor(cx - 54, cy + 76); s.print("Ketuk untuk kembali");
+    return;
+  }
   s.setTextColor(TFT_WHITE); s.setTextSize(2);
   s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : emuSys == 3 ? "VIDEO" : "DOOM");
   s.setTextSize(1); s.setTextColor(T().subtext);
