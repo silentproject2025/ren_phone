@@ -886,7 +886,7 @@ static void vidTouch(int x, int y, bool isNew){   // VID_HUD_V1
   const int i = x * 5 / display.width();
   if(i == 0){ void navBack(); navBack(); return; }
 #if RP_LFX_LINK
-  vidBtn = i == 1 ? BTN_LEFT : i == 2 ? BTN_OK : i == 3 ? BTN_RIGHT : BTN_UP;
+  vidBtn = i == 1 ? 4 : i == 2 ? 128 : i == 3 ? 8 : 1;
   vidBtnUntil = now + 250;
   if(i == 2) vidPaused = !vidPaused;
 #endif
