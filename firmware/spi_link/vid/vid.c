@@ -1,7 +1,7 @@
 // vid.c -- pemutar video (mp4/mkv/avi, H.264) untuk Luckfox, layar di ESP32-S3 lewat SPI.   // VID_LFX_V1
 //   ./vid -f /path/video.mp4 [-ff /path/ffmpeg] [-fps 15] [-ss 0] [-hs 54] [-spihz 40000000]
 // Decode dilakukan program `ffmpeg` terpisah (build kecil, H.264 saja) lewat pipa: tidak ada pustaka yang di-link,
-// jadi mudah diganti/diupdate. Tanpa suara. Tombol dari HP (vframe.h): OK = jeda, kiri/kanan = mundur/maju 10 dtk, QUIT = keluar.
+// jadi mudah diganti/diupdate. Tanpa suara. Tombol dari HP (vframe.h): OK = jeda, kiri/kanan = mundur/maju 10 dtk, atas = putar 90, QUIT = keluar.
 // Palet tetap (kubus 6x7x6 + dither Bayer) supaya palet tidak berubah antar-frame dan mode frame jarang tetap hemat.
 #define _GNU_SOURCE
 #include <string.h>
@@ -70,12 +70,49 @@ static int safe_path(const char* p) {
   return 1;
 }
 
+// VID_ROT_V1: rotasi dikerjakan di sini, jadi ffmpeg kecil tidak perlu filter transpose.
+static int rot;            // searah jarum jam: 0/90/180/270
+static int heavy;          // video >= 720p atau > 35 fps: lewati frame non-referensi supaya decode lebih ringan
+static void probe(const char* ff, const char* file) {
+  char cmd[1024], line[512];
+  snprintf(cmd, sizeof cmd, "%s -hide_banner -nostdin -i '%s' 2>&1", ff, file);
+  FILE* p = popen(cmd, "r"); if (!p) return;
+  int w = 0, h = 0, meta = 0; double f = 0, r;
+  while (fgets(line, sizeof line, p)) {
+    const char* m = strstr(line, "rotation of ");
+    if (m && sscanf(m + 12, "%lf", &r) == 1) meta = ((int)(360.5 - r)) % 360;
+    if (!w && strstr(line, "Video:")) {
+      for (const char* q = line; (q = strchr(q, ',')) != NULL; q++) {
+        int a, b; if (sscanf(q + 1, " %dx%d", &a, &b) == 2 && a > 0 && b > 0) { w = a; h = b; break; }
+      }
+      const char* e = strstr(line, " fps");
+      if (e) { while (e > line && e[-1] != ' ') e--; f = atof(e); }
+    }
+  }
+  pclose(p);
+  meta = (meta + 45) / 90 * 90 % 360;
+  const int side = meta == 90 || meta == 270, dw = side ? h : w, dh = side ? w : h;
+  rot = (meta + (dh > dw ? 270 : 0)) % 360;      // video potret diputar supaya memenuhi layar landscape
+  heavy = w * h >= 1280 * 720 || f > 35;
+  printf("video %dx%d %.0f fps, putar %d%s\n", w, h, f, rot, heavy ? ", mode ringan" : "");
+}
+// src berukuran sesuai keluaran ffmpeg; dst selalu SRC_W x SRC_H (RGB565)
+static void rotate_frame(const uint16_t* src, uint16_t* dst) {
+  const int w = (rot % 180) ? SRC_H : SRC_W, h = (rot % 180) ? SRC_W : SRC_H;
+  for (int y = 0; y < SRC_H; y++) for (int x = 0; x < SRC_W; x++)
+    dst[y * SRC_W + x] = rot == 90  ? src[(h - 1 - x) * w + y]
+                       : rot == 180 ? src[(h - 1 - y) * w + (w - 1 - x)]
+                       : rot == 270 ? src[x * w + (w - 1 - y)]
+                       : src[y * w + x];
+}
+
 static FILE* open_decoder(const char* ff, const char* file, double ss, int fps) {
+  const int w = (rot % 180) ? SRC_H : SRC_W, h = (rot % 180) ? SRC_W : SRC_H;
   char cmd[1024];
   snprintf(cmd, sizeof cmd,
-    "%s -v error -nostdin -skip_loop_filter all -flags2 fast -ss %.2f -i '%s' -an -sn "
+    "%s -v error -nostdin -skip_loop_filter all %s -flags2 fast -noautorotate -ss %.2f -i '%s' -an -sn "
     "-vf 'fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
-    "-f rawvideo -pix_fmt rgb565le -", ff, ss, file, fps, SRC_W, SRC_H, SRC_W, SRC_H);
+    "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_frame noref" : "", ss, file, fps, w, h, w, h);
   return popen(cmd, "r");
 }
 
@@ -102,7 +139,8 @@ int main(int argc, char** argv) {
     if (vtx_open(dev, hz, hs) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
     pthread_create(&th, NULL, tx_thread, NULL);
   }
-  static uint8_t buf[SRC_BYTES];
+  static uint8_t buf[SRC_BYTES], turned[SRC_BYTES];
+  probe(ff, file);
   FILE* dec = open_decoder(ff, file, ss, fps);
   if (!dec) { perror("ffmpeg"); return 1; }
   const double step = 1.0 / fps;
@@ -117,6 +155,7 @@ int main(int argc, char** argv) {
     int seek = 0;
     if (rise & BTN_LEFT)  { pos = pos > 10 ? pos - 10 : 0; seek = 1; }
     if (rise & BTN_RIGHT) { pos += 10; seek = 1; }
+    if (rise & BTN_UP)    { rot = (rot + 90) % 360; seek = 1; }   // VID_ROT_V1: putar manual
     if (seek) {
       pclose(dec); dec = open_decoder(ff, file, pos, fps);
       if (!dec) { perror("ffmpeg"); break; }
@@ -131,7 +170,7 @@ int main(int argc, char** argv) {
     frames++; pos += step;
     const double tn = now_s();
     next += step;
-    convert(buf); got = 1;
+    rotate_frame((const uint16_t*)buf, (uint16_t*)turned); convert(turned); got = 1;
     if (!dump) queue_frame();
     if (dump && (int)frames >= limit) break;
     if (!dump && tn - tlog >= 5.0) {

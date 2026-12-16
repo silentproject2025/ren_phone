@@ -17,7 +17,7 @@ Teruji di PC (decode mp4, letterbox ke 320x200, palet kubus, tolak nama file ber
 ## Pakai
 - Manual: `./vid -f /userdata/accretion/film.mp4 -ff ./ffmpeg -hs 54` (tambah `-fps 15`, `-ss 30`, `-spihz 40000000`).
 - Dari HP: tulis `/.update/MP4` (baris 1 path relatif ke folder SD, baris 2 detik mulai, opsional). State: `playing`, `play-ended`, `playerr`.
-- Tombol: OK = jeda, kiri/kanan = mundur/maju 10 dtk, keluar app (`BTN_QUIT`) = berhenti.
+- Tombol: OK = jeda, kiri/kanan = mundur/maju 10 dtk, atas = putar 90 derajat, keluar app (`BTN_QUIT`) = berhenti.
 - Tes tanpa SPI: `./vid -f video.mp4 -dump last.ppm` menulis frame ke-45 sebagai PPM.
 
 ## Batas
