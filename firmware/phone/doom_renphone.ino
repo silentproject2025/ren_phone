@@ -1273,7 +1273,7 @@ static void emuScan(const char* path, const char* prefix){
     File f = d.openNextFile();
     if(!f) break;
     String n = f.name();
-    if(!f.isDirectory() && !n.startsWith(".") && emuKind(n.c_str()) != 0 && n.length() + strlen(prefix) < 96)
+    if(!f.isDirectory() && !n.startsWith(".") && (emuKind(n.c_str()) == 1 || emuKind(n.c_str()) == 2) && n.length() + strlen(prefix) < 96)
       snprintf(emuList[emuN++], 96, "%s%s", prefix, n.c_str());
     f.close();
   }
@@ -1297,6 +1297,15 @@ void emuEnter(){
 
 void emuExit(){}
 
+void vidPlayLfx(const String& path){   // VIDEO_APP_V1
+  if(!lfxSD.ping() || !lfxSD.exists("/.update/mp4.ok")){ showToast("Pasang vid + ffmpeg di Luckfox dulu"); return; }
+  if(path.length() >= sizeof emuRom || !emuSafeName(path.c_str())){ showToast("Nama file: hanya huruf, angka, . _ -"); return; }
+  strlcpy(emuRom, path.c_str(), sizeof emuRom);
+  emuSys = 3;
+  vibTap();
+  navPush(SCR_DOOM);
+}
+
 void drawEmu(LGFX_Sprite& s){
   s.fillSprite(T().bg);
   s.setTextSize(1);
@@ -1312,15 +1321,15 @@ void drawEmu(LGFX_Sprite& s){
     s.setTextColor(T().text); s.setCursor(44, y + 9); s.print(b);
   }
   if(emuN == 0){
-    s.setTextColor(T().text); s.setCursor(16, 70); s.print("Belum ada ROM atau video.");
-    s.setTextColor(T().subtext); s.setCursor(16, 86); s.print(".gba/.nes di folder roms, .mp4 di folder videos");
+    s.setTextColor(T().text); s.setCursor(16, 70); s.print("Belum ada ROM.");
+    s.setTextColor(T().subtext); s.setCursor(16, 86); s.print(".gba/.nes di folder roms");
     s.setCursor(16, 100); s.print("(atau langsung di akar kartu)");
   }
   s.fillRect(0, 0, SCR_W, EMU_TOP - 2, T().bg);
   drawStatusBar(s);
   const bool anyReady = emuReady || emuVidReady;
   s.setTextColor(anyReady ? T().subtext : T().danger); s.setCursor(16, EMU_TOP - 14);
-  s.print(anyReady ? "Emulator & Video - jalan di Luckfox" : "Jalankan Update Luckfox dulu");
+  s.print(anyReady ? "Emulator - jalan di Luckfox" : "Jalankan Update Luckfox dulu");
   drawBack(s); drawToast(s);
 }
 

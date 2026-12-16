@@ -79,6 +79,19 @@ static long mem_avail_kb(void) {
   while (fgets(l, sizeof l, f)) if (sscanf(l, "MemAvailable: %ld kB", &kb) == 1) break;
   fclose(f); return kb;
 }
+// VID_POLISH_V1: rotasi akhir (setelah tombol atas) diingat di <video>.rot
+static void rot_path(char* out, size_t n, const char* file) { snprintf(out, n, "%s.rot", file); }
+static void rot_load(const char* file) {
+  char p[1100]; rot_path(p, sizeof p, file);
+  FILE* f = fopen(p, "r"); if (!f) return;
+  int r = -1; if (fscanf(f, "%d", &r) == 1 && (r == 0 || r == 90 || r == 180 || r == 270)) rot = r;
+  fclose(f);
+}
+static void rot_save(const char* file) {
+  char p[1100]; rot_path(p, sizeof p, file);
+  FILE* f = fopen(p, "w"); if (!f) return;
+  fprintf(f, "%d\n", rot); fclose(f);
+}
 static int heavy;          // video >= 720p atau > 35 fps: lewati frame non-referensi supaya decode lebih ringan
 static void probe(const char* ff, const char* file) {
   char cmd[1024], line[512];
@@ -149,6 +162,7 @@ int main(int argc, char** argv) {
   }
   static uint8_t buf[SRC_BYTES], turned[SRC_BYTES];
   probe(ff, file);
+  rot_load(file);
   {   // VID_LOWMEM_V1: perkiraan kasar: ~6 frame YUV420 (referensi + keluaran) + 6 MB program/buffer
     const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
     printf("RAM bebas %ld kB, perkiraan butuh %ld kB\n", have_kb, need_kb);
@@ -160,7 +174,7 @@ int main(int argc, char** argv) {
   FILE* dec = open_decoder(ff, file, ss, fps);
   if (!dec) { perror("ffmpeg"); return 1; }
   const double step = 1.0 / fps;
-  double pos = ss, t0 = now_s(), next = t0, tlog = t0, t_pause = 0;
+  double pos = ss, t0 = now_s(), next = t0, tlog = t0, t_pause = 0, t_eof = 0;
   t_ok = t0; unsigned frames = 0, f0 = 0, s0 = 0, prevb = 0; int paused = 0, eof = 0, got = 0;
   while (!stop) {
     const unsigned b = dump ? 0 : vtx_buttons, rise = b & ~prevb; prevb = b;
@@ -171,18 +185,19 @@ int main(int argc, char** argv) {
     int seek = 0;
     if (rise & BTN_LEFT)  { pos = pos > 10 ? pos - 10 : 0; seek = 1; }
     if (rise & BTN_RIGHT) { pos += 10; seek = 1; }
-    if (rise & BTN_UP)    { rot = (rot + 90) % 360; seek = 1; }   // VID_ROT_V1: putar manual
+    if (rise & BTN_UP)    { rot = (rot + 90) % 360; rot_save(file); seek = 1; }   // VID_ROT_V1: putar manual
     if (seek) {
       pclose(dec); dec = open_decoder(ff, file, pos, fps);
       if (!dec) { perror("ffmpeg"); break; }
-      eof = 0; paused = 0; next = now_s();
+      eof = 0; t_eof = 0; paused = 0; next = now_s();
     }
     if (paused || eof) {                               // tahan frame terakhir; kirim ulang supaya tombol tetap terbaca
       if (got) queue_frame();
       if (eof && !paused && (b & (BTN_FIRE | BTN_USE))) break;
+      if (eof && !paused && t_eof > 0 && t - t_eof > 2.0) break;   // VID_POLISH_V1: keluar otomatis
       usleep(100000); continue;
     }
-    if (fread(buf, 1, SRC_BYTES, dec) != SRC_BYTES) { eof = 1; printf("selesai\n"); if (dump) break; continue; }
+    if (fread(buf, 1, SRC_BYTES, dec) != SRC_BYTES) { eof = 1; t_eof = now_s(); printf("selesai\n"); if (dump) break; continue; }
     frames++; pos += step;
     const double tn = now_s();
     next += step;
@@ -196,7 +211,8 @@ int main(int argc, char** argv) {
     const double tw = now_s();
     if (next > tw) usleep((useconds_t)((next - tw) * 1e6)); else if (tw - next > 0.5) next = tw;
   }
-  pclose(dec);
+  { const int st = pclose(dec);
+    if (eof && st != 0) printf("peringatan: ffmpeg berhenti tidak normal (status %d), kemungkinan RAM habis\n", st); }
   if (dump) {
     FILE* f = fopen(dump, "wb");
     if (f) {

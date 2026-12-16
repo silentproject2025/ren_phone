@@ -4736,6 +4736,8 @@ void navPush(Screen s){
   appOnExit(curScreen());
   if(navDepth<NAV_MAX) navStack[navDepth++]=s;
   appOnEnter(s);
+  bool doomIsBusy();
+  const bool lcdDipakai = (s==SCR_DOOM && doomIsBusy());   // VIDEO_APP_V1
   appMarkUsed(s); // v92: catat "kapan terakhir dipakai" utk App Memory Guard (LRU), lihat appMemGuardTick()
   notifClear(s); // v-baru: badge notifikasi app ini ilang begitu beneran dibuka
   ownerStatsOpen((int)s); // Profil v2: statistik app paling sering dibuka
@@ -4745,7 +4747,7 @@ void navPush(Screen s){
   // lagi di sini bikin efek "getar dobel" yg kerasa berlebihan (keluhan
   // user). Getaran khusus navigasi cukup dari vibTap() yg sudah ada.
   if(navDepth==1 && !navZoomArmed) navZoomFallbackArm(s); // v118: buka app dari jalur manapun (notif, remote, suara, CC...) tetap zoom, bukan geser
-  playNavTransition(NAV_ANIM_PUSH);
+  if(lcdDipakai) navZoomArmed=false; else playNavTransition(NAV_ANIM_PUSH);
   needRedraw=false; // frame akhir sudah ke-push oleh playNavTransition
 }
 void navGoHome(){
@@ -9020,7 +9022,7 @@ AppDef apps[] = {  // ukuran otomatis
   { "Canvas",     'C', 0, canvasEnter,   canvasExit,   drawCanvasScreen, canvasTouch,   SCR_CANVAS },
   { "AI Chat",    'A', 0, aiEnter,       aiExit,       drawAiChat,       aiTouch,       SCR_AICHAT },
   { "Files",      'F', 0, fileExpEnter,  fileExpExit,  drawFileExplorer, fileExpTouch,  SCR_FILEEXPLORER },
-  { "MJPEG",      'M', 0, mjpegEnter,    mjpegExit,    drawMjpegPlayer,  mjpegTouch,    SCR_MJPEG },
+  { "Video",      'M', 0, mjpegEnter,    mjpegExit,    drawMjpegPlayer,  mjpegTouch,    SCR_MJPEG },
   { "Update",     'U', 0, updEnter,      updExit,      drawUpdate,       updTouch,      SCR_UPDATE },
   { "Baterai",    'B', 0, battEnter,     battExit,     drawBatteryApp,   battTouch,     SCR_BATTERY },
   { "Snake",      'S', 0, snakeEnter,    snakeExit,    drawSnake,        snakeTouch,    SCR_SNAKE },
@@ -15516,6 +15518,13 @@ unsigned long mjpegTotalFrames = 0;
 unsigned long mjpegStartMs = 0;
 
 // Scan root SD Card, ambil semua file *.mjpeg (tidak perlu folder khusus lagi)
+static bool vidIsLfx(String n){   // VIDEO_APP_V1
+  n.toLowerCase();
+  return n.endsWith(".mp4") || n.endsWith(".m4v") || n.endsWith(".mov") || n.endsWith(".mkv");
+}
+#if RP_LFX_LINK
+void vidPlayLfx(const String& path);
+#endif
 void mjpegScanFiles(){
   mjpegFileCount = 0;
   if(!sdReady) return;
@@ -15540,6 +15549,26 @@ void mjpegScanFiles(){
   }
   dir.close();
   memset(mjpegThumbSt, 0, sizeof(mjpegThumbSt));
+#if RP_LFX_LINK   // VIDEO_APP_V1: mp4 diputar Luckfox, dari akar dan folder videos
+  for(int p = 0; p < 2; p++){
+    File d = SD_MMC.open(p ? "/videos" : "/");
+    if(!d) continue;
+    while(mjpegFileCount < MJPEG_MAX_FILES){
+      File v = d.openNextFile();
+      if(!v) break;
+      String n = v.name();
+      n = n.substring(n.lastIndexOf('/') + 1);
+      if(!v.isDirectory() && !n.startsWith(".") && vidIsLfx(n)){
+        mjpegFileList[mjpegFileCount] = p ? String("videos/") + n : n;
+        mjpegFileSizes[mjpegFileCount] = v.size();
+        mjpegThumbSt[mjpegFileCount] = 2;      // tanpa thumbnail
+        mjpegFileCount++;
+      }
+      v.close();
+    }
+    d.close();
+  }
+#endif
   memset(mjpegThumbDur, 0, sizeof(mjpegThumbDur));
   mjpegRefreshResume();
 #if RP_SD_REMOTE   // VIDTH_V1
@@ -15819,7 +15848,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
     s.print(RPTR("SD Card Tdk Siap"));
   } else if(mjpegFileCount == 0){
     s.setTextColor(T().subtext);s.setTextSize(1);s.setCursor(14,80);
-    s.print(RPTR("Tidak ada file .mjpeg / .avi"));
+    s.print(RPTR("Tidak ada file video"));
     s.setCursor(14,96);
     s.print(RPTR("Taruh file di root SD Card,"));
     s.setCursor(14,108);
@@ -15884,7 +15913,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
       } else {
         String low = mjpegFileList[idx]; low.toLowerCase();
         s.setTextColor(T().subtext); s.setCursor(x0, itemY + 34);
-        s.print(low.endsWith(".avi") ? "Belum ditonton" : "MJPEG tanpa suara");
+        s.print(vidIsLfx(low) ? "Diputar di Luckfox" : low.endsWith(".avi") ? "Belum ditonton" : "MJPEG tanpa suara");
       }
 
       // tombol play bundar di kanan
@@ -15933,6 +15962,9 @@ void mjpegTouch(int x,int y,bool held,bool isNew){
       mjpegSelectedIdx = idx;
       {
         String lowName = mjpegFileList[idx]; lowName.toLowerCase();
+#if RP_LFX_LINK
+        if(vidIsLfx(lowName)){ vidPlayLfx(mjpegFileList[idx]); return; }   // VIDEO_APP_V1
+#endif
         if(lowName.endsWith(".avi")) aviPlayFile(mjpegFileList[idx]);   // video + suara via TWS
         else                         mjpegPlayFile(mjpegFileList[idx]); // blocking, berhenti saat disentuh
       }
