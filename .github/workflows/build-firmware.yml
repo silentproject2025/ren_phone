@@ -403,6 +403,7 @@ jobs:
           cp firmware/phone/brokercfg_renphone.ino build_sketch/   # BROKERCFG_V1: kredensial broker Chat/Catur dari Supabase
           cp firmware/phone/factory_renphone.ino build_sketch/     # FACTORY_RESET_V1: Reset Pabrik
           cp firmware/phone/weather_renphone.ino build_sketch/   # WEATHER_APP_V1: app Cuaca
+          cp firmware/phone/maps_renphone.ino build_sketch/   # MAPS_V1: app Peta offline
           cp firmware/phone/flight_core.h build_sketch/        # FLIGHT_APP_V1: parser app Pesawat
           cp firmware/phone/flight_renphone.ino build_sketch/   # FLIGHT_APP_V1: app Pesawat
           cp firmware/phone/sat_core.h build_sketch/        # SAT_APP_V1: TLE + SGP4 app Satelit
@@ -511,7 +512,7 @@ jobs:
           [ "$VARIANT" = "es3c35p" ] && CDC_OPT=",CDCOnBoot=cdc"
           echo "Varian layar: $VARIANT ${DISP_FLAG}${PD_FLAG} (push_diff input: '${PUSH_DIFF_IN:-default}')"
           # CI_GUARD_V1
-          for h in firmware/phone/*.h; do [ -e "build_sketch/$(basename "$h")" ] || cp "$h" build_sketch/; done
+          for h in firmware/phone/*.h firmware/phone/*.ino; do [ "$(basename "$h")" = "phone.ino" ] && continue; [ -e "build_sketch/$(basename "$h")" ] || cp "$h" build_sketch/; done
           python3 tools/ci/check_sketch_files.py firmware/phone build_sketch
           arduino-cli compile --fqbn esp32:esp32:esp32s3 \
             --build-property "upload.maximum_size=3670016" \
@@ -598,7 +599,7 @@ jobs:
           [ "$VARIANT" = "es3c35p" ] && DISP_FLAG="-DRP_BOARD_ES3C35P"
           DISP_FLAG="${DISP_FLAG} -DRP_DOOM_LOCAL=$([ "$VARIANT" = "accretion3" ] && echo 0 || echo 1)"   # DOOM_LFX_ONLY_V1
           # CI_GUARD_V1
-          for h in firmware/phone/*.h; do [ -e "build_sketch/$(basename "$h")" ] || cp "$h" build_sketch/; done
+          for h in firmware/phone/*.h firmware/phone/*.ino; do [ "$(basename "$h")" = "phone.ino" ] && continue; [ -e "build_sketch/$(basename "$h")" ] || cp "$h" build_sketch/; done
           python3 tools/ci/check_sketch_files.py firmware/phone build_sketch
           arduino-cli compile --fqbn esp32:esp32:esp32s3 \
             --build-property "upload.maximum_size=3670016" \
