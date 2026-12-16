@@ -50,6 +50,11 @@ extern "C" {
 // DoomButton:: Up/Down/Left/Right/A/B/Start/Select (dipetakan oleh
 // DoomGlue.cpp ke KEY_UPARROW/DOWNARROW/LEFT/RIGHTARROW/FIRE/USE/ENTER/ESCAPE)
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4 (layar main dipakai bersama)
+// VID_HUD_V1
+static volatile uint32_t vidHudUntil = 0, vidBtnUntil = 0;
+static volatile uint16_t vidBtn = 0;
+static volatile bool vidPaused = false;
+#define VID_HUD_H 44
 static char emuRom[96] = "";       // path ROM relatif ke folder data Luckfox
 enum { DBTN_UP=0, DBTN_DOWN, DBTN_LEFT, DBTN_RIGHT, DBTN_FIRE, DBTN_USE, DBTN_START, DBTN_SELECT, DBTN_COUNT };
 
@@ -666,6 +671,7 @@ static void doomDrawPadV2(){
 }
 
 void doomDrawOverlay(){
+  if(emuSys == 3) return;   // VID_HUD_V1
   display.waitDMA();   // DMA frame terakhir harus selesai sebelum gambar langsung
   display.startWrite();
   auto btn=[&](int cx,int cy,int r,const char* label,uint16_t col){
@@ -870,8 +876,22 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
   doomApplyMasks();
 }
 
-void doomTouch(int x,int y,bool held,bool isNew){  doomTouchSlot(0,x,y,held,isNew); }
-void doomTouch2(int x,int y,bool held,bool isNew){ doomTouchSlot(1,x,y,held,isNew); }
+static void vidTouch(int x, int y, bool isNew){   // VID_HUD_V1
+  if(!isNew) return;
+  const uint32_t now = millis();
+  const bool shown = vidPaused || (int32_t)(vidHudUntil - now) > 0;
+  vidHudUntil = now + 3000;
+  if(!shown || y < display.height() - VID_HUD_H) return;   // sentuhan pertama hanya memunculkan HUD
+  const int i = x * 5 / display.width();
+  if(i == 0){ void navBack(); navBack(); return; }
+#if RP_LFX_LINK
+  vidBtn = i == 1 ? BTN_LEFT : i == 2 ? BTN_OK : i == 3 ? BTN_RIGHT : BTN_UP;
+  vidBtnUntil = now + 250;
+  if(i == 2) vidPaused = !vidPaused;
+#endif
+}
+void doomTouch(int x,int y,bool held,bool isNew){ if(emuSys == 3){ vidTouch(x,y,isNew); return; } doomTouchSlot(0,x,y,held,isNew); }
+void doomTouch2(int x,int y,bool held,bool isNew){ if(emuSys != 3) doomTouchSlot(1,x,y,held,isNew); }
 
 #if RP_LFX_LINK
 // =================================================================
@@ -916,6 +936,7 @@ static bool dlpGapOn = false;
 static uint8_t* lfxDrx2 = nullptr;
 
 static uint16_t doomLfxButtons(){
+  if(emuSys == 3) return (int32_t)(vidBtnUntil - millis()) > 0 ? vidBtn : 0;   // VID_HUD_V1
   doomInput.update();
   uint16_t b = 0;
   if(doomInput.down(DoomButton::Up))     b |= BTN_UP;
@@ -1060,8 +1081,28 @@ static bool doomLfxRun(String& err){
     bool havePal = false, toastOn = false;
     int c = 0;
 
+    const bool vidBig = emuSys == 3 && display.width() >= 480 && display.height() >= 320;   // VID_HUD_V1
+    bool hudOn = false, hudPause = false;
+    vidPaused = false; vidBtnUntil = 0; vidHudUntil = 0;
     while(!doomStopRequested){
       const uint16_t btn = doomLfxButtons();
+      if(emuSys == 3){
+        const bool want = vidPaused || (int32_t)(vidHudUntil - millis()) > 0;
+        if(want != hudOn || (want && hudPause != vidPaused)){
+          hudOn = want; hudPause = vidPaused;
+          const int w = display.width() / 5, hy = display.height() - VID_HUD_H;
+          display.waitDMA();
+          display.fillRect(0, hy, display.width(), VID_HUD_H, TFT_BLACK);
+          if(want){
+            const char* lb[5] = { "Keluar", "-10", hudPause ? "Play" : "Jeda", "+10", "Putar" };
+            display.setTextSize(2); display.setTextColor(TFT_WHITE);
+            for(int i = 0; i < 5; i++){
+              display.fillRoundRect(i * w + 4, hy + 4, w - 8, VID_HUD_H - 8, 8, 0x2104);
+              display.setCursor(i * w + (w - (int)strlen(lb[i]) * 12) / 2, hy + 14); display.print(lb[i]);
+            }
+          }
+        }
+      }
       const bool armed = doomBackArmed();
       if(armed != toastOn){                     // toast "Ketuk Back lagi" di margin atas
         toastOn = armed;
@@ -1123,15 +1164,36 @@ static bool doomLfxRun(String& err){
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
       for(int i = 0; i < n * VF_W; i++) d[i] = palx[src[i]];
-      display.pushImageDMA(GX, GY + y, VF_W, n, (const lgfx::swap565_t*)d);
-      c ^= 1;
+      if(!vidBig){
+        display.pushImageDMA(GX, GY + y, VF_W, n, (const lgfx::swap565_t*)d);
+        c ^= 1;
+      } else {   // VID_HUD_V1: 4 baris sumber -> 6 baris 480 px, muat di buffer DMA lama
+        const int ox = (display.width() - 480) / 2, oy = (display.height() - 300) / 2;
+        const int limit = hudOn ? display.height() - VID_HUD_H : display.height();
+        for(int r = 0; r + 4 <= n; r += 4){
+          const int dy = oy + (y + r) * 3 / 2;
+          const int h = min(6, limit - dy);
+          if(h <= 0) break;
+          display.waitDMA();
+          uint16_t* o = dmab[c];
+          for(int j = 0; j < 6; j++){
+            const uint8_t* line = src + (r + j * 2 / 3) * VF_W;
+            for(int x = 0; x < VF_W; x += 2){
+              const uint16_t a = palx[line[x]], b = palx[line[x + 1]];
+              *o++ = a; *o++ = a; *o++ = b;
+            }
+          }
+          display.pushImageDMA(ox, dy, 480, h, (const lgfx::swap565_t*)dmab[c]);
+          c ^= 1;
+        }
+      }
       DLP_T(dlp.draw += micros() - tw; dlp.n++;)
       if(last){
         frames++;
         const uint32_t now = millis();
         if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; display.waitDMA(); doomDrawOverlay();
 #if DOOM_LFX_FPS_HUD   // DOOM_LFX_FPS_V1
-          { char fb2[16]; snprintf(fb2, sizeof fb2, "fps %u", (unsigned)shown);
+          if(emuSys != 3){ char fb2[16]; snprintf(fb2, sizeof fb2, "fps %u", (unsigned)shown);
             display.fillRect(4, 4, 56, 12, TFT_BLACK);
             display.setTextSize(1); display.setTextColor(TFT_YELLOW);
             display.setCursor(6, 6); display.print(fb2); }
