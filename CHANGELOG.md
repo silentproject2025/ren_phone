@@ -4,6 +4,7 @@ Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-ac
 
 ## Unreleased
 
+- Improved: the landscape Home pager is warmed up while the screen is still locked (LOCK_PREWARM_V1). With the lock screen idle, the current page and its neighbours are rendered into PSRAM in the background, and right after unlock the fast mode starts at once instead of after 250 ms of stillness. Page images are dropped when the wallpaper is reloaded after Luckfox connects. Turn off with `-DRP_LOCK_PREWARM=0`. Not yet tested on a device. Script: `apply_lock_prewarm.py`
 - Changed: the Video (AVI) player loading screen now uses the same anti-aliased three-comet ring as the boot loader, with a play icon in the middle (AVI_LOADER_V1). It keeps turning while the index is read, the TWS audio connects and the frame queue fills. Not yet tested on a device. Script: `apply_avi_loader.py`
 
 - New: 5 more Lock Screen clock styles inspired by 2026 lock screen trends, 25 in total (CLKSTYLE_MORE3_V1): *Kaca* (frosted glass digits, cf. iOS 26 Liquid Glass), *Jangkung* (hours over minutes, stretched tall), *Surya* (sun/moon arc for the time of day), *Kapsul* (two colour pills, Material 3 Expressive style) and *Balon* (inflated digits with shine). Style numbers 0-19 are unchanged. Script: `apply_clock_styles_more3.py` (run after `apply_clock_styles_more2.py`). Not yet tested on a device.

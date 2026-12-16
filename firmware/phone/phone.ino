@@ -2003,7 +2003,7 @@ void creatorNetTick(); bool creatorNameIs(const char* nm); void creatorDrawBadge
 static bool uiIconDraw(LGFX_Sprite& s, int sym, int cx, int cy, int r, uint16_t ink);   // UI_ICONS_V1 (definisi dekat nyxIconDraw)
 static bool uiIconDrawAny(LGFX_Sprite& s, int symA, int symB, int cx, int cy, int r, uint16_t ink);
 void hpTouchHeld(bool,int,int); void hpRelease(); void hpStep(float); void hpDrawDots(LGFX_Sprite&); void hpHomeCover(LGFX_Sprite&); void hpLoopGuard(); void briLoad(); void briTick();   // BRI_NVS_V1
-void hpLeaveHook(const char*,int); int hpModeGet(); bool hpModeSet(int);
+void hpLeaveHook(const char*,int); int hpModeGet(); bool hpModeSet(int); void hpAfterUnlock(); void hpFlushImages();   // LOCK_PREWARM_V1
 void drawShotThumb(LGFX_Sprite&); bool nyxShotThumbTouch(bool,bool,int,int);
 bool nyxShotThumbAnimating(); void nyxShotThumbFastFrame(); bool nyxThFreezeFrame();   // NYX_TH_V4
 //   // NYX_TH_STRIP_V3
@@ -2340,7 +2340,7 @@ static void lfxTick(){
   static uint32_t last=0;
   if(sdReady || millis()-last < (millis()<60000 ? 1500UL : 3000UL)) return;
   last=millis();
-  if(lfxSD.ping()){ sdReady=true; loadNote(); loadWallpaper(); { extern bool homeCacheValid, homeBandReady; homeCacheValid=false; homeBandReady=false; } needRedrawNow(); Serial.println("[sd] Luckfox tersambung"); }
+  if(lfxSD.ping()){ sdReady=true; loadNote(); loadWallpaper(); { extern bool homeCacheValid, homeBandReady; homeCacheValid=false; homeBandReady=false; } hpFlushImages(); needRedrawNow(); Serial.println("[sd] Luckfox tersambung");   // LOCK_PREWARM_V1: wallpaper baru -> gambar halaman pager lama dibuang }
 }
 #endif
 void loadNote(){
@@ -4776,6 +4776,7 @@ void unlockZoomHome(){
   navZoomSaved=false; navZoomArmed=false;
   needRedraw=false;
   homeWarmMarkReady();   // WARMUP-V1: panel + canvas sudah berisi Home polos penuh -> pemanasan cache/pager boleh jalan
+  hpAfterUnlock();   // LOCK_PREWARM_V1
   homeAodWake();
 }
 bool settSubBack(); bool ownerSubBack();   // UI-REVAMP: back/swipe-back keluar dari sub-menu dulu, baru keluar app
@@ -7082,6 +7083,7 @@ void unlockFollowFinish(float u0){
   locked=false;
   unlockFollowActive=false; lockDragging=false; lockDragY=0;
   renderCurrentFrame(); push(); needRedraw=false;
+  homeWarmMarkReady(); hpAfterUnlock();   // LOCK_PREWARM_V1: frame Home penuh sudah di panel; mode cepat pager langsung boleh aktif
   homeAodWake();
   diNotify('D', RPTR("Terbuka"), T().accent, 1100, false);   // v95: pil singkat pas layar dibuka
 }

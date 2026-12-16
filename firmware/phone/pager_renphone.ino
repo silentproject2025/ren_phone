@@ -620,6 +620,7 @@ void hpDrawDots(LGFX_Sprite& s){
 
 // ---------------- pemanasan + penjaga loop ----------------
 static unsigned long hpIdleSince = 0;
+static unsigned long hpFastUntil = 0;   // LOCK_PREWARM_V1: sampai kapan (millis) mode cepat boleh dimasuki tanpa jeda diam (diisi hpAfterUnlock())
 static void hpPrewarm(){
   const unsigned long now = millis();
   const bool diBusy = diPulse || (diState != diTargetState);   // HP_DI_FAST_V1: redraw milik DI tidak memblokir pemanasan
@@ -627,13 +628,15 @@ static void hpPrewarm(){
      || hpWhyNot() != nullptr || !homeBandReady){ hpIdleSince = 0; return; }
   if((int32_t)(hpBlockUntil - now) > 0) return;
   if(hpIdleSince == 0){ hpIdleSince = now; return; }
-  if(now - hpIdleSince < (hpEng.active ? 60UL : 250UL)) return;   // HP_WARM_FAST_V1: mode cepat sudah aktif (tinggal memanaskan halaman jauh) -> cukup diam 60 ms; masuk mode tetap 250 ms
+  const bool hpFastIn = (int32_t)(hpFastUntil - now) > 0;   // LOCK_PREWARM_V1: baru dibuka kunci -> tak perlu menunggu diam 250 ms
+  if(!hpFastIn && now - hpIdleSince < (hpEng.active ? 60UL : 250UL)) return;   // HP_WARM_FAST_V1: mode cepat sudah aktif (tinggal memanaskan halaman jauh) -> cukup diam 60 ms; masuk mode tetap 250 ms
   // satu langkah per loop: gambar halaman sekarang, lalu tetangga, lalu masuk mode
   const int cur = hpCur;
   if(!hpImgGet(cur, false) || hpCurDirty){ if(!hpImgGet(cur, true)){ hpBlockUntil = now + 5000UL; Serial.println("[hp] pemanasan gagal (PSRAM kurang?)"); } return; }
   if(cur + 1 < hpN && !hpImgGet(cur + 1, false)){ if(!hpImgGet(cur + 1, true)) hpBlockUntil = now + 5000UL; return; }
   if(cur - 1 >= 0 && !hpImgGet(cur - 1, false)){ if(!hpImgGet(cur - 1, true)) hpBlockUntil = now + 5000UL; return; }
-  for(int d = -1; d <= 1; d += 2){                                   // tetangga yang sudah > 30 dtk: segarkan satu per loop
+  for(int d = -1; d <= 1 && (!hpFastIn || hpEng.active); d += 2){   // LOCK_PREWARM_V1: sesudah unlock, penyegaran tetangga menunggu mode aktif
+                                    // tetangga yang sudah > 30 dtk: segarkan satu per loop
     const int q = cur + d; if(q < 0 || q >= hpN) continue;
     if(now - hpImgAt[q % hpSlotCount()] > 30000UL){ hpImgPg[q % hpSlotCount()] = -1; if(!hpImgGet(q, true)) hpBlockUntil = now + 5000UL; return; }
   }
@@ -656,6 +659,7 @@ static void hpPrewarm(){
     hpEng.nFast = hpEng.nFull = hpEng.nSlow = hpEng.nRows = 0;
     hpEng.enter(hpSink, g, cur * hpW(), hpN * hpW(), false);
     Serial.printf("[hp] pemanasan saat diam: halaman siap + mode aktif (flip=%d)\n", (int)g.flip);
+    hpFastUntil = 0;   // LOCK_PREWARM_V1
   }
   hpIdleSince = 0;
 }
@@ -697,8 +701,48 @@ void hpHomeCover(LGFX_Sprite& s){
 // HOME-FIX: lepas 3 gambar halaman pager (~900 KB PSRAM) -- dipanggil DOOM sebelum cek blok kontigu; dibangun ulang otomatis saat Home dibuka lagi
 void hpFreeImages(){ hpImgFreeAll(); }
 
+// ---- LOCK_PREWARM_V1 ----
+// Selagi terkunci + diam: render halaman sekarang & tetangganya ke PSRAM (satu per loop) supaya sesudah unlock mode cepat
+// langsung aktif. Hardware scroll TIDAK disentuh (panel masih menampilkan lock screen). -DRP_LOCK_PREWARM=0 = mati.
+#ifndef RP_LOCK_PREWARM
+#define RP_LOCK_PREWARM 1
+#endif
+static bool hpLockKeep(){ return RP_LOCK_PREWARM && hwlModeLoad() != 0 && hpHwOk(); }
+void hpAfterUnlock(){ hpFastUntil = millis() + 3000UL; hpIdleSince = 0; }
+void hpFlushImages(){ hpImgInvalidateAll(); hpCanvasPg = -2; hpCurDirty = true; }   // wallpaper/isi Home berubah di belakang layar
+static void hpLockPrewarm(){
+#if RP_LOCK_PREWARM
+  static unsigned long idleSince = 0, blockUntil = 0;
+  const unsigned long now = millis();
+  const bool diBusy = diPulse || (diState != diTargetState);
+  if(!locked || hwlModeLoad() == 0 || !hpGeomOk() || curScreen() != SCR_HOME || !hpHwOk()
+     || needRedraw || wasTouched || lockDragging || unlockFollowActive || homeAodActive || appSwitcherOpen
+     || controlCenterOpen || notifShadeOpen || powerMenuOpen || diMenuOpen || diBusy
+     || callOverlayActive() || lockcredFullscreen() || lcOpen || toastVisibleNow() || nyxThFreezeFrame()){ idleSince = 0; return; }
+  if((int32_t)(blockUntil - now) > 0) return;
+  if(idleSince == 0){ idleSince = now; return; }
+  if(now - idleSince < 800UL) return;
+  if(hpN == 0){ homeLayoutEnsure(); homeRecomputeFilter(); }   // boot: Home belum pernah digambar -> homeShowN masih 0
+  hpEnsurePages();
+  if(hpN < 2){ blockUntil = now + 5000UL; return; }
+  const int cur = hpCur;
+  const int cand[3] = { cur, cur + 1, cur - 1 };
+  int q = -1;
+  for(int i = 0; i < 3; i++){ const int c = cand[i]; if(c < 0 || c >= hpN) continue; if(!hpImgGet(c, false)){ q = c; break; } }
+  if(q < 0) return;                                              // semua sudah hangat
+  const bool sl = locked, sa = homeAodActive;
+  locked = false; homeAodActive = false;                         // pola unlockFollowBegin(): render Home, lalu kembalikan
+  LGFX_Sprite* im = hpImgGet(q, true);
+  locked = sl; homeAodActive = sa;
+  hpCanvasPg = -2; needRedraw = true;                            // canvas sekarang berisi Home -> lock screen digambar ulang sebelum push berikutnya
+  if(!im){ blockUntil = now + 10000UL; Serial.println("[hp] pemanasan saat terkunci gagal (PSRAM kurang?)"); }
+  else { idleSince = now - 650UL; Serial.printf("[hp] pemanasan saat terkunci: halaman %d siap\n", q); }
+#endif
+}
+// ---- /LOCK_PREWARM_V1 ----
+
 void hpLoopGuard(){
-  if(!hpEng.active && (curScreen() != SCR_HOME || locked || !hpGeomOk()) && (hpImg0.getBuffer() || hpImg1.getBuffer() || hpImg2.getBuffer()))
+  if(!hpEng.active && (curScreen() != SCR_HOME || (locked && !hpLockKeep()) || !hpGeomOk()) && (hpImg0.getBuffer() || hpImg1.getBuffer() || hpImg2.getBuffer()))
     hpImgFreeAll();                   // PSRAM kembali utk app lain (Doom/NES), pola sama dgn homeCacheFree()
   if(!hpGeomOk()){ if(hpEng.active) hpLeave("bukan landscape", 0); hpWasOn = false; return; }
   if(hpForeign){ hpForeign = false; hpLeave("push dari core lain", 2); return; }
@@ -710,6 +754,7 @@ void hpLoopGuard(){
     return;
   }
   if(on) hpPrewarm();
+  else if(locked) hpLockPrewarm();   // LOCK_PREWARM_V1
 }
 
 #else   // ---- build tanpa pager (ILI9341 / -DRP_HOME_PAGER=0 / -DRP_HW_SCROLL=0): semua hook no-op ----
@@ -725,6 +770,8 @@ void hpStep(float){}
 void hpDrawDots(LGFX_Sprite&){}
 void hpHomeCover(LGFX_Sprite&){}
 void hpLoopGuard(){}
+void hpAfterUnlock(){}   // LOCK_PREWARM_V1
+void hpFlushImages(){}   // LOCK_PREWARM_V1
 int  hpWidgetCutY(){ return 0x7fffffff; }
 void hpFlickFixup(int,int){}
 void hpFreeImages(){}
