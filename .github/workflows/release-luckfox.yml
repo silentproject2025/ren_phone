@@ -60,6 +60,9 @@ jobs:
           arm-linux-gnueabihf-strip firmware/spi_link/vid/vid
           git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git /tmp/ffmpeg
           cd /tmp/ffmpeg
+          # FFMPEG_H264_FG_FIX: n7.1.1 hanya menautkan aom_film_grain.o lewat HEVC; build H.264-saja gagal link
+          sed -i 's/^\(OBJS-\$(CONFIG_H264_SEI)[[:space:]]*+= h264_sei.o h2645_sei.o\)$/\1 aom_film_grain.o/' libavcodec/Makefile
+          grep -n 'CONFIG_H264_SEI' libavcodec/Makefile
           ./configure --enable-cross-compile --cross-prefix=arm-linux-gnueabihf- --arch=arm --cpu=cortex-a7 --target-os=linux \
             --enable-static --disable-shared --extra-ldflags=-static --disable-everything --disable-autodetect --disable-doc \
             --disable-network --enable-small --disable-ffplay --disable-ffprobe \
