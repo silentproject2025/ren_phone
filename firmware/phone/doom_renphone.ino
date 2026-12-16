@@ -49,7 +49,7 @@ extern "C" {
 // ---- Kontrak minimal dgn library (lihat IDoomDisplay.h/IDoomInput.h) ----
 // DoomButton:: Up/Down/Left/Right/A/B/Start/Select (dipetakan oleh
 // DoomGlue.cpp ke KEY_UPARROW/DOWNARROW/LEFT/RIGHTARROW/FIRE/USE/ENTER/ESCAPE)
-static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES (layar main dipakai bersama)
+static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4 (layar main dipakai bersama)
 static char emuRom[96] = "";       // path ROM relatif ke folder data Luckfox
 enum { DBTN_UP=0, DBTN_DOWN, DBTN_LEFT, DBTN_RIGHT, DBTN_FIRE, DBTN_USE, DBTN_START, DBTN_SELECT, DBTN_COUNT };
 
@@ -974,6 +974,13 @@ static bool doomLfxXfer(uint16_t buttons, uint16_t fps, uint32_t ms){
 
 // Menulis perintah main. true = terkirim. Setelah ini splfsd bisa berhenti kapan saja: JANGAN ada RPC file lagi.
 static bool doomLfxSendPlay(){
+  if(emuSys == 3){                                         // VID_LFX_V1: baris 1 = path video, baris 2 = detik mulai
+    lfxSD.mkdir("/.update"); lfxSD.remove("/.update/MP4.tmp");
+    File v = lfxSD.open("/.update/MP4.tmp", "w");
+    if(!v) return false;
+    v.print(emuRom); v.print("\n0\n"); v.close();
+    return lfxSD.rename("/.update/MP4.tmp", "/.update/MP4");
+  }
   if(emuSys){                                              // EMU_LFX_V1: baris 1 = sistem, baris 2 = ROM
     lfxSD.mkdir("/.update"); lfxSD.remove("/.update/EMU.tmp");
     File e = lfxSD.open("/.update/EMU.tmp", "w");
@@ -1240,7 +1247,24 @@ static bool doomLfxEnter(){
 #define EMU_TOP 40
 static char (*emuList)[96] = nullptr;
 static int emuN = 0, emuScroll = 0, emuDownX, emuDownY, emuDownScroll;
-static bool emuDown = false, emuMoved = false, emuReady = false;
+static bool emuDown = false, emuMoved = false, emuReady = false, emuVidReady = false;
+
+// VID_LFX_V1: jenis file di daftar. 1 = GBA, 2 = NES, 3 = video (mp4/m4v/mov/mkv, diputar program `vid` di Luckfox), 0 = bukan.
+static int emuKind(const char* n){
+  const int L = strlen(n);
+  if(L < 5) return 0;
+  const char* e = n + L - 4;
+  if(!strcasecmp(e, ".gba")) return 1;
+  if(!strcasecmp(e, ".nes")) return 2;
+  if(!strcasecmp(e, ".mp4") || !strcasecmp(e, ".m4v") || !strcasecmp(e, ".mov") || !strcasecmp(e, ".mkv")) return 3;
+  return 0;
+}
+// Nama video yang dikirim ke updater.sh hanya boleh huruf, angka, . _ - dan / (updater menolak yang lain).
+static bool emuSafeName(const char* p){
+  if(!*p || strstr(p, "..")) return false;
+  for(; *p; p++){ const char c = *p; if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/')) return false; }
+  return true;
+}
 
 static void emuScan(const char* path, const char* prefix){
   File d = lfxSD.open(path);
@@ -1249,8 +1273,7 @@ static void emuScan(const char* path, const char* prefix){
     File f = d.openNextFile();
     if(!f) break;
     String n = f.name();
-    String low = n; low.toLowerCase();
-    if(!f.isDirectory() && !n.startsWith(".") && (low.endsWith(".gba") || low.endsWith(".nes")) && n.length() + strlen(prefix) < 96)
+    if(!f.isDirectory() && !n.startsWith(".") && emuKind(n.c_str()) != 0 && n.length() + strlen(prefix) < 96)
       snprintf(emuList[emuN++], 96, "%s%s", prefix, n.c_str());
     f.close();
   }
@@ -1258,12 +1281,15 @@ static void emuScan(const char* path, const char* prefix){
 }
 
 void emuEnter(){
-  emuN = 0; emuScroll = 0; emuDown = false; emuReady = false;
+  emuN = 0; emuScroll = 0; emuDown = false; emuReady = false; emuVidReady = false;
   if(!emuList) emuList = (char(*)[96])ps_malloc(EMU_MAX * 96);
   if(emuList && sdReady && lfxSD.ping()){
     emuReady = lfxSD.exists("/.update/emu.ok");
+    emuVidReady = lfxSD.exists("/.update/mp4.ok");   // VID_LFX_V1
     lfxSD.mkdir("/roms");
+    lfxSD.mkdir("/videos");
     emuScan("/roms", "roms/");
+    emuScan("/videos", "videos/");
     emuScan("/", "");
   }
   needRedraw = true;
@@ -1279,20 +1305,22 @@ void drawEmu(LGFX_Sprite& s){
     if(y < EMU_TOP - EMU_ROW || y > SCR_H) continue;
     const char* n = strrchr(emuList[i], '/'); n = n ? n + 1 : emuList[i];
     const int L = strlen(n);
-    const bool gba = strcasecmp(n + L - 4, ".gba") == 0;
+    const int k = emuKind(n);
     char b[48]; snprintf(b, sizeof b, "%.*s", min(L - 4, 40), n);
     s.fillRoundRect(8, y, SCR_W - 16, EMU_ROW - 4, 8, T().surface);
-    s.setTextColor(T().accent); s.setCursor(16, y + 9); s.print(gba ? "GBA" : "NES");
+    s.setTextColor(T().accent); s.setCursor(16, y + 9); s.print(k == 1 ? "GBA" : k == 2 ? "NES" : "MP4");
     s.setTextColor(T().text); s.setCursor(44, y + 9); s.print(b);
   }
   if(emuN == 0){
-    s.setTextColor(T().text); s.setCursor(16, 70); s.print("Belum ada ROM.");
-    s.setTextColor(T().subtext); s.setCursor(16, 86); s.print("Taruh file .gba / .nes di folder roms");
+    s.setTextColor(T().text); s.setCursor(16, 70); s.print("Belum ada ROM atau video.");
+    s.setTextColor(T().subtext); s.setCursor(16, 86); s.print(".gba/.nes di folder roms, .mp4 di folder videos");
+    s.setCursor(16, 100); s.print("(atau langsung di akar kartu)");
   }
   s.fillRect(0, 0, SCR_W, EMU_TOP - 2, T().bg);
   drawStatusBar(s);
-  s.setTextColor(emuReady ? T().subtext : T().danger); s.setCursor(16, EMU_TOP - 14);
-  s.print(emuReady ? "Emulator - jalan di Luckfox" : "Jalankan Update Luckfox dulu");
+  const bool anyReady = emuReady || emuVidReady;
+  s.setTextColor(anyReady ? T().subtext : T().danger); s.setCursor(16, EMU_TOP - 14);
+  s.print(anyReady ? "Emulator & Video - jalan di Luckfox" : "Jalankan Update Luckfox dulu");
   drawBack(s); drawToast(s);
 }
 
@@ -1316,10 +1344,13 @@ void emuTouch(int x, int y, bool held, bool isNew){
   if(emuMoved || emuDownY < EMU_TOP) return;
   const int i = (emuDownY - EMU_TOP + emuScroll) / EMU_ROW;
   if(i < 0 || i >= emuN) return;
-  if(!emuReady){ showToast("Jalankan Update Luckfox dulu"); return; }
+  const int k = emuKind(emuList[i]);
+  if(k == 3){                                         // VID_LFX_V1
+    if(!emuVidReady){ showToast("Pasang vid + ffmpeg di Luckfox dulu"); return; }
+    if(!emuSafeName(emuList[i])){ showToast("Nama file: hanya huruf, angka, . _ -"); return; }
+  } else if(!emuReady){ showToast("Jalankan Update Luckfox dulu"); return; }
   strlcpy(emuRom, emuList[i], sizeof emuRom);
-  const int L = strlen(emuRom);
-  emuSys = strcasecmp(emuRom + L - 4, ".gba") == 0 ? 1 : 2;
+  emuSys = k == 1 ? 1 : k == 2 ? 2 : 3;
   vibTap();
   navPush(SCR_DOOM);
 }
@@ -1335,7 +1366,7 @@ void emuTouch(int x, int y, bool held, bool isNew){
 void drawDoom(LGFX_Sprite& s){
   s.fillSprite(TFT_BLACK);
   s.setTextColor(TFT_WHITE); s.setTextSize(2);
-  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : "DOOM");
+  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : emuSys == 3 ? "VIDEO" : "DOOM");
   s.setTextSize(1); s.setTextColor(T().subtext);
   if(doomErrorMsg.length()>0){
     // wrap kasar per baris (pesan sengaja pendek, lihat doomEnter())

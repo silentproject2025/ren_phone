@@ -3,7 +3,7 @@ name: Release Luckfox (update dari HP)
 on:
   push:
     branches: [ "main" ]
-    paths: [ "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/emu/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/mapsrender/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
+    paths: [ "firmware/spi_link/vid/**", "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/emu/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/mapsrender/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -51,6 +51,25 @@ jobs:
           make -C firmware/spi_link/emu CC=arm-linux-gnueabihf-gcc CXX=arm-linux-gnueabihf-g++ AR=arm-linux-gnueabihf-ar LDFLAGS=-static
           arm-linux-gnueabihf-strip firmware/spi_link/emu/emugba firmware/spi_link/emu/emunes
           cp firmware/spi_link/emu/emugba firmware/spi_link/emu/emunes out/
+      - name: Build pemutar video vid + ffmpeg kecil (H.264 saja; boleh gagal, tidak menahan rilis lain)   # VID_LFX_V1
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y gcc-arm-linux-gnueabihf
+          make -C firmware/spi_link/vid clean
+          make -C firmware/spi_link/vid CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+          arm-linux-gnueabihf-strip firmware/spi_link/vid/vid
+          git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git /tmp/ffmpeg
+          cd /tmp/ffmpeg
+          ./configure --enable-cross-compile --cross-prefix=arm-linux-gnueabihf- --arch=arm --cpu=cortex-a7 --target-os=linux \
+            --enable-static --disable-shared --extra-ldflags=-static --disable-everything --disable-autodetect --disable-doc \
+            --disable-network --enable-small --disable-ffplay --disable-ffprobe \
+            --enable-protocol=file,pipe --enable-demuxer=mov,matroska --enable-parser=h264 --enable-decoder=h264 \
+            --enable-encoder=rawvideo --enable-muxer=rawvideo \
+            --enable-filter=scale,pad,fps,format,null,buffer,buffersink
+          make -j"$(nproc)" ffmpeg
+          arm-linux-gnueabihf-strip ffmpeg
+          cd "$GITHUB_WORKSPACE"
+          cp firmware/spi_link/vid/vid /tmp/ffmpeg/ffmpeg out/
       - name: Build tes RGA (boleh gagal, tidak menahan rilis lain)
         continue-on-error: true
         run: |
@@ -94,7 +113,7 @@ jobs:
           [ -f out/rga_test ] && arm-linux-gnueabihf-strip out/rga_test
           [ -f out/wpprep ] && arm-linux-gnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-linux-gnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
-          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes; do
+          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes vid:vid ffmpeg:ffmpeg; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt
