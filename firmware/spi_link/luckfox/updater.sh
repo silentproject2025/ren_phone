@@ -167,6 +167,8 @@ emurun() {
 mp4cap() {
   if [ -f "$ROOT/.bin/vid" ] && [ -f "$ROOT/.bin/ffmpeg" ]; then [ -f "$UP/mp4.ok" ] || echo 1 >"$UP/mp4.ok"; else rm -f "$UP/mp4.ok"; fi
 }
+# VID_FREERAM_V1: RAM Luckfox cuma ~33 MB; Samba dan telnet tidak dipakai Accretion tapi memakan beberapa MB.
+freeram() { killall smbd smbd-notifyd smbd-cleanupd nmbd telnetd >/dev/null 2>&1; echo "freeram: layanan tak terpakai dimatikan, tersedia $(awk '/MemAvailable/{print $2}' /proc/meminfo) kB" >>"$LOG"; }
 mp4run() {
   { IFS= read -r vf; IFS= read -r ss; } <"$UP/MP4"; rm -f "$UP/MP4"
   vf=$(printf %s "$vf" | tr -d '\r'); ss=$(printf %s "$ss" | tr -d '\r')
@@ -178,6 +180,7 @@ mp4run() {
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
   halt_d
+  freeram
   "$xv" -f "$ROOT/$vf" -ff "$xf" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
   DP=$!
   state playing "$vf"
