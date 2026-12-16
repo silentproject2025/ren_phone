@@ -73,9 +73,9 @@ static int safe_path(const char* p) {
 static FILE* open_decoder(const char* ff, const char* file, double ss, int fps) {
   char cmd[1024];
   snprintf(cmd, sizeof cmd,
-    "%s -v error -nostdin -ss %.2f -i '%s' -an -sn "
-    "-vf 'scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d' "
-    "-f rawvideo -pix_fmt rgb565le -", ff, ss, file, SRC_W, SRC_H, SRC_W, SRC_H, fps);
+    "%s -v error -nostdin -skip_loop_filter all -flags2 fast -ss %.2f -i '%s' -an -sn "
+    "-vf 'fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
+    "-f rawvideo -pix_fmt rgb565le -", ff, ss, file, fps, SRC_W, SRC_H, SRC_W, SRC_H);
   return popen(cmd, "r");
 }
 
@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
   if (!dec) { perror("ffmpeg"); return 1; }
   const double step = 1.0 / fps;
   double pos = ss, t0 = now_s(), next = t0, tlog = t0, t_pause = 0;
-  t_ok = t0; unsigned frames = 0, skipped = 0, f0 = 0, s0 = 0, prevb = 0; int paused = 0, eof = 0, got = 0;
+  t_ok = t0; unsigned frames = 0, f0 = 0, s0 = 0, prevb = 0; int paused = 0, eof = 0, got = 0;
   while (!stop) {
     const unsigned b = dump ? 0 : vtx_buttons, rise = b & ~prevb; prevb = b;
     const double t = now_s();
@@ -131,12 +131,11 @@ int main(int argc, char** argv) {
     frames++; pos += step;
     const double tn = now_s();
     next += step;
-    if (tn > next + 2 * step && (frames & 3)) { skipped++; continue; }   // ketinggalan: lewati konversi + kirim
     convert(buf); got = 1;
     if (!dump) queue_frame();
     if (dump && (int)frames >= limit) break;
     if (!dump && tn - tlog >= 5.0) {
-      printf("%.0f dtk  baca=%.1f fps  kirim=%.1f fps  lewat=%u\n", pos, (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog), skipped); fflush(stdout);
+      printf("%.0f dtk  baca=%.1f fps  kirim=%.1f fps\n", pos, (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog)); fflush(stdout);
       f0 = frames; s0 = sent; tlog = tn;
     }
     const double tw = now_s();
@@ -152,7 +151,7 @@ int main(int argc, char** argv) {
         fwrite(rgb, 1, 3, f); }
       fclose(f);
     }
-    printf("frames=%u lewat=%u\n", frames, skipped);
+    printf("frames=%u\n", frames);
   }
   return 0;
 }
