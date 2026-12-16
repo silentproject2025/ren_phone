@@ -9076,7 +9076,6 @@ AppDef apps[] = {  // ukuran otomatis
   // ---- Catur: catur online antar HP lewat broker MQTT (permintaan user) ----
   { "Catur",   'q', 0, chessEnter,  chessExit,  drawChess,  chessTouch,  SCR_CHESS  },
   // ---- Nyx Apps: jalankan app native (ELF) dari SD ----  // NYXAPP_V1
-  { "Peta", '~', 0, mapsEnter, mapsExit, drawMaps, mapsTouch, SCR_MAPS },   // MAPS_V1
   { "Nyx Apps", 'n', 0, nyxAppEnter, nyxAppExit, drawNyxApp, nyxAppTouch, SCR_NYX },
   // ---- Opsi Developer: pin yang bisa diubah + pantau ADC / INA219 (disembunyikan dari grid; buka dgn ketuk judul About Phone 7x) ----  // DEVPINS_V1
   { "Opsi Developer", 'd', 0, devoptEnter, devoptExit, drawDevopt, devoptTouch, SCR_DEVOPT },
@@ -9096,14 +9095,16 @@ AppDef apps[] = {  // ukuran otomatis
   { "Gempa", 'e', 0, gmpEnter, gmpExit, drawGmp, gmpTouch, SCR_GEMPA },
   // ---- Langit Malam: peta bintang, Bulan, dan planet di atas kotamu ----  // LANGIT_V1
   { "Langit Malam", '%', 0, lngEnter, lngExit, drawLng, lngTouch, SCR_LANGIT },
+  // MAPS_V1: Peta di akhir (sebelum Terminal) supaya indeks apps[N].color di bawah tidak bergeser
+  { "Peta", '~', 0, mapsEnter, mapsExit, drawMaps, mapsTouch, SCR_MAPS },   // MAPS_V1
 #if RP_LFX_LINK
   { "Terminal", '$', 0, termEnter, termExit, drawTerm, termTouch, SCR_TERM },   // LFX_TERM_V1
 #endif
 };
 #if RP_LFX_LINK
-#define APP_COUNT (55 - RP_NASA_N)   // LFX_TERM_V1
+#define APP_COUNT (56 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1
 #else
-#define APP_COUNT (54 - RP_NASA_N)   // NO_NASAAPPS_V1
+#define APP_COUNT (55 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1
 #endif
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 

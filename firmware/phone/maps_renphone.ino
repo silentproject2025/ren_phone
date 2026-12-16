@@ -26,21 +26,21 @@ void mapsExit() {
 }
 
 // tile dari cache; kalau belum ada, muat paling banyak satu per frame supaya sentuhan tetap responsif
-static MapSlot* mapTile(int x, int y, bool* budget) {
+static int mapTile(int x, int y, bool* budget) {   // indeks slot, -1 = tidak ada (hindari tipe MapSlot di signature: prototipe otomatis Arduino jatuh sebelum struct)
   int lru = 0;
   for (int i = 0; i < MAP_SLOTS; i++) {
     MapSlot& t = mapSlot[i];
-    if (t.z == mapZ && t.x == x && t.y == y) { t.used = ++mapTick; return &t; }
+    if (t.z == mapZ && t.x == x && t.y == y) { t.used = ++mapTick; return i; }
     if (t.used < mapSlot[lru].used) lru = i;
   }
   MapSlot& t = mapSlot[lru];
-  if (!*budget || !t.px) { mapsPending = t.px != nullptr; return nullptr; }
+  if (!*budget || !t.px) { mapsPending = t.px != nullptr; return -1; }
   *budget = false;
   char p[48]; snprintf(p, sizeof(p), "/maps/%d/%d/%d.565", mapZ, x, y);
   t.z = mapZ; t.x = x; t.y = y; t.used = ++mapTick; t.ok = false;
   File f = SD_MMC.open(p, FILE_READ);
   if (f) { t.ok = f.read(t.px, MAP_TBYTES) == MAP_TBYTES; f.close(); }
-  return &t;
+  return lru;
 }
 
 void drawMaps(LGFX_Sprite& s) {
@@ -51,8 +51,8 @@ void drawMaps(LGFX_Sprite& s) {
   int found = 0;
   for (int ty = top >> 8; ty <= (top + SCR_H - 1) >> 8; ty++)
     for (int tx = left >> 8; tx <= (left + SCR_W - 1) >> 8; tx++) {
-      MapSlot* t = mapTile(tx, ty, &budget);
-      if (t && t->ok) { s.pushImage(tx * 256 - left, ty * 256 - top, 256, 256, (const lgfx::swap565_t*)t->px); found++; }
+      int ti = mapTile(tx, ty, &budget);
+      if (ti >= 0 && mapSlot[ti].ok) { s.pushImage(tx * 256 - left, ty * 256 - top, 256, 256, (const lgfx::swap565_t*)mapSlot[ti].px); found++; }
     }
   drawStatusBar(s);
   s.setTextSize(1);
