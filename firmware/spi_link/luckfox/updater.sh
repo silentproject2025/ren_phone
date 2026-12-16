@@ -55,7 +55,8 @@ path_of() {
 sha()     { sha256sum "$1" | cut -d' ' -f1; }
 galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/gal.ok"; else rm -f "$UP/gal.ok"; fi; }
 editcap() { if [ -x "$BASE/wpprep" ] && grep -q GALEDIT_V2 "$BASE/wpprep" 2>/dev/null; then echo 2 >"$UP/edit.ok"; else rm -f "$UP/edit.ok"; fi; }
-vers()    { galcap; editcap; for n in updater splfsd conf doom rgatest wpprep; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
+vidcap()  { if [ -x "$BASE/wpprep" ] && grep -q VIDTH_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/vid.ok"; else rm -f "$UP/vid.ok"; fi; }
+vers()    { vidcap; galcap; editcap; for n in updater splfsd conf doom rgatest wpprep; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }

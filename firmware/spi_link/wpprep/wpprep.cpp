@@ -433,6 +433,7 @@ static void clean_stale(const char* root, char names[][300], int nn) {
 }
 
 #include "galprep.h"
+#include "vidprep.h"
 #include "galedit_prep.h"
 
 int main(int argc, char** argv) {
@@ -461,6 +462,7 @@ int main(int argc, char** argv) {
     if (mkdir(gv, 0755) != 0 && errno != EEXIST) { perror(gv); return 1; }
     const bool rga = !cpuOnly && rga_selftest();
     if (zoom) return gp_zoom(root, zoom, W, H, rga);
+    printf("wpprep: VIDTH_V1\n"); vt_all(root, rga);   // video dulu (sedikit, ada yg menunggu)
     int left = 1000; gp_walk(root, "", 0, &left, W, H, rga);
     return 0;
   }

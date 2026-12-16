@@ -15425,15 +15425,34 @@ void mjpegRefreshResume(){
   }
 }
 // dipanggil tiap loop(): bikin 1 thumbnail yg belum ada di halaman yg terlihat, lalu minta redraw
+#if RP_SD_REMOTE   // VIDTH_V1
+void vidPrepRequest();
+static unsigned long vidWaitUntil = 0, vidPollAt = 0;
+// true = Luckfox masih diberi waktu utk menyiapkan thumbnail ini
+static bool vidStillWaiting(int idx){
+  if((long)(millis() - vidWaitUntil) >= 0) return false;
+  uint32_t h = 2166136261UL;                          // sama dgn aviMakeKey
+  for(size_t i=0;i<mjpegFileList[idx].length();i++){ h ^= (uint8_t)mjpegFileList[idx][i]; h *= 16777619UL; }
+  h ^= (uint32_t)mjpegFileSizes[idx]; h *= 16777619UL;
+  char p[40]; snprintf(p, sizeof(p), "/.thumbs/%08lx.th", (unsigned long)(h ? h : 1));
+  return !SD_MMC.exists(p);
+}
+#endif
 void mjpegThumbPoll(){
   if(!mjpegThumbWant || !mjpegThumbBuf || !sdReady) return;
   if(curScreen() != SCR_MJPEG) return;
+#if RP_SD_REMOTE
+  if((long)(millis() - vidWaitUntil) < 0){ if(millis() - vidPollAt < 300) return; vidPollAt = millis(); }
+#endif
   mjpegThumbWant = false;
   int per = mjpegItemsPerPage();
   int startIdx = mjpegScrollPage * per;
   for(int i=0;i<per && (startIdx+i)<mjpegFileCount;i++){
     int idx = startIdx+i;
     if(mjpegThumbSt[idx] == 0){
+#if RP_SD_REMOTE
+      if(vidStillWaiting(idx)){ mjpegThumbWant = true; continue; }
+#endif
       int ok = aviThumbGet(mjpegFileList[idx], mjpegFileSizes[idx],
                            mjpegThumbBuf + (size_t)idx * (MJ_TH_W*MJ_TH_H), &mjpegThumbDur[idx]);
       mjpegThumbSt[idx] = ok ? 1 : 2;
@@ -15497,6 +15516,10 @@ void mjpegScanFiles(){
   memset(mjpegThumbSt, 0, sizeof(mjpegThumbSt));
   memset(mjpegThumbDur, 0, sizeof(mjpegThumbDur));
   mjpegRefreshResume();
+#if RP_SD_REMOTE   // VIDTH_V1
+  vidWaitUntil = millis();
+  if(mjpegFileCount && SD_MMC.exists("/.update/vid.ok")){ vidPrepRequest(); vidWaitUntil = millis() + 5000; }
+#endif
   Serial.printf("[MJPEG] %d file ditemukan di %s\n", mjpegFileCount, MJPEG_FOLDER);
 }
 

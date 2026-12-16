@@ -361,6 +361,9 @@ static void galRequest(const char* name, const char* body) {
   f.write((const uint8_t*)body, strlen(body)); f.close();
   SD_MMC.remove(dst); SD_MMC.rename(tmp, dst);
 }
+void vidPrepRequest() {                    // VIDTH_V1: thumbnail video ikut dikerjakan wpprep -g
+  char b[24]; snprintf(b, sizeof(b), "%d %d\n", SCR_W, SCR_H); galRequest("GALPREP", b);
+}
 static bool galLoadView(int idx) {         // versi pas layar buatan Luckfox -> galView
   galItemStat(idx);
   char p[GAL_PATH_MAX], vp[64]; galItemPath(p, sizeof(p), idx);
