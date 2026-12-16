@@ -41,6 +41,7 @@ jobs:
       - name: Build mapsrender (peta dirender Luckfox; boleh gagal, tidak menahan rilis lain)   # MAPS_LFX_V1
         continue-on-error: true
         run: |
+          make -C firmware/spi_link/mapsrender clean   # MAPS_CI_FIX_V1: buang binary x86 dari tes PC, kalau tidak make menganggapnya sudah jadi
           make -C firmware/spi_link/mapsrender CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
           cp firmware/spi_link/mapsrender/mapsrender out/
       - name: Build tes RGA (boleh gagal, tidak menahan rilis lain)
@@ -85,7 +86,7 @@ jobs:
           [ -f out/doom ] && arm-linux-gnueabihf-strip out/doom
           [ -f out/rga_test ] && arm-linux-gnueabihf-strip out/rga_test
           [ -f out/wpprep ] && arm-linux-gnueabihf-strip out/wpprep
-          [ -f out/mapsrender ] && arm-linux-gnueabihf-strip out/mapsrender
+          if [ -f out/mapsrender ]; then arm-linux-gnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
           for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom rgatest:rga_test wpprep:wpprep mapsrender:mapsrender; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
