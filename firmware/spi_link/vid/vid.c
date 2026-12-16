@@ -72,10 +72,17 @@ static int safe_path(const char* p) {
 
 // VID_ROT_V1: rotasi dikerjakan di sini, jadi ffmpeg kecil tidak perlu filter transpose.
 static int rot;            // searah jarum jam: 0/90/180/270
+static int vid_w, vid_h;   // VID_LOWMEM_V1: ukuran video dari probe
+static long mem_avail_kb(void) {
+  FILE* f = fopen("/proc/meminfo", "r"); if (!f) return -1;
+  char l[128]; long kb = -1;
+  while (fgets(l, sizeof l, f)) if (sscanf(l, "MemAvailable: %ld kB", &kb) == 1) break;
+  fclose(f); return kb;
+}
 static int heavy;          // video >= 720p atau > 35 fps: lewati frame non-referensi supaya decode lebih ringan
 static void probe(const char* ff, const char* file) {
   char cmd[1024], line[512];
-  snprintf(cmd, sizeof cmd, "%s -hide_banner -nostdin -i '%s' 2>&1", ff, file);
+  snprintf(cmd, sizeof cmd, "%s -hide_banner -nostdin -probesize 262144 -analyzeduration 0 -i '%s' 2>&1", ff, file);   // VID_LOWMEM_V1
   FILE* p = popen(cmd, "r"); if (!p) return;
   int w = 0, h = 0, meta = 0; double f = 0, r;
   while (fgets(line, sizeof line, p)) {
@@ -94,6 +101,7 @@ static void probe(const char* ff, const char* file) {
   const int side = meta == 90 || meta == 270, dw = side ? h : w, dh = side ? w : h;
   rot = (meta + (dh > dw ? 270 : 0)) % 360;      // video potret diputar supaya memenuhi layar landscape
   heavy = w * h >= 1280 * 720 || f > 35;
+  vid_w = w; vid_h = h;
   printf("video %dx%d %.0f fps, putar %d%s\n", w, h, f, rot, heavy ? ", mode ringan" : "");
 }
 // src berukuran sesuai keluaran ffmpeg; dst selalu SRC_W x SRC_H (RGB565)
@@ -110,7 +118,7 @@ static FILE* open_decoder(const char* ff, const char* file, double ss, int fps) 
   const int w = (rot % 180) ? SRC_H : SRC_W, h = (rot % 180) ? SRC_W : SRC_H;
   char cmd[1024];
   snprintf(cmd, sizeof cmd,
-    "%s -v error -nostdin -skip_loop_filter all %s -flags2 fast -noautorotate -ss %.2f -i '%s' -an -sn "
+    "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 -skip_loop_filter all %s -flags2 fast -noautorotate -ss %.2f -i '%s' -an -sn "
     "-vf 'fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
     "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_frame noref" : "", ss, file, fps, w, h, w, h);
   return popen(cmd, "r");
@@ -141,6 +149,14 @@ int main(int argc, char** argv) {
   }
   static uint8_t buf[SRC_BYTES], turned[SRC_BYTES];
   probe(ff, file);
+  {   // VID_LOWMEM_V1: perkiraan kasar: ~6 frame YUV420 (referensi + keluaran) + 6 MB program/buffer
+    const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
+    printf("RAM bebas %ld kB, perkiraan butuh %ld kB\n", have_kb, need_kb);
+    if (have_kb > 0 && need_kb > have_kb) {
+      printf("playerr: RAM tidak cukup untuk video %dx%d; kecilkan video (<=480p) atau tutup program lain\n", vid_w, vid_h);
+      return 2;
+    }
+  }
   FILE* dec = open_decoder(ff, file, ss, fps);
   if (!dec) { perror("ffmpeg"); return 1; }
   const double step = 1.0 / fps;
