@@ -5148,7 +5148,7 @@ static void musEqTouch(int x, int y, bool held, bool isNew) {
 void drawMusic(LGFX_Sprite& s) {
   musCalcLayout();
   if (musPage != 5) musGlassFree();   // MUS_GLASS_V2: cache kaca hanya hidup selama halaman cover besar terbuka
-  s.fillSprite(T().bg); drawStatusBar(s);
+  appBg(s); drawStatusBar(s);
   if (musPage == 1)      musDrawList(s);
   else if (musPage == 2) musDrawScan(s);
   else if (musPage == 3) ryvDraw(s);

@@ -1021,7 +1021,7 @@ void battEnter() { battUpdate(); needRedraw = true; }
 void battExit()  { inaExitSaveAt = millis() + 1500UL; if (!inaExitSaveAt) inaExitSaveAt = 1; }
 
 void drawBatteryApp(LGFX_Sprite& s) {
-  s.fillSprite(T().bg);
+  appBg(s);
   drawStatusBar(s);
   s.setFont(emjF(&lgfx::fonts::Font0));
   s.setTextSize(1);

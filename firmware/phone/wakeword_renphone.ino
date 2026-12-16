@@ -603,7 +603,7 @@ void wakeEnter(){ }
 void wakeExit(){ wakeCancelEnroll(); }
 
 void drawWake(LGFX_Sprite& s){
-  s.fillSprite(T().bg); drawStatusBar(s);
+  appBg(s); drawStatusBar(s);
   s.setTextColor(T().accent); s.setTextSize(1); s.setCursor(8,26); s.print("Wake Word");
 
   bool enrolling = wkEnrollStep>0;

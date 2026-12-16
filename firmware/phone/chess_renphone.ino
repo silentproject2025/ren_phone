@@ -5599,7 +5599,7 @@ static void chsTouchNet(int x, int y, bool isNew) {
 static void chsDrawBroker(LGFX_Sprite& s);
 
 void drawChess(LGFX_Sprite& s) {
-  if (chsMoves && chsScr != 1) iosBackdrop(s); else s.fillSprite(T().bg);
+  if (chsMoves && chsScr != 1) iosBackdrop(s); else appBg(s);
   drawStatusBar(s);
   if (!chsMoves) {
     s.setTextColor(T().danger); s.setTextSize(1); s.setCursor(10, 40); s.print(RPTR("RAM tidak cukup untuk app Catur"));

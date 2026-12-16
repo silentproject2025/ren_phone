@@ -25,8 +25,18 @@
 // (tests_hwscroll/). -DRP_HW_SCROLL=0 mematikan semuanya (fungsi hook jadi no-op).
 // =====================================================================
 // FLAT_LANDSCAPE_V1: true = landscape, bukan Home, tidak terkunci -> semua kaca digambar datar (ringan, scroll mulus).
+// BLUR_ALL_V1: hanya layar yg di-scroll yg dibikin polos; layar lain boleh blur di dua orientasi.
+bool rpScrollScreen(){
+  switch(curScreen()){
+    case SCR_SETTINGS: case SCR_NOTEPAD: case SCR_AICHAT: case SCR_FILEEXPLORER: case SCR_TRIVIA:
+    case SCR_APOD: case SCR_NEOWS: case SCR_EPIC: case SCR_NASAIMG: case SCR_HOMEEDIT: case SCR_REMOTE:
+    case SCR_CHAT: case SCR_EBOOK: case SCR_BACKUP: case SCR_ABOUT: case SCR_GALLERY:
+      return true;
+    default: return false;
+  }
+}
 bool rpFlatLandscape(){
-  return currentOrient == ORIENT_LANDSCAPE && !locked && curScreen() != SCR_HOME;
+  return currentOrient == ORIENT_LANDSCAPE && !locked && rpScrollScreen();
 }
 #ifndef RP_HW_SCROLL
 #define RP_HW_SCROLL 1

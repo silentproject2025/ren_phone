@@ -1265,6 +1265,9 @@ void shadowSoft(LGFX_Sprite& s, int x,int y,int w,int h,int radius){
   nyxAaRR(s, x-1,y+3,w+2,h+2,radius+1,blend565(base,0x0000,55));
   nyxAaRR(s, x,y+2,w,h,radius,blend565(base,0x0000,35));
 }
+bool rpScrollScreen();   // BLUR_ALL_V1
+bool drawBlurBackdrop(LGFX_Sprite& s, uint8_t dim);
+void appBg(LGFX_Sprite& s);
 bool rpFlatLandscape();   // FLAT_LANDSCAPE_V1 (definisi di hwscroll_renphone.ino)
 // GLASS_PANEL_V1: panel/kartu kaca (drawGlassPanel, drawGlassCard) memakai kaca buram ASLI (salinan wallpaper yg diburamkan,
 // sama dgn kartu widget Home) selama latar layar memang wallpaper buram/asli (uiGlassOn, di-set per frame oleh
@@ -5551,10 +5554,17 @@ void iosTitle(LGFX_Sprite& s,int x,int y,const char* t){
   s.setTextSize(1);
   uiText(s,x,y,t,T().text,false,true);
 }
+bool uiGlassOn = false;
+// BLUR_ALL_V1: pengganti fillSprite(T().bg) utk layar diam
+void appBg(LGFX_Sprite& s){
+  if(!drawBlurBackdrop(s, 120)){ uiGlassOn = false; s.fillSprite(T().bg); }
+}
 // UI-MODERN: latar "aurora" -- dua cahaya radial lembut (aksen kiri-atas, aksen2
 // kanan-bawah) di atas warna dasar. Jari-jari dipatok ke sisi PENDEK layar
 // supaya dua cahaya gak pernah saling timpa (portrait maupun landscape).
 void iosBackdrop(LGFX_Sprite& s){
+  if(!rpScrollScreen() && drawBlurBackdrop(s, 120)) return;   // BLUR_ALL_V1 (120 = RP_GLASS_APPS_DIM)
+  uiGlassOn = false;
   s.fillSprite(T().bg);
   if(hwsFlatBgNow()) return;   // HWS_FLATBG_V1: glow tetap-di-layar merusak pencocokan baris hardware scroll
   int m = SCR_W<SCR_H ? SCR_W : SCR_H;
@@ -5570,7 +5580,6 @@ void iosBackdrop(LGFX_Sprite& s){
 #ifndef RP_GLASS_APPS_DIM
 #define RP_GLASS_APPS_DIM 120
 #endif
-bool uiGlassOn = false;
 void glassBackdrop(LGFX_Sprite& s){
   uiGlassOn = RP_GLASS_APPS && drawBlurBackdrop(s, RP_GLASS_APPS_DIM);
   if(!uiGlassOn) iosBackdrop(s);
@@ -11724,7 +11733,7 @@ void tttAiMove(){
 }
 
 void drawTttSetup(LGFX_Sprite& s){
-  s.fillSprite(T().bg); drawStatusBar(s);
+  appBg(s); drawStatusBar(s);
   iosTitle(s,8,26,"Tic-Tac-Toe");
   s.setTextColor(T().subtext); s.setCursor(8,38); s.print(RPTR("Pilih mode & ukuran papan"));
 
@@ -11790,7 +11799,7 @@ void tttSetupTouch(int x,int y){
 void drawTtt(LGFX_Sprite& s){
   if(tttSetup){ drawTttSetup(s); return; }
 
-  s.fillSprite(T().bg); drawStatusBar(s);
+  appBg(s); drawStatusBar(s);
   int n=tttN;
   char title[28];
   if(tttMode==0) snprintf(title,sizeof(title),"TTT %dx%d - vs CPU",n,n);
@@ -21619,7 +21628,7 @@ void infDrawMenuButton(LGFX_Sprite& s,int bx,int by,int bw,int bh,const char* la
   s.setCursor(bx+bw/2-tw/2, by+bh/2-4); s.print(label);
 }
 void drawInfMenu(LGFX_Sprite& s){
-  s.fillSprite(T().bg); drawStatusBar(s);
+  appBg(s); drawStatusBar(s);
   s.setTextColor(INF_ENEMY_EYE); s.setTextSize(2);
   const char* title = infHasActiveRun? "JEDA" : "INFERNO"; // v79: judul ganti "JEDA" kalau dibuka via pause mid-game
   int tw=(int)s.textWidth(title);
@@ -21669,7 +21678,7 @@ void infMenuTouch(int x,int y){
 // v79: layar "CARA MAIN" -- teks statis kontrol + tips, biar pemain baru gak
 // harus nebak2 sendiri (dulu gak ada penjelasan sama sekali dlm app).
 void drawInfHelp(LGFX_Sprite& s){
-  s.fillSprite(T().bg); drawStatusBar(s);
+  appBg(s); drawStatusBar(s);
   s.setTextColor(INF_ENEMY_EYE); s.setTextSize(1);
   const char* title=RPTR("CARA MAIN");
   int tw=(int)s.textWidth(title);
@@ -21714,7 +21723,7 @@ bool infHelpTouch(int x,int y){
 // harus ngapain, bukan cuma modal nebak). Pola layar SAMA PERSIS dgn
 // drawInfSettings/drawInfHelp (judul di atas, tombol KEMBALI di bawah).
 void drawInfAchievements(LGFX_Sprite& s){
-  s.fillSprite(T().bg); drawStatusBar(s);
+  appBg(s); drawStatusBar(s);
   s.setTextColor(INF_ENEMY_EYE); s.setTextSize(1);
   const char* title=RPTR("PENCAPAIAN");
   int tw=(int)s.textWidth(title);
@@ -21748,7 +21757,7 @@ bool infAchvTouch(int x,int y){
 }
 
 void drawInfSettings(LGFX_Sprite& s){
-  s.fillSprite(T().bg); drawStatusBar(s);
+  appBg(s); drawStatusBar(s);
   s.setTextColor(INF_ENEMY_EYE); s.setTextSize(1);
   const char* title=RPTR("PENGATURAN");
   int tw=(int)s.textWidth(title);
@@ -25238,7 +25247,7 @@ int npxRainbowBtnY(){ return npxGridTop() + 2*npxRowStride() + 6; }
 int npxBrightY(){ return npxRainbowBtnY()+48; }
 
 void drawNpxApp(LGFX_Sprite& s){
-  s.fillSprite(T().bg); drawStatusBar(s);
+  appBg(s); drawStatusBar(s);
   iosTitle(s,8,26,"Neopixel");
 
   int btnW=npxHeaderBtnW();
@@ -25946,7 +25955,7 @@ static void hwmonTabStrip(LGFX_Sprite& s) {
 #endif
 
 void drawHwmon(LGFX_Sprite& s) {
-  s.fillSprite(T().bg);
+  appBg(s);
   drawStatusBar(s);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
 
