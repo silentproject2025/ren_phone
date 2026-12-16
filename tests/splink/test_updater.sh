@@ -37,6 +37,16 @@ waitfor play-ended
 [ ! -f "$UP/PLAY" ] || die "PLAY tidak dihapus"
 rm -f "$UP/state"; echo '../x;rm' >"$UP/PLAY"; waitfor playerr
 rm -f "$UP/state"; echo nope.wad >"$UP/PLAY"; waitfor playerr
+# VID_LFX_V1: ESP32 menulis MP4 (path video + detik mulai) -> daemon berhenti, vid jalan dengan argumen benar, daemon kembali
+mkdir -p "$ROOT/.bin"; printf '#!/bin/sh\necho "$@" >"%s/vid.args"\nsleep 2\n' "$T" >"$ROOT/.bin/vid"; printf '#!/bin/sh\nexit 0\n' >"$ROOT/.bin/ffmpeg"; chmod +x "$ROOT/.bin/vid" "$ROOT/.bin/ffmpeg"
+touch "$ROOT/film.mp4"; n=0; while [ ! -f "$UP/mp4.ok" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+[ -f "$UP/mp4.ok" ] || die "mp4.ok tidak muncul"
+rm -f "$UP/state"; printf 'film.mp4\n30\n' >"$UP/MP4"; waitfor playing
+grep -q -- "-f $ROOT/film.mp4 -ff $ROOT/.bin/ffmpeg -ss 30 -hs 54 -spihz 20000000" "$T/vid.args" || die "argumen vid: $(cat "$T/vid.args")"
+waitfor play-ended; [ ! -f "$UP/MP4" ] || die "MP4 tidak dihapus"
+rm -f "$UP/state"; printf '../x;rm\n' >"$UP/MP4"; waitfor playerr
+rm -f "$UP/state"; printf 'a b.mp4\n' >"$UP/MP4"; waitfor playerr
+rm -f "$UP/state"; printf 'nope.mp4\n' >"$UP/MP4"; waitfor playerr
 # WPPREP_V1: wpprep terpasang lewat OTA (tanpa uji coba, seperti doom); ESP32 menulis WPPREP -> jalan sekali di latar dgn argumen benar
 printf '#!/bin/sh\necho "$@" >>"%s/wpp.args"\nsleep 4\n' "$T" >"$T/new"; good wpprep doom; [ -x "$T/wpprep" ] || die "wpprep tidak terpasang"
 n=0; while [ ! -f "$UP/wpp.ok" ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done

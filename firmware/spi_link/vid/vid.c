@@ -1,0 +1,158 @@
+// vid.c -- pemutar video (mp4/mkv/avi, H.264) untuk Luckfox, layar di ESP32-S3 lewat SPI.   // VID_LFX_V1
+//   ./vid -f /path/video.mp4 [-ff /path/ffmpeg] [-fps 15] [-ss 0] [-hs 54] [-spihz 40000000]
+// Decode dilakukan program `ffmpeg` terpisah (build kecil, H.264 saja) lewat pipa: tidak ada pustaka yang di-link,
+// jadi mudah diganti/diupdate. Tanpa suara. Tombol dari HP (vframe.h): OK = jeda, kiri/kanan = mundur/maju 10 dtk, QUIT = keluar.
+// Palet tetap (kubus 6x7x6 + dither Bayer) supaya palet tidak berubah antar-frame dan mode frame jarang tetap hemat.
+#define _GNU_SOURCE
+#include <string.h>
+#include <signal.h>
+#include <pthread.h>
+#include "vtx.h"
+
+#define SRC_W VF_W
+#define SRC_H VF_H
+#define SRC_BYTES (SRC_W * SRC_H * 2)
+
+static uint16_t pal[256];
+static uint8_t  out_pix[VF_W * VF_H];
+static volatile sig_atomic_t stop;
+
+static void pal_cube(void) {
+  memset(pal, 0, sizeof pal);
+  for (int r = 0; r < 6; r++) for (int g = 0; g < 7; g++) for (int b = 0; b < 6; b++)
+    pal[r * 42 + g * 6 + b] = (uint16_t)((r * 31 / 5) << 11 | (g * 63 / 6) << 5 | (b * 31 / 5));
+}
+static const uint8_t bayer[4][4] = { {0,8,2,10}, {12,4,14,6}, {3,11,1,9}, {15,7,13,5} };
+// RGB565 little-endian dari ffmpeg -> indeks kubus (dengan dither)
+static void convert(const uint8_t* src) {
+  for (int y = 0; y < SRC_H; y++) {
+    const uint8_t* s = src + y * SRC_W * 2; uint8_t* d = out_pix + y * VF_W;
+    for (int x = 0; x < SRC_W; x++) {
+      const uint16_t c = (uint16_t)(s[x * 2] | s[x * 2 + 1] << 8);
+      const int dd = bayer[y & 3][x & 3];
+      const int r = ((c >> 11) * 5 * 16 / 31 + dd) >> 4, g = (((c >> 5) & 63) * 6 * 16 / 63 + dd) >> 4, b = ((c & 31) * 5 * 16 / 31 + dd) >> 4;
+      d[x] = (uint8_t)(r * 42 + g * 6 + b);
+    }
+  }
+}
+
+// ---- pengirim SPI di thread sendiri (frame lama ditimpa kalau masih sibuk) ----
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+static uint8_t  q_pix[VF_W * VF_H], s_pix[VF_W * VF_H];
+static int pending;
+static volatile double t_ok; static volatile int ever_ok;
+static volatile unsigned sent;
+static void* tx_thread(void* a) {
+  (void)a;
+  for (;;) {
+    pthread_mutex_lock(&mu);
+    while (!pending) pthread_cond_wait(&cv, &mu);
+    pending = 0; memcpy(s_pix, q_pix, sizeof s_pix);
+    pthread_mutex_unlock(&mu);
+    if (vtx_send(s_pix, pal) == 0) { t_ok = now_s(); ever_ok = 1; sent++; }
+  }
+  return NULL;
+}
+static void queue_frame(void) {
+  pthread_mutex_lock(&mu);
+  memcpy(q_pix, out_pix, sizeof q_pix); pending = 1;
+  pthread_cond_signal(&cv);
+  pthread_mutex_unlock(&mu);
+}
+
+static void on_signal(int s) { (void)s; stop = 1; }
+
+// nama file hanya karakter aman (dipakai di perintah shell)
+static int safe_path(const char* p) {
+  if (!*p || strstr(p, "..")) return 0;
+  for (; *p; p++) if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || strchr("._-/", *p))) return 0;
+  return 1;
+}
+
+static FILE* open_decoder(const char* ff, const char* file, double ss, int fps) {
+  char cmd[1024];
+  snprintf(cmd, sizeof cmd,
+    "%s -v error -nostdin -ss %.2f -i '%s' -an -sn "
+    "-vf 'scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d' "
+    "-f rawvideo -pix_fmt rgb565le -", ff, ss, file, SRC_W, SRC_H, SRC_W, SRC_H, fps);
+  return popen(cmd, "r");
+}
+
+int main(int argc, char** argv) {
+  const char *file = NULL, *ff = "ffmpeg", *dev = "/dev/spidev0.0", *dump = NULL;
+  uint32_t hz = 40000000; int hs = 54, fps = 15, limit = 0; double ss = 0;
+  for (int i = 1; i + 1 < argc; i += 2) {
+    if (!strcmp(argv[i], "-f")) file = argv[i + 1];
+    else if (!strcmp(argv[i], "-ff")) ff = argv[i + 1];
+    else if (!strcmp(argv[i], "-fps")) fps = atoi(argv[i + 1]);
+    else if (!strcmp(argv[i], "-ss")) ss = atof(argv[i + 1]);
+    else if (!strcmp(argv[i], "-hs")) hs = atoi(argv[i + 1]);
+    else if (!strcmp(argv[i], "-spihz")) hz = (uint32_t)strtoul(argv[i + 1], NULL, 0);
+    else if (!strcmp(argv[i], "-spidev")) dev = argv[i + 1];
+    else if (!strcmp(argv[i], "-dump")) { dump = argv[i + 1]; limit = 45; }   // tes tanpa SPI: tulis frame terakhir sebagai PPM
+  }
+  if (!file || !safe_path(file) || !safe_path(ff)) { fprintf(stderr, "pakai: %s -f FILE (karakter: A-Z a-z 0-9 . _ - /)\n", argv[0]); return 1; }
+  if (fps < 5) fps = 5;
+  if (fps > 30) fps = 30;
+  signal(SIGTERM, on_signal); signal(SIGINT, on_signal); signal(SIGPIPE, SIG_IGN);
+  pal_cube();
+  pthread_t th;
+  if (!dump) {
+    if (vtx_open(dev, hz, hs) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
+    pthread_create(&th, NULL, tx_thread, NULL);
+  }
+  static uint8_t buf[SRC_BYTES];
+  FILE* dec = open_decoder(ff, file, ss, fps);
+  if (!dec) { perror("ffmpeg"); return 1; }
+  const double step = 1.0 / fps;
+  double pos = ss, t0 = now_s(), next = t0, tlog = t0, t_pause = 0;
+  t_ok = t0; unsigned frames = 0, skipped = 0, f0 = 0, s0 = 0, prevb = 0; int paused = 0, eof = 0, got = 0;
+  while (!stop) {
+    const unsigned b = dump ? 0 : vtx_buttons, rise = b & ~prevb; prevb = b;
+    const double t = now_s();
+    if (b & BTN_QUIT) break;
+    if (!dump && t - t_ok > (ever_ok ? 4.0 : 25.0)) { printf("link ke S3 putus\n"); break; }
+    if (rise & BTN_OK) { paused = !paused; if (paused) t_pause = t; else next += t - t_pause; }
+    int seek = 0;
+    if (rise & BTN_LEFT)  { pos = pos > 10 ? pos - 10 : 0; seek = 1; }
+    if (rise & BTN_RIGHT) { pos += 10; seek = 1; }
+    if (seek) {
+      pclose(dec); dec = open_decoder(ff, file, pos, fps);
+      if (!dec) { perror("ffmpeg"); break; }
+      eof = 0; paused = 0; next = now_s();
+    }
+    if (paused || eof) {                               // tahan frame terakhir; kirim ulang supaya tombol tetap terbaca
+      if (got) queue_frame();
+      if (eof && !paused && (b & (BTN_FIRE | BTN_USE))) break;
+      usleep(100000); continue;
+    }
+    if (fread(buf, 1, SRC_BYTES, dec) != SRC_BYTES) { eof = 1; printf("selesai\n"); if (dump) break; continue; }
+    frames++; pos += step;
+    const double tn = now_s();
+    next += step;
+    if (tn > next + 2 * step && (frames & 3)) { skipped++; continue; }   // ketinggalan: lewati konversi + kirim
+    convert(buf); got = 1;
+    if (!dump) queue_frame();
+    if (dump && (int)frames >= limit) break;
+    if (!dump && tn - tlog >= 5.0) {
+      printf("%.0f dtk  baca=%.1f fps  kirim=%.1f fps  lewat=%u\n", pos, (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog), skipped); fflush(stdout);
+      f0 = frames; s0 = sent; tlog = tn;
+    }
+    const double tw = now_s();
+    if (next > tw) usleep((useconds_t)((next - tw) * 1e6)); else if (tw - next > 0.5) next = tw;
+  }
+  pclose(dec);
+  if (dump) {
+    FILE* f = fopen(dump, "wb");
+    if (f) {
+      fprintf(f, "P6\n%d %d\n255\n", VF_W, VF_H);
+      for (int i = 0; i < VF_W * VF_H; i++) { const uint16_t c = pal[out_pix[i]];
+        const uint8_t rgb[3] = { (uint8_t)((c >> 11) * 255 / 31), (uint8_t)(((c >> 5) & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31) };
+        fwrite(rgb, 1, 3, f); }
+      fclose(f);
+    }
+    printf("frames=%u lewat=%u\n", frames, skipped);
+  }
+  return 0;
+}

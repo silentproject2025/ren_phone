@@ -39,7 +39,7 @@ pickroot() {
   [ -n "$new" ] || new=$ROOT
   if [ "$new" != "$old" ]; then
     mkdir -p "$new/.update"
-    rm -f "$new/.update/READY" "$new/.update/ok" "$new/.update/PLAY" "$new/.update/EMU" "$new/.update/state"
+    rm -f "$new/.update/READY" "$new/.update/ok" "$new/.update/PLAY" "$new/.update/EMU" "$new/.update/MP4" "$new/.update/state"
     migrate "$old" "$new"; sync
   fi
   echo "$new" >"$SAVED"; ROOT=$new; UP=$ROOT/.update
@@ -49,7 +49,7 @@ pickroot() {
 path_of() {
   case "$1" in
     updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;; mapsrender) echo "$BASE/mapsrender" ;;
-    emugba|emunes) echo "$ROOT/.bin/$1" ;;   # EMU_LFX_V1: di kartu SD, /userdata sempit
+    emugba|emunes|vid|ffmpeg) echo "$ROOT/.bin/$1" ;;   # EMU_LFX_V1: di kartu SD, /userdata sempit
     *) return 1 ;;
   esac
 }
@@ -57,7 +57,7 @@ sha()     { sha256sum "$1" | cut -d' ' -f1; }
 galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/gal.ok"; else rm -f "$UP/gal.ok"; fi; }
 editcap() { if [ -x "$BASE/wpprep" ] && grep -q GALEDIT_V2 "$BASE/wpprep" 2>/dev/null; then echo 2 >"$UP/edit.ok"; else rm -f "$UP/edit.ok"; fi; }
 vidcap()  { if [ -x "$BASE/wpprep" ] && grep -q VIDTH_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/vid.ok"; else rm -f "$UP/vid.ok"; fi; }
-vers()    { vidcap; galcap; editcap; for n in updater splfsd conf doom rgatest wpprep mapsrender emugba emunes; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
+vers()    { vidcap; galcap; editcap; for n in updater splfsd conf doom rgatest wpprep mapsrender emugba emunes vid ffmpeg; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }
@@ -151,6 +151,27 @@ emurun() {
   state play-ended "$rom"
   start_d
 }
+# VID_LFX_V1: ESP32 menulis $UP/MP4 (baris 1 path video relatif ke $ROOT, baris 2 detik mulai, opsional). Butuh $ROOT/.bin/vid + ffmpeg.
+mp4cap() {
+  if [ -x "$ROOT/.bin/vid" ] && [ -x "$ROOT/.bin/ffmpeg" ]; then [ -f "$UP/mp4.ok" ] || echo 1 >"$UP/mp4.ok"; else rm -f "$UP/mp4.ok"; fi
+}
+mp4run() {
+  { IFS= read -r vf; IFS= read -r ss; } <"$UP/MP4"; rm -f "$UP/MP4"
+  vf=$(printf %s "$vf" | tr -d '\r'); ss=$(printf %s "$ss" | tr -d '\r')
+  case "$vf" in ''|/*|*..*|*[!A-Za-z0-9._/-]*) state playerr badname; return ;; esac
+  case "$ss" in ''|*[!0-9]*) ss=0 ;; esac
+  if [ ! -x "$ROOT/.bin/vid" ] || [ ! -x "$ROOT/.bin/ffmpeg" ] || [ ! -f "$ROOT/$vf" ]; then state playerr nofile "$vf"; return; fi
+  cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
+  hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
+  sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
+  halt_d
+  "$ROOT/.bin/vid" -f "$ROOT/$vf" -ff "$ROOT/.bin/ffmpeg" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
+  DP=$!
+  state playing "$vf"
+  wait $DP; DP=
+  state play-ended "$vf"
+  start_d
+}
 restore() { [ -f "$1.old" ] && mv -f "$1.old" "$1"; rm -f "$1.trial"; sync; }
 state()   { echo "$*" >"$UP/state"; }
 confirm() {
@@ -167,7 +188,7 @@ confirm() {
 mkroom() {
   read -r n sz <"$UP/FREE"
   case "$n" in
-    doom|wpprep|rgatest|mapsrender|emugba|emunes)
+    doom|wpprep|rgatest|mapsrender|emugba|emunes|vid|ffmpeg)
       case "$sz" in ''|*[!0-9]*) ;; *)
         need=$((sz / 1024 + 64))
         for d in "$UP" "$BASE"; do
@@ -202,7 +223,7 @@ apply() {
         rm -f "$dst.next" "$dst.old"; state nospace "$name" "$want"; return
       fi ;;
   esac
-  if [ "$name" = doom ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
+  if [ "$name" = doom ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = vid ] || [ "$name" = ffmpeg ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
   if [ "$name" = rgatest ]; then         # RGA_OTA_V1: pasang, jalankan sekali, hasil terbaca di HP
@@ -248,9 +269,11 @@ while true; do
   alive || start_d
   playcap
   emucap
+  mp4cap
   wppcap
   [ -f "$UP/PLAY" ] && play
   [ -f "$UP/EMU" ] && emurun
+  [ -f "$UP/MP4" ] && mp4run
   [ -f "$UP/FREE" ] && mkroom
   [ -f "$UP/READY" ] && apply
   [ -f "$UP/WPPREP" ] && wppre
