@@ -2,19 +2,32 @@
 """Render tile peta offline (RGB565 big-endian 256x256) dari data OpenStreetMap (ODbL).
   python make_tiles.py                 # Payakumbuh, zoom 13-16, hasil di ./maps
 Salin folder maps ke kartu SD: accretion/maps"""
-import argparse, json, math, os, sys, urllib.request, urllib.parse
+import argparse, http.client, json, math, os, sys, time, urllib.request, urllib.parse
 from PIL import Image, ImageDraw, ImageFont
 
 ROAD = {"motorway":("#e8743b",5),"trunk":("#f08a4b",5),"primary":("#f5a623",4),"secondary":("#f7d154",3),
         "tertiary":("#ffffff",3),"residential":("#ffffff",2),"unclassified":("#ffffff",2),
         "service":("#ffffff",1),"living_street":("#ffffff",2),"track":("#b9a98c",1),"path":("#c8b8a0",1),"footway":("#c8b8a0",1)}
 
+SERVERS = ["https://overpass-api.de/api/interpreter",
+           "https://overpass.private.coffee/api/interpreter",
+           "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
+
 def fetch(bb):
     q = ('[out:json][timeout:180];(way["highway"]({b});way["waterway"]({b});way["natural"="water"]({b});'
          'way["landuse"~"forest|grass|farmland|meadow"]({b});node["place"]({b}););out geom;').format(b=",".join(map(str, bb)))
-    req = urllib.request.Request("https://overpass-api.de/api/interpreter",
-        data=urllib.parse.urlencode({"data": q}).encode(), headers={"User-Agent": "accretion-offline-map/1"})
-    with urllib.request.urlopen(req, timeout=240) as r: return json.load(r)
+    body = urllib.parse.urlencode({"data": q}).encode()
+    for attempt in range(3):
+        for url in SERVERS:
+            print("ambil data dari", url.split("/")[2], "...", flush=True)
+            try:
+                req = urllib.request.Request(url, data=body, headers={"User-Agent": "accretion-offline-map/1"})
+                with urllib.request.urlopen(req, timeout=240) as r: data = json.load(r)
+                if data.get("elements") and "remark" not in data: return data
+                print("  jawaban kosong/tidak lengkap")
+            except (OSError, ValueError, http.client.HTTPException) as e: print("  gagal:", e)
+        time.sleep(30 * (attempt + 1))
+    sys.exit("semua server sibuk, coba lagi nanti")
 
 def world(lat, lon, z):
     n = 256 * 2**z
