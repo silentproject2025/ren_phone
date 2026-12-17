@@ -17,6 +17,7 @@
 #define MC_OUT_H 200
 #define MC_REACH 5.0f      // jangkauan tangan (blok)
 #define MC_MAXT  32.0f     // jarak pandang (blok)
+#define MC_FOG0  12.0f     // kabut mulai di jarak ini (blok)
 #define MC_EYE   1.62f
 #define MC_BODY_H 1.8f
 #define MC_BODY_HW 0.3f
@@ -280,7 +281,7 @@ static void mc_render(const mc_world_t* w, const mc_gfx_t* g, const mc_player_t*
   const float TX = 0.70f, TY = TX * MC_OUT_H / MC_OUT_W;
   for (int x = 0; x < rw; x++) { const float c = ((x + 0.5f) / rw * 2 - 1) * TX; for (int k = 0; k < 3; k++) A[x][k] = f[k] + r[k] * c; }
   for (int y = 0; y < rh; y++) { const float c = -((y + 0.5f) / rh * 2 - 1) * TY; for (int k = 0; k < 3; k++) Bv[y][k] = u[k] * c; }
-  const float ox = p->x, oy = p->y + MC_EYE, oz = p->z, fogk = 3.0f / MC_MAXT;
+  const float ox = p->x, oy = p->y + MC_EYE, oz = p->z, fogk = 3.0f / (MC_MAXT - MC_FOG0);
   const int cx0 = (int)floorf(ox), cy0 = (int)floorf(oy), cz0 = (int)floorf(oz);
   const uint8_t* wb = w->b;
   uint8_t row[MC_OUT_W];
@@ -319,7 +320,8 @@ static void mc_render(const mc_world_t* w, const mc_gfx_t* g, const mc_player_t*
         else if (axis == 2) { uu = hx - ix; vv = 1 - (hy - iy); face = 1; lvl = 2; }
         else                { uu = hx - ix; vv = hz - iz; face = dy < 0 ? 0 : 2; lvl = dy < 0 ? 0 : 2; }
         const int ui_ = (int)(uu * 16) & 15, vi = (int)(vv * 16) & 15;
-        int fl = (int)(t * fogk + bayer[(y & 3) * 4 + (x & 3)]); if (fl > 2) fl = 2;
+        int fl = 0; if (t > MC_FOG0) fl = (int)((t - MC_FOG0) * fogk + bayer[(y & 3) * 4 + (x & 3)]);   // kabut baru mulai jauh: dekat = bersih, tanpa titik
+        if (fl > 2) fl = 2;
         if (ix == tx && iy == ty && iz == tz && (ui_ == 0 || ui_ == 15 || vi == 0 || vi == 15)) px = MC_UI_BLACK;
         else px = (uint8_t)(g->tex[blk][face][vi * 16 + ui_] * MC_NSHADE + fl * 3 + lvl);
       }
