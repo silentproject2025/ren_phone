@@ -94,7 +94,6 @@ void nyxAaCircle(lgfx::LGFXBase&, int, int, int, uint16_t);
 void nyxAaCircleRing(lgfx::LGFXBase&, int, int, int, uint16_t);
 void nyxAaRR(lgfx::LGFXBase&, int, int, int, int, int, uint16_t);
 void nyxAaRRRing(lgfx::LGFXBase&, int, int, int, int, int, uint16_t);
-uint16_t lerpColor565(uint16_t c1, uint16_t c2, float t);
 
 static bool     aviDimOn = false;             // frame video digelapkan (latar dialog / loading)
 static int      aviOsdKind = 0;               // ikon OSD: 1 cerah 2 volume 3 maju 4 mundur 5 kunci 6 buka 7 kecepatan
