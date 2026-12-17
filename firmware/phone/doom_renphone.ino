@@ -212,6 +212,10 @@ static uint32_t doomPickSize[DOOM_PICK_MAX];   // DOOM_WADPICK_V2: ukuran file (
 static int  doomPickScroll = 0;              // DOOM_WADPICK_V2: offset scroll daftar (px)
 static bool doomPickDown = false, doomPickMoved = false;
 static int  doomPickDownY = 0, doomPickLastY = 0;
+#define DOOM_THUMB_W 64   // DOOM_WADPICK_V3: gambar kartu = TITLEPIC dari WAD itu sendiri, diperkecil 5x (320x200 -> 64x40)
+#define DOOM_THUMB_H 40
+static uint16_t* doomPickThumb[DOOM_PICK_MAX];       // RGB565 native, di PSRAM; nullptr = pakai lencana
+static uint8_t   doomPickThumbState[DOOM_PICK_MAX];  // 0 belum dicoba, 1 berhasil, 2 gagal / tak ada
 static void doomPickAdd(const char* nm, uint8_t where){ if(doomPickN < DOOM_PICK_MAX){ doomPickName[doomPickN] = nm; doomPickWhere[doomPickN] = where; doomPickN++; } }
 // Daftar WAD di tempat yang AKAN dipakai doomEnter(): folder Luckfox bila Doom jalan di Luckfox (sama syaratnya dgn doomLfxEnter()),
 // selain itu SD lalu FFat (nama yang sama di SD dan FFat = satu entri, SD menang, sama dgn doomFindWad()).
@@ -294,8 +298,135 @@ static void doomPickEnsureVisible(){
   else if(y1 > doomPickScroll + (b - t)) doomPickScroll = y1 - (b - t) + 4;
   doomPickClampScroll();
 }
+// ---- DOOM_WADPICK_V3: gambar kartu dari WAD ----
+// Setiap WAD punya lump TITLEPIC (layar judul 320x200, format patch Doom) + PLAYPAL (palet). Dibaca langsung dari WAD,
+// diperkecil jadi 64x40, disimpan di PSRAM, dan di-cache di FFat (/doompic/<nama>.t) supaya buka berikutnya instan.
+// Tak ada PSRAM / lump hilang / format tak cocok = kartu tetap pakai lencana huruf.
+static inline uint32_t doomRd32(const uint8_t* p){ return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+static inline uint32_t doomRd16(const uint8_t* p){ return (uint32_t)p[0] | ((uint32_t)p[1] << 8); }
+static fs::FS* doomPickFs(uint8_t where){
+#if RP_LFX_LINK
+  if(where == 2) return &lfxSD;
+#endif
+#if RP_DOOM_LOCAL
+  if(where == 0) return &SD_MMC;
+  if(where == 1) return &FFat;
+#endif
+  (void)where;
+  return nullptr;
+}
+static void doomPickThumbFree(){
+  for(int i = 0; i < DOOM_PICK_MAX; i++){
+    if(doomPickThumb[i]){ free(doomPickThumb[i]); doomPickThumb[i] = nullptr; }
+    doomPickThumbState[i] = 0;
+  }
+}
+static bool doomPickThumbDecode(fs::FS* fsx, const char* nm, uint16_t* out){
+  if(!fsx) return false;
+  File f = fsx->open(nm, FILE_READ);
+  if(!f) return false;
+  uint8_t hd[12];
+  if(f.read(hd, 12) != 12 || (memcmp(hd, "IWAD", 4) && memcmp(hd, "PWAD", 4))){ f.close(); return false; }
+  const uint32_t nl = doomRd32(hd + 4), dofs = doomRd32(hd + 8);
+  if(nl == 0 || nl > 20000){ f.close(); return false; }
+  uint32_t tpOfs = 0, tpLen = 0, palOfs = 0;
+  uint8_t dir[16 * 32];
+  f.seek(dofs);
+  for(uint32_t i = 0; i < nl && !(tpOfs && palOfs); i += 32){
+    const uint32_t n = (nl - i) < 32 ? (nl - i) : 32;
+    if(f.read(dir, n * 16) != n * 16) break;
+    for(uint32_t k = 0; k < n; k++){
+      const uint8_t* e = dir + k * 16;
+      if(!tpOfs && !memcmp(e + 8, "TITLEPIC", 8)){ tpOfs = doomRd32(e); tpLen = doomRd32(e + 4); }
+      else if(!palOfs && !memcmp(e + 8, "PLAYPAL\0", 8)){ palOfs = doomRd32(e); }
+    }
+  }
+  if(!tpOfs || !palOfs || tpLen < 1288 || tpLen > 131072UL){ f.close(); return false; }
+  uint8_t* m = (uint8_t*)heap_caps_malloc(tpLen + 768, MALLOC_CAP_SPIRAM);
+  if(!m){ f.close(); return false; }
+  bool ok = false;
+  do {
+    uint8_t* pal = m + tpLen;
+    f.seek(palOfs);
+    if(f.read(pal, 768) != 768) break;
+    f.seek(tpOfs);
+    size_t got = 0;
+    while(got < tpLen){ size_t want = tpLen - got; if(want > 4096) want = 4096; size_t r = f.read(m + got, want); if(!r) break; got += r; }
+    if(got != tpLen) break;
+    if(doomRd16(m) != 320 || doomRd16(m + 2) != 200) break;   // hanya TITLEPIC format patch 320x200
+    const uint8_t* end = m + tpLen;
+    for(int tx = 0; tx < DOOM_THUMB_W; tx++){
+      uint32_t acc[DOOM_THUMB_H * 3]; memset(acc, 0, sizeof acc);
+      for(int sx = tx * 5; sx < tx * 5 + 5; sx++){
+        const uint32_t co = doomRd32(m + 8 + sx * 4);
+        if(co >= tpLen) goto bad;
+        uint8_t col[200]; memset(col, 0, sizeof col);
+        const uint8_t* q = m + co;
+        while(q + 3 <= end){
+          const uint8_t td = *q++;
+          if(td == 255) break;
+          const uint8_t len = *q++; q++;                 // byte pengisi
+          if(q + len + 1 > end) break;
+          for(int j = 0; j < len; j++){ const int row = td + j; if(row < 200) col[row] = q[j]; }
+          q += len + 1;                                  // data + byte pengisi
+        }
+        for(int ty = 0; ty < DOOM_THUMB_H; ty++) for(int k = 0; k < 5; k++){
+          const uint8_t* c = pal + col[ty * 5 + k] * 3;
+          acc[ty * 3] += c[0]; acc[ty * 3 + 1] += c[1]; acc[ty * 3 + 2] += c[2];
+        }
+      }
+      for(int ty = 0; ty < DOOM_THUMB_H; ty++){
+        const uint32_t r = acc[ty * 3] / 25, g = acc[ty * 3 + 1] / 25, b = acc[ty * 3 + 2] / 25;
+        out[ty * DOOM_THUMB_W + tx] = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+      }
+    }
+    ok = true;
+    bad: ;
+  } while(0);
+  free(m); f.close();
+  return ok;
+}
+// Satu WAD per panggilan (dipanggil tiap frame dari doomPickTouch): cache FFat dulu, baru baca WAD.
+static void doomPickThumbTick(){
+  for(int i = 0; i < doomPickN; i++){
+    if(doomPickThumbState[i] != 0) continue;
+    doomPickThumbState[i] = 2;
+    const size_t bytes = (size_t)DOOM_THUMB_W * DOOM_THUMB_H * 2;
+    uint16_t* t = (uint16_t*)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    if(!t){ needRedrawNow(); return; }
+    bool ok = false;
+    const uint8_t where = doomPickWhere[i];
+    const uint32_t wsz = doomPickSize[i];
+    char cp[48]; snprintf(cp, sizeof cp, "/doompic/%s.t", doomPickName[i] + 1);
+    const bool useCache = ffatReady && wsz && where != 1;
+    if(useCache){
+      File c = FFat.open(cp, FILE_READ);
+      if(c && c.size() == 8 + bytes){
+        uint8_t h[8];
+        if(c.read(h, 8) == 8 && h[0] == 'D' && h[1] == 'T' && h[2] == 1 && doomRd32(h + 4) == wsz)
+          ok = (c.read((uint8_t*)t, bytes) == bytes);
+      }
+      if(c) c.close();
+    }
+    if(!ok){
+      ok = doomPickThumbDecode(doomPickFs(where), doomPickName[i], t);
+      if(ok && useCache){
+        FFat.mkdir("/doompic");
+        File w = FFat.open(cp, FILE_WRITE);
+        if(w){
+          uint8_t h[8] = { 'D', 'T', 1, 0, (uint8_t)wsz, (uint8_t)(wsz >> 8), (uint8_t)(wsz >> 16), (uint8_t)(wsz >> 24) };
+          w.write(h, 8); w.write((const uint8_t*)t, bytes); w.close();
+        }
+      }
+    }
+    if(ok){ doomPickThumb[i] = t; doomPickThumbState[i] = 1; } else free(t);
+    needRedrawNow();
+    return;
+  }
+}
 static void doomPickLoadLast(){
   doomPickSel = 0; doomPickScroll = 0; doomPickDown = false; doomPickMoved = false;
+  doomPickThumbFree();
   Preferences pr;
   if(pr.begin("doompick", true)){
     String last = pr.getString("last", "");
@@ -330,23 +461,28 @@ static void doomPickDraw(LGFX_Sprite& s){
     s.drawFastHLine(cx + 10, y + 1, cw - 20, blend565(body, 0xFFFF, 40));                // kilau atas
     nyxAaRRRing(s, cx, y, cw, h, 10, sel ? T().accent : blend565(body, T().text, 45));
     if(sel) nyxAaRRRing(s, cx + 1, y + 1, cw - 2, h - 2, 9, blend565(body, T().accent, 160));
-    // lencana (ikon bulat)
+    // gambar layar judul dari WAD (atau lencana huruf bila belum ada)
     const char *sub, *badge; const char* title = doomPickInfo(doomPickName[i], &sub, &badge);
-    nyxAaCircle(s, cx + 26, cy, 16, sel ? T().accent : blend565(body, T().accent, 90));
-    nyxAaCircleRing(s, cx + 26, cy, 16, blend565(body, T().accent, 200));
-    s.setTextSize(2); s.setTextColor(sel ? TFT_BLACK : T().accent);
-    int bw = s.textWidth(badge); s.setCursor(cx + 26 - bw / 2, cy - 8); s.print(badge);
+    const int ix = cx + 8, iy = y + (h - DOOM_THUMB_H) / 2;
+    if(doomPickThumb[i]){
+      s.pushImage(ix, iy, DOOM_THUMB_W, DOOM_THUMB_H, (const lgfx::rgb565_t*)doomPickThumb[i]);
+    } else {
+      nyxAaRR(s, ix, iy, DOOM_THUMB_W, DOOM_THUMB_H, 6, sel ? T().accent : blend565(body, T().accent, 90));
+      s.setTextSize(2); s.setTextColor(sel ? TFT_BLACK : T().accent);
+      const int bw = s.textWidth(badge); s.setCursor(ix + DOOM_THUMB_W / 2 - bw / 2, iy + DOOM_THUMB_H / 2 - 8); s.print(badge);
+    }
+    nyxAaRRRing(s, ix - 1, iy - 1, DOOM_THUMB_W + 2, DOOM_THUMB_H + 2, 4, sel ? T().accent : blend565(body, T().text, 70));
     // judul + keterangan + ukuran/lokasi
-    const int tx = cx + 52;
+    const int tx = ix + DOOM_THUMB_W + 10;
     s.setTextSize(2); s.setTextColor(T().text);
-    s.setCursor(tx, y + 8); s.print(title);
+    s.setCursor(tx, y + 4); s.print(title);
     const char* tag = doomPickWhere[i] == 0 ? "SD" : doomPickWhere[i] == 1 ? "FFat" : "Luckfox";
     char sz[16]; doomPickFmtSize(doomPickSize[i], sz, sizeof sz);
     char right[28]; if(sz[0]) snprintf(right, sizeof right, "%s  %s", sz, tag); else snprintf(right, sizeof right, "%s", tag);
     s.setTextSize(1); s.setTextColor(T().subtext);
-    s.setCursor(tx, y + 30); s.print(sub);
+    s.setCursor(tx, y + 25); s.print(sub);
     s.setTextColor(sel ? T().text : T().subtext);
-    s.setCursor(cx + cw - 10 - (int)strlen(right) * 6, y + 30); s.print(right);
+    s.setCursor(tx, y + 36); s.print(right);
   }
   s.clearClipRect();
   // jaga header & bilah bawah tetap bersih walau klip tak berlaku
@@ -379,6 +515,7 @@ static void doomPickChoose(int i){
   if(i < 0 || i >= doomPickN) return;
   { Preferences pr; if(pr.begin("doompick", false)){ pr.putString("last", doomPickName[i]); pr.end(); } }
   doomForceWad = doomPickName[i]; doomForceFs = doomPickWhere[i];
+  doomPickThumbFree();   // lepas PSRAM sebelum Doom minta memori
   doomPickActive = false; doomPickGo = true;   // doomEnter() jangan hapus pilihan ini & jangan tampilkan daftar lagi
   doomEnter();
   needRedrawNow();
@@ -387,6 +524,7 @@ static void doomPickChoose(int i){
 // Ketuk kartu = sorot saja; geser = scroll; tombol Mulai = main.
 static void doomPickTouch(int x, int y, bool held, bool isNew){
   int vt, vb; doomPickView(vt, vb);
+  if(!held && !isNew && !doomPickDown) doomPickThumbTick();   // DOOM_WADPICK_V3: muat gambar satu per frame saat jari tak menyentuh
   if(isNew){
     int bx, by, bw, bh; doomPickBtn(bx, by, bw, bh);
     if(x >= bx && x <= bx + bw && y >= by && y <= by + bh){ doomPickChoose(doomPickSel); return; }
@@ -695,6 +833,7 @@ void doomEnter(){
 
 void doomExit(){
   doomPickActive = false; doomPickGo = false; doomForceWad = nullptr; doomForceFs = -1;   // DOOM_WADPICK_V1
+  doomPickThumbFree();   // DOOM_WADPICK_V3
   if(doomTaskHandle != nullptr){
     doomStopRequested = true;
     // Tunggu task beneran selesai (DoomGlue_Shutdown terpanggil) sblm
