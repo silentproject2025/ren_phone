@@ -101,6 +101,9 @@ static void quit_poll(void) {   // dipanggil tiap frame: G_DoSaveGame jalan dala
 }
 
 extern volatile int lfx_snd_on;                      // LFX_SND_V1: snd_luckfox.c
+#ifndef LFX_SND_GATE                                 // LFX_SND_GATE_V1: 1 = potongan PCM yang semuanya nol tidak dikirim
+#define LFX_SND_GATE 1
+#endif
 #ifndef LFX_SND_MIN                                  // LFX_SND_BATCH_V1: sampel minimum per paket PCM (11025 Hz). 640 = ~58 ms
 #define LFX_SND_MIN 640
 #endif
@@ -128,7 +131,11 @@ static void* tx_thread(void* a) {
       lfx_snd_on = (vtx_aud_out == 3);                         // LFX_SND_V1: HP membuka speaker untuk PCM
       for (int k = 0; k < 2 && lfx_snd_on; k++) {              // paling banyak 2 paket per frame; tunggu >= 256 sampel (~23 ms)
         int16_t pb[1024]; const int n = lfx_snd_pull(pb, 1024, LFX_SND_MIN);
-        if (n <= 0 || vtx_send_pcm(pb, n) != 0) break;
+        if (n <= 0) break;
+#if LFX_SND_GATE
+        { int z = 1; for (int i = 0; i < n; i++) if (pb[i]) { z = 0; break; } if (z) continue; }   // hening: HP mengisi hening sendiri
+#endif
+        if (vtx_send_pcm(pb, n) != 0) break;
       }
     } else fail++;
 
