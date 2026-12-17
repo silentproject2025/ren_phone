@@ -602,6 +602,7 @@ int main(int argc, char** argv) {
   t_ok = t0;
   unsigned frames = 0, f0 = 0, s0 = 0, m0 = 0, prevb = 0, rebufs = 0;
   int paused = 0, eof = 0, got = 0, buffering = 1, initial = 1;
+  double spd = 1.0;
   vtx_use_sparse = 0;   // VID_PANEL_V2: frame penuh, supaya area bekas panel langsung tergambar lagi
   while (!stop) {
     st_pos = (uint32_t)(pos * 1000); st_dur = (uint32_t)(src_dur * 1000);
@@ -613,6 +614,8 @@ int main(int argc, char** argv) {
     int seek = 0;
     if (rise & BTN_LEFT)  { pos = pos > 10 ? pos - 10 : 0; seek = 1; }
     if (rise & BTN_RIGHT) { pos += 10; seek = 1; }
+    if (rise & BTN_QSAVE) { pos = src_dur * vtx_s3_fps / 1000.0; seek = 1; }   // VID_LFX_MEWAH: geser progres
+    if (rise & BTN_QLOAD && vtx_s3_fps >= 25 && vtx_s3_fps <= 200) spd = vtx_s3_fps / 100.0;
     if (rise & BTN_UP)    { rot = (rot + 90) % 360; rot_save(file); seek = 1; }   // VID_ROT_V1: putar manual
     if (cache) {   // VID_CACHE_V2
       pthread_mutex_lock(&rmu); const int failed = vc_fail; pthread_mutex_unlock(&rmu);
@@ -680,7 +683,7 @@ int main(int argc, char** argv) {
       if (cur < fps * 0.2) cur = fps * 0.2;
       wstep = 1.0 / cur;
     }
-    got = 1; frames++; pos += step; next += wstep;
+    got = 1; frames++; pos += step; next += wstep / spd;
     if (!dump && frames % 100 == 0) pos_save(file, pos, src_dur);   // VID_EXTRA_V1
     if (!dump) queue_frame(held_pix, held_pal);
     if (dump && (int)frames >= limit) break;
