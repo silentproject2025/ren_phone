@@ -4,7 +4,6 @@
 |---|---|---|
 | [`phone/`](./phone) | ESP32-S3 | NyxOS: `phone.ino` plus one `*_renphone.ino` file per feature and shared headers |
 | [`cam_bt_coprocessor/`](./cam_bt_coprocessor) | ESP32-CAM | Bluetooth A2DP audio and camera coprocessor |
-| [`prebuilt/`](./prebuilt) | — | Alternative prebuilt firmware (`Bruce-accretion-phone.bin`, a Bruce fork), unrelated to the NyxOS build |
 
 ## `phone/` (ESP32-S3)
 

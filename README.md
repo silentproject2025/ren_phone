@@ -354,8 +354,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   │   └── extras/           Sources the CI copies into the sketch's src/ folder
 │   ├── cam_bt_coprocessor/   ESP32-CAM coprocessor sketch (Bluetooth audio + camera)
 │   ├── spi_link/             Accretion v3 Luckfox side (file daemon `splfsd`, updater, DOOM, GBA/NES emulators `emu`, video player `vid`, `wpprep`, `mapsrender`, RGA test) and the standalone SPI link tests
-│   ├── cardputer_adv/        Separate lite firmware for the M5Stack Cardputer ADV
-│   └── prebuilt/             Alternative prebuilt firmware (Bruce fork), separate from NyxOS
+│   └── cardputer_adv/        Separate lite firmware for the M5Stack Cardputer ADV
 ├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql), profile photos (avatar.sql), the creator badge list (creator.sql), Nyx Score uploads (nyx_scores.sql) and the Chat/Chess broker login (broker_config.sql), plus the `gempa` Edge Function (functions/gempa/index.ts, the BMKG proxy for the Earthquake app)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
 ├── yt_server/                Optional server for a planned Tube app (FastAPI + yt-dlp + ffmpeg, Dockerfile for Render); not part of the firmware build
