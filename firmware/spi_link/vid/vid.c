@@ -152,6 +152,17 @@ static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static uint8_t  q_pix[VF_W * VF_H], s_pix[VF_W * VF_H];
 static uint16_t q_pal[256], s_pal[256];   // VID_BUF_V1
 static int pending;
+static volatile uint32_t st_pos, st_dur;   // VID_PANEL_V2 (ms)
+static void send_status(void) {            // hanya dari tx_thread
+  static uint8_t tx[SL_FRAME], rx[SL_FRAME];
+  sl_put32(tx + SL_HDR, st_pos); sl_put32(tx + SL_HDR + 4, st_dur);
+  sl_seal(tx, 'S', 0, ++vtx_seq, 0, 8);
+  if (hs_wait(200) != 0) return;
+  struct spi_ioc_transfer tr; memset(&tr, 0, sizeof tr);
+  tr.tx_buf = (unsigned long)tx; tr.rx_buf = (unsigned long)rx;
+  tr.len = SL_FRAME; tr.speed_hz = vtx_hz; tr.bits_per_word = 8;
+  if (ioctl(vtx_fd, SPI_IOC_MESSAGE(1), &tr) != SL_FRAME) return;
+}
 static volatile double t_ok; static volatile int ever_ok;
 static volatile unsigned sent;
 static void* tx_thread(void* a) {
@@ -161,7 +172,7 @@ static void* tx_thread(void* a) {
     while (!pending) pthread_cond_wait(&cv, &mu);
     pending = 0; memcpy(s_pix, q_pix, sizeof s_pix); memcpy(s_pal, q_pal, sizeof s_pal);
     pthread_mutex_unlock(&mu);
-    if (vtx_send(s_pix, s_pal) == 0) { t_ok = now_s(); ever_ok = 1; sent++; }
+    if (vtx_send(s_pix, s_pal) == 0) { t_ok = now_s(); ever_ok = 1; sent++; if (sent % 7 == 1) send_status(); }
   }
   return NULL;
 }
@@ -591,7 +602,9 @@ int main(int argc, char** argv) {
   t_ok = t0;
   unsigned frames = 0, f0 = 0, s0 = 0, m0 = 0, prevb = 0, rebufs = 0;
   int paused = 0, eof = 0, got = 0, buffering = 1, initial = 1;
+  vtx_use_sparse = 0;   // VID_PANEL_V2: frame penuh, supaya area bekas panel langsung tergambar lagi
   while (!stop) {
+    st_pos = (uint32_t)(pos * 1000); st_dur = (uint32_t)(src_dur * 1000);
     const unsigned b = dump ? 0 : vtx_buttons, rise = b & ~prevb; prevb = b;
     const double t = now_s();
     if (b & BTN_QUIT) break;

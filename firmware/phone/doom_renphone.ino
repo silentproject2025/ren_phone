@@ -54,7 +54,9 @@ static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3
 static volatile uint32_t vidHudUntil = 0, vidBtnUntil = 0;
 static volatile uint16_t vidBtn = 0;
 static volatile bool vidPaused = false, vidDone = false;   // VID_END_V1
-#define VID_HUD_H 44
+#define VID_HUD_H 86   // VID_PANEL_V2
+static volatile uint32_t vidPosMs = 0, vidDurMs = 0;
+static volatile bool vidLocked = false, vidDirty = false;
 static volatile bool vidBigPref = true, vidResize = false;   // VID_FIT_V1: true = diperbesar 1,5x, false = 1:1
 static char emuRom[96] = "";       // path ROM relatif ke folder data Luckfox
 enum { DBTN_UP=0, DBTN_DOWN, DBTN_LEFT, DBTN_RIGHT, DBTN_FIRE, DBTN_USE, DBTN_START, DBTN_SELECT, DBTN_COUNT };
@@ -1231,22 +1233,88 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
   doomApplyMasks();
 }
 
-static void vidTouch(int x, int y, bool isNew){   // VID_HUD_V1
+static void vidSend(uint16_t b){
+#if RP_LFX_LINK
+  vidBtn = b; vidBtnUntil = millis() + 250;
+#endif
+}
+static void vidTouch(int x, int y, bool isNew){   // VID_PANEL_V2
   if(!isNew) return;
   if(vidDone){ void navBack(); navBack(); return; }
+  static uint32_t tapAt = 0; static int tapSide = 0;
   const uint32_t now = millis();
   const bool shown = vidPaused || (int32_t)(vidHudUntil - now) > 0;
-  vidHudUntil = now + 3000;
-  if(!shown || y < display.height() - VID_HUD_H) return;   // sentuhan pertama hanya memunculkan HUD
-  const int nb = (display.width() >= 480 && display.height() >= 320) ? 6 : 5;   // VID_FIT_V1
-  const int i = x * nb / display.width();
-  if(i == 0){ void navBack(); navBack(); return; }
-  if(i == 5){ vidBigPref = !vidBigPref; vidResize = true; return; }   // VID_FIT_V1: besar <-> 1:1
-#if RP_LFX_LINK
-  vidBtn = i == 1 ? 4 : i == 2 ? 128 : i == 3 ? 8 : 1;
-  vidBtnUntil = now + 250;
-  if(i == 2) vidPaused = !vidPaused;
-#endif
+  vidHudUntil = now + 3500; vidDirty = true;
+  const bool inPanel = y >= display.height() - VID_HUD_H;
+  if(vidLocked){ if(shown && inPanel && abs(x - display.width()/2) < 50) vidLocked = false; return; }
+  if(!inPanel){                                   // ketuk 2x tepi = -/+10 dtk
+    const int side = x < display.width()/3 ? -1 : x > display.width()*2/3 ? 1 : 0;
+    if(side && side == tapSide && now - tapAt < 400){ vidSend(side < 0 ? 4 : 8); tapSide = 0; }
+    else { tapSide = side; tapAt = now; }
+    return;
+  }
+  if(!shown || y < display.height() - 56) return;
+  switch(x * 8 / display.width()){
+    case 0: { void navBack(); navBack(); } break;
+    case 1: aviSetBri(brightness >= 250 ? 64 : brightness + 64); break;
+    case 2: vidSend(4); break;
+    case 3: vidSend(128); vidPaused = !vidPaused; break;
+    case 4: vidSend(8); break;
+    case 5: vidSend(1); break;
+    case 6: vidBigPref = !vidBigPref; vidResize = true; break;
+    default: vidLocked = true;
+  }
+}
+static void vidTime(char* o, size_t n, uint32_t ms){
+  const uint32_t s = ms / 1000;
+  if(s >= 3600) snprintf(o, n, "%u:%02u:%02u", (unsigned)(s/3600), (unsigned)(s/60%60), (unsigned)(s%60));
+  else snprintf(o, n, "%u:%02u", (unsigned)(s/60), (unsigned)(s%60));
+}
+static void vidPanelDraw(LGFX_Sprite& g){
+  const int W = g.width(), cy = 56;
+  const uint16_t sheet = 0x0862, soft = 0x2125, acc = 0xFC44, dim = 0x94B4, wh = 0xFFFF;
+  g.fillScreen(0x0000);
+  nyxAaRR(g, 4, 0, W - 8, VID_HUD_H - 4, 18, sheet);
+  g.setFont(&fonts::Font2); g.setTextSize(1); g.setTextColor(dim);
+  if(vidLocked){
+    nyxAaCircle(g, W/2, cy - 8, 22, soft);
+    g.drawArc(W/2, cy - 13, 7, 5, 180, 360, wh); g.fillRoundRect(W/2 - 10, cy - 12, 20, 15, 3, wh);
+    g.setTextDatum(textdatum_t::top_center); g.drawString("Terkunci, ketuk gembok", W/2, cy + 16);
+    g.setTextDatum(textdatum_t::top_left); return;
+  }
+  if(vidDurMs){
+    char a[12], b[12]; vidTime(a, sizeof a, vidPosMs); vidTime(b, sizeof b, vidDurMs);
+    const int x0 = 64, bw = W - 128;
+    int f = (int)((uint64_t)vidPosMs * bw / vidDurMs); if(f > bw) f = bw;
+    g.setTextDatum(textdatum_t::middle_left); g.drawString(a, 16, 16);
+    g.setTextDatum(textdatum_t::middle_right); g.drawString(b, W - 16, 16);
+    g.setTextDatum(textdatum_t::top_left);
+    nyxAaRR(g, x0, 13, bw, 6, 3, soft);
+    if(f > 5) nyxAaRR(g, x0, 13, f, 6, 3, acc);
+    nyxAaCircle(g, x0 + f, 16, 7, wh);
+  }
+  const int cw = W / 8;
+  auto cx = [&](int i){ return i * cw + cw / 2; };
+  int x = cx(0);                                  // tutup
+  g.drawWideLine(x-7, cy-7, x+7, cy+7, 1.4f, wh); g.drawWideLine(x+7, cy-7, x-7, cy+7, 1.4f, wh);
+  x = cx(1); nyxAaCircle(g, x, cy, 5, wh);        // cerah
+  for(int k = 0; k < 8; k++){ const float a = k * 0.7854f; g.drawWideLine(x + 8*cosf(a), cy + 8*sinf(a), x + 11*cosf(a), cy + 11*sinf(a), 1.0f, wh); }
+  for(int s = -1; s <= 1; s += 2){                // -10 / +10
+    x = cx(3 + s);
+    g.fillTriangle(x - 8*s, cy-12, x - 8*s, cy, x + s, cy-6, wh);
+    g.fillTriangle(x + s, cy-12, x + s, cy, x + 10*s, cy-6, wh);
+    g.setTextDatum(textdatum_t::top_center); g.drawString("10", x, cy + 4);
+    g.setTextDatum(textdatum_t::top_left);
+  }
+  x = cx(3); nyxAaCircle(g, x, cy, 24, acc);      // play / jeda
+  if(vidPaused) g.fillTriangle(x-6, cy-11, x-6, cy+11, x+12, cy, wh);
+  else { g.fillRoundRect(x-9, cy-10, 6, 20, 2, wh); g.fillRoundRect(x+3, cy-10, 6, 20, 2, wh); }
+  x = cx(5);                                      // putar
+  g.drawArc(x, cy, 11, 9, 320, 240, wh); g.fillTriangle(x-11, cy-12, x-1, cy-10, x-8, cy-3, wh);
+  x = cx(6); g.drawRoundRect(x-12, cy-9, 24, 18, 4, wh);   // ukuran
+  if(vidBigPref) g.fillRoundRect(x-8, cy-5, 16, 10, 2, wh); else g.fillRoundRect(x-5, cy-3, 10, 6, 1, wh);
+  x = cx(7);                                      // kunci
+  g.drawArc(x, cy-4, 7, 5, 180, 360, wh); g.fillRoundRect(x-10, cy-3, 20, 15, 3, wh);
 }
 void doomTouch(int x,int y,bool held,bool isNew){ if(emuSys == 3){ vidTouch(x,y,isNew); return; } if(doomPickActive){ doomPickTouch(x,y,held,isNew); return; } doomTouchSlot(0,x,y,held,isNew); }   // DOOM_WADPICK_V1
 void doomTouch2(int x,int y,bool held,bool isNew){ if(emuSys != 3 && !doomPickActive) doomTouchSlot(1,x,y,held,isNew); }
@@ -1467,6 +1535,9 @@ static bool doomLfxRun(String& err){
     bool vidBig = vidCap && vidBigPref;
     bool hudOn = false, hudPause = false;
     vidPaused = false; vidDone = false; vidBtnUntil = 0; vidHudUntil = 0;
+    vidLocked = false; vidPosMs = 0; vidDurMs = 0; uint32_t hudSec = 0;
+    LGFX_Sprite pnl(&display); pnl.setPsram(true); pnl.setColorDepth(16);
+    const bool pnlOk = emuSys == 3 && pnl.createSprite(display.width(), VID_HUD_H);
     while(!doomStopRequested){
       const uint16_t btn = doomLfxButtons();
       if(vidResize){   // VID_FIT_V1: ganti ukuran tampilan video
@@ -1476,19 +1547,13 @@ static bool doomLfxRun(String& err){
       }
       if(emuSys == 3){
         const bool want = vidPaused || (int32_t)(vidHudUntil - millis()) > 0;
-        if(want != hudOn || (want && hudPause != vidPaused)){
-          hudOn = want; hudPause = vidPaused;
-          const int nb = vidCap ? 6 : 5, w = display.width() / nb, hy = display.height() - VID_HUD_H;   // VID_FIT_V1
+        const bool redraw = want && (!hudOn || hudPause != vidPaused || vidDirty || hudSec != vidPosMs / 1000);
+        if(redraw || (!want && hudOn)){
+          const int hy = display.height() - VID_HUD_H;
+          hudOn = want; hudPause = vidPaused; hudSec = vidPosMs / 1000; vidDirty = false;
           display.waitDMA();
-          display.fillRect(0, hy, display.width(), VID_HUD_H, TFT_BLACK);
-          if(want){
-            const char* lb[6] = { "Keluar", "-10", hudPause ? "Play" : "Jeda", "+10", "Putar", vidBigPref ? "1:1" : "Besar" };
-            display.setTextSize(2); display.setTextColor(TFT_WHITE);
-            for(int i = 0; i < nb; i++){
-              display.fillRoundRect(i * w + 4, hy + 4, w - 8, VID_HUD_H - 8, 8, 0x2104);
-              display.setCursor(i * w + (w - (int)strlen(lb[i]) * 12) / 2, hy + 14); display.print(lb[i]);
-            }
-          }
+          if(want && pnlOk){ vidPanelDraw(pnl); pnl.pushSprite(0, hy); }
+          else display.fillRect(0, hy, display.width(), VID_HUD_H, TFT_BLACK);
         }
       }
       const bool armed = doomBackArmed();
@@ -1551,6 +1616,8 @@ static bool doomLfxRun(String& err){
       DLP_T(uint32_t tq = micros();)
       const int ropen = sl_open(rxf, &h);
       DLP_T(dlp.open += micros() - tq;)
+      if(ropen == SL_OK && emuSys == 3 && h.type == 'S' && h.len >= 8){   // VID_PANEL_V2: posisi & durasi
+        vidPosMs = sl_get32(rxf + SL_HDR); vidDurMs = sl_get32(rxf + SL_HDR + 4); tLast = millis(); continue; }
       if(ropen != SL_OK || h.type != SL_T_VIDEO || h.len < VF_HDR) continue;   // NOP / sisa frame RPC / rusak
       doomLfxMouseOK = !emuSys && (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;   // DOOM_LFX_SPARSE_MOUSE_V1
       const uint8_t* p = rxf + SL_HDR;
@@ -1579,8 +1646,8 @@ static bool doomLfxRun(String& err){
       const uint8_t* src = fb + (size_t)y * VF_W;
       if(!vidBig) for(int i = 0; i < n * VF_W; i++) d[i] = palx[src[i]];   // VID_FIT_V1: mode besar tidak memakai hasil ini
       if(!vidBig){
-        display.pushImageDMA(GX, GY + y, VF_W, n, (const lgfx::swap565_t*)d);
-        c ^= 1;
+        const int vh = hudOn ? min((int)n, (int)(display.height() - VID_HUD_H - (GY + y))) : (int)n;   // VID_PANEL_V2
+        if(vh > 0){ display.pushImageDMA(GX, GY + y, VF_W, vh, (const lgfx::swap565_t*)d); c ^= 1; }
       } else {   // VID_HUD_V1: 4 baris sumber -> 6 baris 480 px, muat di buffer DMA lama
         const int ox = (display.width() - 480) / 2, oy = (display.height() - 300) / 2;
         const int limit = hudOn ? display.height() - VID_HUD_H : display.height();
