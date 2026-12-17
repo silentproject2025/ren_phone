@@ -679,9 +679,12 @@ int main(int argc, char** argv) {
       usleep(100000); continue;
     }
     if (buffering) {
-      double frac;   // VID_CACHE_V2: tunggu pembuat cache, tampilkan loading
-      if (cache && !vc_ready(pos, fps, src_dur, &frac)) {
-        vc_loader(frac);
+      double frac = 1, af = 1;   // VID_CACHE_V2: tunggu pembuat cache, tampilkan loading
+      const int vok = !cache || vc_ready(pos, fps, src_dur, &frac);
+      // VID_AUDLOAD_V1: audio (ffmpeg di latar belakang) juga ditunggu di loading yang sama, bukan di frame beku
+      const int aok = dump || !vtx_aud_out || spd != 1.0 || va_ready_enough(&af);
+      if (!vok || !aok) {
+        vc_loader(vok ? af : (aok ? frac : (frac < af ? frac : af)));
         usleep(100000); tbuf = now_s(); continue;
       }
       const double el = t - tbuf, rate = el > 0.3 ? cnt / el : 0;

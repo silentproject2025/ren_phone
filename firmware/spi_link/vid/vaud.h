@@ -4,6 +4,7 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <signal.h>
+#include <time.h>
 #define VA_BPMS   16          // byte per milidetik (128 kbps CBR)
 #define VA_CHUNK  2048
 #define VA_AHEAD  1500        // ms audio yang boleh mendahului posisi putar di HP
@@ -14,6 +15,9 @@ static volatile int va_pause = 1;
 static volatile unsigned va_gen = 1;
 static volatile long va_off;              // byte berikutnya yang dikirim
 static long va_base;                      // byte awal segmen ini
+static double va_t0;                      // VID_AUDLOAD_V1: waktu segmen ini dimulai (untuk batas tunggu)
+#define VA_LEAD_MS  3000      // VID_AUDLOAD_V1: audio yang harus sudah jadi sebelum video mulai
+#define VA_WAIT_MAX 40.0      // detik; lewat ini mulai saja (audio menyusul / tanpa suara)
 static pthread_mutex_t va_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static void va_start(const char* ff, const char* file) {
@@ -47,7 +51,22 @@ static void va_seek(double pos) {         // segmen baru: HP mengosongkan buffer
   pthread_mutex_lock(&va_mu);
   va_base = va_off = (long)(pos * 1000) * VA_BPMS; va_eof = 0;
   va_gen = va_gen % 255 + 1;
+  { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); va_t0 = ts.tv_sec + ts.tv_nsec / 1e9; }
   pthread_mutex_unlock(&va_mu);
+}
+// VID_AUDLOAD_V1: 1 = audio cukup untuk mulai dari segmen ini (selesai, gagal, atau .tmp sudah >= VA_LEAD_MS di depan).
+// *frac = 0..1 untuk garis progres loading.
+static int va_ready_enough(double* frac) {
+  struct stat s; struct timespec ts;
+  *frac = 1;
+  if (va_ready || va_fail) return 1;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  if (ts.tv_sec + ts.tv_nsec / 1e9 - va_t0 > VA_WAIT_MAX) return 1;
+  const long need = (long)VA_LEAD_MS * VA_BPMS + VA_CHUNK;
+  const long have = stat(va_tmp, &s) == 0 ? (long)s.st_size - va_base : 0;
+  if (have >= need) return 1;
+  *frac = have > 0 ? (double)have / need : 0;
+  return 0;
 }
 // Isi payload paket 'A': [0] bit0 jeda, bit1 habis; [1] 0; lalu data MP3. clock_ms = jam dari HP untuk gen ini.
 static int va_fill(uint8_t* p, long clock_ms, unsigned* gen) {
