@@ -1,6 +1,6 @@
 // emu.c -- frontend libretro kecil untuk Luckfox: GBA (gpSP) / NES (QuickNES), layar di ESP32-S3 lewat SPI.   // EMU_LFX_V1
 //   ./emugba -rom /path/game.gba [-hs 54] [-spihz 40000000]      ./emunes -rom /path/game.nes
-// Tombol datang dari HP (vframe.h). Tanpa suara. Save baterai = <rom>.sav, save state (QS/QL) = <rom>.state.
+// Tombol datang dari HP (vframe.h). Suara: PCM mono 22050 Hz ke HP lewat paket 'A' format 2 (EMU_SND_V1), hanya kalau HP siap. Save baterai = <rom>.sav, save state (QS/QL) = <rom>.state.
 #define _GNU_SOURCE
 #include <string.h>
 #include <stdarg.h>
@@ -62,6 +62,58 @@ static void convert(void) {
   }
 }
 
+// ---- EMU_SND_V1: suara GBA/NES -> HP ----
+// Core memberi stereo s16 (GBA/gpSP 32768 Hz, NES/QuickNES 44100 Hz). Dijadikan mono, di-resample ke EMU_SND_RATE dengan
+// box filter (rata-rata berbobot, jadi tidak ada aliasing kasar), masuk ring, dan dikirim thread pengirim (snd_pump) sebagai
+// paket 'A' format 2 sesudah tiap frame video. Aktif hanya kalau HP menyatakan siap (vtx_aud_out == 3, sama dgn suara Doom).
+#define EMU_SND_RATE 22050           // HARUS sama dgn EMU_PCM_RATE di firmware/phone/doom_renphone.ino
+#define SND_RING 16384               // sampel, pangkat dua (~0,74 dtk)
+#define SND_KEEP 4096                // antrean > ini (~186 ms): lompati yang lama supaya suara tidak makin telat
+#define SND_MIN  384                 // kirim paket kalau sudah >= segini (~17 ms)
+static int16_t snd_ring[SND_RING];
+static volatile unsigned snd_head, snd_tail;   // produsen = thread emulasi (head), konsumen = thread pengirim (tail)
+static double snd_step = 32768.0 / EMU_SND_RATE, snd_rem = 32768.0 / EMU_SND_RATE, snd_acc;
+
+static void snd_set_rate(double r) {
+  if (r < 8000.0 || r > 96000.0) r = 32768.0;
+  snd_step = r / EMU_SND_RATE; snd_rem = snd_step; snd_acc = 0;
+}
+static void snd_push(double v) {                                  // v = rata-rata box filter
+  const unsigned h = snd_head;
+  if (h - __atomic_load_n(&snd_tail, __ATOMIC_ACQUIRE) >= SND_RING) return;   // penuh: buang yang baru
+  if (v > 32767.0) v = 32767.0; else if (v < -32768.0) v = -32768.0;
+  snd_ring[h & (SND_RING - 1)] = (int16_t)(v >= 0 ? v + 0.5 : v - 0.5);
+  __atomic_store_n(&snd_head, h + 1, __ATOMIC_RELEASE);
+}
+static void snd_feed(int16_t l, int16_t r) {
+  const double x = ((double)l + (double)r) * 0.5;
+  double avail = 1.0;                                             // satu sampel input = 1 satuan waktu input
+  while (avail >= snd_rem) {
+    snd_acc += x * snd_rem;
+    snd_push(snd_acc / snd_step);
+    avail -= snd_rem; snd_rem = snd_step; snd_acc = 0;
+  }
+  snd_acc += x * avail; snd_rem -= avail;
+}
+// Dipanggil thread pengirim sesudah vtx_send berhasil.
+static void snd_pump(void) {
+  const unsigned head = __atomic_load_n(&snd_head, __ATOMIC_ACQUIRE);
+  unsigned tail = snd_tail;
+  if (vtx_aud_out != 3) { __atomic_store_n(&snd_tail, head, __ATOMIC_RELEASE); return; }   // HP belum siap: buang
+  if (head - tail > SND_KEEP) tail = head - SND_KEEP;
+  for (int k = 0; k < 2; k++) {                                   // paling banyak 2 paket per frame
+    int n = (int)(head - tail);
+    if (n < SND_MIN) break;
+    if (n > 1024) n = 1024;
+    int16_t pb[1024];
+    for (int i = 0; i < n; i++) pb[i] = snd_ring[(tail + (unsigned)i) & (SND_RING - 1)];
+    if (vtx_send_pcm_fmt(pb, n, 2) != 0) break;                   // gagal: coba lagi lain kali
+    tail += (unsigned)n;
+  }
+  __atomic_store_n(&snd_tail, tail, __ATOMIC_RELEASE);
+}
+// ---- /EMU_SND_V1 ----
+
 // ---- pengirim SPI di thread sendiri (frame lama ditimpa kalau masih sibuk) ----
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
@@ -77,7 +129,7 @@ static void* tx_thread(void* a) {
     while (!pending) pthread_cond_wait(&cv, &mu);
     pending = 0; memcpy(s_pix, q_pix, sizeof s_pix); memcpy(s_pal, q_pal, sizeof s_pal);
     pthread_mutex_unlock(&mu);
-    if (vtx_send(s_pix, s_pal) == 0) { t_ok = now_s(); ever_ok = 1; sent++; }
+    if (vtx_send(s_pix, s_pal) == 0) { t_ok = now_s(); ever_ok = 1; sent++; snd_pump(); }   // EMU_SND_V1
   }
   return NULL;
 }
@@ -102,8 +154,11 @@ static void cb_video(const void* data, unsigned w, unsigned h, size_t pitch) {
   fw = w > 320 ? 320 : w; fh = h > 512 ? 512 : h;
   for (unsigned y = 0; y < fh; y++) memcpy(frame + y * 320, (const uint8_t*)data + y * pitch, fw * 2);
 }
-static void cb_audio(int16_t l, int16_t r) { (void)l; (void)r; }
-static size_t cb_audio_batch(const int16_t* d, size_t n) { (void)d; return n; }
+static void cb_audio(int16_t l, int16_t r) { if (vtx_aud_out == 3) snd_feed(l, r); }   // EMU_SND_V1
+static size_t cb_audio_batch(const int16_t* d, size_t n) {
+  if (vtx_aud_out == 3) for (size_t i = 0; i < n; i++) snd_feed(d[2 * i], d[2 * i + 1]);
+  return n;
+}
 static void cb_poll(void) {}
 static int16_t cb_input(unsigned port, unsigned dev, unsigned idx, unsigned id) {
   (void)idx;
@@ -197,6 +252,7 @@ int main(int argc, char** argv) {
 
   struct retro_system_av_info av; retro_get_system_av_info(&av);
   const double step = 1.0 / (av.timing.fps > 1 ? av.timing.fps : 60.0);
+  snd_set_rate(av.timing.sample_rate);                 // EMU_SND_V1
 
   signal(SIGTERM, on_signal); signal(SIGINT, on_signal);
   pal_reset();

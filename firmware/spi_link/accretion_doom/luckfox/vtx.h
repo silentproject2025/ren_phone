@@ -169,11 +169,12 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
   return 0;
 }
 
-// LFX_SND_V1: satu paket audio PCM (mono s16 11025 Hz) ke HP. Hanya dari thread pengirim, sesudah vtx_send (satu jalur SPI).
-static int vtx_send_pcm(const int16_t* pcm, int n) {
+// LFX_SND_V1: satu paket audio PCM mono s16 ke HP. Hanya dari thread pengirim, sesudah vtx_send (satu jalur SPI).
+// EMU_SND_V1: fmt 1 = 11025 Hz (Doom), fmt 2 = 22050 Hz (emulator GBA/NES).
+static int vtx_send_pcm_fmt(const int16_t* pcm, int n, uint8_t fmt) {
   static uint8_t tx[SL_FRAME], rx[SL_FRAME];
   if (n <= 0 || n > (SL_PAYLOAD - 2) / 2) return -1;
-  tx[SL_HDR] = 0; tx[SL_HDR + 1] = 1;                          // [0] bit0 jeda, [1] 1 = PCM s16 mono
+  tx[SL_HDR] = 0; tx[SL_HDR + 1] = fmt;                        // [0] bit0 jeda, [1] 1 = PCM s16 mono 11025 Hz, 2 = 22050 Hz
   memcpy(tx + SL_HDR + 2, pcm, (size_t)n * 2);
   sl_seal(tx, SL_T_AUDIO, 1, ++vtx_seq, 0, (uint16_t)(2 + n * 2));
   if (hs_wait(200) != 0) return -1;
@@ -189,6 +190,7 @@ static int vtx_send_pcm(const int16_t* pcm, int n) {
   }
   return 0;
 }
+static int vtx_send_pcm(const int16_t* pcm, int n) { return vtx_send_pcm_fmt(pcm, n, 1); }   // Doom: 11025 Hz
 
 // LFX_PROF_V1: satu baris rata-rata per paket sejak panggilan terakhir. 0 = belum ada paket baru (b tidak diisi).
 static int vtx_prof_line(char* b, size_t cap) {

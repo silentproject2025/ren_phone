@@ -52,6 +52,7 @@ extern "C" {
 int vidAudOpen(); uint32_t vidAudClock(int out); void vidAudPause(int out, bool p); void vidAudClose(int out);   // VID_AUDIO_V1
 bool doomPcmOpen(uint32_t sr); void doomPcmPush(const int16_t* p, int n); void doomPcmClose();   // LFX_SND_V1 (musicbt_renphone.ino)
 static bool doomPcmOn = false;   // LFX_SND_V1: speaker terbuka untuk PCM dari doom di Luckfox
+#define EMU_PCM_RATE 22050      // EMU_SND_V1: suara GBA/NES; HARUS sama dgn EMU_SND_RATE di firmware/spi_link/emu/emu.c (paket 'A' format 2)
 uint32_t musExtWrite(const uint8_t* d, uint32_t n);
 static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh = false, vidAudPaused = false;
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4 (layar main dipakai bersama)
@@ -1680,7 +1681,7 @@ static bool doomLfxRun(String& err){
       DLP_T(dlp.open += micros() - tq;)
       if(ropen == SL_OK && emuSys == 3 && h.type == 'S' && h.len >= 8){   // VID_PANEL_V2: posisi & durasi
         vidPosMs = sl_get32(rxf + SL_HDR); vidDurMs = sl_get32(rxf + SL_HDR + 4); tLast = millis(); continue; }
-      if(ropen == SL_OK && !emuSys && doomPcmOn && h.type == 'A' && h.len > 2 && rxf[SL_HDR + 1] == 1){   // LFX_SND_V1: PCM s16 mono 11025 Hz
+      if(ropen == SL_OK && emuSys != 3 && doomPcmOn && h.type == 'A' && h.len > 2 && rxf[SL_HDR + 1] == (emuSys ? 2 : 1)){   // LFX_SND_V1 + EMU_SND_V1: format 1 = Doom PCM s16 mono 11025 Hz, 2 = GBA/NES 22050 Hz
         doomPcmPush((const int16_t*)(rxf + SL_HDR + 2), (h.len - 2) / 2); tLast = millis(); continue; }
       if(ropen == SL_OK && emuSys == 3 && h.type == 'A' && h.len >= 2){   // VID_AUDIO_V1
         const uint8_t* a = rxf + SL_HDR;
@@ -1818,7 +1819,7 @@ static void doomLfxTaskFunc(void*){
   // VID_AUDIO_V1: siapkan audio SEBELUM link dikunci (musTask mungkin masih membaca lagu dari SD)
   vidAudOut = 0; vidAudGen = 0; vidAudPaused = false; vidAudFresh = false;
   if(emuSys == 3){ vidAudOut = vidAudOpen(); vidAudFresh = vidAudOut != 0; }
-  else if(emuSys == 0) doomPcmOn = doomPcmOpen(11025);   // LFX_SND_V1: suara Doom lewat speaker, atau TWS kalau Output = Bluetooth (DOOM_TWS_V1); gagal = Doom tetap jalan tanpa suara
+  else if(emuSys <= 2) doomPcmOn = doomPcmOpen(emuSys ? EMU_PCM_RATE : 11025);   /* EMU_SND_V1: GBA/NES ikut */   // LFX_SND_V1: suara Doom lewat speaker, atau TWS kalau Output = Bluetooth (DOOM_TWS_V1); gagal = Doom tetap jalan tanpa suara
   const bool locked = lfxMux && xSemaphoreTakeRecursive(lfxMux, pdMS_TO_TICKS(5000)) == pdTRUE;
   if(!locked) err = "Link ke Luckfox sedang dipakai.\nCoba lagi sebentar lagi.";
   else doomLfxRun(err);
