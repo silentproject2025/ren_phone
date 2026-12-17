@@ -14,6 +14,10 @@ untuk varian selain v3.
 ## Build (Luckfox)
 `cd luckfox && make CC=arm-linux-gnueabihf-gcc LDFLAGS=-static` (sama dengan langkah doom di `release-luckfox.yml`).
 
+## Pasang lewat HP (MC_LFX_V1)
+Jalankan workflow *Release Luckfox*, lalu **Update > Luckfox** di HP. `mc` terpasang di `<folder SD>/.bin/mc`
+(seperti emulator dan video). Kartu SD sering di-mount tanpa izin eksekusi: salin dulu ke `/tmp`, `chmod +x`, lalu jalankan.
+
 ## Coba sekarang (tanpa app di HP)
 Sketsa mandiri `../accretion_doom/s3_doom/` sudah menampilkan frame 320x200 apa pun dari Luckfox, jadi bisa dipakai:
 1. Flash `s3_doom/` ke S3 (menimpa firmware HP, flash ulang firmware HP sesudahnya).
