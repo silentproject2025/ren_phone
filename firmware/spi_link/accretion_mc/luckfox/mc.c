@@ -97,6 +97,10 @@ int main(int argc, char** argv) {
     int dx = __atomic_exchange_n(&vtx_mouse_acc, 0, __ATOMIC_RELAXED);
     if (dx > 4000) dx = 4000; else if (dx < -4000) dx = -4000;
     in.look_dx = dx * opt_look;
+    int dyy = __atomic_exchange_n(&vtx_mouse_y_acc, 0, __ATOMIC_RELAXED);
+    if (dyy > 4000) dyy = 4000; else if (dyy < -4000) dyy = -4000;
+    in.look_dy = -dyy * opt_look;                  // geser ke bawah = menunduk
+    if (vtx_slot >= 1 && vtx_slot <= 6) P.sel = vtx_slot - 1;
 
     mc_update(&W, &P, &in, dt);
     int hit[3], prv[3];

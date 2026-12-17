@@ -1079,8 +1079,9 @@ static void doomDrawPadV2(){
   lbl(doomMapCx(),doomMapCy(),emuSys == 4 ? "LIHAT" : "MAP",TFT_WHITE);
 }
 
+static inline bool mcFull();   // MC_TOUCH_V1 (mc_touch.h)
 void doomDrawOverlay(){
-  if(emuSys == 3) return;   // VID_HUD_V1
+  if(emuSys == 3 || mcFull()) return;   // VID_HUD_V1
   display.waitDMA();   // DMA frame terakhir harus selesai sebelum gambar langsung
   display.startWrite();
   auto btn=[&](int cx,int cy,int r,const char* label,uint16_t col){
@@ -1202,7 +1203,9 @@ bool doomExitGuard(){
 }
 
 static uint32_t doomRbHold[2] = {0,0};   // DOOM_RB_HOLD_V1: waktu mulai tahan (0 = tidak)
+static void mcSlotTouch(int s,int x,int y,bool held,bool isNew);
 static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
+  if(mcFull()){ mcSlotTouch(s,x,y,held,isNew); return; }
   if(!held || isNew) doomRbHold[s] = 0;
   else if(doomRbHold[s]){
     if(!doomInCirc(x,y,doomRbCx(),doomRbCy(),16)) doomRbHold[s] = 0;            // jari geser keluar = batal
@@ -1458,7 +1461,9 @@ static bool dlpGapOn = false;
 // LFX_PIPE_V1: buffer terima kedua untuk pipeline. Aktif bila file `.update/pipe` ada di folder data Luckfox (bawaan: mati).
 static uint8_t* lfxDrx2 = nullptr;
 
+#include "mc_touch.h"   // MC_TOUCH_V1
 static uint16_t doomLfxButtons(){
+  if(mcFull()) return mcTouchButtons();
   if(emuSys == 3) return (int32_t)(vidBtnUntil - millis()) > 0 ? vidBtn : 0;   // VID_HUD_V1
   doomInput.update();
   uint16_t b = 0;
@@ -1500,8 +1505,9 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
     lfxDtx[SL_HDR + 16] = vidAudGen; lfxDtx[SL_HDR + 17] = (uint8_t)(vidAudOut ? vidAudOut : (doomPcmOn ? 3 : 0));   // 3 = PCM Doom (LFX_SND_V1)
     { const uint32_t xe = doomExtKeys();   // WPN_BTN_V1: tombol senjata dulu tidak pernah sampai ke Luckfox
       lfxDtx[SL_HDR + 18] = (uint8_t)(((xe & DEXT_WPN_PREV) ? 1 : 0) | ((xe & DEXT_WPN_NEXT) ? 2 : 0)); }
-    lfxDtx[SL_HDR + 19] = 0;
-    sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, 20);
+    lfxDtx[SL_HDR + 19] = mcSlotPick;
+    { int32_t dy = __atomic_exchange_n(&mcLookY, 0, __ATOMIC_RELAXED); sl_put16(lfxDtx + SL_HDR + 20, (uint16_t)(int16_t)constrain(dy, -32768, 32767)); }
+    sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, 22);
     memset(&t, 0, sizeof t);
     t.length = SL_FRAME * 8; t.tx_buffer = lfxDtx; t.rx_buffer = rx;
     if(spi_slave_queue_trans(SPI3_HOST, &t, 0) != ESP_OK) return false;
@@ -1668,7 +1674,7 @@ static bool doomLfxRun(String& err){
         }
       }
       const bool armed = doomBackArmed();
-      if(armed != toastOn){                     // toast "Ketuk Back lagi" di margin atas
+      if(armed != toastOn && !mcFull()){                     // toast "Ketuk Back lagi" di margin atas
         toastOn = armed;
         const int tw = 196, th = 22, tx = (display.width() - tw) / 2;
         display.waitDMA();
@@ -1773,6 +1779,8 @@ static bool doomLfxRun(String& err){
       DLP_T(const uint32_t tw = micros(); dlp.dma += tw - tq;)
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
+      if(mcFull()){ mcBlit(fb, palx, y, n, dmab, c); }
+      else {
       if(!vidBig) for(int i = 0; i < n * VF_W; i++) d[i] = palx[src[i]];   // VID_FIT_V1: mode besar tidak memakai hasil ini
       if(!vidBig){
         const int vh = hudOn ? min((int)n, (int)(display.height() - VID_HUD_H - (GY + y))) : (int)n;   // VID_PANEL_V2
@@ -1800,6 +1808,7 @@ static bool doomLfxRun(String& err){
           c ^= 1;
         }
       }
+      }
       DLP_T(dlp.draw += micros() - tw; dlp.n++;)
       if(hudOn){ display.waitDMA(); display.clearClipRect(); }
       if(last){
@@ -1807,13 +1816,13 @@ static bool doomLfxRun(String& err){
         const uint32_t now = millis();
         if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; display.waitDMA(); doomDrawOverlay();
 #if DOOM_LFX_FPS_HUD   // DOOM_LFX_FPS_V1
-          if(emuSys != 3){ char fb2[16]; snprintf(fb2, sizeof fb2, "fps %u", (unsigned)shown);
+          if(emuSys != 3 && !mcFull()){ char fb2[16]; snprintf(fb2, sizeof fb2, "fps %u", (unsigned)shown);
             display.fillRect(4, 4, 56, 12, TFT_BLACK);
             display.setTextSize(1); display.setTextColor(TFT_YELLOW);
             display.setCursor(6, 6); display.print(fb2); }
 #endif
 #if DOOM_LFX_PROF   // LFX_PROF_V1: rata-rata per paket (mikrodetik) selama ~1 dtk terakhir
-        if(dlp.n){
+        if(dlp.n && !mcFull()){
           const uint32_t pn = dlp.n, us = micros() - dlpT0;
           const uint32_t pps = (uint32_t)((uint64_t)pn * 1000000ULL / (us ? us : 1));
           char hb[6][16];
@@ -2096,10 +2105,10 @@ void drawMc(LGFX_Sprite& s){
   y += 18;
   if(SCR_H >= 300){
     static const char* const HINT[4] = {
-      "HAN hancurkan blok   TAR taruh blok",
-      "LOM lompat   LARI lari   < > ganti blok",
-      "tahan LIHAT + stik atas/bawah: dongak",
-      "QS/QL simpan/muat (keluar = tersimpan)" };
+      "Stik kiri gerak (dorong penuh = lari)",
+      "Geser layar untuk melihat sekeliling",
+      "Ketuk = taruh   Tahan = hancurkan",
+      "Ketuk hotbar = pilih blok (keluar = tersimpan)" };
     s.setTextColor(T().subtext);
     for(int i = 0; i < 4; i++){ s.setCursor(SCR_W / 2 - s.textWidth(HINT[i]) / 2, y); s.print(HINT[i]); y += 14; }
   }

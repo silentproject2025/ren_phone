@@ -82,6 +82,8 @@ static volatile uint8_t  vtx_aud_gen, vtx_aud_out;   // out: 0 = tanpa suara, 1 
 #define VTX_FLAG_MOUSE   1   // Luckfox memakai dx (S3 lalu berhenti mengirim panah kiri/kanan dari geseran)
 #define VTX_REFRESH_FRAMES 60 // paksa kirim penuh tiap N frame supaya blok yang hilang di kabel pulih sendiri
 static volatile uint16_t vtx_caps;      // kemampuan S3 terakhir yang terbaca (0 = S3 lama / belum tahu -> frame penuh)
+static int32_t  vtx_mouse_y_acc;                     // MC_TOUCH_V1: geser vertikal
+static volatile uint8_t  vtx_slot;                   // MC_TOUCH_V1: slot hotbar 1..6 (0 = tidak ada)
 static int32_t  vtx_mouse_acc;          // piksel geser yang belum diambil engine (atomic)
 static int      vtx_use_sparse = 1;     // -nosparse mematikan
 static unsigned vtx_pkts, vtx_frames;   // statistik: paket terkirim / frame selesai
@@ -153,6 +155,7 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
         __atomic_fetch_add(&vtx_mouse_acc, (int32_t)(int16_t)sl_get16(rx + SL_HDR + 8), __ATOMIC_RELAXED);
         vtx_caps = sl_get16(rx + SL_HDR + 10);
       } else vtx_caps = 0;                                         // S3 lama: selalu frame penuh, tanpa mouse
+      if (h.len >= 22) { vtx_slot = rx[SL_HDR + 19]; __atomic_fetch_add(&vtx_mouse_y_acc, (int32_t)(int16_t)sl_get16(rx + SL_HDR + 20), __ATOMIC_RELAXED); }
       if (h.len >= 20) { vtx_aud_clock = sl_get32(rx + SL_HDR + 12); vtx_aud_gen = rx[SL_HDR + 16]; vtx_aud_out = rx[SL_HDR + 17]; vtx_wpn = rx[SL_HDR + 18]; }
     }
     {                                                              // LFX_PROF_V1

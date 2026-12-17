@@ -197,7 +197,8 @@ static void mc_update(mc_world_t* w, mc_player_t* p, const mc_input_t* in, float
 #define MC_NBASE 26
 #define MC_NSHADE 9
 #define MC_SKY0 234
-#define MC_NSKY 12
+#define MC_NSKY 11
+#define MC_CLOUD 245
 #define MC_UI_WHITE 246
 #define MC_UI_BLACK 247
 #define MC_UI_GRAY 248
@@ -209,14 +210,16 @@ static uint8_t mc_texel(int b, int f, int x, int y) {      // f: 0 atas, 1 sisi,
   const int n = (int)(mc_hash(x + b * 31, y + f * 57 + b * 13, 0xC0FFEEu) >> 24);
   switch (b) {
     case B_GRASS: {
-      if (f == 0) return n < 140 ? 0 : 1;
+      if (f == 0) return n < 30 ? 15 : (n < 165 ? 0 : 1);
       const int dirt = n < 128 ? 2 : 3;
       if (f == 2) return dirt;
-      const int e = 3 + ((mc_hash(x, 99, 5) >> 10) % 3u == 0);
+      const int e = 2 + (int)((mc_hash(x, 99, 5) >> 10) % 4u);
       return y < e ? (n < 140 ? 0 : 1) : dirt;
     }
-    case B_DIRT: return n < 128 ? 2 : 3;
-    case B_STONE: return n < 90 ? 4 : (n < 180 ? 5 : 6);
+    case B_DIRT: return n < 14 ? 5 : (n < 135 ? 2 : 3);
+    case B_STONE: {       // bercak 3x2, bukan bintik acak
+      const uint32_t c = mc_hash((x + (y / 2) * 2) / 3, y / 2, 41) % 10u;
+      return n < 20 ? 6 : (c < 6 ? 4 : (c < 9 ? 5 : 6)); }
     case B_SAND: return n < 128 ? 7 : 8;
     case B_LOG: {
       if (f != 1) {
@@ -226,7 +229,7 @@ static uint8_t mc_texel(int b, int f, int x, int y) {      // f: 0 atas, 1 sisi,
       }
       return (mc_hash(x, 5, 9) >> 9) & 1 ? 9 : 10;
     }
-    case B_LEAVES: return n < 85 ? 13 : (n < 170 ? 14 : 15);
+    case B_LEAVES: { const uint32_t c = mc_hash(x / 2, y / 2, 57) % 6u; return n < 40 ? 14 : (c < 2 ? 13 : (c < 4 ? 15 : 14)); }
     case B_PLANKS:
       if (y % 4 == 3) return 17;
       if ((x + (y / 4) * 5) % 8 == 0) return 17;
@@ -255,6 +258,7 @@ static void mc_gfx_init(mc_gfx_t* g) {
   }
   for (int i = 0; i < MC_NSKY; i++) for (int k = 0; k < 3; k++)
     g->pal_rgb[MC_SKY0 + i][k] = (uint8_t)(haze[k] + (zen[k] - haze[k]) * (i / (float)(MC_NSKY - 1)) + 0.5f);
+  g->pal_rgb[MC_CLOUD][0] = 238; g->pal_rgb[MC_CLOUD][1] = 243; g->pal_rgb[MC_CLOUD][2] = 252;
   static const uint8_t ui[10][3] = { {255,255,255},{0,0,0},{130,130,130},{70,70,70},{250,210,60},{220,50,50},{60,200,70},{70,120,220},{50,50,50},{20,20,20} };
   for (int i = 0; i < 10; i++) for (int k = 0; k < 3; k++) g->pal_rgb[MC_UI_WHITE + i][k] = ui[i][k];
   for (int i = 0; i < 256; i++)       // RGB565 asli (r<<11|g<<5|b); sl_put16 menulisnya little-endian, sama dengan DOOM
@@ -304,6 +308,10 @@ static void mc_render(const mc_world_t* w, const mc_gfx_t* g, const mc_player_t*
         const float len = sqrtf(dx * dx + dy * dy + dz * dz);
         int s = (int)(dy / len * 30.0f); if (s < 0) s = 0; if (s >= MC_NSKY) s = MC_NSKY - 1;
         px = (uint8_t)(MC_SKY0 + s);
+        if (dy > 0.04f * len) {                                    // awan kotak di ketinggian tetap
+          const float k = (MC_H + 12 - oy) / dy;
+          if (k > 0 && mc_hash((uint32_t)((int)floorf((ox + dx * k) / 6) & 255), (uint32_t)((int)floorf((oz + dz * k) / 6) & 255), 77) % 100u < 22u) px = MC_CLOUD;
+        }
       } else {
         const float hx = ox + dx * t, hy = oy + dy * t, hz = oz + dz * t;
         float uu, vv; int face, lvl;
