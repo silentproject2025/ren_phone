@@ -55,6 +55,7 @@ static volatile uint32_t vidHudUntil = 0, vidBtnUntil = 0;
 static volatile uint16_t vidBtn = 0;
 static volatile bool vidPaused = false, vidDone = false;   // VID_END_V1
 #define VID_HUD_H 44
+static volatile bool vidBigPref = true, vidResize = false;   // VID_FIT_V1: true = diperbesar 1,5x, false = 1:1
 static char emuRom[96] = "";       // path ROM relatif ke folder data Luckfox
 enum { DBTN_UP=0, DBTN_DOWN, DBTN_LEFT, DBTN_RIGHT, DBTN_FIRE, DBTN_USE, DBTN_START, DBTN_SELECT, DBTN_COUNT };
 
@@ -1237,8 +1238,10 @@ static void vidTouch(int x, int y, bool isNew){   // VID_HUD_V1
   const bool shown = vidPaused || (int32_t)(vidHudUntil - now) > 0;
   vidHudUntil = now + 3000;
   if(!shown || y < display.height() - VID_HUD_H) return;   // sentuhan pertama hanya memunculkan HUD
-  const int i = x * 5 / display.width();
+  const int nb = (display.width() >= 480 && display.height() >= 320) ? 6 : 5;   // VID_FIT_V1
+  const int i = x * nb / display.width();
   if(i == 0){ void navBack(); navBack(); return; }
+  if(i == 5){ vidBigPref = !vidBigPref; vidResize = true; return; }   // VID_FIT_V1: besar <-> 1:1
 #if RP_LFX_LINK
   vidBtn = i == 1 ? 4 : i == 2 ? 128 : i == 3 ? 8 : 1;
   vidBtnUntil = now + 250;
@@ -1459,22 +1462,29 @@ static bool doomLfxRun(String& err){
     bool havePal = false, toastOn = false;
     int c = 0;
 
-    const bool vidBig = emuSys == 3 && display.width() >= 480 && display.height() >= 320;   // VID_HUD_V1
+    const bool vidCap = emuSys == 3 && display.width() >= 480 && display.height() >= 320;   // VID_HUD_V1
+    if(vidCap){ Preferences pr; if(pr.begin("ui", true)){ vidBigPref = pr.getInt("vidbig", 1) != 0; pr.end(); } }   // VID_FIT_V1
+    bool vidBig = vidCap && vidBigPref;
     bool hudOn = false, hudPause = false;
     vidPaused = false; vidDone = false; vidBtnUntil = 0; vidHudUntil = 0;
     while(!doomStopRequested){
       const uint16_t btn = doomLfxButtons();
+      if(vidResize){   // VID_FIT_V1: ganti ukuran tampilan video
+        vidResize = false; vidBig = vidCap && vidBigPref; hudOn = false;
+        { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("vidbig", vidBigPref ? 1 : 0); pr.end(); } }
+        display.waitDMA(); display.fillScreen(TFT_BLACK); doomDrawOverlay();
+      }
       if(emuSys == 3){
         const bool want = vidPaused || (int32_t)(vidHudUntil - millis()) > 0;
         if(want != hudOn || (want && hudPause != vidPaused)){
           hudOn = want; hudPause = vidPaused;
-          const int w = display.width() / 5, hy = display.height() - VID_HUD_H;
+          const int nb = vidCap ? 6 : 5, w = display.width() / nb, hy = display.height() - VID_HUD_H;   // VID_FIT_V1
           display.waitDMA();
           display.fillRect(0, hy, display.width(), VID_HUD_H, TFT_BLACK);
           if(want){
-            const char* lb[5] = { "Keluar", "-10", hudPause ? "Play" : "Jeda", "+10", "Putar" };
+            const char* lb[6] = { "Keluar", "-10", hudPause ? "Play" : "Jeda", "+10", "Putar", vidBigPref ? "1:1" : "Besar" };
             display.setTextSize(2); display.setTextColor(TFT_WHITE);
-            for(int i = 0; i < 5; i++){
+            for(int i = 0; i < nb; i++){
               display.fillRoundRect(i * w + 4, hy + 4, w - 8, VID_HUD_H - 8, 8, 0x2104);
               display.setCursor(i * w + (w - (int)strlen(lb[i]) * 12) / 2, hy + 14); display.print(lb[i]);
             }
@@ -1567,7 +1577,7 @@ static bool doomLfxRun(String& err){
       DLP_T(const uint32_t tw = micros(); dlp.dma += tw - tq;)
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
-      for(int i = 0; i < n * VF_W; i++) d[i] = palx[src[i]];
+      if(!vidBig) for(int i = 0; i < n * VF_W; i++) d[i] = palx[src[i]];   // VID_FIT_V1: mode besar tidak memakai hasil ini
       if(!vidBig){
         display.pushImageDMA(GX, GY + y, VF_W, n, (const lgfx::swap565_t*)d);
         c ^= 1;
@@ -1578,8 +1588,7 @@ static bool doomLfxRun(String& err){
           const int dy = oy + (y + r) * 3 / 2;
           const int h = min(6, limit - dy);
           if(h <= 0) break;
-          display.waitDMA();
-          uint16_t* o = dmab[c];
+          uint16_t* o = dmab[c];   // VID_FIT_V1: tanpa waitDMA di sini; buffer ini bukan yang sedang dikirim, jadi menghitung berjalan sambil DMA potongan sebelumnya
           static const uint8_t ra[6] = { 0, 0, 1, 2, 2, 3 }, rb[6] = { 0, 1, 1, 2, 3, 3 };   // VID_HALUS_V1
           for(int j = 0; j < 6; j++){
             const uint8_t* la = src + (r + ra[j]) * VF_W;
@@ -1590,6 +1599,7 @@ static bool doomLfxRun(String& err){
               *o++ = __builtin_bswap16(a); *o++ = __builtin_bswap16(vidAvg(a, b)); *o++ = __builtin_bswap16(b);
             }
           }
+          display.waitDMA();   // VID_FIT_V1: hanya satu transfer berjalan
           display.pushImageDMA(ox, dy, 480, h, (const lgfx::swap565_t*)dmab[c]);
           c ^= 1;
         }
