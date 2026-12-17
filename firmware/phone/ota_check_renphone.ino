@@ -352,7 +352,7 @@ static void otaFetchNotes(const String& base, const String& head) {
   String nb = "";
   updBusy = true;
   updDrawBusy(RPTR("Reading changelog..."));
-  int c = otaHttpGetSmall(base + "changelog.txt", nb, 1536);
+  int c; { UpdSpin sp; c = otaHttpGetSmall(base + "changelog.txt", nb, 1536); }
   updBusy = false;
   needRedraw = true;
   if (c != HTTP_CODE_OK) return;
@@ -405,7 +405,7 @@ static void otaCheckLegacy() {
     http.setConnectTimeout(15000);
     http.setUserAgent("RenPhone-OTA");
     http.addHeader("Accept", "application/vnd.github+json");
-    code = http.GET();
+    { UpdSpin sp; code = http.GET(); }
     if (code == HTTP_CODE_OK) {
       String body = rpHttpBody(http);
       int i = body.indexOf("\"tag_name\"");
@@ -471,7 +471,7 @@ void otaCheckAndFill() {
   updDrawBusy(RPTR("Memeriksa channel..."));
   String base = String("https://github.com/") + OTA_REPO + "/releases/download/channel-" + ch + "/";
   String body = "";
-  int code = otaHttpGetSmall(base + "info.txt", body, 1024);
+  int code; { UpdSpin sp; code = otaHttpGetSmall(base + "info.txt", body, 1024); }
   updBusy = false;
   needRedraw = true;
 
@@ -1008,7 +1008,8 @@ void lfxUpdateTap() {
   if (lfxuRead("/.update/ver.updater").length() != 64) { showToast(RPTR("Updater di Luckfox belum terpasang"), 3500); return; }
   updDrawBusy("Cek update Luckfox...");
   String body;
-  if (otaHttpGetSmall(String(LFXU_BASE) + "info.txt", body, 2048) != HTTP_CODE_OK) { showToast(RPTR("Gagal cek update"), 2500); return; }
+  int hc; { UpdSpin sp; hc = otaHttpGetSmall(String(LFXU_BASE) + "info.txt", body, 2048); }
+  if (hc != HTTP_CODE_OK) { showToast(RPTR("Gagal cek update"), 2500); return; }
   if (OTA_SIG_REQUIRED) {
     String sb; const char* why = nullptr;
     if (!otaVerifyInfo(body, sb, why)) { showToast(RPTR(why), 3800); return; }

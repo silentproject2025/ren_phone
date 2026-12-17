@@ -16216,6 +16216,16 @@ void updRingDraw(int pct){
   }
   updRing.pushSprite(SCR_W/2 - UPR_E, SCR_H/2 - UPR_E);
 }
+struct UpdSpin {   // SPIN_HALUS_V1: hanya boleh membungkus kode yang TIDAK menggambar ke layar
+  volatile bool run = true, done = false;
+  static void task(void* a){
+    UpdSpin* s = (UpdSpin*)a;
+    while(s->run){ updRingDraw(-1); vTaskDelay(pdMS_TO_TICKS(50)); }
+    s->done = true; vTaskDelete(NULL);
+  }
+  UpdSpin(){ if(xTaskCreatePinnedToCore(task, "updspin", 6144, this, 1, NULL, 0) != pdPASS) done = true; }
+  ~UpdSpin(){ run = false; while(!done) delay(2); }
+};
 static void updCenter(const char* s, int y, uint16_t col){
   display.fillRect(0, y, SCR_W, 9, TFT_BLACK);
   display.setTextSize(1); display.setTextColor(col);
@@ -16552,7 +16562,7 @@ bool updInstallFromURLOnce(const String& url){
   http.setConnectTimeout(15000);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);   // link GitHub Release di-redirect ke CDN
 
-  int httpCode = http.GET();
+  int httpCode; { UpdSpin sp; httpCode = http.GET(); }
   if(httpCode != HTTP_CODE_OK){
     Serial.printf("[Update] GET gagal, httpCode=%d\n", httpCode);
     http.end();
@@ -18644,6 +18654,14 @@ static void bootLoaderDraw(LGFX_Sprite& g,int cx,int cy,float t,float fade){
     g.drawPixel(cx+x,cy+y,lerpColor565(0x0000,lerpColor565(c0,c1,m),a));
   }
 }
+static volatile bool blpOk = false, blpStop = false, blpDone = false;   // SPIN_HALUS_V1
+static void bootPingTask(void*){
+  while(!blpStop && !blpOk){
+    if(lfxSD.ping()) blpOk = true;
+    for(int i = 0; i < 10 && !blpStop && !blpOk; i++) vTaskDelay(pdMS_TO_TICKS(50));
+  }
+  blpDone = true; vTaskDelete(NULL);
+}
 static void bootWaitLuckfox(){
   if(sdReady || bootSkipReq) return;
   const int w=canvas.width(), h=canvas.height(), cx=w/2, my=h/2-16-2;
@@ -18654,20 +18672,24 @@ static void bootWaitLuckfox(){
   push();
   loadWifiCreds(); connectWifi();   // BOOT_WIFI_AWAL_V1: asinkron, menyambung di belakang selagi menunggu
   const unsigned long t0=millis();
-  unsigned long lastPing=t0, okAt=0; bool ok=false;
+  unsigned long okAt=0; bool ok=false;
+  blpOk = false; blpStop = false; blpDone = false;
+  if(xTaskCreatePinnedToCore(bootPingTask, "bootping", 6144, NULL, 1, NULL, 0) != pdPASS) blpDone = true;
   for(;;){
     unsigned long now=millis();
     if(!ok){
-      if(now-lastPing>=500UL){ lastPing=now; if(lfxSD.ping()){ sdReady=true; ok=true; okAt=now; Serial.printf("[boot] Luckfox siap setelah %lu ms\n",now-t0); } }
+      if(blpOk){ sdReady=true; ok=true; okAt=now; Serial.printf("[boot] Luckfox siap setelah %lu ms\n",now-t0); }
       if(!ok && now-t0>=BOOT_LFX_WAIT_MS){ Serial.println("[boot] Luckfox belum menjawab, lanjut tanpa menunggu"); break; }
       if(!ok && bootSkipPoll()) break;
     }
     float fade=(float)(now-t0)/250.0f; if(fade>1.0f) fade=1.0f;
-    if(ok){ float fo=1.0f-(float)(now-okAt)/200.0f; if(fo<=0.0f) break; if(fo<fade) fade=fo; }
+    if(ok){ float fo=1.0f-(float)(now-okAt)/350.0f; if(fo<=0.0f) break; if(fo<fade) fade=fo; }
     bootLoaderDraw(canvas,cx,lcy,(float)(now-t0)/1000.0f,fade);
     push();
     delay(1); yield();
   }
+  blpStop = true;
+  while(!blpDone) delay(5);   // jangan lanjut selagi task masih memakai link
   canvas.fillRect(cx-BL_EXT,lcy-BL_EXT,2*BL_EXT+1,2*BL_EXT+1,0x0000);
   push();
 }
