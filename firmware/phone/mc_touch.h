@@ -1,6 +1,6 @@
 #pragma once
 // MC_TOUCH_V1 -- Minecraft layar penuh 480x320 + kontrol sentuh: joystick kiri (dorong penuh ke depan = lari),
-// geser kanan = lihat, ketuk = taruh, tahan = hancurkan, tombol lompat, ketuk hotbar = pilih blok.
+// geser kanan = lihat, ketuk = taruh, tahan = hancurkan, tombol lompat, ketuk hotbar = pilih blok (9 slot, MC_CORE_V2).
 // Di-include dari doom_renphone.ino (memakai variabel di sana).
 #define MC_JX 76
 #define MC_JY (SCR_H - 76)
@@ -25,8 +25,8 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
     f = {};
     f.sx = f.x = f.lx = x; f.sy = f.y = f.ly = y; f.t0 = millis();
     if(x < 56 && y < 44){ if(doomExitGuard()) navBack(); return; }            // keluar (ketuk 2x)
-    const int hx = (SCR_W - 180) / 2;                                          // hotbar 6 slot x 30 px
-    if(y >= SCR_H - 40 && x >= hx && x < hx + 180){ mcSlotPick = (x - hx) / 30 + 1; return; }
+    const int hx = (SCR_W - 270) / 2;                                          // hotbar 9 slot x 30 px (= 9 x 20 px di frame 320x200)
+    if(y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; return; }
     if(doomInCirc(x,y,MC_JX,MC_JY,MC_JR + 24)) f.role = 1;
     else if(doomInCirc(x,y,MC_AX,MC_AY,MC_AR + 10)) f.role = 3;
     else f.role = 2;

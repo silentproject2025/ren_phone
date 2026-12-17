@@ -11,6 +11,7 @@ static const char* opt_dev = "/dev/spidev0.0";
 static uint32_t opt_hz = 40000000;
 static int opt_gpio = 54, opt_scale = 1, opt_fps = 30;
 static float opt_look = 0.006f;                      // radian per piksel geseran jari
+static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
 static const char* SAVE_PATH = ".savegame/mcworld.dat";
 
 static mc_world_t W; static mc_player_t P; static mc_gfx_t G;
@@ -56,6 +57,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-scale")) opt_scale = atoi(argv[i + 1]) == 2 ? 2 : 1;
     else if (!strcmp(argv[i], "-fps")) opt_fps = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-look")) opt_look = (float)atof(argv[i + 1]);
+    else if (!strcmp(argv[i], "-tod")) opt_tod = (float)atof(argv[i + 1]);
     else if (!strcmp(argv[i], "-seed")) seed = (uint32_t)strtoul(argv[i + 1], NULL, 0);
   }
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0;
@@ -64,6 +66,7 @@ int main(int argc, char** argv) {
   mc_gfx_init(&G);
   if (mc_load(SAVE_PATH, &W, &P) == 0) printf("dunia dimuat dari simpanan\n");
   else { mc_world_gen(&W, seed); mc_spawn(&W, &P); printf("dunia baru, seed %u\n", (unsigned)seed); }
+  if (opt_tod >= 0.0f && opt_tod < 1.0f) P.tod = opt_tod;
   if (vtx_open(opt_dev, opt_hz, opt_gpio) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
   pthread_create(&tx_thr, NULL, tx_thread, NULL);
 
@@ -82,8 +85,8 @@ int main(int argc, char** argv) {
     const uint16_t rise = b & ~prev_btn, wrise = wpn & ~prev_wpn; prev_btn = b; prev_wpn = wpn;
     if (rise & BTN_QSAVE) save_world();
     if (rise & BTN_QLOAD) { mc_player_t pp = P; if (mc_load(SAVE_PATH, &W, &P) == 0) printf("dunia dimuat\n"); else { P = pp; printf("belum ada simpanan\n"); } }
-    if ((rise & BTN_MENU) || (wrise & 2)) P.sel = (P.sel + 1) % 6;
-    if (wrise & 1) P.sel = (P.sel + 5) % 6;
+    if ((rise & BTN_MENU) || (wrise & 2)) P.sel = (P.sel + 1) % MC_HOT;
+    if (wrise & 1) P.sel = (P.sel + MC_HOT - 1) % MC_HOT;
 
     mc_input_t in; memset(&in, 0, sizeof in);
     const int look = (b & BTN_MAP) != 0;            // sementara: tahan MAP + atas/bawah = dongak/tunduk (belum ada geseran vertikal)
@@ -100,9 +103,10 @@ int main(int argc, char** argv) {
     int dyy = __atomic_exchange_n(&vtx_mouse_y_acc, 0, __ATOMIC_RELAXED);
     if (dyy > 4000) dyy = 4000; else if (dyy < -4000) dyy = -4000;
     in.look_dy = -dyy * opt_look;                  // geser ke bawah = menunduk
-    if (vtx_slot >= 1 && vtx_slot <= 6) P.sel = vtx_slot - 1;
+    if (vtx_slot >= 1 && vtx_slot <= MC_HOT) P.sel = vtx_slot - 1;
 
     mc_update(&W, &P, &in, dt);
+    mc_gfx_light(&G, P.tod);                        // palet siang-malam (hanya dibangun ulang kalau berubah; dikirim bersama frame)
     int hit[3], prv[3];
     const int has = mc_pick(&W, &P, hit, prv);
     const double r0 = now_s();
@@ -119,9 +123,9 @@ int main(int argc, char** argv) {
 
     const double t1 = now_s();
     if (t1 - t_stat >= 2.0) {
-      printf("render=%.1f ms (%u fps)  kirim=%.1f fps  S3 tampil=%u fps  gagal=%u  pos=%.1f,%.1f,%.1f%s%s\n",
+      printf("render=%.1f ms (%u fps)  kirim=%.1f fps  S3 tampil=%u fps  gagal=%u  pos=%.1f,%.1f,%.1f hari=%.2f%s%s%s\n",
              render_n ? render_acc / render_n * 1000.0 : 0.0, (unsigned)(render_n / (t1 - t_stat)), (sent - sent0) / (t1 - t_stat),
-             vtx_s3_fps, fail, P.x, P.y, P.z, (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
+             vtx_s3_fps, fail, P.x, P.y, P.z, P.tod, P.swim ? " [air]" : "", (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
       fflush(stdout); t_stat = t1; render_acc = 0; render_n = 0; sent0 = sent;
     }
     const double left = period - (t1 - t0);
