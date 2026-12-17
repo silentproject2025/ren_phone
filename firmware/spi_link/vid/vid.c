@@ -220,7 +220,8 @@ typedef struct { uint8_t pix[VF_W * VF_H]; uint16_t pal[256]; } vslot_t;
 static vslot_t* ring;
 static int ring_n, r_head, r_cnt, ring_gen, req_seek, p_eof, p_stop;
 static double req_pos;
-static volatile unsigned p_made;
+static volatile unsigned p_made, p_done;   // VID_ADAPT_V1: p_done = frame selesai diproses, p_busy = detik kerja decode
+static volatile double p_busy;
 static pthread_mutex_t rmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  r_space = PTHREAD_COND_INITIALIZER;
 static FILE* dec;
@@ -246,12 +247,14 @@ static void* dec_thread(void* a) {
       if (!dec) { perror("ffmpeg"); pthread_mutex_lock(&rmu); if (g == ring_gen) p_eof = 1; pthread_mutex_unlock(&rmu); }
       continue;
     }
+    const double tb = now_s();
     if (!dec || fread(buf, 1, SRC_BYTES, dec) != SRC_BYTES) {
       pthread_mutex_lock(&rmu); if (g == ring_gen) p_eof = 1; pthread_mutex_unlock(&rmu);
       continue;
     }
     rotate_frame((const uint16_t*)buf, (uint16_t*)turned);
     convert(turned);
+    p_busy += now_s() - tb; p_done++;
     pthread_mutex_lock(&rmu);
     if (g == ring_gen && r_cnt < ring_n) {          // g berubah = ada seek/putar saat frame ini dikerjakan: buang
       vslot_t* sl = &ring[(r_head + r_cnt) % ring_n];
@@ -268,7 +271,7 @@ static void ring_stat(int* cnt, int* eofp) {
 
 int main(int argc, char** argv) {
   const char *file = NULL, *ff = "ffmpeg", *dev = "/dev/spidev0.0", *dump = NULL;
-  uint32_t hz = 40000000; int hs = 54, limit = 0, bufmb = VB_MB_DEF; double ss = 0, fps = 0, fillmax = VB_FILL_S;   // fps 0 = ikut video
+  uint32_t hz = 40000000; int hs = 54, limit = 0, bufmb = VB_MB_DEF; double ss = 0, fps = 0, fillmax = VB_FILL_S; int adapt = 1;   // VID_ADAPT_V1   // fps 0 = ikut video
   for (int i = 1; i + 1 < argc; i += 2) {
     if (!strcmp(argv[i], "-f")) file = argv[i + 1];
     else if (!strcmp(argv[i], "-ff")) ff = argv[i + 1];
@@ -279,6 +282,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-spidev")) dev = argv[i + 1];
     else if (!strcmp(argv[i], "-bufmb")) bufmb = atoi(argv[i + 1]);       // VID_BUF_V1
     else if (!strcmp(argv[i], "-fill")) fillmax = atof(argv[i + 1]);
+    else if (!strcmp(argv[i], "-adapt")) adapt = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-dump")) { dump = argv[i + 1]; limit = 45; }   // tes tanpa SPI: tulis frame terakhir sebagai PPM
   }
   if (!file || !safe_path(file) || !safe_path(ff)) { fprintf(stderr, "pakai: %s -f FILE (karakter: A-Z a-z 0-9 . _ - /)\n", argv[0]); return 1; }
@@ -320,7 +324,9 @@ int main(int argc, char** argv) {
   g_ff = ff; g_file = file; g_fps = fps; req_seek = 1; req_pos = ss;
   pthread_t pth;
   pthread_create(&pth, NULL, dec_thread, NULL);
-  const double step = 1.0 / fps;
+  const double step = 1.0 / fps;                       // selang waktu VIDEO per frame
+  double wstep = step, dr = fps, twin = 0, pb0 = 0;    // VID_ADAPT_V1: selang waktu NYATA per frame; dr = laju decode terukur
+  unsigned pd0 = 0; int dr_ok = 0;
   double pos = ss, t0 = now_s(), next = t0, tlog = t0, tprog = t0, tbuf = t0, t_pause = 0, t_eof = 0;
   t_ok = t0;
   unsigned frames = 0, f0 = 0, s0 = 0, m0 = 0, prevb = 0, rebufs = 0;
@@ -359,6 +365,8 @@ int main(int argc, char** argv) {
       const int rb = (int)(fps * 8), need = initial || rb > ring_n ? ring_n : rb;   // isi ulang cukup ~8 dtk
       if (cnt >= need || pe || (dump && cnt > 0) || (cnt >= (int)(fps * 2) && rate >= fps * 1.3) || (el >= fillmax && cnt >= (int)fps)) {
         buffering = 0; initial = 0; next = now_s();
+        if (p_busy > 0.2 && p_done > 0) { dr = p_done / p_busy; dr_ok = 1; }                // VID_ADAPT_V1
+        pb0 = p_busy; pd0 = p_done; twin = next;
         printf("mulai putar, buffer %d frame, decode %.1f fps\n", cnt, rate); fflush(stdout);
       } else {
         if (got) queue_frame(held_pix, held_pal); else t_ok = t;   // sebelum frame pertama: jangan dianggap link putus
@@ -371,14 +379,24 @@ int main(int argc, char** argv) {
     r_head = (r_head + 1) % ring_n; r_cnt--;
     pthread_cond_signal(&r_space);
     pthread_mutex_unlock(&rmu);
-    got = 1; frames++; pos += step; next += step;
+    if (adapt) {                                        // VID_ADAPT_V1: laju putar mengikuti laju decode
+      if (t - twin >= 1.0) {                            // laju decode = frame jadi / waktu KERJA thread decode (bukan waktu menunggu ring)
+        const double db = p_busy - pb0; const unsigned dn = p_done - pd0;
+        if (db > 0.25 && dn > 0) { const double m = dn / db; dr = dr_ok ? 0.6 * dr + 0.4 * m : m; dr_ok = 1; pb0 = p_busy; pd0 = p_done; twin = t; }
+      }
+      double cur = dr * (0.8 + 0.4 * (double)cnt / ring_n);   // ring hampir kosong: lebih pelan; hampir penuh: lebih cepat
+      if (cur > fps) cur = fps;
+      if (cur < fps * 0.2) cur = fps * 0.2;
+      wstep = 1.0 / cur;
+    }
+    got = 1; frames++; pos += step; next += wstep;
     if (!dump) queue_frame(held_pix, held_pal);
     if (dump && (int)frames >= limit) break;
     const double tn = now_s();
     if (!dump && tn - tlog >= 5.0) {
       int c2, e2; ring_stat(&c2, &e2);
-      printf("%.0f dtk  putar=%.1f fps  kirim=%.1f fps  decode=%.1f fps  buffer=%d/%d  isi_ulang=%u\n", pos,
-             (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog), (p_made - m0) / (tn - tlog), c2, ring_n, rebufs); fflush(stdout);
+      printf("%.0f dtk  putar=%.1f fps  kirim=%.1f fps  decode=%.1f fps  buffer=%d/%d  isi_ulang=%u  laju=%.1f\n", pos,
+             (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog), (p_made - m0) / (tn - tlog), c2, ring_n, rebufs, 1.0 / wstep); fflush(stdout);
       f0 = frames; s0 = sent; m0 = p_made; tlog = tn;
     }
     const double tw = now_s();

@@ -30,3 +30,8 @@ dari fps video, atau setelah `-fill` detik (20). Kalau ring kosong saat putar, v
 (tidak ada lagi frame yang dilewati karena decode telat). Ukuran ring = `-bufmb` (24 MB) dikecilkan sesuai RAM bebas dikurangi kebutuhan ffmpeg.
 Log tiap 5 dtk: `putar` (frame diambil dari ring), `kirim` (frame yang benar-benar lolos SPI), `decode`, `buffer`, `isi_ulang`.
 Buffer hanya meratakan, tidak menambah kecepatan: kalau rata-rata `decode` di bawah fps video, buffer akan habis lagi dan video berhenti mengisi ulang.
+
+## Laju mengikuti decode `VID_ADAPT_V1`
+Pemutar mengukur laju decode dan mengatur kecepatan putar (`laju=` di log) antara 20% dan 100% fps target, sehingga ring tetap ~separuh
+dan video jalan terus tanpa berhenti-isi-ulang. Kalau decode lebih lambat dari video, gerakan jadi lebih lambat dari aslinya (tanpa suara,
+jadi tidak ada yang tak sinkron). `-adapt 0` mengembalikan laju tetap.
