@@ -66,7 +66,7 @@ jobs:
           ./configure --enable-cross-compile --cross-prefix=arm-linux-gnueabihf- --arch=arm --cpu=cortex-a7 --target-os=linux \
             --enable-static --disable-shared --extra-ldflags=-static --disable-everything --disable-autodetect --disable-doc \
             --disable-network --disable-ffplay --disable-ffprobe \
-            --enable-protocol=file,pipe --enable-demuxer=mov,matroska --enable-parser=h264,hevc --enable-decoder=h264,hevc \
+            --enable-protocol=file,pipe --enable-demuxer=mov,matroska,avi --enable-parser=h264,mjpeg,hevc --enable-decoder=h264,mjpeg,hevc \
             --enable-encoder=rawvideo --enable-muxer=rawvideo \
             --enable-filter=scale,pad,fps,format,null,buffer,buffersink
           make -j"$(nproc)" ffmpeg
