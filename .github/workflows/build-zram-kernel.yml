@@ -1,0 +1,63 @@
+name: Build kernel Luckfox + zram
+
+on:
+  workflow_dispatch:
+    inputs:
+      media:
+        description: "Media boot Luckfox (cek: cat /proc/cmdline)"
+        type: choice
+        options: [SPI_NAND, SD_CARD]
+        required: true
+
+jobs:
+  kernel:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Pasang dependensi
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git build-essential bc bison flex libssl-dev \
+            device-tree-compiler cpio rsync file python3
+
+      - name: Ambil SDK Luckfox (commit dikunci)
+        run: |
+          git init sdk && cd sdk
+          git remote add origin https://github.com/LuckfoxTECH/luckfox-pico.git
+          git fetch --depth 1 origin "$(git ls-remote origin HEAD | cut -f1)"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='SDK %H'
+
+      - name: Pilih board Pico Mini dan aktifkan zram
+        working-directory: sdk
+        run: |
+          CFG=project/cfg/BoardConfig_IPC/BoardConfig-${{ inputs.media }}-Buildroot-RV1103_Luckfox_Pico_Mini-IPC.mk
+          test -f "$CFG"
+          ln -sf "$CFG" .BoardConfig.mk
+          cat >> sysdrv/source/kernel/arch/arm/configs/luckfox_rv1106_linux_defconfig <<'EOF'
+          CONFIG_SWAP=y
+          CONFIG_ZSMALLOC=y
+          CONFIG_ZRAM=y
+          CONFIG_CRYPTO_LZ4=y
+          EOF
+
+      - name: Build kernel
+        working-directory: sdk
+        run: ./build.sh kernel
+
+      - name: Pastikan zram masuk, lalu kumpulkan hasil
+        working-directory: sdk
+        run: |
+          CONF=$(find sysdrv -name .config -path '*objs_kernel*' | head -n1)
+          grep -x 'CONFIG_ZRAM=y' "$CONF"
+          grep -x 'CONFIG_ZSMALLOC=y' "$CONF"
+          mkdir -p ../out
+          cp "$(find output sysdrv/out -name boot.img | head -n1)" ../out/
+          test "$(stat -Lc %s ../out/boot.img)" -le 4194304   # partisi boot = 4M
+          cp "$CONF" ../out/kernel.config
+          (cd ../out && sha256sum * > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-zram-${{ inputs.media }}
+          path: out/
