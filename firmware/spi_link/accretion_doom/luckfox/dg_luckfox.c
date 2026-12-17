@@ -190,6 +190,12 @@ int DG_GetKey(int* pressed, unsigned char* key) {
     prevq = q;
     if (!quit_state) { if (rise & BTN_QSAVE) quick_save(); else if (rise & BTN_QLOAD) quick_load(); }
   }
+  {                                                               // WPN_BTN_V1: satu langkah senjata per ketukan (tepi naik)
+    static unsigned prevw;
+    const unsigned w = vtx_wpn & 3, rise = w & ~prevw;
+    prevw = w;
+    if (!quit_state && gamestate == GS_LEVEL) { if (rise & 1) G_StepWeapon(-1); else if (rise & 2) G_StepWeapon(1); }
+  }
   for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++) {
     int now = (vtx_buttons & map[i].btn) != 0, was = (down >> i) & 1;
     if (now != was) { down ^= 1u << i; *pressed = now; *key = map[i].k; return 1; }

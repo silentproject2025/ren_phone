@@ -175,6 +175,7 @@ static int *weapon_keys[] = {
 // Set to -1 or +1 to switch to the previous or next weapon.
 
 static int next_weapon = 0;
+void G_StepWeapon(int dir) { next_weapon = dir; }   // WPN_BTN_V1: tombol senjata sebelumnya (-1) / berikutnya (+1) dari HP
 
 // Used for prev/next weapon keys.
 

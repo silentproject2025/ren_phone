@@ -37,6 +37,7 @@ void G_KeysInitRam(void);   // DOOM_DYN_V1: alokasi gamekeydown saat Doom mulai 
 // A normal game starts at map 1,
 // but a warp test can start elsewhere
 void G_DeferedInitNew (skill_t skill, int episode, int map);
+void G_StepWeapon(int dir);   // WPN_BTN_V1
 
 void G_DeferedPlayDemo (char* demo);
 void G_ShutdownDemo (void);

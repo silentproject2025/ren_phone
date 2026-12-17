@@ -1453,7 +1453,10 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
     }
     // VID_AUDIO_V1: [12..15] jam audio ms, [16] segmen, [17] output
     sl_put32(lfxDtx + SL_HDR + 12, vidAudOut ? vidAudClock(vidAudOut) : 0);
-    lfxDtx[SL_HDR + 16] = vidAudGen; lfxDtx[SL_HDR + 17] = (uint8_t)vidAudOut; lfxDtx[SL_HDR + 18] = lfxDtx[SL_HDR + 19] = 0;
+    lfxDtx[SL_HDR + 16] = vidAudGen; lfxDtx[SL_HDR + 17] = (uint8_t)vidAudOut;
+    { const uint32_t xe = doomExtKeys();   // WPN_BTN_V1: tombol senjata dulu tidak pernah sampai ke Luckfox
+      lfxDtx[SL_HDR + 18] = (uint8_t)(((xe & DEXT_WPN_PREV) ? 1 : 0) | ((xe & DEXT_WPN_NEXT) ? 2 : 0)); }
+    lfxDtx[SL_HDR + 19] = 0;
     sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, 20);
     memset(&t, 0, sizeof t);
     t.length = SL_FRAME * 8; t.tx_buffer = lfxDtx; t.rx_buffer = rx;
