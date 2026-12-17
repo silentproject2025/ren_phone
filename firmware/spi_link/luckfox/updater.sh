@@ -39,7 +39,7 @@ pickroot() {
   [ -n "$new" ] || new=$ROOT
   if [ "$new" != "$old" ]; then
     mkdir -p "$new/.update"
-    rm -f "$new/.update/READY" "$new/.update/ok" "$new/.update/PLAY" "$new/.update/EMU" "$new/.update/MP4" "$new/.update/state"
+    rm -f "$new/.update/READY" "$new/.update/ok" "$new/.update/PLAY" "$new/.update/EMU" "$new/.update/MP4" "$new/.update/MC" "$new/.update/state"
     migrate "$old" "$new"; sync
   fi
   echo "$new" >"$SAVED"; ROOT=$new; UP=$ROOT/.update
@@ -189,6 +189,30 @@ mp4run() {
   state play-ended "$vf"
   start_d
 }
+# MC_APP_V1: ESP32 menulis $UP/MC (baris 1: skala render 1 = tajam, 2 = ringan). Program $ROOT/.bin/mc, dunia disimpan di
+# $ROOT/.savegame/mcworld.dat (mc dijalankan dari $ROOT).
+mccap() {
+  if [ -f "$ROOT/.bin/mc" ]; then [ -f "$UP/mc.ok" ] || echo 1 >"$UP/mc.ok"; else rm -f "$UP/mc.ok"; fi
+}
+mcrun() {
+  { IFS= read -r sc; } <"$UP/MC"; rm -f "$UP/MC"
+  sc=$(printf %s "$sc" | tr -d '\r')
+  case "$sc" in 1|2) ;; *) sc=2 ;; esac
+  d=$ROOT/.bin/mc
+  if [ ! -f "$d" ]; then state playerr nofile mc; return; fi
+  x=$(xbin "$d") || { state playerr noexec mc; return; }
+  cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
+  hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
+  sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
+  halt_d
+  ( cd "$ROOT" && exec "$x" -scale "$sc" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
+  DP=$!
+  state playing mc
+  wait $DP; DP=
+  [ "$x" = "$d" ] || rm -f "$x"
+  state play-ended mc
+  start_d
+}
 restore() { [ -f "$1.old" ] && mv -f "$1.old" "$1"; rm -f "$1.trial"; sync; }
 state()   { echo "$*" >"$UP/state"; }
 confirm() {
@@ -301,10 +325,12 @@ while true; do
   playcap
   emucap
   mp4cap
+  mccap
   wppcap
   [ -f "$UP/PLAY" ] && play
   [ -f "$UP/EMU" ] && emurun
   [ -f "$UP/MP4" ] && mp4run
+  [ -f "$UP/MC" ] && mcrun
   [ -f "$UP/FREE" ] && mkroom
   [ -f "$UP/READY" ] && apply
   [ -f "$UP/WPPREP" ] && wppre

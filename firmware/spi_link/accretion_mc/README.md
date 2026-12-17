@@ -43,6 +43,23 @@ Log tiap 2 detik: `render=.. ms`, `kirim=.. fps`, `S3 tampil=.. fps`. Angka `ren
 
 Keluar dari app (`BTN_QUIT`) atau link putus menyimpan dunia otomatis, lalu `mc` berhenti.
 
+## App di HP (MC_APP_V1)
+App **Minecraft** ada di Home (kategori Game). Ketuk **Main**: HP menulis `/.update/MC`, `updater.sh` menjalankan `mc`, frame tampil di
+layar main DOOM yang sama. Tombol *Detail* memilih render ringan (`-scale 2`, bawaan) atau tajam (`-scale 1`, berat); pilihan tersimpan.
+Kalau tombol Main abu-abu: jalankan **Update > Luckfox** supaya `mc` dan `updater.sh` terbaru terpasang (`/.update/mc.ok` muncul).
+Dunia tersimpan otomatis saat keluar (ketuk Back 2x) atau link putus.
+
+| Tombol di HP | Fungsi |
+|---|---|
+| Joystick kiri | maju / mundur / geser samping |
+| Geser jari di kanan layar | lihat kiri-kanan |
+| HAN (bulat merah, tahan) | hancurkan blok yang disorot |
+| TAR (bulat hijau) | taruh blok hotbar |
+| LOM (bulat biru) | lompat |
+| LARI (kuning, tahan) | lari |
+| LIHAT (tahan) + stik atas/bawah | dongak / tunduk |
+| < > atau tombol jeda | ganti blok hotbar |
+| QS / QL | simpan / muat dunia |
+
 ## Belum ada
-Peluncuran dari HP (`updater.sh` + app di `phone.ino`), langkah di `release-luckfox.yml`, geseran vertikal untuk dongak/tunduk,
-suara, air, siang-malam, mob. Renderer ESP32-S3 untuk varian lain juga belum.
+Geseran vertikal untuk dongak/tunduk (sementara: tahan LIHAT + stik), suara, air, siang-malam, mob. Renderer ESP32-S3 untuk varian lain juga belum.

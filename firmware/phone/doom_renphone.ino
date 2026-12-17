@@ -59,7 +59,9 @@ static bool doomPcmOn = false;   // LFX_SND_V1: speaker terbuka untuk PCM dari d
 #define EMU_PCM_RATE 22050      // EMU_SND_V1: suara GBA/NES; HARUS sama dgn EMU_SND_RATE di firmware/spi_link/emu/emu.c (paket 'A' format 2)
 uint32_t musExtWrite(const uint8_t* d, uint32_t n);
 static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh = false, vidAudPaused = false;
-static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4 (layar main dipakai bersama)
+static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4, 4 = Minecraft (MC_APP_V1) (layar main dipakai bersama)
+static bool mcDetail = false;       // MC_APP_V1: true = render tajam (scale 1), false = ringan (scale 2)
+#define EMU_PAD (emuSys && emuSys != 4)   // MC_APP_V1: tata letak gamepad emulator (GBA/NES/video); Minecraft memakai tata letak DOOM
 // VID_HUD_V1
 static volatile uint32_t vidHudUntil = 0, vidBtnUntil = 0;
 static volatile uint16_t vidBtn = 0;
@@ -1001,9 +1003,9 @@ static void doomOvlAdd(int x, int y, int w, int h, int kind, int r, const char* 
 
 void doomOvlBuild(){
   doomOvlN = 0;
-  doomOvlAdd(doomFireCx()-22, doomFireCy()-22, 45, 45, 0, 22, emuSys ? "A" : "F",  0xF800);
-  doomOvlAdd(doomUseCx()-16,  doomUseCy()-16,  33, 33, 0, 16, emuSys ? "B" : "U",  0x07E0);
-  doomOvlAdd(doomOkCx()-14,   doomOkCy()-14,   29, 29, 0, 14, emuSys ? "ST" : "OK", 0x001F);
+  doomOvlAdd(doomFireCx()-22, doomFireCy()-22, 45, 45, 0, 22, emuSys == 4 ? "HAN" : emuSys ? "A" : "F",  0xF800);   // MC_APP_V1
+  doomOvlAdd(doomUseCx()-16,  doomUseCy()-16,  33, 33, 0, 16, emuSys == 4 ? "TAR" : emuSys ? "B" : "U",  0x07E0);
+  doomOvlAdd(doomOkCx()-14,   doomOkCy()-14,   29, 29, 0, 14, emuSys == 4 ? "LOM" : emuSys ? "ST" : "OK", 0x001F);
   doomOvlAdd(doomPauseX()-16, doomPauseY()-14, 33, 29, 1, 0,  "",   0);
   // DOOM_BACK_GUARD_V1: toast -- tinggi 22, lebar ~ teks 28 huruf @6px + padding; hanya DITEMPEL saat armed.
   { int tw = 196, th = 22;
@@ -1051,7 +1053,7 @@ static void doomDrawPadV2(){
   display.fillTriangle(cx-29,cy, cx-19,cy-6, cx-19,cy+6, TFT_WHITE);
   display.fillTriangle(cx+29,cy, cx+19,cy-6, cx+19,cy+6, TFT_WHITE);
   lbl(cx, cy+DOOM_STICK_R+9, "GERAK", EDGE);
-  if(emuSys){                       // EMU: L/R; tombol pause = SELECT
+  if(EMU_PAD){                      // EMU: L/R; tombol pause = SELECT
     for(int i=0;i<2;i++){
       const int bx = i ? doomWpNextCx() : doomWpPrevCx();
       display.fillCircle(bx,doomWpCy(),14,BTN); display.drawCircle(bx,doomWpCy(),14,TFT_BLACK);
@@ -1067,14 +1069,14 @@ static void doomDrawPadV2(){
     display.drawCircle(bx,doomWpCy(),14,TFT_BLACK);
     lbl(bx,doomWpCy(), i ? ">" : "<", TFT_WHITE);
   }
-  lbl(SCR_W-40, doomWpCy()+24, "SENJATA", EDGE);
+  lbl(SCR_W-40, doomWpCy()+24, emuSys == 4 ? "BLOK" : "SENJATA", EDGE);   // MC_APP_V1
   // run (ditahan) dan map
   display.fillCircle(doomRunCx(),doomRunCy(),16,0xFFE0);
   display.drawCircle(doomRunCx(),doomRunCy(),16,TFT_BLACK);
-  lbl(doomRunCx(),doomRunCy(),"RUN",TFT_BLACK);
+  lbl(doomRunCx(),doomRunCy(),emuSys == 4 ? "LARI" : "RUN",TFT_BLACK);
   display.fillCircle(doomMapCx(),doomMapCy(),14,BTN);
   display.drawCircle(doomMapCx(),doomMapCy(),14,TFT_BLACK);
-  lbl(doomMapCx(),doomMapCy(),"MAP",TFT_WHITE);
+  lbl(doomMapCx(),doomMapCy(),emuSys == 4 ? "LIHAT" : "MAP",TFT_WHITE);
 }
 
 void doomDrawOverlay(){
@@ -1090,9 +1092,9 @@ void doomDrawOverlay(){
     display.setCursor(cx-tw/2, cy-3);
     display.print(label);
   };
-  btn(doomFireCx(),  doomFireCy(),  22, emuSys ? "A" : "F",  0xF800 /*red*/);
-  btn(doomUseCx(),   doomUseCy(),   16, emuSys ? "B" : "U",  0x07E0 /*green*/);
-  btn(doomOkCx(),    doomOkCy(),    14, emuSys ? "ST" : "OK", 0x001F /*blue*/);
+  btn(doomFireCx(),  doomFireCy(),  22, emuSys == 4 ? "HAN" : emuSys ? "A" : "F",  0xF800 /*red*/);   // MC_APP_V1
+  btn(doomUseCx(),   doomUseCy(),   16, emuSys == 4 ? "TAR" : emuSys ? "B" : "U",  0x07E0 /*green*/);
+  btn(doomOkCx(),    doomOkCy(),    14, emuSys == 4 ? "LOM" : emuSys ? "ST" : "OK", 0x001F /*blue*/);
   display.fillRoundRect(doomPauseX()-16, doomPauseY()-14, 32, 28, 4, 0x4208 /*abu gelap*/);
   display.drawRoundRect(doomPauseX()-16, doomPauseY()-14, 32, 28, 4, TFT_BLACK);
   display.fillRect(doomPauseX()-6, doomPauseY()-8, 4, 16, TFT_WHITE);
@@ -1220,12 +1222,14 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
       else if(doomLfxMode && doomInCirc(x,y,doomQsCx(),doomQCy(),16)){ doomQsUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }   // DOOM_QSAVE_V1
       else if(doomLfxMode && doomInCirc(x,y,doomQlCx(),doomQCy(),16)){ doomQlUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }   // DOOM_QSAVE_V1
       else if(doomInCirc(x,y,doomStickCx(),doomStickCy(),46))   doomSlotStick[s]=true;
-      else if(emuSys && doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_L; doomSlotBtn[s]=true; }   // EMU: L (ditahan)
-      else if(emuSys && doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_R; doomSlotBtn[s]=true; }   // EMU: R (ditahan)
-      else if(!emuSys && doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_PREV); doomSlotBtn[s]=true; }
-      else if(!emuSys && doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_NEXT); doomSlotBtn[s]=true; }
-      else if(!emuSys && doomInCirc(x,y,doomMapCx(),doomMapCy(),20)){      doomExtLatch(DEXT_MAP);      doomSlotBtn[s]=true; }
-      else if(!emuSys && doomInCirc(x,y,doomRunCx(),doomRunCy(),22)){      doomSlotExt[s] = doomSlotExt[s] | DEXT_RUN; doomSlotBtn[s]=true; }
+      else if(EMU_PAD && doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_L; doomSlotBtn[s]=true; }   // EMU: L (ditahan)
+      else if(EMU_PAD && doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_R; doomSlotBtn[s]=true; }   // EMU: R (ditahan)
+      else if(!EMU_PAD && doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_PREV); doomSlotBtn[s]=true; }
+      else if(!EMU_PAD && doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_NEXT); doomSlotBtn[s]=true; }
+      else if(!EMU_PAD && doomInCirc(x,y,doomMapCx(),doomMapCy(),20)){      // MC_APP_V1: Minecraft menahan LIHAT (dongak/tunduk), DOOM cukup sekali ketuk
+        if(emuSys == 4) doomSlotExt[s] = doomSlotExt[s] | DEXT_MAP; else doomExtLatch(DEXT_MAP);
+        doomSlotBtn[s]=true; }
+      else if(!EMU_PAD && doomInCirc(x,y,doomRunCx(),doomRunCy(),22)){      doomSlotExt[s] = doomSlotExt[s] | DEXT_RUN; doomSlotBtn[s]=true; }
     }
     if(doomSlotStick[s]){
       // Joystick tetap: atas/bawah = maju/mundur, kiri/kanan = geser (strafe). Zona mati 12 px.
@@ -1235,8 +1239,8 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
       uint32_t e = 0;
       if(oy < -SD) m |= (1u<<DBTN_UP);
       if(oy >  SD) m |= (1u<<DBTN_DOWN);
-      if(ox < -SD){ if(emuSys) m |= (1u<<DBTN_LEFT);  else e |= DEXT_STRAFE_L; }
-      if(ox >  SD){ if(emuSys) m |= (1u<<DBTN_RIGHT); else e |= DEXT_STRAFE_R; }
+      if(ox < -SD){ if(EMU_PAD) m |= (1u<<DBTN_LEFT);  else e |= DEXT_STRAFE_L; }
+      if(ox >  SD){ if(EMU_PAD) m |= (1u<<DBTN_RIGHT); else e |= DEXT_STRAFE_R; }
       doomSlotExt[s] = (doomSlotExt[s] & ~(DEXT_STRAFE_L|DEXT_STRAFE_R)) | e;
       doomApplyMasks(); return;
     }
@@ -1255,7 +1259,7 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
     doomApplyMasks(); return;
   }
 
-  if(emuSys){ doomApplyMasks(); return; }   // EMU: tidak ada geser-toleh
+  if(EMU_PAD){ doomApplyMasks(); return; }   // EMU: tidak ada geser-toleh
 
   if(isNew){
     doomSlotLeft[s] = (x < SCR_W/2);
@@ -1527,6 +1531,13 @@ static bool doomLfxSendPlay(){
     v.print(emuRom); v.print("\n0\n"); v.close();
     return lfxSD.rename("/.update/MP4.tmp", "/.update/MP4");
   }
+  if(emuSys == 4){                                         // MC_APP_V1: baris 1 = skala render (1 tajam, 2 ringan)
+    lfxSD.mkdir("/.update"); lfxSD.remove("/.update/MC.tmp");
+    File m = lfxSD.open("/.update/MC.tmp", "w");
+    if(!m) return false;
+    m.print(mcDetail ? "1\n" : "2\n"); m.close();
+    return lfxSD.rename("/.update/MC.tmp", "/.update/MC");
+  }
   if(emuSys){                                              // EMU_LFX_V1: baris 1 = sistem, baris 2 = ROM
     lfxSD.mkdir("/.update"); lfxSD.remove("/.update/EMU.tmp");
     File e = lfxSD.open("/.update/EMU.tmp", "w");
@@ -1705,11 +1716,11 @@ static bool doomLfxRun(String& err){
       if(!got){
         const uint32_t now = millis();
         if(!played && now - t0 > DOOM_LFX_START_MS){
-          err = emuSys ? "Emulator tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\ndan file ROM tidak rusak." : "Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS."; break;
+          err = emuSys == 4 ? "Minecraft tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\n(program mc terpasang), kabel SPI." : emuSys ? "Emulator tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\ndan file ROM tidak rusak." : "Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS."; break;
         }
         if(emuSys == 3 && played && vidPaused) continue;
         if(emuSys == 3 && played && now - tLast > DOOM_LFX_LOST_MS){ vidDone = true; break; }
-        if(played && now - tLast > DOOM_LFX_LOST_MS){ err = emuSys ? "Emulator di Luckfox berhenti." : "DOOM di Luckfox sudah selesai."; break; }
+        if(played && now - tLast > DOOM_LFX_LOST_MS){ err = emuSys == 4 ? "Minecraft di Luckfox berhenti." : emuSys ? "Emulator di Luckfox berhenti." : "DOOM di Luckfox sudah selesai."; break; }
         continue;
       }
       sl_hdr_t h;
@@ -1735,7 +1746,7 @@ static bool doomLfxRun(String& err){
         continue;
       }
       if(ropen != SL_OK || h.type != SL_T_VIDEO || h.len < VF_HDR) continue;   // NOP / sisa frame RPC / rusak
-      doomLfxMouseOK = !emuSys && (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;   // DOOM_LFX_SPARSE_MOUSE_V1
+      doomLfxMouseOK = (!emuSys || emuSys == 4) && (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;   // DOOM_LFX_SPARSE_MOUSE_V1 (+ MC_APP_V1)
       const uint8_t* p = rxf + SL_HDR;
       const int idx = p[2], y = sl_get16(p + 4), n = sl_get16(p + 6);
       const bool last = (idx == VF_PKTS - 1);
@@ -2035,6 +2046,88 @@ void emuTouch(int x, int y, bool held, bool isNew){
   vibTap();
   navPush(SCR_DOOM);
 }
+
+// =================================================================
+// MC_APP_V1 -- app "Minecraft": layar peluncur. Dunianya (program `mc`, accretion_mc/) jalan di Luckfox dan tampil lewat
+// layar main DOOM yang sama (emuSys = 4): ketuk Main -> /.update/MC ditulis -> updater.sh menjalankan mc -> frame datang.
+// Kontrol sama dengan DOOM (joystick kiri, geser kanan = lihat, tombol bulat), lihat README accretion_mc.
+// =================================================================
+static bool mcReady = false, mcDown = false;
+static int mcDX = 0, mcDY = 0;
+#define MC_BTN_H 44
+static int mcPlayY(){ return SCR_H - 88; }
+static int mcDetY(){ return SCR_H - 38; }
+
+void mcEnter(){
+  mcReady = false; mcDown = false; mcDetail = false;
+  { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; pr.end(); } }
+  if(sdReady && lfxSD.ping()) mcReady = lfxSD.exists("/.update/mc.ok");
+  needRedraw = true;
+}
+void mcExit(){ mcDown = false; }
+
+static void mcStart(){
+  if(!mcReady){ showToast("Jalankan Update Luckfox dulu"); return; }
+  emuRom[0] = 0; emuSys = 4;
+  vibTap();
+  navPush(SCR_DOOM);
+}
+
+void drawMc(LGFX_Sprite& s){
+  s.fillSprite(T().bg);
+  drawStatusBar(s);
+  // logo blok rumput 7x7 kotak
+  const int L = min(56, (SCR_H - STATUS_H) / 5), p = max(3, L / 7);
+  const int lx = SCR_W / 2 - (7 * p) / 2, ly = STATUS_H + 14;
+  static const uint16_t GR[2] = { 0x5D46, 0x4465 }, DT[2] = { 0x8318, 0x6A66 };
+  for(int j = 0; j < 7; j++) for(int i = 0; i < 7; i++){
+    const int h = (i * 7 + j * 13 + i * j) % 5;
+    const bool grass = j < 2 || (j == 2 && h % 3 == 0);
+    s.fillRect(lx + i * p, ly + j * p, p, p, grass ? GR[h & 1] : DT[h & 1]);
+  }
+  s.drawRect(lx - 1, ly - 1, 7 * p + 2, 7 * p + 2, 0x2104);
+  int y = ly + 7 * p + 10;
+  s.setTextSize(2); s.setTextColor(T().text);
+  { const char* t = "Minecraft"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
+  y += 24;
+  s.setTextSize(1);
+  s.setTextColor(mcReady ? T().subtext : T().danger);
+  { const char* t = mcReady ? "Dunia blok - jalan di Luckfox" : "Jalankan Update Luckfox dulu"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
+  y += 18;
+  if(SCR_H >= 300){
+    static const char* const HINT[4] = {
+      "HAN hancurkan blok   TAR taruh blok",
+      "LOM lompat   LARI lari   < > ganti blok",
+      "tahan LIHAT + stik atas/bawah: dongak",
+      "QS/QL simpan/muat (keluar = tersimpan)" };
+    s.setTextColor(T().subtext);
+    for(int i = 0; i < 4; i++){ s.setCursor(SCR_W / 2 - s.textWidth(HINT[i]) / 2, y); s.print(HINT[i]); y += 14; }
+  }
+  const int py = mcPlayY(), dy = mcDetY();
+  s.fillRoundRect(16, py, SCR_W - 32, MC_BTN_H, 10, mcReady ? T().accent : T().surface);
+  s.setTextSize(2); s.setTextColor(mcReady ? T().bg : T().subtext);
+  { const char* t = "Main"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
+  s.fillRoundRect(16, dy, SCR_W - 32, 30, 8, T().surface);
+  s.setTextSize(1); s.setTextColor(T().text);
+  { const char* t = mcDetail ? "Detail: Tajam (berat)" : "Detail: Ringan (cepat)"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, dy + 11); s.print(t); }
+  drawBack(s); drawToast(s);
+}
+
+void mcTouch(int x, int y, bool held, bool isNew){
+  if(isNew){
+    if(isBack(x, y)){ mcDown = false; navBack(); return; }
+    mcDown = true; mcDX = x; mcDY = y;
+    return;
+  }
+  if(held || !mcDown) return;                       // aksi dijalankan saat jari dilepas
+  mcDown = false;
+  if(mcDY >= mcPlayY() && mcDY < mcPlayY() + MC_BTN_H){ mcStart(); return; }
+  if(mcDY >= mcDetY() - 4 && mcDY < mcDetY() + 34){
+    mcDetail = !mcDetail;
+    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mcDetail ? 1 : 0); pr.end(); } }
+    vibTap(); needRedraw = true;
+  }
+}
 #endif  // RP_LFX_LINK
 
 // -----------------------------------------------------------------
@@ -2058,7 +2151,7 @@ void drawDoom(LGFX_Sprite& s){
     return;
   }
   s.setTextColor(TFT_WHITE); s.setTextSize(2);
-  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : emuSys == 3 ? "VIDEO" : "DOOM");
+  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : emuSys == 3 ? "VIDEO" : emuSys == 4 ? "MINECRAFT" : "DOOM");
   s.setTextSize(1); s.setTextColor(T().subtext);
   if(doomErrorMsg.length()>0){
     // wrap kasar per baris (pesan sengaja pendek, lihat doomEnter())
