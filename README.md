@@ -366,10 +366,9 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── nyxapps_release.py    Zip built ELFs + build the nyxapps.json index for the web flasher
 │   ├── ota_keygen.sh         Create the ECDSA key pair for signed OTA updates (see docs/security.md)
 │   ├── ota_sign.sh           Sign an OTA info.txt (used by CI when the OTA_SIGNING_KEY secret is set)
-│   ├── patches/              Idempotent patch scripts for the firmware, all already applied (`--check` reports "sudah terpasang"); the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history. The newer ones sit in subfolders by area (boot, lock-and-control-center, dynamic-island-and-pager, music, icons, ai-voice, build-and-libs, debug, ui-and-misc, diffs); run any of them from the repository root
+│   ├── patches/              Idempotent patch scripts for the firmware, all already applied (`--check` reports "sudah terpasang"); the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history. The newer ones sit in subfolders by area (boot, lock-and-control-center, dynamic-island-and-pager, music, icons, ai-voice, build-and-libs, debug, ui-and-misc, diffs, newer = the former root-level apply_*.py scripts for Gallery, glass UI, clock styles, Luckfox, DOOM, video, sound and docs); run any of them from the repository root
 │   ├── ci/                   Helper scripts used by the CI workflows
 │   └── legacy-patches/       Archived one-shot patch scripts, including elf_loader.patch (see its README)
-├── apply_*.py                Newer one-shot patch scripts (Gallery, glass UI, clock styles, Luckfox, DOOM, video, sound, docs); run from the repository root
 ├── CHANGELOG.md              Release notes; the *Unreleased* section (else the current version) is shown on the phone during an OTA update
 ├── CHANGELOG-accretion-v3.md Changes specific to Accretion v3
 ├── CONTRIBUTING.md
