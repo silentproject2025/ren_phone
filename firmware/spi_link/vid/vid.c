@@ -8,6 +8,9 @@
 #include <signal.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>   // VID_EXTRA_V1
+#include <dirent.h>
+#include <utime.h>
 #include "vtx.h"
 #include <math.h>
 // VID_CACHE_V2: rumus "3 komet" disalin dari firmware/phone/boot_loader_core.h (itu C++, ini C)
@@ -277,6 +280,7 @@ static char vc_path[1200], vc_tmp[1220];
 // VID_CACHE_V2: keadaan pembuat cache (dilindungi rmu)
 static unsigned vc_built;
 static int vc_done, vc_fail, vc_stop, vc_running;
+static unsigned vc_base;   // VID_EXTRA_V1: frame dari sesi sebelumnya
 static double vc_t0;
 
 static void* dec_thread(void* a) {
@@ -374,27 +378,61 @@ static void* vc_thread(void* a) {
   static vslot_t sl;
   (void)a;
   if (nice(5) == -1) { /* biarkan pemutar lebih diutamakan */ }
-  FILE* out = fopen(vc_tmp, "wb");
-  FILE* in = out ? open_decoder(vc_job.ff, vc_job.file, 0, vc_job.fps) : NULL;
-  unsigned n = 0; int bad = !out || !in, st = 0, quit = 0;
-  npal = 0;
-  while (!bad && fread(buf, 1, SRC_BYTES, in) == SRC_BYTES) {
-    rotate_frame((const uint16_t*)buf, (uint16_t*)turned);
-    convert(turned);
-    memcpy(sl.pix, out_pix, sizeof sl.pix); memcpy(sl.pal, pal, sizeof sl.pal);
-    if (fwrite(&sl, sizeof sl, 1, out) != 1 || fflush(out) != 0) { printf("cache: SD penuh atau gagal tulis\n"); bad = 1; break; }
-    pthread_mutex_lock(&rmu); vc_built = ++n; quit = vc_stop || stop; pthread_mutex_unlock(&rmu);
-    if (quit) break;
+  unsigned base = vc_base, n;
+  int bad, st, quit;
+  for (;;) {
+    FILE* out = fopen(vc_tmp, base ? "ab" : "wb");
+    FILE* in = out ? open_decoder(vc_job.ff, vc_job.file, base / vc_job.fps, vc_job.fps) : NULL;
+    n = base; bad = !out || !in; st = 0; quit = 0; npal = 0;
+    while (!bad && fread(buf, 1, SRC_BYTES, in) == SRC_BYTES) {
+      rotate_frame((const uint16_t*)buf, (uint16_t*)turned);
+      convert(turned);
+      memcpy(sl.pix, out_pix, sizeof sl.pix); memcpy(sl.pal, pal, sizeof sl.pal);
+      if (fwrite(&sl, sizeof sl, 1, out) != 1 || fflush(out) != 0) { printf("cache: SD penuh atau gagal tulis\n"); bad = 1; break; }
+      pthread_mutex_lock(&rmu); vc_built = ++n; quit = vc_stop || stop; pthread_mutex_unlock(&rmu);
+      if (quit) break;
+    }
+    if (in) st = pclose(in);
+    if (out && fclose(out) != 0) bad = 1;
+    pthread_mutex_lock(&rmu); quit = quit || vc_stop || stop; pthread_mutex_unlock(&rmu);
+    if (base && n == base && st != 0 && !quit && !bad) {   // lompat tidak didukung video ini: ulang dari awal
+      pthread_mutex_lock(&rmu); vc_built = vc_base = base = 0; pthread_mutex_unlock(&rmu);
+      continue;
+    }
+    break;
   }
-  if (in) st = pclose(in);
-  if (out && fclose(out) != 0) bad = 1;
   npal = 0;
   pthread_mutex_lock(&rmu);
   if (!quit && !bad && st == 0 && n && rename(vc_tmp, vc_path) == 0) vc_done = 1;
-  else { remove(vc_tmp); if (!quit) vc_fail = 1; }
+  else if (!quit) { remove(vc_tmp); vc_fail = 1; }   // keluar di tengah: .tmp disimpan untuk dilanjutkan
   pthread_mutex_unlock(&rmu);
   if (vc_done) { sync(); printf("cache selesai: %u frame\n", n); fflush(stdout); }
   return NULL;
+}
+// VID_EXTRA_V1: hapus cache paling lama (di folder yang sama) sampai ruang cukup. Hanya *.vc dan *.vc.tmp.
+static void vc_room(const char* file, double need) {
+  char dir[1024];
+  snprintf(dir, sizeof dir, "%s", file);
+  char* sl = strrchr(dir, '/');
+  if (sl) *sl = 0; else strcpy(dir, ".");
+  for (int k = 0; k < 64; k++) {
+    struct statvfs v;
+    if (statvfs(dir, &v) != 0 || (double)v.f_bavail * v.f_frsize >= need) return;
+    DIR* d = opendir(dir); if (!d) return;
+    char old[1400] = ""; time_t t = 0; struct dirent* e;
+    while ((e = readdir(d))) {
+      const size_t n = strlen(e->d_name);
+      if (!((n > 3 && !strcmp(e->d_name + n - 3, ".vc")) || (n > 7 && !strcmp(e->d_name + n - 7, ".vc.tmp")))) continue;
+      char p[1400]; struct stat st;
+      snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+      const char* me = strrchr(vc_path, '/'); me = me ? me + 1 : vc_path;
+      if (!strncmp(e->d_name, me, strlen(me))) continue;
+      if (stat(p, &st) == 0 && (!old[0] || st.st_mtime < t)) { t = st.st_mtime; snprintf(old, sizeof old, "%s", p); }
+    }
+    closedir(d);
+    if (!old[0] || remove(old) != 0) return;
+    printf("SD hampir penuh, cache lama dihapus: %s\n", old);
+  }
 }
 static void vc_cancel(void) {
   if (!vc_running) return;
@@ -416,7 +454,19 @@ static int vc_start(const char* ff, const char* file, double fps) {
   }
   const int ready = vc_done;
   pthread_mutex_unlock(&rmu);
-  if (ready) { printf("cache siap\n"); fflush(stdout); return 0; }
+  if (ready) { utime(vc_path, NULL); printf("cache siap\n"); fflush(stdout); return 0; }
+  // VID_EXTRA_V1: lanjutkan konversi yang belum selesai
+  unsigned have = 0;
+  if (stat(file, &sv) == 0 && stat(vc_tmp, &sc) == 0 && sc.st_mtime >= sv.st_mtime) {
+    have = (unsigned)(sc.st_size / (off_t)sizeof(vslot_t));
+    if (truncate(vc_tmp, (off_t)have * (off_t)sizeof(vslot_t)) != 0) have = 0;
+  }
+  pthread_mutex_lock(&rmu); vc_built = vc_base = have; pthread_mutex_unlock(&rmu);
+  if (have) printf("melanjutkan cache dari %u frame\n", have);
+  {
+    const double todo = src_dur * fps - have;
+    vc_room(file, (todo > 0 ? todo : 0) * sizeof(vslot_t) + 100e6);
+  }
   vc_job.ff = ff; vc_job.file = file; vc_job.fps = fps;
   printf("menyiapkan cache sambil putar\n"); fflush(stdout);
   if (pthread_create(&vc_th, NULL, vc_thread, NULL) != 0) return -1;
@@ -433,10 +483,44 @@ static int vc_ready(double pos, double fps, double dur, double* frac) {
   if (done) return 1;
   if (el < 3 || !n || n < f + 2 * fps) { *frac = n / (f + 8 * fps); return 0; }
   if (dur <= 0) return n >= f + 8 * fps;
-  const double rate = n / el, left = total > n ? total - n : 0;
+  const double rate = (n - vc_base) / el, left = total > n ? total - n : 0;
   const double need = total - 0.75 * rate * (total - f) / fps;   // frame minimal yang harus sudah jadi
   *frac = need > 0 ? n / need : 1;
   return left / rate <= 0.75 * (total - f) / fps;
+}
+
+// VID_EXTRA_V1: tulisan besar di layar (hanya huruf yang dipakai), tampil 4 detik
+static void ui_error(int dump, const char* msg) {
+  static const char* ch = "ADEGIKLMNORUV";
+  static const uint8_t font[13][7] = {
+    {14,17,17,31,17,17,17}, {30,17,17,17,17,17,30}, {31,16,16,30,16,16,31}, {14,17,16,23,17,17,15},
+    {14,4,4,4,4,4,14}, {17,18,20,24,20,18,17}, {16,16,16,16,16,16,31}, {17,27,21,21,17,17,17},
+    {17,25,21,19,17,17,17}, {14,17,17,17,17,17,14}, {30,17,17,30,20,18,17}, {17,17,17,17,17,17,14},
+    {17,17,17,17,17,10,4} };
+  static uint8_t px[VF_W * VF_H];
+  static const uint16_t pl[256] = { 0x0000, 0xFBE0 };
+  const int len = (int)strlen(msg), x0 = (VF_W - len * 18) / 2;
+  memset(px, 0, sizeof px);
+  for (int i = 0; i < len; i++) {
+    const char* p = strchr(ch, msg[i]); if (!p || !*p) continue;
+    for (int y = 0; y < 21; y++) for (int x = 0; x < 15; x++)
+      if (font[p - ch][y / 3] & (16 >> (x / 3))) px[(VF_H / 2 - 10 + y) * VF_W + x0 + i * 18 + x] = 1;
+  }
+  printf("pesan: %s\n", msg); fflush(stdout);
+  if (dump) return;
+  for (int i = 0; i < 40 && !stop; i++) { queue_frame(px, pl); usleep(100000); }
+}
+static void pos_save(const char* file, double pos, double dur) {
+  char p[1100]; snprintf(p, sizeof p, "%s.pos", file);
+  if (pos < 10 || (dur > 0 && pos > dur - 10)) { remove(p); return; }
+  FILE* f = fopen(p, "w"); if (!f) return;
+  fprintf(f, "%.1f\n", pos); fclose(f);
+}
+static double pos_load(const char* file, double dur) {
+  char p[1100]; snprintf(p, sizeof p, "%s.pos", file);
+  FILE* f = fopen(p, "r"); if (!f) return 0;
+  double v = 0; if (fscanf(f, "%lf", &v) != 1 || !(v > 0) || (dur > 0 && v > dur - 10)) v = 0;
+  fclose(f); return v;
 }
 
 int main(int argc, char** argv) {
@@ -478,6 +562,7 @@ int main(int argc, char** argv) {
     printf("RAM bebas %ld kB, perkiraan butuh %ld kB\n", have_kb, need_kb);
     if (have_kb > 0 && need_kb > have_kb) {
       printf("playerr: RAM tidak cukup untuk video %dx%d; kecilkan video (<=480p) atau tutup program lain\n", vid_w, vid_h);
+      ui_error(dump != NULL, "RAM KURANG");
       return 2;
     }
   }
@@ -490,9 +575,10 @@ int main(int argc, char** argv) {
     ring_n = (int)(bud_kb * 1024 / (long)sizeof(vslot_t));
     if (ring_n < 8) ring_n = 8;
     while (ring_n > 4 && !(ring = (vslot_t*)malloc((size_t)ring_n * sizeof(vslot_t)))) ring_n /= 2;
-    if (!ring) { printf("playerr: RAM habis untuk buffer video\n"); return 2; }
+    if (!ring) { printf("playerr: RAM habis untuk buffer video\n"); ui_error(dump != NULL, "RAM KURANG"); return 2; }
     printf("buffer %d frame (%.1f MB, %.1f dtk)\n", ring_n, ring_n * (double)sizeof(vslot_t) / 1048576.0, ring_n / fps);
   }
+  if (ss <= 0 && !dump) ss = pos_load(file, src_dur);   // VID_EXTRA_V1: lanjut nonton
   g_ff = ff; g_file = file; g_fps = fps; req_seek = 1; req_pos = ss;
   const int adapt_live = adapt;   // VID_CACHE_V1
   if (cache) { use_cache = vc_start(ff, file, fps) == 0; if (use_cache) adapt = 0; else cache = 0; }
@@ -533,6 +619,10 @@ int main(int argc, char** argv) {
     }
     int cnt, pe;
     ring_stat(&cnt, &pe);
+    if (pe && cnt == 0 && buffering) {   // VID_EXTRA_V1: tidak ada frame untuk diputar
+      if (!got) { ui_error(dump != NULL, "VIDEO GAGAL"); break; }
+      buffering = 0; eof = 1; t_eof = t; continue;
+    }
     if (!paused && !eof && !buffering && cnt == 0) {
       if (pe) { eof = 1; t_eof = t; printf("selesai\n"); if (dump) break; }
       else { buffering = 1; tbuf = t; rebufs++; printf("buffer habis, mengisi ulang (%u)\n", rebufs); fflush(stdout); }
@@ -578,6 +668,7 @@ int main(int argc, char** argv) {
       wstep = 1.0 / cur;
     }
     got = 1; frames++; pos += step; next += wstep;
+    if (!dump && frames % 100 == 0) pos_save(file, pos, src_dur);   // VID_EXTRA_V1
     if (!dump) queue_frame(held_pix, held_pal);
     if (dump && (int)frames >= limit) break;
     const double tn = now_s();
@@ -590,6 +681,7 @@ int main(int argc, char** argv) {
     const double tw = now_s();
     if (next > tw) usleep((useconds_t)((next - tw) * 1e6)); else if (tw - next > 0.5) next = tw;
   }
+  if (frames && !dump) { if (eof) pos_save(file, 0, 0); else pos_save(file, pos, src_dur); }   // VID_EXTRA_V1
   vc_cancel();   // VID_CACHE_V2: konversi yang belum selesai dibuang
   pthread_mutex_lock(&rmu); p_stop = 1; pthread_cond_signal(&r_space); pthread_mutex_unlock(&rmu);
   pthread_join(pth, NULL);

@@ -4,6 +4,7 @@ Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-ac
 
 ## Unreleased
 
+- New (Luckfox video): resume where you left off, on-screen error messages, an unfinished cache is continued next time, and the oldest caches in the same folder are removed when the SD card is nearly full (VID_EXTRA_V1). Not yet tested on a device.
 - Changed: the video cache is now built in the background and playback starts as soon as the rest can finish in time; while waiting the player shows the boot loader comets (VID_CACHE_V2). Not yet tested on a device.
 - Changed: Luckfox video player decodes each video once into a cache file next to it (`<video>.r<rot>.f<fps>.vc`, about 54 MB per minute) and plays from that at up to 14 fps (VID_CACHE_V1). `-cache 0` turns it off. Not yet tested on a device.
 - Changed: video on screens of 480x320 or larger (Luckfox player) draws faster and can be shown 1:1 (VID_FIT_V1). While one 6-row strip is sent to the display by DMA, the next strip is already being scaled (the CPU no longer waits for the DMA first), and the unused palette copy in the scaled mode is skipped. New sixth button in the video controls, *1:1* / *Besar*: *1:1* draws the 320x200 frame unscaled (about 4.5 times less data per frame), *Besar* is the 1.5x view as before. The choice is kept (NVS `ui` / `vidbig`). Before this the phone showed only about 10 frames per second even when the Luckfox sent 16. Not yet compiled or tested on a device. Script: `apply_vid_fit.py`
