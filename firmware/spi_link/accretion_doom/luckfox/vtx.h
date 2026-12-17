@@ -169,6 +169,27 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
   return 0;
 }
 
+// LFX_SND_V1: satu paket audio PCM (mono s16 11025 Hz) ke HP. Hanya dari thread pengirim, sesudah vtx_send (satu jalur SPI).
+static int vtx_send_pcm(const int16_t* pcm, int n) {
+  static uint8_t tx[SL_FRAME], rx[SL_FRAME];
+  if (n <= 0 || n > (SL_PAYLOAD - 2) / 2) return -1;
+  tx[SL_HDR] = 0; tx[SL_HDR + 1] = 1;                          // [0] bit0 jeda, [1] 1 = PCM s16 mono
+  memcpy(tx + SL_HDR + 2, pcm, (size_t)n * 2);
+  sl_seal(tx, SL_T_AUDIO, 1, ++vtx_seq, 0, (uint16_t)(2 + n * 2));
+  if (hs_wait(200) != 0) return -1;
+  struct spi_ioc_transfer tr; memset(&tr, 0, sizeof tr);
+  tr.tx_buf = (unsigned long)tx; tr.rx_buf = (unsigned long)rx;
+  tr.len = SL_FRAME; tr.speed_hz = vtx_hz; tr.bits_per_word = 8;
+  if (ioctl(vtx_fd, SPI_IOC_MESSAGE(1), &tr) != SL_FRAME) return -1;
+  sl_hdr_t h;
+  if (sl_open(rx, &h) == SL_OK && h.type == SL_T_INPUT && h.len >= 20) {
+    vtx_buttons = sl_get16(rx + SL_HDR); vtx_s3_fps = sl_get16(rx + SL_HDR + 2);
+    __atomic_fetch_add(&vtx_mouse_acc, (int32_t)(int16_t)sl_get16(rx + SL_HDR + 8), __ATOMIC_RELAXED);
+    vtx_aud_out = rx[SL_HDR + 17]; vtx_wpn = rx[SL_HDR + 18];
+  }
+  return 0;
+}
+
 // LFX_PROF_V1: satu baris rata-rata per paket sejak panggilan terakhir. 0 = belum ada paket baru (b tidak diisi).
 static int vtx_prof_line(char* b, size_t cap) {
   static unsigned on, opack, ohs, oioc, opost, oready;

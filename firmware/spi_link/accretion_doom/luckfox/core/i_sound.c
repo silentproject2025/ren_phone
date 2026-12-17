@@ -71,9 +71,15 @@ static int snd_mport = 0;
 
 // Compiled-in sound modules:
 
+#ifdef LFX_SOUND
+extern sound_module_t DG_sound_module;   // LFX_SND_V1: snd_luckfox.c
+#endif
 static sound_module_t *sound_modules[] = 
 {
     #ifdef FEATURE_SOUND
+    &DG_sound_module,
+    #endif
+    #ifdef LFX_SOUND
     &DG_sound_module,
     #endif
     NULL,

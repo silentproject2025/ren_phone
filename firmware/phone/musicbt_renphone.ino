@@ -2010,6 +2010,55 @@ int vidAudOpen() {
   while (!musExtReady && millis() - t0 < 1500) delay(5);
   return musExtReady ? 2 : 0;
 }
+void ccVolSync();   // didefinisikan di bawah
+// LFX_SND_V1: PCM live dari doom di Luckfox (mono s16) -> speaker. Ring + task kecil di core 0 supaya loop terima video
+// tidak pernah tertahan tulisan I2S. spkLiveWrite memakai timeout pendek: kalau DMA penuh, sisa sampel dibuang.
+#define DPCM_RING 8192   // sampel (pangkat dua, ~0,7 dtk)
+static int16_t* dpcmRing = nullptr;
+static volatile uint32_t dpcmHead = 0, dpcmTail = 0;
+static volatile bool dpcmRun = false, dpcmDone = true;
+static void dpcmTask(void*) {
+  static int16_t tmp[512];
+  int idle = 0;
+  while (dpcmRun) {
+    const uint32_t h = dpcmHead, t = dpcmTail, avail = h - t;
+    if (avail < 128) {
+      vTaskDelay(pdMS_TO_TICKS(5));
+      if (++idle >= 6) { memset(tmp, 0, 128 * 2); spkLiveWrite(tmp, 128); idle = 0; }   // sepi: tulis hening supaya DMA tidak mengulang suara terakhir
+      continue;
+    }
+    idle = 0;
+    const int n = avail > 512 ? 512 : (int)avail;
+    for (int i = 0; i < n; i++) tmp[i] = dpcmRing[(t + (uint32_t)i) & (DPCM_RING - 1)];
+    dpcmTail = t + (uint32_t)n;
+    spkLiveWrite(tmp, n);
+  }
+  dpcmDone = true;
+  vTaskDelete(NULL);
+}
+bool doomPcmOpen(uint32_t sr) {
+  if (dpcmRun) return true;
+  if (!dpcmRing) dpcmRing = (int16_t*)heap_caps_malloc(DPCM_RING * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!dpcmRing) return false;
+  ccVolSync();                                   // volume speaker = slider Volume (musik belum pernah dibuka: baca dari NVS)
+  if (!spkLiveBegin(sr)) return false;
+  dpcmHead = dpcmTail = 0; dpcmRun = true; dpcmDone = false;
+  if (xTaskCreatePinnedToCore(dpcmTask, "doompcm", 4096, nullptr, 2, nullptr, 0) != pdPASS) { dpcmRun = false; dpcmDone = true; spkLiveEnd(); return false; }
+  return true;
+}
+void doomPcmPush(const int16_t* p, int n) {
+  if (!dpcmRun || !dpcmRing || n <= 0) return;
+  const uint32_t h = dpcmHead, t = dpcmTail, space = DPCM_RING - (h - t);
+  if ((uint32_t)n > space) n = (int)space;       // penuh: buang yang baru (latensi tetap rendah)
+  for (int i = 0; i < n; i++) dpcmRing[(h + (uint32_t)i) & (DPCM_RING - 1)] = p[i];
+  dpcmHead = h + (uint32_t)n;
+}
+void doomPcmClose() {
+  if (!dpcmRun) return;
+  dpcmRun = false;
+  while (!dpcmDone) vTaskDelay(pdMS_TO_TICKS(5));
+  spkLiveEnd();
+}
 uint32_t vidAudClock(int out) { return out == 1 ? musExtClockMs() : out == 2 ? spkPlayedMs() : 0; }
 void vidAudPause(int out, bool p) { if (out == 1) musExtPause(p); else if (out == 2) spkSetPause(p); }
 void vidAudClose(int out) {

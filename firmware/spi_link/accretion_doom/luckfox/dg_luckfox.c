@@ -100,6 +100,8 @@ static void quit_poll(void) {   // dipanggil tiap frame: G_DoSaveGame jalan dala
   if (quit_state && (gametic - quit_tic0 >= 6 || now_s() - quit_t0 > 2.5)) { printf("simpan otomatis selesai\n"); fflush(stdout); exit(0); }
 }
 
+extern volatile int lfx_snd_on;                      // LFX_SND_V1: snd_luckfox.c
+int lfx_snd_pull(int16_t* out, int maxn, int minn);
 static pthread_t tx_thr;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
@@ -118,7 +120,14 @@ static void* tx_thread(void* a) {
     int s = sending;
     pthread_mutex_unlock(&mu);
 
-    if (vtx_send(slot_pix[s], slot_pal[s]) == 0) { sent++; t_ok = now_s(); ever_ok = 1; } else fail++;
+    if (vtx_send(slot_pix[s], slot_pal[s]) == 0) {
+      sent++; t_ok = now_s(); ever_ok = 1;
+      lfx_snd_on = (vtx_aud_out == 3);                         // LFX_SND_V1: HP membuka speaker untuk PCM
+      for (int k = 0; k < 2 && lfx_snd_on; k++) {              // paling banyak 2 paket per frame; tunggu >= 256 sampel (~23 ms)
+        int16_t pb[1024]; const int n = lfx_snd_pull(pb, 1024, 256);
+        if (n <= 0 || vtx_send_pcm(pb, n) != 0) break;
+      }
+    } else fail++;
 
     pthread_mutex_lock(&mu);
     sending = -1;
@@ -160,6 +169,7 @@ void DG_DrawFrame(void) {
     unsigned s = sent, pk = vtx_pkts, fr = vtx_frames;
     printf("kirim=%.1f fps  S3 tampil=%u fps  drop=%u  gagal=%u  paket/frame=%.1f%s%s\n", (s - sent0) / (t - tp), vtx_s3_fps, vtx_s3_drop, fail,
            fr != fr0 ? (double)(pk - pk0) / (fr - fr0) : 0.0, (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
+    if (lfx_snd_on) printf("suara aktif (PCM ke speaker HP)\n");
     { char pl[300]; if (vtx_prof_line(pl, sizeof pl)) printf("%s\n", pl); }   // LFX_PROF_V1
     fflush(stdout); sent0 = s; pk0 = pk; fr0 = fr; tp = t;
   }
