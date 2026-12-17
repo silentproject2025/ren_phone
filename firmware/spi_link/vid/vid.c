@@ -242,11 +242,12 @@ static void rotate_frame(const uint16_t* src, uint16_t* dst) {
 
 static FILE* open_decoder(const char* ff, const char* file, double ss, double fps) {
   const int w = (rot % 180) ? SRC_H : SRC_W, h = (rot % 180) ? SRC_W : SRC_H;
-  char cmd[1024];
+  char cmd[1024], ssarg[32] = "";   // VID_CODEC_V1
+  if (ss > 0.01) snprintf(ssarg, sizeof ssarg, "-ss %.2f", ss);
   snprintf(cmd, sizeof cmd,
-    "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 %s -noautorotate -ss %.2f -i '%s' -an -sn "
+    "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 %s -noautorotate %s -i '%s' -an -sn "
     "-vf 'fps=%.3f,scale=%d:%d:force_original_aspect_ratio=decrease:flags=bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
-    "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_loop_filter all -flags2 fast -skip_frame noref" : "", ss, file, fps, w, h, w, h);
+    "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_loop_filter all -flags2 fast -skip_frame noref" : "", ssarg, file, fps, w, h, w, h);
   return popen(cmd, "r");
 }
 
