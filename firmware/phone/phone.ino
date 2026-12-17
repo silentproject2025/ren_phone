@@ -15834,36 +15834,88 @@ void mjpegExit(){
   mjpegThumbWant = false;
 }
 
+// VID_MEWAH_V1: daftar video kartu kaca: judul besar + jumlah, thumbnail sudut membulat, lencana format
+// (AVI / MP4 / MJPEG), bar "Lanjut" di thumbnail + kapsul progres, tombol play aksen.
+// Hitbox (Scan, kartu, Prev/Next) TIDAK berubah -> mjpegTouch() dipakai apa adanya.
+static void mjRoundThumbMask(LGFX_Sprite& s, int x, int y, int w, int h, int r, const uint16_t bgc[4][64]){
+  if(r > 8) r = 8;
+  for(int j=0;j<r;j++) for(int i=0;i<r;i++){
+    float u = i + 0.5f, v = j + 0.5f;
+    float dx = r - u, dy = r - v;
+    float cov = r + 0.5f - sqrtf(dx*dx + dy*dy);
+    if(cov >= 1.0f) continue;
+    if(cov < 0.0f) cov = 0.0f;
+    int px[4] = { x+i, x+w-1-i, x+i,       x+w-1-i };
+    int py[4] = { y+j, y+j,     y+h-1-j,   y+h-1-j };
+    for(int k=0;k<4;k++){
+      uint16_t cur = (uint16_t)s.readPixel(px[k], py[k]);
+      s.drawPixel(px[k], py[k], lerpColor565(bgc[k][j*r+i], cur, cov));
+    }
+  }
+}
+
 void drawMjpegPlayer(LGFX_Sprite& s){
   iosBackdrop(s); drawStatusBar(s);
-  s.setTextColor(0xFBE0);s.setTextSize(1);s.setCursor(8,26);s.print("Video");
 
-  iosRR(s,SCR_W-70,24,64,18,4,T().surface2);
-  s.setTextColor(T().accent);s.setCursor(SCR_W-62,29);s.print(RPTR("Scan"));
+  // judul besar + jumlah video / halaman
+  s.setTextSize(2); s.setTextColor(0xFBE0);
+  s.setCursor(10,24); s.print("Video");
+  s.setTextSize(1);
+  int itemsPerPage = mjpegItemsPerPage();
+  if(sdReady && mjpegFileCount > 0){
+    char cn[32];
+    int pages = (mjpegFileCount + itemsPerPage - 1) / itemsPerPage;
+    if(pages > 1) snprintf(cn,sizeof(cn),"%d video  |  %d/%d", mjpegFileCount, mjpegScrollPage+1, pages);
+    else          snprintf(cn,sizeof(cn),"%d video", mjpegFileCount);
+    s.setTextColor(T().subtext); s.setCursor(78,28); s.print(cn);
+  }
+
+  // tombol Scan (pil, hitbox sama seperti sebelumnya)
+  nyxAaRR(s,SCR_W-70,24,64,18,9,T().surface2);
+  nyxAaRRRing(s,SCR_W-70,24,64,18,9,blend565(T().surface2,0xFFFF,40));
+  s.setTextColor(T().accent); s.setCursor(SCR_W-70+32-(int)(strlen(RPTR("Scan"))*3),29); s.print(RPTR("Scan"));
 
   int listY = 44;
-  int itemsPerPage = mjpegItemsPerPage();
   int startIdx = mjpegScrollPage * itemsPerPage;
 
   if(!sdReady){
-    s.setTextColor(T().danger);s.setTextSize(2);s.setCursor(20,80);
+    nyxAaCircle(s, SCR_W/2, 96, 26, T().surface2);
+    s.setTextColor(T().danger); s.setTextSize(2);
+    s.setCursor(SCR_W/2 - (int)strlen(RPTR("SD Card Tdk Siap"))*6, 138);
     s.print(RPTR("SD Card Tdk Siap"));
+    s.setTextSize(1);
   } else if(mjpegFileCount == 0){
-    s.setTextColor(T().subtext);s.setTextSize(1);s.setCursor(14,80);
-    s.print(RPTR("Tidak ada file video"));
-    s.setCursor(14,96);
-    s.print(RPTR("Taruh file di root SD Card,"));
-    s.setCursor(14,108);
-    s.print(RPTR("lalu ketuk [Scan]."));
+    int cx = SCR_W/2, cy = 100;
+    nyxAaCircle(s, cx, cy, 30, T().surface2);
+    nyxAaCircleRing(s, cx, cy, 30, blend565(T().surface2,0xFFFF,40));
+    s.fillTriangle(cx-8, cy-12, cx-8, cy+12, cx+13, cy, T().accent);
+    s.setTextColor(T().text); s.setTextSize(1);
+    const char* l1 = RPTR("Tidak ada file video");
+    s.setCursor(cx - (int)strlen(l1)*3, 148); s.print(l1);
+    s.setTextColor(T().subtext);
+    const char* l2 = RPTR("Taruh file di root SD Card,");
+    s.setCursor(cx - (int)strlen(l2)*3, 164); s.print(l2);
+    const char* l3 = RPTR("lalu ketuk [Scan].");
+    s.setCursor(cx - (int)strlen(l3)*3, 176); s.print(l3);
   } else {
     bool anyMissing = false;
     for(int i=0; i<itemsPerPage && (startIdx+i)<mjpegFileCount; i++){
       int idx = startIdx+i;
       int itemY = listY + i*MJ_CARD_P;
-      iosRR(s,4,itemY,SCR_W-8,MJ_CARD_H,8,T().surface);
+      uint32_t dur = mjpegThumbDur[idx];
+      uint32_t res = mjpegResumeMs[idx];
+      iosRR(s,4,itemY,SCR_W-8,MJ_CARD_H,10,T().surface);
+      if(res > 0) nyxAaRR(s,4,itemY+12,3,MJ_CARD_H-24,1,T().accent);   // penanda 'sedang ditonton'
 
-      // thumbnail 64x48 (placeholder gelap sambil menunggu dibuat)
-      int tx = 7, ty = itemY + 1;
+      // thumbnail 64x48, sudut membulat
+      int tx = 9, ty = itemY + 1, tr = 6;
+      uint16_t bgc[4][64];
+      for(int j=0;j<tr;j++) for(int i2=0;i2<tr;i2++){
+        bgc[0][j*tr+i2] = (uint16_t)s.readPixel(tx+i2,                 ty+j);
+        bgc[1][j*tr+i2] = (uint16_t)s.readPixel(tx+MJ_TH_W-1-i2,       ty+j);
+        bgc[2][j*tr+i2] = (uint16_t)s.readPixel(tx+i2,                 ty+MJ_TH_H-1-j);
+        bgc[3][j*tr+i2] = (uint16_t)s.readPixel(tx+MJ_TH_W-1-i2,       ty+MJ_TH_H-1-j);
+      }
       if(mjpegThumbBuf && mjpegThumbSt[idx] == 1){
         s.pushImage(tx, ty, MJ_TH_W, MJ_TH_H, (lgfx::swap565_t*)(mjpegThumbBuf + (size_t)idx * (MJ_TH_W*MJ_TH_H)));
       } else {
@@ -15873,18 +15925,15 @@ void drawMjpegPlayer(LGFX_Sprite& s){
         s.print(mjpegThumbSt[idx] == 2 ? "[V]" : "...");
         if(mjpegThumbBuf && mjpegThumbSt[idx] == 0) anyMissing = true;
       }
-      uint32_t dur = mjpegThumbDur[idx];
-      uint32_t res = mjpegResumeMs[idx];
-
       // pil durasi di pojok kanan bawah thumbnail
       if(dur > 0){
         char db[12]; uint32_t ds = dur/1000;
         if(ds >= 3600) snprintf(db,sizeof(db),"%u:%02u:%02u",(unsigned)(ds/3600),(unsigned)((ds/60)%60),(unsigned)(ds%60));
         else           snprintf(db,sizeof(db),"%u:%02u",(unsigned)(ds/60),(unsigned)(ds%60));
         int bw = (int)strlen(db)*6 + 6;
-        nyxAaRR(s, tx + MJ_TH_W - bw - 2, ty + MJ_TH_H - 13, bw, 11, 3, 0x0000);
+        nyxAaRR(s, tx + MJ_TH_W - bw - 3, ty + MJ_TH_H - 15, bw, 11, 5, 0x0000);
         s.setTextColor(0xFFFF); s.setTextSize(1);
-        s.setCursor(tx + MJ_TH_W - bw + 1, ty + MJ_TH_H - 11);
+        s.setCursor(tx + MJ_TH_W - bw, ty + MJ_TH_H - 13);
         s.print(db);
       }
       // garis progres ditonton di dasar thumbnail
@@ -15893,34 +15942,53 @@ void drawMjpegPlayer(LGFX_Sprite& s){
         s.fillRect(tx, ty + MJ_TH_H - 3, MJ_TH_W, 3, 0x4208);
         if(fw > 0) s.fillRect(tx, ty + MJ_TH_H - 3, fw, 3, T().accent);
       }
+      mjRoundThumbMask(s, tx, ty, MJ_TH_W, MJ_TH_H, tr, bgc);
 
-      // teks kanan: nama, info, status
-      int x0 = 78;
-      int maxc = (SCR_W - x0 - 34) / 6;
+      // teks kanan: nama, lencana format + ukuran, status
+      int x0 = 80;
+      int maxc = (SCR_W - x0 - 38) / 6;
       String fn = mjpegFileList[idx];
+      String low = fn; low.toLowerCase();
+      int dot = fn.lastIndexOf('.');
+      if(dot > 0) fn = fn.substring(0, dot);                       // ekstensi sudah ada di lencana
       if((int)fn.length() > maxc) fn = fn.substring(0, maxc-2) + "..";
       s.setTextSize(1);
       s.setTextColor(T().text); s.setCursor(x0, itemY + 6); s.print(fn.c_str());
 
-      char info[40];
+      const char* fmt = low.endsWith(".avi") ? "AVI" : (low.endsWith(".mjpeg") ? "MJPEG" :
+                        low.endsWith(".mp4") ? "MP4" : low.endsWith(".mkv") ? "MKV" : low.endsWith(".mov") ? "MOV" : "M4V");
+      uint16_t fc = low.endsWith(".avi") ? T().accent : (vidIsLfx(low) ? (uint16_t)0x5D1F : T().subtext);
+      int fbw = (int)strlen(fmt)*6 + 8;
+      nyxAaRRRing(s, x0, itemY + 18, fbw, 12, 5, fc);
+      s.setTextColor(fc); s.setCursor(x0 + 4, itemY + 21); s.print(fmt);
+
+      char info[24];
       uint32_t kb = mjpegFileSizes[idx] / 1024;
       if(kb >= 1024) snprintf(info,sizeof(info),"%u.%u MB",(unsigned)(kb/1024),(unsigned)((kb%1024)*10/1024));
       else           snprintf(info,sizeof(info),"%u KB",(unsigned)kb);
-      s.setTextColor(T().subtext); s.setCursor(x0, itemY + 20); s.print(info);
+      s.setTextColor(T().subtext); s.setCursor(x0 + fbw + 6, itemY + 21); s.print(info);
 
       if(res > 0){
         uint32_t rs = res/1000;
         char rb[28]; snprintf(rb,sizeof(rb),"Lanjut %02u:%02u",(unsigned)(rs/60),(unsigned)(rs%60));
-        s.setTextColor(T().accent); s.setCursor(x0, itemY + 34); s.print(rb);
+        s.setTextColor(T().accent); s.setCursor(x0, itemY + 36); s.print(rb);
+        int cbx = x0 + (int)strlen(rb)*6 + 8, cbw = SCR_W - 40 - cbx;
+        if(dur > 0 && cbw > 14){                                    // kapsul progres kecil
+          nyxAaRR(s, cbx, itemY + 38, cbw, 4, 2, blend565(T().surface,0xFFFF,50));
+          int pf = (int)(((uint64_t)(res > dur ? dur : res) * cbw) / dur);
+          if(pf >= 4) nyxAaRR(s, cbx, itemY + 38, pf, 4, 2, T().accent);
+          else if(pf > 0) s.fillRect(cbx, itemY + 38, pf, 4, T().accent);
+        }
       } else {
-        String low = mjpegFileList[idx]; low.toLowerCase();
-        s.setTextColor(T().subtext); s.setCursor(x0, itemY + 34);
+        nyxAaCircle(s, x0 + 2, itemY + 40, 2, low.endsWith(".avi") ? T().accent : T().subtext);
+        s.setTextColor(T().subtext); s.setCursor(x0 + 9, itemY + 36);
         s.print(vidIsLfx(low) ? "Diputar di Luckfox" : low.endsWith(".avi") ? "Belum ditonton" : "MJPEG tanpa suara");
       }
 
-      // tombol play bundar di kanan
+      // tombol play bundar di kanan (aksen)
       int cx = SCR_W - 22, cy = itemY + MJ_CARD_H/2;
-      nyxAaCircle(s, cx, cy, 11, T().good);
+      nyxAaCircle(s, cx, cy, 14, blend565(T().surface,T().accent,60));
+      nyxAaCircle(s, cx, cy, 11, T().accent);
       s.fillTriangle(cx-3, cy-6, cx-3, cy+6, cx+6, cy, T().bg);
     }
     mjpegThumbWant = anyMissing;                      // loop() akan membuat thumbnail berikutnya
@@ -15928,12 +15996,14 @@ void drawMjpegPlayer(LGFX_Sprite& s){
 
   int pageY = backY() - 2;
   if(mjpegScrollPage > 0){
-    iosRR(s,SCR_W-120,pageY,54,22,4,T().surface2);
-    s.setTextColor(T().text);s.setCursor(SCR_W-110,pageY+6);s.print(RPTR("< Prev"));
+    nyxAaRR(s,SCR_W-120,pageY,54,22,11,T().surface2);
+    nyxAaRRRing(s,SCR_W-120,pageY,54,22,11,blend565(T().surface2,0xFFFF,40));
+    s.setTextColor(T().text);s.setCursor(SCR_W-110,pageY+7);s.print(RPTR("< Prev"));
   }
   if((mjpegScrollPage+1)*itemsPerPage < mjpegFileCount){
-    iosRR(s,SCR_W-60,pageY,54,22,4,T().surface2);
-    s.setTextColor(T().text);s.setCursor(SCR_W-52,pageY+6);s.print(RPTR("Next >"));
+    nyxAaRR(s,SCR_W-60,pageY,54,22,11,T().surface2);
+    nyxAaRRRing(s,SCR_W-60,pageY,54,22,11,blend565(T().surface2,0xFFFF,40));
+    s.setTextColor(T().text);s.setCursor(SCR_W-52,pageY+7);s.print(RPTR("Next >"));
   }
 
   drawBack(s);

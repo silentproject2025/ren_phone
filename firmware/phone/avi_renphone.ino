@@ -67,6 +67,54 @@ extern int brightness;          // phone.ino (10..255)
 #define AVI_RESUME_SLOTS    8           // jumlah video yg diingat posisinya
 #define AVI_BAR_HIDE_MS     3000        // garis progres tipis hilang setelah ini (muncul lagi saat disentuh / loncat)
 
+// =====================================================================
+//  VID_MEWAH_V1 -- tampilan pemutar video "mewah": palet hitam + ember (selaras ikon api boot),
+//  tombol kaca anti-alias (digambar di sprite), OSD berbentuk pil, ketuk 2x tepi = +/-10 dtk,
+//  kunci layar, kecepatan (video tanpa suara), latar frame video di dialog Lanjut & layar loading.
+//  Primitif anti-alias HANYA dipakai pada sprite (membaca piksel latar lewat readPixel);
+//  jangan dipanggil langsung ke `display` (baca balik panel lambat / tidak didukung).
+// =====================================================================
+#define AVI_RGB(r,g,b)   ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+#define AVI_ACC      AVI_RGB(255, 138, 36)     // aksen ember
+#define AVI_ACC2     AVI_RGB(255, 208, 140)    // sorot emas
+#define AVI_SHEET    AVI_RGB(14, 14, 18)       // lembar bawah / kartu
+#define AVI_PILL     AVI_RGB(10, 10, 14)       // pil & tombol di atas video
+#define AVI_GLASS    AVI_RGB(26, 26, 32)       // tombol kaca
+#define AVI_GLASS_H  AVI_RGB(46, 46, 56)       // tombol kaca aktif / ditekan / lintasan
+#define AVI_RING     AVI_RGB(56, 56, 68)       // garis tepi tipis
+#define AVI_TXT2     AVI_RGB(150, 150, 164)    // teks sekunder
+#define AVI_CARD_COL AVI_SHEET
+#define AVI_OSD_W    188
+#define AVI_OSD_H    42
+#define AVI_OSD_Y    10
+#define AVI_DIM_K    70                        // kecerahan latar video saat dialog / loading (0..255)
+
+// prototipe dari nyxextras_renphone.ino (urutan kompilasi antar .ino tidak dijamin)
+void nyxAaCircle(lgfx::LGFXBase&, int, int, int, uint16_t);
+void nyxAaCircleRing(lgfx::LGFXBase&, int, int, int, uint16_t);
+void nyxAaRR(lgfx::LGFXBase&, int, int, int, int, int, uint16_t);
+void nyxAaRRRing(lgfx::LGFXBase&, int, int, int, int, int, uint16_t);
+uint16_t lerpColor565(uint16_t c1, uint16_t c2, float t);
+
+static bool     aviDimOn = false;             // frame video digelapkan (latar dialog / loading)
+static int      aviOsdKind = 0;               // ikon OSD: 1 cerah 2 volume 3 maju 4 mundur 5 kunci 6 buka 7 kecepatan
+static int      aviOsdX = 0;                  // posisi X OSD (di tengah atas)
+static int      aviSeekDir = 1;               // arah loncatan terakhir (+1 / -1) utk ikon OSD
+static bool     aviLocked = false;            // layar terkunci (semua gestur mati kecuali tahan utk buka)
+static bool     aviReqLock = false;           // diset panel: kunci setelah panel ditutup
+static int      aviSpd100 = 100;              // kecepatan putar x100 (hanya tanpa jam audio)
+static int      aviSpdIdx = 2;
+static const uint16_t aviSpdTab[6] = { 50, 75, 100, 125, 150, 200 };
+static const char* const aviSpdLbl[6] = { "0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x" };
+// geometri panel tambahan
+static int pnSH = 100, pnTopH = 44, pnBtnY = 22, pnCloseX = 0, pnHomeX = 0, pnZoomX = 0, pnLockX = 0, pnMoreX = 0;
+
+// jam dinding dgn kecepatan: waktu video = (millis - T0 - jeda) * kecepatan / 100
+static unsigned long aviWallT0For(uint32_t ms) {
+  uint32_t sp = aviSpd100 > 0 ? (uint32_t)aviSpd100 : 100;
+  return millis() - (unsigned long)(((uint64_t)ms * 100ULL) / sp);
+}
+
 // ---- metadata file ----
 static File     aviFile;
 static uint32_t aviFileSize = 0;
@@ -443,6 +491,17 @@ static inline uint16_t aviBlend(uint16_t a, uint16_t b, uint32_t w) {
   r &= 0x07E0F81FUL;
   return (uint16_t)(r | (r >> 16));
 }
+// VID_MEWAH_V1: gelapkan frame (data format swap565 / big-endian) -- latar dialog Lanjut & layar loading
+static void aviDimSwapped(uint16_t* p, size_t n) {
+  const uint32_t k = AVI_DIM_K;
+  for (size_t i = 0; i < n; i++) {
+    uint16_t v = p[i];
+    v = (uint16_t)((v >> 8) | (v << 8));
+    uint32_t r = (((v >> 11) & 31) * k) >> 8, g = (((v >> 5) & 63) * k) >> 8, b = ((v & 31) * k) >> 8;
+    v = (uint16_t)((r << 11) | (g << 5) | b);
+    p[i] = (uint16_t)((v >> 8) | (v << 8));
+  }
+}
 static bool aviZoomShow(const uint8_t* data, uint32_t size) {
   if (!aviJpeg->openRAM((uint8_t*)data, (int)size, aviZoomDraw)) return false;
   aviJpeg->setPixelType(RGB565_BIG_ENDIAN);
@@ -470,14 +529,21 @@ static bool aviZoomShow(const uint8_t* data, uint32_t size) {
       o[x] = (uint16_t)((px >> 8) | (px << 8));                  // balik ke format swap565
     }
   }
+  if (aviDimOn) aviDimSwapped(aviZoomOut, (size_t)dw * (size_t)dh);
   display.pushImage(aviOffX, aviOffY, dw, dh, (lgfx::swap565_t*)aviZoomOut);
   return true;
+}
+
+static int aviDimDraw(JPEGDRAW* d) {
+  aviDimSwapped((uint16_t*)d->pPixels, (size_t)d->iWidth * (size_t)d->iHeight);
+  display.pushImage(d->x, d->y, d->iWidth, d->iHeight, (lgfx::swap565_t*)d->pPixels);
+  return 1;
 }
 
 static bool aviShowFrame(const uint8_t* data, uint32_t size) {
   if (!aviJpeg) return false;
   if (aviZoomActive) return aviZoomShow(data, size);
-  if (!aviJpeg->openRAM((uint8_t*)data, (int)size, mjpegDrawCallback)) return false;
+  if (!aviJpeg->openRAM((uint8_t*)data, (int)size, aviDimOn ? aviDimDraw : mjpegDrawCallback)) return false;
   if (!aviScaleReady) aviComputeScale(display.width(), display.height());
   aviJpeg->setPixelType(RGB565_BIG_ENDIAN);
   aviJpeg->setMaxOutputSize(aviMaxMcus);
@@ -495,7 +561,8 @@ static uint32_t aviNowMs() {
     uint32_t cc = c > AVI_BT_LATENCY_MS ? c - AVI_BT_LATENCY_MS : 0;
     return aviAudOriginMs + cc;            // origin != 0 setelah seek / resume
   }
-  return (uint32_t)(millis() - aviT0 - aviPausedAccum);
+  uint32_t el = (uint32_t)(millis() - aviT0 - aviPausedAccum);
+  return aviSpd100 == 100 ? el : (uint32_t)(((uint64_t)el * (uint32_t)aviSpd100) / 100ULL);
 }
 
 static uint32_t aviDurMs() {
@@ -534,25 +601,147 @@ static int aviTouchGesture(int startX, int startY) {
 
 static void aviBarWake();
 
-// ---- OSD kecil di pojok kiri atas (teks + bar opsional), mis. ">> 01:23" / "Cerah 72%" ----
-// Digambar ke sprite kecil lalu di-push SEKALI per frame (1 jendela SPI) -> tdk berkedip.
+// ---- primitif anti-alias utk SPRITE (VID_MEWAH_V1) ----
+static inline void aviAaPx(lgfx::LGFXBase& g, int x, int y, uint16_t col, float a) {
+  if (a <= 0.02f) return;
+  if (x < 0 || y < 0 || x >= g.width() || y >= g.height()) return;
+  if (a >= 0.98f) { g.drawPixel(x, y, col); return; }
+  g.drawPixel(x, y, lerpColor565((uint16_t)g.readPixel(x, y), col, a));
+}
+// garis tebal berujung bulat
+static void aviAaLine(lgfx::LGFXBase& g, float x0, float y0, float x1, float y1, float wd, uint16_t col) {
+  float hw = wd * 0.5f;
+  int ix0 = (int)floorf(fminf(x0, x1) - hw - 1.0f), ix1 = (int)ceilf(fmaxf(x0, x1) + hw + 1.0f);
+  int iy0 = (int)floorf(fminf(y0, y1) - hw - 1.0f), iy1 = (int)ceilf(fmaxf(y0, y1) + hw + 1.0f);
+  float dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy;
+  for (int y = iy0; y <= iy1; y++) {
+    for (int x = ix0; x <= ix1; x++) {
+      float px = (float)x + 0.5f - x0, py = (float)y + 0.5f - y0;
+      float t = l2 > 0.0f ? (px * dx + py * dy) / l2 : 0.0f;
+      if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+      float ex = px - t * dx, ey = py - t * dy;
+      float a = hw + 0.5f - sqrtf(ex * ex + ey * ey);
+      if (a > 1.0f) a = 1.0f;
+      if (a > 0.0f) aviAaPx(g, x, y, col, a);
+    }
+  }
+}
+// segitiga terisi, supersampel 3x3
+static void aviAaTri(lgfx::LGFXBase& g, float ax, float ay, float bx, float by, float cx, float cy, uint16_t col) {
+  int x0 = (int)floorf(fminf(ax, fminf(bx, cx))), x1 = (int)ceilf(fmaxf(ax, fmaxf(bx, cx)));
+  int y0 = (int)floorf(fminf(ay, fminf(by, cy))), y1 = (int)ceilf(fmaxf(ay, fmaxf(by, cy)));
+  for (int y = y0; y <= y1; y++) {
+    for (int x = x0; x <= x1; x++) {
+      int hit = 0;
+      for (int sy = 0; sy < 3; sy++) for (int sx = 0; sx < 3; sx++) {
+        float px = (float)x + ((float)sx + 0.5f) / 3.0f, py = (float)y + ((float)sy + 0.5f) / 3.0f;
+        float d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+        float d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+        float d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+        bool neg = (d1 < 0) || (d2 < 0) || (d3 < 0), pos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+        if (!(neg && pos)) hit++;
+      }
+      if (hit) aviAaPx(g, x, y, col, (float)hit / 9.0f);
+    }
+  }
+}
+// teks di tengah (otomatis turun ke ukuran 1 kalau kelebihan lebar)
+static void aviGText(LGFX_Sprite& g, const char* t, int cx, int y, int size, uint16_t col) {
+  g.setTextSize(size);
+  if (size > 1 && g.textWidth(t) > g.width() - 8) g.setTextSize(1);
+  g.setTextColor(col);
+  g.setCursor(cx - g.textWidth(t) / 2, y);
+  g.print(t);
+  g.setTextSize(1);
+}
+
+// ---- ikon (sprite) ----
+static void aviIcSun(LGFX_Sprite& g, int cx, int cy, uint16_t col) {
+  nyxAaCircle(g, cx, cy, 4, col);
+  for (int k = 0; k < 8; k++) {
+    float a = (float)k * 0.785398f, c = cosf(a), s = sinf(a);
+    aviAaLine(g, (float)cx + c * 7.0f, (float)cy + s * 7.0f, (float)cx + c * 10.0f, (float)cy + s * 10.0f, 1.6f, col);
+  }
+}
+static void aviIcSpk(LGFX_Sprite& g, int cx, int cy, bool muted, uint16_t col) {
+  g.fillRect(cx - 9, cy - 3, 4, 7, col);
+  aviAaTri(g, (float)(cx - 5), (float)cy - 3.5f, (float)(cx + 1), (float)cy - 8.0f, (float)(cx + 1), (float)cy + 8.0f, col);
+  aviAaTri(g, (float)(cx - 5), (float)cy - 3.5f, (float)(cx + 1), (float)cy + 8.0f, (float)(cx - 5), (float)cy + 3.5f, col);
+  if (muted) {
+    aviAaLine(g, (float)(cx + 5), (float)(cy - 4), (float)(cx + 11), (float)(cy + 4), 1.8f, col);
+    aviAaLine(g, (float)(cx + 11), (float)(cy - 4), (float)(cx + 5), (float)(cy + 4), 1.8f, col);
+  } else {
+    aviAaLine(g, (float)(cx + 4), (float)(cy - 3), (float)(cx + 6.5f), (float)cy, 1.6f, col);
+    aviAaLine(g, (float)(cx + 6.5f), (float)cy, (float)(cx + 4), (float)(cy + 3), 1.6f, col);
+    aviAaLine(g, (float)(cx + 7), (float)(cy - 6), (float)(cx + 10.5f), (float)cy, 1.6f, col);
+    aviAaLine(g, (float)(cx + 10.5f), (float)cy, (float)(cx + 7), (float)(cy + 6), 1.6f, col);
+  }
+}
+// dir +1 = '>' , -1 = '<'
+static void aviIcChev(LGFX_Sprite& g, int cx, int cy, int dir, int sz, float wd, uint16_t col) {
+  float h = (float)sz * 0.5f * (float)dir;
+  aviAaLine(g, (float)cx - h, (float)(cy - sz), (float)cx + h, (float)cy, wd, col);
+  aviAaLine(g, (float)cx + h, (float)cy, (float)cx - h, (float)(cy + sz), wd, col);
+}
+static void aviIcLock(LGFX_Sprite& g, int cx, int cy, bool locked, uint16_t col, uint16_t bg) {
+  nyxAaRR(g, cx - 6, cy - 1, 12, 9, 2, col);
+  g.fillRect(cx - 1, cy + 2, 2, 3, bg);
+  aviAaLine(g, (float)(cx - 4), (float)(cy - 1), (float)(cx - 4), (float)(cy - 4), 1.6f, col);
+  aviAaLine(g, (float)(cx - 4), (float)(cy - 4), (float)(cx - 2), (float)(cy - 7), 1.6f, col);
+  aviAaLine(g, (float)(cx - 2), (float)(cy - 7), (float)(cx + 2), (float)(cy - 7), 1.6f, col);
+  if (locked) {
+    aviAaLine(g, (float)(cx + 2), (float)(cy - 7), (float)(cx + 4), (float)(cy - 4), 1.6f, col);
+    aviAaLine(g, (float)(cx + 4), (float)(cy - 4), (float)(cx + 4), (float)(cy - 1), 1.6f, col);
+  } else {
+    aviAaLine(g, (float)(cx + 2), (float)(cy - 7), (float)(cx + 4), (float)(cy - 5), 1.6f, col);
+  }
+}
+static void aviIcX(LGFX_Sprite& g, int cx, int cy, uint16_t col) {
+  aviAaLine(g, (float)(cx - 5), (float)(cy - 5), (float)(cx + 5), (float)(cy + 5), 1.8f, col);
+  aviAaLine(g, (float)(cx + 5), (float)(cy - 5), (float)(cx - 5), (float)(cy + 5), 1.8f, col);
+}
+static void aviIcHome(LGFX_Sprite& g, int cx, int cy, uint16_t col) {
+  aviAaLine(g, (float)(cx - 8), (float)cy, (float)cx, (float)(cy - 7), 1.7f, col);
+  aviAaLine(g, (float)cx, (float)(cy - 7), (float)(cx + 8), (float)cy, 1.7f, col);
+  aviAaLine(g, (float)(cx - 5.5f), (float)(cy - 1), (float)(cx - 5.5f), (float)(cy + 7), 1.7f, col);
+  aviAaLine(g, (float)(cx + 5.5f), (float)(cy - 1), (float)(cx + 5.5f), (float)(cy + 7), 1.7f, col);
+  aviAaLine(g, (float)(cx - 5.5f), (float)(cy + 7), (float)(cx + 5.5f), (float)(cy + 7), 1.7f, col);
+}
+
+// ---- OSD berbentuk pil di tengah atas: ikon + teks + bar opsional ----
+// Digambar ke sprite lalu di-push SEKALI per frame (0x0000 = transparan) -> tdk berkedip.
 static void aviOsdRender(LGFX_Sprite& g) {
-  g.fillRect(0, 0, 150, 34, TFT_BLACK);
+  const int W = AVI_OSD_W, H = AVI_OSD_H;
+  g.fillSprite(0x0000);
+  nyxAaRR(g, 0, 0, W, H, H / 2, AVI_PILL);
+  nyxAaRRRing(g, 0, 0, W, H, H / 2, AVI_RING);
+  nyxAaCircle(g, 22, H / 2, 15, AVI_GLASS_H);
+  const int ic = 22, iy = H / 2;
+  switch (aviOsdKind) {
+    case 1: aviIcSun(g, ic, iy, AVI_ACC2); break;
+    case 2: aviIcSpk(g, ic - 1, iy, aviOsdBar == 0, AVI_ACC2); break;
+    case 4: aviIcChev(g, ic - 4, iy, -1, 5, 2.0f, AVI_ACC2); aviIcChev(g, ic + 3, iy, -1, 5, 2.0f, AVI_ACC2); break;
+    case 5: aviIcLock(g, ic, iy + 1, true, AVI_ACC2, AVI_GLASS_H); break;
+    case 6: aviIcLock(g, ic, iy + 1, false, AVI_ACC2, AVI_GLASS_H); break;
+    default: aviIcChev(g, ic - 3, iy, 1, 5, 2.0f, AVI_ACC2); aviIcChev(g, ic + 4, iy, 1, 5, 2.0f, AVI_ACC2); break;
+  }
   g.setTextColor(TFT_WHITE);
   g.setTextSize(2);
-  g.setCursor(4, 4);
+  g.setCursor(46, aviOsdBar >= 0 ? 7 : 13);
   g.print(aviOsdTxt);
   g.setTextSize(1);
   if (aviOsdBar >= 0) {
-    g.fillRoundRect(4, 26, 142, 4, 2, AVI_DARK);
-    int fw = aviOsdBar * 142 / 100;
-    if (fw > 0) g.fillRoundRect(4, 26, fw, 4, 2, TFT_WHITE);
+    const int bx = 46, bw = W - 62, by = 28;
+    nyxAaRR(g, bx, by, bw, 5, 2, AVI_GLASS_H);
+    int fw = aviOsdBar * bw / 100;
+    if (fw >= 5) nyxAaRR(g, bx, by, fw, 5, 2, AVI_ACC);
+    else if (fw > 0) g.fillRect(bx, by, fw, 5, AVI_ACC);
   }
 }
 static void aviOsdPush() {
   if (!aviOsdSprOk) return;                          // sprite gagal dibuat -> tanpa OSD (video tetap normal)
   if (aviOsdDirty) { aviOsdRender(aviOsdSpr); aviOsdDirty = false; }
-  aviOsdSpr.pushSprite(4, 4);
+  aviOsdSpr.pushSprite(aviOsdX, AVI_OSD_Y, (uint16_t)0x0000);
 }
 static void aviOsdSetTxt(const char* txt, int pct) {
   snprintf(aviOsdTxt, sizeof(aviOsdTxt), "%s", txt);
@@ -563,10 +752,13 @@ static void aviOsdSetTxt(const char* txt, int pct) {
   aviOsdUntil = millis() + 1200;
   aviOsdPush();
 }
+// loncat: teks = waktu tujuan, ikon = arah terakhir (aviSeekDir)
 static void aviOsdSet(const char* prefix, uint32_t ms) {
+  (void)prefix;
   uint32_t s = ms / 1000, dur = aviDurMs();
   char b[24];
-  snprintf(b, sizeof(b), "%s %02u:%02u", prefix, (unsigned)(s / 60), (unsigned)(s % 60));
+  snprintf(b, sizeof(b), "%02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+  aviOsdKind = aviSeekDir >= 0 ? 3 : 4;
   aviOsdSetTxt(b, dur ? (int)(((uint64_t)ms * 100ULL) / dur) : -1);
 }
 // garis progres tipis di tepi bawah. Video di-clip supaya tdk menimpanya, jadi
@@ -579,7 +771,7 @@ static void aviDrawMiniBar(bool force) {
   int fw = (int)(((uint64_t)cur * (uint32_t)W) / dur);
   if (!force && !aviBarDirty && fw == aviBarFw) return;
   display.fillRect(fw, H - 3, W - fw, 3, AVI_TRACK);
-  if (fw > 0) display.fillRect(0, H - 3, fw, 3, TFT_WHITE);
+  if (fw > 0) display.fillRect(0, H - 3, fw, 3, AVI_ACC);
   aviBarFw = fw; aviBarDirty = false;
 }
 static void aviBarWake() {            // munculkan garis progres, sembunyi lagi setelah AVI_BAR_HIDE_MS
@@ -596,7 +788,7 @@ static void aviOsdTick() {           // dipanggil setelah tiap frame tampil
   if (millis() < aviOsdUntil) aviOsdPush();
   else {
     aviOsdOn = false;                // frame yg baru tampil sudah menimpa area OSD
-    if (aviOffX > 0 || aviOffY > 0) display.fillRect(4, 4, 150, 34, TFT_BLACK);   // video tdk full-layar: bersihkan manual
+    if (aviOffX > 0 || aviOffY > 0) display.fillRect(aviOsdX, AVI_OSD_Y, AVI_OSD_W, AVI_OSD_H, TFT_BLACK);   // video tdk full-layar: bersihkan manual
   }
 }
 
@@ -637,11 +829,34 @@ static void aviFmtTime(char* out, size_t n, uint32_t ms) {
 // AVI_LOADER_V1: loading app Video = cincin 3 komet (sama dgn loading boot, boot_loader_core.h) + ikon play di tengah.
 // Digambar ke sprite 49x49 lalu di-push 1x per frame. Ikut berputar selama proses blocking lewat aviLoaderTick()
 // (dipanggil dari loop pengisian antrean, pembuatan indeks, dan tunggu BT di musExtBegin lewat musExtWaitHook).
+// VID_MEWAH_V1: loader duduk di dalam KARTU kaca (aviCardSpr) di atas frame video yg digelapkan;
+// latar sprite loader = warna kartu (aviLdBg) supaya persegi sprite tak kelihatan.
 static LGFX_Sprite EXT_RAM_BSS_ATTR aviLdSpr(&display);
 static bool          aviLdOn = false, aviLdSprOk = false;
 static int           aviLdCx = 0, aviLdCy = 0;
 static unsigned long aviLdT0 = 0, aviLdLast = 0;
+static uint16_t      aviLdBg = 0x0000;
 static uint8_t       aviLdPlay[22 * 22] EXT_RAM_BSS_ATTR;   // cakupan AA segitiga play (0..255)
+
+// kartu kaca (dipakai juga oleh dialog Lanjut)
+static LGFX_Sprite EXT_RAM_BSS_ATTR aviCardSpr(&display);
+static bool aviCardOk = false;
+static int  aviCardX = 0, aviCardY = 0, aviCardW = 0, aviCardH = 0;
+static bool aviSpHints = false;
+static char aviSpInfo[48] EXT_RAM_BSS_ATTR;
+static char aviSpStat[40] EXT_RAM_BSS_ATTR;
+
+static void aviCardFree() {
+  if (aviCardOk) { aviCardSpr.deleteSprite(); aviCardOk = false; }
+}
+static bool aviCardMake(int w, int h) {
+  aviCardFree();
+  aviCardSpr.setColorDepth(16);
+  aviCardSpr.setPsram(true);
+  aviCardOk = aviCardSpr.createSprite(w, h);
+  if (!aviCardOk) { aviCardSpr.setPsram(false); aviCardOk = aviCardSpr.createSprite(w, h); }
+  return aviCardOk;
+}
 
 static void aviLoaderRender(float fade) {
   if (!aviLdSprOk) return;
@@ -649,15 +864,15 @@ static void aviLoaderRender(float fade) {
   const float t = (float)(millis() - aviLdT0) / 1000.0f;
   BlParams p; blParams(t, p);
   const uint16_t c0 = bootRGB(250, 62, 4), c1 = bootRGB(255, 205, 185);
-  aviLdSpr.fillSprite(0x0000);
+  aviLdSpr.fillSprite(aviLdBg);
   for (int y = -E; y <= E; y++) for (int x = -E; x <= E; x++) {
     float m; float a = blPixel((float)x, (float)y, p, &m) * fade;
     if (a <= 0.01f) continue;
-    aviLdSpr.drawPixel(E + x, E + y, lerpColor565(0x0000, lerpColor565(c0, c1, m), a));
+    aviLdSpr.drawPixel(E + x, E + y, lerpColor565(aviLdBg, lerpColor565(c0, c1, m), a));
   }
   for (int y = 0; y < 22; y++) for (int x = 0; x < 22; x++) {
     uint8_t q = aviLdPlay[y * 22 + x];
-    if (q) aviLdSpr.drawPixel(E - 11 + x, E - 11 + y, lerpColor565(0x0000, 0xFFFF, (float)q / 255.0f * fade * 0.9f));
+    if (q) aviLdSpr.drawPixel(E - 11 + x, E - 11 + y, lerpColor565(aviLdBg, 0xFFFF, (float)q / 255.0f * fade * 0.9f));
   }
   aviLdSpr.pushSprite(aviLdCx - E, aviLdCy - E);
 }
@@ -670,7 +885,7 @@ static void aviLoaderTick() {
   aviLoaderRender(fade);
 }
 static void aviLoaderEnd(bool fade) {
-  if (!aviLdOn) return;
+  if (!aviLdOn) { aviCardFree(); return; }
   if (fade) {
     unsigned long f0 = millis();
     for (;;) { float k = 1.0f - (float)(millis() - f0) / 180.0f; if (k <= 0.0f) break; aviLoaderRender(k); delay(1); }
@@ -678,6 +893,7 @@ static void aviLoaderEnd(bool fade) {
   aviLdOn = false;
   musExtWaitHook = nullptr;
   if (aviLdSprOk) { aviLdSpr.deleteSprite(); aviLdSprOk = false; }
+  aviCardFree();
 }
 static void aviLoaderBegin(int cx, int cy) {
   if (aviLdOn) aviLoaderEnd(false);
@@ -704,182 +920,301 @@ static void aviLoaderBegin(int cx, int cy) {
   musExtWaitHook = aviLoaderTick;
   aviLoaderTick();
 }
+
+// gambar isi kartu ke sprite lalu push 1x (cincin loader digambar terpisah di atasnya)
+static void aviCardRender() {
+  if (!aviCardOk) return;
+  LGFX_Sprite& g = aviCardSpr;
+  g.fillSprite(0x0000);
+  nyxAaRR(g, 0, 0, aviCardW, aviCardH, 18, AVI_CARD_COL);
+  nyxAaRRRing(g, 0, 0, aviCardW, aviCardH, 18, AVI_RING);
+  g.drawFastHLine(26, 1, aviCardW - 52, AVI_RGB(44, 44, 54));          // kilau tipis di tepi atas
+  const int cx = aviCardW / 2;
+  aviGText(g, aviTitle, cx, 73, 2, TFT_WHITE);
+  aviGText(g, aviSpInfo, cx, 95, 1, AVI_TXT2);
+  aviGText(g, aviSpStat, cx, 109, 1, AVI_ACC);
+  if (aviSpHints) {
+    g.drawFastHLine(30, 126, aviCardW - 60, AVI_RING);
+    aviGText(g, RPTR("Ketuk 2x tepi: -/+10 dtk"), cx, 136, 1, AVI_TXT2);
+    aviGText(g, RPTR("Usap atas/bawah: cerah|volume"), cx, 148, 1, AVI_TXT2);
+    aviGText(g, RPTR("Ketuk: panel | Tahan: stop"), cx, 160, 1, AVI_TXT2);
+  }
+  g.pushSprite(aviCardX, aviCardY, (uint16_t)0x0000);
+}
 static void aviSplashStatus(const char* msg) {
+  snprintf(aviSpStat, sizeof(aviSpStat), "%s", msg);
+  if (aviCardOk) { aviCardRender(); return; }
   int W = display.width();
   display.fillRect(0, aviSplashY - 2, W, 14, TFT_BLACK);
   aviTextC(msg, W / 2, aviSplashY, 1, AVI_GRAY);
 }
 static void aviSplash(const char* status, bool hints) {
   int W = display.width(), H = display.height();
-  display.fillScreen(TFT_BLACK);
-  int cx = W / 2, cy = H / 2 - 40;
+  if (aviLdOn) aviLoaderEnd(false);                      // loader + kartu lama dibuang dulu (aviLoaderEnd ikut membebaskan kartu)
+  aviCardFree();
+  if (!aviDimOn) display.fillScreen(TFT_BLACK);          // ada latar frame video -> biarkan
+  aviSpHints = hints;
+  aviCardW = (W - 32 > 260) ? 260 : W - 32;
+  aviCardH = hints ? 172 : 132;
+  aviCardX = (W - aviCardW) / 2;
+  aviCardY = (H - aviCardH) / 2 - 6;
+  if (aviCardY < 4) aviCardY = 4;
+  {
+    char dt[12];
+    uint32_t dms = (uint32_t)(((uint64_t)aviTotalFrames * aviUsPerFrame) / 1000ULL);
+    aviFmtTime(dt, sizeof(dt), dms);
+    uint32_t fps10 = aviUsPerFrame ? (uint32_t)(10000000ULL / aviUsPerFrame) : 0;
+    snprintf(aviSpInfo, sizeof(aviSpInfo), "%ux%u | %u.%u fps | %s", (unsigned)aviW, (unsigned)aviH,
+             (unsigned)(fps10 / 10), (unsigned)(fps10 % 10), dt);
+  }
+  snprintf(aviSpStat, sizeof(aviSpStat), "%s", status);
+  aviCardMake(aviCardW, aviCardH);
+  aviLdBg = aviCardOk ? AVI_CARD_COL : (uint16_t)0x0000;
+  int cx = aviCardOk ? aviCardX + aviCardW / 2 : W / 2;
+  int cy = aviCardOk ? aviCardY + 38 : H / 2 - 40;
+  aviCardRender();
   aviLoaderBegin(cx, cy);                         // AVI_LOADER_V1; gagal alokasi sprite -> ikon lama di bawah
+  if (aviCardOk) return;
+  // cadangan tanpa sprite kartu: tampilan polos seperti dulu
   if (!aviLdOn) {
     display.drawCircle(cx, cy, 28, TFT_WHITE);
     display.drawCircle(cx, cy, 27, TFT_WHITE);
     display.fillTriangle(cx - 8, cy - 13, cx - 8, cy + 13, cx + 15, cy, TFT_WHITE);
   }
   aviTextC(aviTitle, cx, cy + 42, 2, TFT_WHITE);
-  {
-    char inf[48], dt[12];
-    uint32_t dms = (uint32_t)(((uint64_t)aviTotalFrames * aviUsPerFrame) / 1000ULL);
-    aviFmtTime(dt, sizeof(dt), dms);
-    uint32_t fps10 = aviUsPerFrame ? (uint32_t)(10000000ULL / aviUsPerFrame) : 0;
-    snprintf(inf, sizeof(inf), "%ux%u | %u.%u fps | %s", (unsigned)aviW, (unsigned)aviH,
-             (unsigned)(fps10 / 10), (unsigned)(fps10 % 10), dt);
-    aviTextC(inf, cx, cy + 62, 1, AVI_GRAY);
-  }
+  aviTextC(aviSpInfo, cx, cy + 62, 1, AVI_GRAY);
   aviSplashY = cy + 78;
   aviSplashStatus(status);
-  if (hints) {
-    aviTextC(RPTR("Ketuk: kontrol | Tahan: stop"), cx, H - 44, 1, AVI_DARK);
-    aviTextC(RPTR("Usap kiri/kanan: -/+10 dtk"), cx, H - 32, 1, AVI_DARK);
-    aviTextC(RPTR("Usap atas/bawah: cerah | volume"), cx, H - 20, 1, AVI_DARK);
-  }
-}
-
-// ---- ikon ----
-static void aviIconSun(int cx, int cy, uint16_t col) {
-  display.fillCircle(cx, cy, 4, col);
-  static const int8_t d[8][2] = { {1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1},{0,-1},{1,-1} };
-  for (int k = 0; k < 8; k++)
-    display.drawLine(cx + d[k][0] * 7, cy + d[k][1] * 7, cx + d[k][0] * 9, cy + d[k][1] * 9, col);
-}
-static void aviIconSpeaker(int cx, int cy, bool muted, uint16_t col) {
-  display.fillRect(cx - 8, cy - 3, 4, 7, col);
-  display.fillTriangle(cx - 4, cy - 3, cx + 2, cy - 7, cx + 2, cy + 7, col);
-  display.fillTriangle(cx - 4, cy - 3, cx - 4, cy + 3, cx + 2, cy + 7, col);
-  if (muted) {
-    display.drawLine(cx + 5, cy - 4, cx + 10, cy + 4, col);
-    display.drawLine(cx + 10, cy - 4, cx + 5, cy + 4, col);
-  } else {
-    display.drawLine(cx + 5, cy - 3, cx + 7, cy, col);
-    display.drawLine(cx + 7, cy, cx + 5, cy + 3, col);
-    display.drawLine(cx + 8, cy - 6, cx + 11, cy, col);
-    display.drawLine(cx + 11, cy, cx + 8, cy + 6, col);
-  }
 }
 
 // =====================================================================
-//  PANEL KONTROL (muncul saat ketuk = pause)
-//   atas   : judul + tombol Home / Tutup
-//   kiri   : slider kecerahan | kanan: slider volume
-//   bawah  : waktu, bar progres (geser), tombol -10 / play / +10
+//  PANEL KONTROL (muncul saat ketuk = pause)  -- VID_MEWAH_V1
+//   atas   : pil judul (nama + resolusi/fps) | tombol bulat Zoom, Home, Tutup
+//   kiri   : slider cerah | kanan: slider volume (kapsul kaca, isi ember)
+//   bawah  : lembar gelap: bar progres (geser), waktu, deret tombol
+//            [kunci] [-10] [PLAY] [+10] [kecepatan]
+//  Semua digambar ke sprite (anti-alias) lalu di-push; sprite dibuat saat panel
+//  dibuka & dibebaskan saat ditutup. Piksel 0x0000 = transparan -> video tetap tampak.
 // =====================================================================
+static LGFX_Sprite EXT_RAM_BSS_ATTR aviPnTop(&display);    // pw x pnTopH
+static LGFX_Sprite EXT_RAM_BSS_ATTR aviPnBar(&display);    // pw x 52  (tepi lembar + waktu + bar progres)
+static LGFX_Sprite EXT_RAM_BSS_ATTR aviPnTr(&display);     // pw x (pnSH-52)  (deret tombol)
+static LGFX_Sprite EXT_RAM_BSS_ATTR aviPnSl(&display);     // 30 x pnSlH  (dipakai bergantian utk 2 slider)
+
 static void aviPanelLayout() {
   pnW = display.width(); pnH = display.height();
-  pnBy0   = pnH - 80;
-  pnBarX  = 14;
-  pnBarW  = pnW - 28;
-  pnBarY  = pnBy0 + 28;
-  pnCy    = pnBy0 + 57;
+  pnTopH = 44; pnBtnY = 22;
+  pnSH   = (pnH >= 300) ? 120 : 100;
+  pnBy0  = pnH - pnSH;
+  pnBarX = 16;
+  pnBarW = pnW - 32;
+  pnBarY = pnBy0 + 38;                           // pusat lintasan progres
+  pnCy   = pnBy0 + 52 + (pnSH - 52) / 2;         // pusat deret tombol
+  int sp = (pnW >= 300) ? 58 : 46;
   pnPlayX = pnW / 2;
-  pnBackX = pnW / 2 - 64;
-  pnFwdX  = pnW / 2 + 64;
-  pnSlY   = 38;
-  pnSlH   = pnBy0 - 8 - pnSlY;
-  pnSlBX  = 8;
-  pnSlVX  = pnW - 38;
+  pnBackX = pnPlayX - sp;  pnFwdX = pnPlayX + sp;
+  pnLockX = pnPlayX - 2 * sp;  pnMoreX = pnPlayX + 2 * sp;
+  pnCloseX = pnW - 22;  pnHomeX = pnW - 56;  pnZoomX = pnW - 90;
+  pnSlY  = pnTopH + 6;
+  pnSlH  = pnBy0 - 8 - pnSlY;
+  if (pnSlH < 50) pnSlH = 50;
+  pnSlBX = 8;
+  pnSlVX = pnW - 38;
 }
 static bool aviNear(int x, int y, int cx, int cy, int r) {
   int dx = x - cx, dy = y - cy;
   return dx * dx + dy * dy <= r * r;
 }
-static void aviDrawSlider(int which, int pct) {          // which 0 = cerah, 1 = volume
-  int x = which ? pnSlVX : pnSlBX, y = pnSlY, w = 30, h = pnSlH;
-  if (pct < 0) pct = 0;
-  if (pct > 100) pct = 100;
-  display.fillRoundRect(x, y, w, h, 15, TFT_BLACK);
-  display.drawRoundRect(x, y, w, h, 15, AVI_DARK);
-  if (which) aviIconSpeaker(x + 15, y + 15, pct == 0, TFT_WHITE);
-  else       aviIconSun(x + 15, y + 15, TFT_WHITE);
-  int t0 = y + 30, t1 = y + h - 22, th = t1 - t0;
-  display.fillRoundRect(x + 11, t0, 8, th, 4, AVI_DARK);
-  int fh = th * pct / 100;
-  if (fh > 0) display.fillRoundRect(x + 11, t1 - fh, 8, fh, 4, TFT_WHITE);
-  display.fillCircle(x + 15, t1 - fh, 6, TFT_WHITE);
-  char b[8];
-  snprintf(b, sizeof(b), "%d", pct);
-  display.setTextSize(1);
-  display.setTextColor(AVI_GRAY);
-  display.setCursor(x + 15 - display.textWidth(b) / 2, y + h - 14);
-  display.print(b);
-}
-static int aviSliderPct(int y) {                          // posisi sentuh -> persen
-  int t0 = pnSlY + 30, t1 = pnSlY + pnSlH - 22;
-  int p = (t1 - y) * 100 / (t1 - t0);
-  return p < 0 ? 0 : (p > 100 ? 100 : p);
-}
 static int aviBriPct() { return brightness * 100 / 255; }
 static int aviVolPct() { return aviVolCur * 100 / 127; }
 
-static void aviDrawPanelBar(uint32_t ms) {                // waktu + bar progres
+static void aviPnFree() {
+  aviPnTop.deleteSprite(); aviPnBar.deleteSprite(); aviPnTr.deleteSprite(); aviPnSl.deleteSprite();
+}
+static bool aviPnMake(LGFX_Sprite& s, int w, int h) {
+  s.setColorDepth(16);
+  s.setPsram(true);
+  if (s.createSprite(w, h)) return true;
+  s.setPsram(false);
+  return s.createSprite(w, h);
+}
+static bool aviPnAlloc() {
+  bool ok = aviPnMake(aviPnTop, pnW, pnTopH) && aviPnMake(aviPnBar, pnW, 52) &&
+            aviPnMake(aviPnTr, pnW, pnSH - 52) && aviPnMake(aviPnSl, 30, pnSlH);
+  if (!ok) aviPnFree();
+  return ok;
+}
+
+// rentang vertikal lintasan slider (koordinat sprite slider)
+static void aviSlSpan(int* t0, int* t1) {
+  bool shortSl = pnSlH < 110;
+  *t0 = shortSl ? 30 : 34;
+  *t1 = shortSl ? pnSlH - 10 : pnSlH - 26;
+}
+static void aviPnDrawSl(int which, int pct) {            // which 0 = cerah, 1 = volume
+  LGFX_Sprite& g = aviPnSl;
+  if (pct < 0) pct = 0;
+  if (pct > 100) pct = 100;
+  const int h = pnSlH;
+  g.fillSprite(0x0000);
+  nyxAaRR(g, 0, 0, 30, h, 15, AVI_PILL);
+  nyxAaRRRing(g, 0, 0, 30, h, 15, AVI_RING);
+  if (which) aviIcSpk(g, 14, 16, pct == 0, TFT_WHITE);
+  else       aviIcSun(g, 15, 16, TFT_WHITE);
+  int t0, t1;
+  aviSlSpan(&t0, &t1);
+  int th = t1 - t0;
+  nyxAaRR(g, 11, t0, 8, th, 4, AVI_GLASS_H);
+  int fh = th * pct / 100;
+  if (fh > 0) {
+    int fh2 = fh < 8 ? 8 : fh;
+    nyxAaRR(g, 11, t1 - fh2, 8, fh2, 4, AVI_ACC);
+  }
+  nyxAaCircle(g, 15, t1 - fh, 8, lerpColor565(AVI_PILL, AVI_ACC, 0.28f));      // kilau
+  nyxAaCircle(g, 15, t1 - fh, 5, TFT_WHITE);
+  if (h >= 110) {
+    char b[8];
+    snprintf(b, sizeof(b), "%d", pct);
+    aviGText(g, b, 15, h - 17, 1, AVI_TXT2);
+  }
+}
+static int aviSliderPct(int y) {                          // posisi sentuh -> persen
+  int t0, t1;
+  aviSlSpan(&t0, &t1);
+  int p = (pnSlY + t1 - y) * 100 / (t1 - t0);
+  return p < 0 ? 0 : (p > 100 ? 100 : p);
+}
+
+static void aviPnDrawTop() {
+  LGFX_Sprite& g = aviPnTop;
+  g.fillSprite(0x0000);
+  int leftBtn = (aviZoomCan ? pnZoomX : pnHomeX) - 17;
+  int tw = leftBtn - 16;
+  if (tw > 60) {
+    nyxAaRR(g, 8, 6, tw, 32, 16, AVI_PILL);
+    nyxAaRRRing(g, 8, 6, tw, 32, 16, AVI_RING);
+    nyxAaCircle(g, 22, 22, 3, AVI_ACC);
+    int maxc = (tw - 38) / 6;
+    if (maxc < 4) maxc = 4;
+    char tt[40];
+    snprintf(tt, sizeof(tt), "%.*s", maxc > 39 ? 39 : maxc, aviTitle);
+    g.setTextSize(1);
+    g.setTextColor(TFT_WHITE);
+    g.setCursor(32, 12);
+    g.print(tt);
+    uint32_t fps10 = aviUsPerFrame ? (uint32_t)(10000000ULL / aviUsPerFrame) : 0;
+    char st[48];
+    snprintf(st, sizeof(st), "%ux%u | %u.%u fps", (unsigned)aviW, (unsigned)aviH, (unsigned)(fps10 / 10), (unsigned)(fps10 % 10));
+    char s2[40];
+    snprintf(s2, sizeof(s2), "%.*s", maxc > 39 ? 39 : maxc, st);
+    g.setTextColor(AVI_TXT2);
+    g.setCursor(32, 23);
+    g.print(s2);
+  }
+  nyxAaCircle(g, pnCloseX, pnBtnY, 15, AVI_PILL);
+  nyxAaCircleRing(g, pnCloseX, pnBtnY, 15, AVI_RING);
+  aviIcX(g, pnCloseX, pnBtnY, TFT_WHITE);
+  nyxAaCircle(g, pnHomeX, pnBtnY, 15, AVI_PILL);
+  nyxAaCircleRing(g, pnHomeX, pnBtnY, 15, AVI_RING);
+  aviIcHome(g, pnHomeX, pnBtnY, TFT_WHITE);
+  if (aviZoomCan) {
+    bool on = aviZoomActive;
+    nyxAaCircle(g, pnZoomX, pnBtnY, 15, on ? AVI_ACC : AVI_PILL);
+    if (!on) nyxAaCircleRing(g, pnZoomX, pnBtnY, 15, AVI_RING);
+    g.setTextSize(1);
+    g.setTextColor(on ? (uint16_t)TFT_BLACK : (uint16_t)TFT_WHITE);
+    g.setCursor(pnZoomX - 2, pnBtnY - 3);
+    g.print("Z");
+  }
+}
+
+static void aviPnDrawBar(uint32_t ms) {                   // tepi lembar + waktu + bar progres
+  LGFX_Sprite& g = aviPnBar;
   uint32_t dur = aviDurMs();
   char a[12], b[12];
   aviFmtTime(a, sizeof(a), ms);
   aviFmtTime(b, sizeof(b), dur);
-  display.fillRect(0, pnBy0 + 6, pnW, 36, TFT_BLACK);
-  display.setTextSize(1);
-  display.setTextColor(TFT_WHITE);
-  display.setCursor(pnBarX, pnBy0 + 8);
-  display.print(a);
-  display.setTextColor(AVI_GRAY);
-  display.setCursor(pnBarX + pnBarW - display.textWidth(b), pnBy0 + 8);
-  display.print(b);
-  display.fillRoundRect(pnBarX, pnBarY, pnBarW, 6, 3, AVI_DARK);
+  g.fillSprite(0x0000);
+  nyxAaRR(g, 0, 0, pnW, 80, 22, AVI_SHEET);                // lebih tinggi dari sprite -> sudut bawah terpotong
+  nyxAaRR(g, pnW / 2 - 14, 7, 28, 4, 2, AVI_RING);         // pegangan
+  g.setTextSize(1);
+  g.setTextColor(TFT_WHITE);
+  g.setCursor(pnBarX, 17);
+  g.print(a);
+  g.setTextColor(AVI_TXT2);
+  g.setCursor(pnBarX + pnBarW - g.textWidth(b), 17);
+  g.print(b);
+  const int ty = 38;                                       // pusat lintasan (koordinat sprite)
+  nyxAaRR(g, pnBarX, ty - 3, pnBarW, 6, 3, AVI_GLASS_H);
   int fw = dur ? (int)(((uint64_t)(ms > dur ? dur : ms) * (uint32_t)pnBarW) / dur) : 0;
-  if (fw > 0) display.fillRoundRect(pnBarX, pnBarY, fw, 6, 3, TFT_WHITE);
-  display.fillCircle(pnBarX + fw, pnBarY + 3, 7, TFT_WHITE);
-}
-static void aviDrawPanel(uint32_t ms) {
-  int W = pnW;
-  // bar atas
-  display.fillRect(0, 0, W, 28, TFT_BLACK);
-  display.setTextSize(1);
-  display.setTextColor(TFT_WHITE);
-  char tt[40];
-  int maxc = (W - (aviZoomCan ? 120 : 84)) / 6;
-  if (maxc > (int)sizeof(tt) - 1) maxc = sizeof(tt) - 1;
-  snprintf(tt, sizeof(tt), "%.*s", maxc, aviTitle);
-  display.setCursor(10, 10);
-  display.print(tt);
-  // Home
-  int hx = W - 72;
-  display.drawRoundRect(hx, 3, 30, 22, 6, AVI_DARK);
-  display.drawLine(hx + 15, 8, hx + 8, 14, TFT_WHITE);  display.drawLine(hx + 15, 8, hx + 22, 14, TFT_WHITE);
-  display.drawRect(hx + 10, 14, 10, 7, TFT_WHITE);
-  // Zoom (hanya bila video lebih kecil dari layar)
-  if (aviZoomCan) {
-    int zx = W - 108;
-    if (aviZoomActive) display.fillRoundRect(zx, 3, 30, 22, 6, TFT_WHITE);
-    else               display.drawRoundRect(zx, 3, 30, 22, 6, AVI_DARK);
-    display.setTextColor(aviZoomActive ? TFT_BLACK : TFT_WHITE);
-    display.setCursor(zx + 12, 10);
-    display.print("Z");
-    display.setTextColor(TFT_WHITE);
+  if (fw >= 6) {
+    nyxAaRR(g, pnBarX, ty - 3, fw, 6, 3, AVI_ACC);
+    if (fw > 10) g.drawFastHLine(pnBarX + 4, ty - 2, fw - 8, AVI_ACC2);   // kilau tipis
+  } else if (fw > 0) {
+    g.fillRect(pnBarX, ty - 3, fw, 6, AVI_ACC);
   }
-  // Tutup (X)
-  int cx = W - 36;
-  display.drawRoundRect(cx, 3, 30, 22, 6, AVI_DARK);
-  display.drawLine(cx + 10, 9, cx + 20, 19, TFT_WHITE);  display.drawLine(cx + 20, 9, cx + 10, 19, TFT_WHITE);
-  // slider samping
-  aviDrawSlider(0, aviBriPct());
-  aviDrawSlider(1, aviVolPct());
-  // kartu bawah
-  display.fillRoundRect(0, pnBy0, W, 90, 14, TFT_BLACK);
-  display.drawFastHLine(20, pnBy0, W - 40, AVI_DARK);
-  aviDrawPanelBar(ms);
-  // tombol -10 / play / +10
-  display.setTextSize(1);
-  display.drawCircle(pnBackX, pnCy, 18, AVI_DARK);
-  display.setTextColor(aviCkN > 0 ? TFT_WHITE : AVI_DARK);
-  display.setCursor(pnBackX - display.textWidth("-10") / 2, pnCy - 3);
-  display.print("-10");
-  display.drawCircle(pnFwdX, pnCy, 18, AVI_DARK);
-  display.setCursor(pnFwdX - display.textWidth("+10") / 2, pnCy - 3);
-  display.print("+10");
-  display.fillCircle(pnPlayX, pnCy, 21, TFT_WHITE);
-  display.fillTriangle(pnPlayX - 6, pnCy - 10, pnPlayX - 6, pnCy + 10, pnPlayX + 10, pnCy, TFT_BLACK);
+  nyxAaCircle(g, pnBarX + fw, ty, 11, lerpColor565(AVI_SHEET, AVI_ACC, 0.22f));
+  nyxAaCircle(g, pnBarX + fw, ty, 7, TFT_WHITE);
+}
+
+static void aviPnDrawTr() {                               // deret tombol
+  LGFX_Sprite& g = aviPnTr;
+  const int h = pnSH - 52, cy = h / 2;
+  g.fillSprite(AVI_SHEET);
+  // kunci layar
+  nyxAaCircle(g, pnLockX, cy, 16, AVI_GLASS);
+  nyxAaCircleRing(g, pnLockX, cy, 16, AVI_RING);
+  aviIcLock(g, pnLockX, cy + 1, false, TFT_WHITE, AVI_GLASS);
+  // -10 / +10
+  bool sk = aviCkN > 0;
+  uint16_t fc = sk ? (uint16_t)TFT_WHITE : (uint16_t)AVI_DARK;
+  g.setTextSize(1);
+  nyxAaCircle(g, pnBackX, cy, 17, AVI_GLASS);
+  nyxAaCircleRing(g, pnBackX, cy, 17, AVI_RING);
+  aviIcChev(g, pnBackX - 8, cy, -1, 4, 1.7f, fc);
+  g.setTextColor(fc);
+  g.setCursor(pnBackX - 2, cy - 3);
+  g.print("10");
+  nyxAaCircle(g, pnFwdX, cy, 17, AVI_GLASS);
+  nyxAaCircleRing(g, pnFwdX, cy, 17, AVI_RING);
+  aviIcChev(g, pnFwdX + 8, cy, 1, 4, 1.7f, fc);
+  g.setTextColor(fc);
+  g.setCursor(pnFwdX - 10, cy - 3);
+  g.print("10");
+  // PLAY (tombol utama, aksen ember + kilau lembut)
+  nyxAaCircle(g, pnPlayX, cy, 24, lerpColor565(AVI_SHEET, AVI_ACC, 0.20f));
+  nyxAaCircle(g, pnPlayX, cy, 20, AVI_ACC);
+  nyxAaCircleRing(g, pnPlayX, cy, 20, lerpColor565(AVI_ACC, AVI_ACC2, 0.6f));
+  aviAaTri(g, (float)(pnPlayX - 6), (float)(cy - 9), (float)(pnPlayX - 6), (float)(cy + 9), (float)(pnPlayX + 10), (float)cy, AVI_PILL);
+  // kecepatan (aktif hanya utk video tanpa jam audio)
+  bool dis = aviAudioClk;
+  nyxAaRR(g, pnMoreX - 22, cy - 13, 44, 26, 13, dis ? (uint16_t)AVI_SHEET : (uint16_t)AVI_GLASS);
+  nyxAaRRRing(g, pnMoreX - 22, cy - 13, 44, 26, 13, AVI_RING);
+  const char* lb = aviSpdLbl[aviSpdIdx];
+  g.setTextColor(dis ? (uint16_t)AVI_DARK : (aviSpdIdx != 2 ? (uint16_t)AVI_ACC : (uint16_t)TFT_WHITE));
+  g.setCursor(pnMoreX - g.textWidth(lb) / 2, cy - 3);
+  g.print(lb);
+}
+
+static void aviPnPushSl(int which) {
+  aviPnDrawSl(which, which ? aviVolPct() : aviBriPct());
+  aviPnSl.pushSprite(which ? pnSlVX : pnSlBX, pnSlY, (uint16_t)0x0000);
+}
+static void aviPnPushBar(uint32_t ms) {
+  aviPnDrawBar(ms);
+  aviPnBar.pushSprite(0, pnBy0, (uint16_t)0x0000);
+}
+static void aviPnPushTr() {
+  aviPnDrawTr();
+  aviPnTr.pushSprite(0, pnBy0 + 52);
+}
+static void aviPnFull(uint32_t ms) {
+  aviPnDrawTop();
+  aviPnTop.pushSprite(0, 0, (uint16_t)0x0000);
+  aviPnPushBar(ms);
+  aviPnPushTr();
+  aviPnPushSl(0);
+  aviPnPushSl(1);
 }
 
 static void aviDoSeek(uint32_t ms, bool osd);
@@ -899,14 +1234,15 @@ static uint32_t aviPanelSeek(uint32_t ms, unsigned long* pauseStart) {
   return ms;
 }
 
-// sesi pause: kembali kalau lanjut main atau aviReqStop (Tutup / Home) diset
+// sesi pause: kembali kalau lanjut main atau aviReqStop (Tutup / Home) diset; aviReqLock = kunci layar setelah lanjut
 static void aviRunPanel(uint32_t vt) {
+  aviPanelLayout();
+  if (!aviPnAlloc()) { showToast(RPTR("RAM kurang utk panel")); return; }
   unsigned long pauseStart = millis();
   if (aviAudioClk) musExtPause(true);
-  aviReqStop = false; aviReqHome = false;
-  aviPanelLayout();
+  aviReqStop = false; aviReqHome = false; aviReqLock = false;
   uint32_t shown = vt;
-  aviDrawPanel(shown);
+  aviPnFull(shown);
   aviResumeStore(vt);                              // simpan posisi saat pause
 
   lgfx::touch_point_t tp;
@@ -915,27 +1251,39 @@ static void aviRunPanel(uint32_t vt) {
   while (!resume && !aviReqStop) {
     if (getInputPoint(tp)) {
       int x = (int)tp.x, y = (int)tp.y;
-      if (y < 28 && x >= pnW - 36)       { aviReqStop = true; }
-      else if (y < 28 && x >= pnW - 72)  { aviReqStop = true; aviReqHome = true; }
-      else if (aviZoomCan && y < 28 && x >= pnW - 108 && x < pnW - 72) {
+      if (aviNear(x, y, pnCloseX, pnBtnY, 20))        { aviReqStop = true; }
+      else if (aviNear(x, y, pnHomeX, pnBtnY, 20))    { aviReqStop = true; aviReqHome = true; }
+      else if (aviZoomCan && aviNear(x, y, pnZoomX, pnBtnY, 20)) {
         aviZoomPref = !aviZoomPref;                // zoom nyala/mati; frame tampil ulang sesuai mode baru
         aviZoomPrefSave();
         aviZoomSetup();
         aviScaleReady = false;
         display.fillScreen(TFT_BLACK);
         if (aviVqCount >= 1 && aviVqSize[aviVqHead] > 0) aviShowFrame(aviVq + (size_t)aviVqHead * aviSlotSize, aviVqSize[aviVqHead]);
-        aviDrawPanel(shown);
+        aviPnFull(shown);
       }
-      else if (aviNear(x, y, pnPlayX, pnCy, 26)) { resume = true; }
-      else if (aviCkN > 0 && aviNear(x, y, pnBackX, pnCy, 24)) {
+      else if (aviNear(x, y, pnPlayX, pnCy, 30))      { resume = true; }
+      else if (aviNear(x, y, pnLockX, pnCy, 24))      { aviReqLock = true; resume = true; }
+      else if (aviCkN > 0 && aviNear(x, y, pnBackX, pnCy, 25)) {
         shown = aviPanelSeek(shown > AVI_SEEK_STEP_MS ? shown - AVI_SEEK_STEP_MS : 0, &pauseStart);
-        aviDrawPanel(shown);
+        aviPnFull(shown);
       }
-      else if (aviCkN > 0 && aviNear(x, y, pnFwdX, pnCy, 24)) {
+      else if (aviCkN > 0 && aviNear(x, y, pnFwdX, pnCy, 25)) {
         shown = aviPanelSeek(shown + AVI_SEEK_STEP_MS, &pauseStart);
-        aviDrawPanel(shown);
+        aviPnFull(shown);
       }
-      else if (aviCkN > 0 && y >= pnBarY - 14 && y <= pnBarY + 18 && x >= pnBarX - 10 && x <= pnBarX + pnBarW + 10) {
+      else if (x >= pnMoreX - 26 && x <= pnMoreX + 26 && y >= pnCy - 20 && y <= pnCy + 20) {
+        if (aviAudioClk) {
+          showToast(RPTR("Kecepatan hanya utk video tanpa suara"));
+        } else {
+          aviSpdIdx = (aviSpdIdx + 1) % 6;
+          aviSpd100 = aviSpdTab[aviSpdIdx];
+          aviPausedAccum = 0;                        // rebase jam dinding: waktu video tetap 'shown' saat lanjut
+          aviT0 = pauseStart - (unsigned long)(((uint64_t)shown * 100ULL) / (uint64_t)aviSpd100);
+          aviPnPushTr();
+        }
+      }
+      else if (aviCkN > 0 && y >= pnBarY - 16 && y <= pnBarY + 16 && x >= pnBarX - 12 && x <= pnBarX + pnBarW + 12) {
         // geser bar progres, lepas jari = loncat (tetap pause)
         uint32_t dur = aviDurMs(), sel = shown;
         int lastPx = -1;
@@ -946,18 +1294,18 @@ static void aviRunPanel(uint32_t vt) {
           if (px != lastPx) {
             lastPx = px;
             sel = (uint32_t)(((uint64_t)dur * (uint32_t)px) / (uint32_t)pnBarW);
-            aviDrawPanelBar(sel);
+            aviPnPushBar(sel);
           }
           delay(8);
         }
         shown = aviPanelSeek(sel, &pauseStart);
-        aviDrawPanel(shown);
+        aviPnFull(shown);
       }
       else if (y >= pnSlY && y <= pnSlY + pnSlH && x >= pnSlBX - 4 && x <= pnSlBX + 34) {
         while (getInputPoint(tp)) {                 // slider kecerahan
           int p = aviSliderPct((int)tp.y);
           aviSetBri(p * 255 / 100);
-          aviDrawSlider(0, aviBriPct());
+          aviPnPushSl(0);
           delay(8);
         }
       }
@@ -965,19 +1313,20 @@ static void aviRunPanel(uint32_t vt) {
         while (getInputPoint(tp)) {                 // slider volume
           int p = aviSliderPct((int)tp.y);
           aviVolApply(p * 127 / 100, false);
-          aviDrawSlider(1, aviVolPct());
+          aviPnPushSl(1);
           delay(8);
         }
         aviVolFlush();
       }
-      else if (y < pnBy0 && y > 28) { resume = true; }           // ketuk area video = lanjut
-      else { while (getInputPoint(tp)) delay(10); }              // sentuh area kosong kartu bawah
+      else if (y < pnBy0 && y > pnTopH) { resume = true; }       // ketuk area video = lanjut
+      else { while (getInputPoint(tp)) delay(10); }              // sentuh area kosong lembar bawah
       if (!resume) while (getInputPoint(tp)) delay(10);
     }
     if (wifiConnected && webServerRunning) webServer.handleClient();
     delay(5);
   }
   while (getInputPoint(tp)) delay(10);
+  aviPnFree();
   if (!aviReqStop) {
     if (aviAudioClk) musExtPause(false);
     if (aviOffX > 0 || aviOffY > 0) display.fillScreen(TFT_BLACK);   // video full-layar: frame berikut menimpa panel, tanpa kedip hitam
@@ -1151,6 +1500,31 @@ static const char* aviPrefillSync() {
   return audMsg;
 }
 
+// VID_MEWAH_V1: gambar 1 frame di titik 'ms' (digelapkan) sbg latar dialog Lanjut / layar loading.
+// Antrean dikosongkan lagi sesudahnya (aviPlayFile memanggil aviSetPos sendiri).
+static void aviBackdrop(uint32_t ms) {
+  aviDimOn = false;
+  if (!aviJpeg || aviSlotN < 3) return;
+  aviSetPos(ms);
+  unsigned long t0 = millis();
+  int guard = 0;
+  while (!aviEof && aviVqCount < 3 && millis() - t0 < 1200 && guard++ < 400) {
+    if (aviPump() == 0) break;
+  }
+  for (int i = 0; i < aviVqCount; i++) {
+    int sl = (aviVqHead + i) % aviSlotN;
+    if (aviVqSize[sl] == 0) continue;
+    display.fillScreen(TFT_BLACK);
+    aviDimOn = true;
+    if (!aviShowFrame(aviVq + (size_t)sl * aviSlotSize, aviVqSize[sl])) {
+      aviDimOn = false;
+      display.fillScreen(TFT_BLACK);
+    }
+    break;
+  }
+  aviSetPos(ms);
+}
+
 // loncat ke 'ms' saat memutar: restart audio di CAM + isi ulang antrean
 static void aviDoSeek(uint32_t ms, bool osd) {
   if (aviCkN <= 0) return;
@@ -1173,7 +1547,7 @@ static void aviDoSeek(uint32_t ms, bool osd) {
   }
   const char* m = aviPrefillSync();
   if (m) showToast(m);
-  aviT0 = millis() - aviWallOriginMs;
+  aviT0 = aviWallT0For(aviWallOriginMs);
   aviPausedAccum = 0;
   aviCurMs = aviWallOriginMs;
   if (osd) aviOsdSet("Cari", ms);            // perpanjang tampilnya OSD setelah selesai
@@ -1236,10 +1610,79 @@ static void aviResumeStore(uint32_t ms) {
 }
 
 // layar tanya "Lanjutkan menonton?" -> true = lanjut dari posisi tersimpan, false = dari awal
+// VID_MEWAH_V1: dialog Lanjut = kartu kaca di atas frame video (titik lanjut) yg digelapkan.
+// pressed: 0 normal | 1 "Dari awal" ditekan | 2 "Lanjutkan" ditekan
+static void aviAskRender(int cw, int ch, uint32_t ms, uint32_t dur, int pressed) {
+  LGFX_Sprite& g = aviCardSpr;
+  g.fillSprite(0x0000);
+  nyxAaRR(g, 0, 0, cw, ch, 20, AVI_CARD_COL);
+  nyxAaRRRing(g, 0, 0, cw, ch, 20, AVI_RING);
+  g.drawFastHLine(30, 1, cw - 60, AVI_RGB(44, 44, 54));
+  const int cx = cw / 2;
+  aviGText(g, RPTR("LANJUT MENONTON"), cx, 16, 1, AVI_ACC);
+  aviGText(g, aviTitle, cx, 32, 2, TFT_WHITE);
+  char a[12], b[12], bb[16];
+  aviFmtTime(a, sizeof(a), ms);
+  aviFmtTime(b, sizeof(b), dur);
+  snprintf(bb, sizeof(bb), " / %s", b);
+  g.setTextSize(2);
+  int w1 = g.textWidth(a), w2 = g.textWidth(bb);
+  int sx = cx - (w1 + w2) / 2;
+  g.setTextColor(TFT_WHITE); g.setCursor(sx, 62); g.print(a);
+  g.setTextColor(AVI_TXT2);  g.setCursor(sx + w1, 62); g.print(bb);
+  g.setTextSize(1);
+  // progres
+  const int bx = 22, bw = cw - 44, by = 92;
+  nyxAaRR(g, bx, by, bw, 5, 2, AVI_GLASS_H);
+  int fw = dur ? (int)(((uint64_t)ms * (uint32_t)bw) / dur) : 0;
+  if (fw >= 5) nyxAaRR(g, bx, by, fw, 5, 2, AVI_ACC);
+  else if (fw > 0) g.fillRect(bx, by, fw, 5, AVI_ACC);
+  nyxAaCircle(g, bx + fw, by + 2, 9, lerpColor565(AVI_CARD_COL, AVI_ACC, 0.25f));
+  nyxAaCircle(g, bx + fw, by + 2, 5, TFT_WHITE);
+  // tombol
+  const int bh = 44, byb = 114, gap = 10, bw2 = (cw - 44 - gap) / 2;
+  const int ts = (bw2 >= 112) ? 2 : 1;
+  const int ty = byb + (bh - 8 * ts) / 2;
+  nyxAaRR(g, 22, byb, bw2, bh, 22, pressed == 1 ? (uint16_t)AVI_GLASS_H : (uint16_t)AVI_GLASS);
+  nyxAaRRRing(g, 22, byb, bw2, bh, 22, AVI_RING);
+  aviGText(g, RPTR("Dari awal"), 22 + bw2 / 2, ty, ts, TFT_WHITE);
+  nyxAaRR(g, 22 + bw2 + gap, byb, bw2, bh, 22, pressed == 2 ? (uint16_t)AVI_ACC2 : (uint16_t)AVI_ACC);
+  aviGText(g, RPTR("Lanjutkan"), 22 + bw2 + gap + bw2 / 2, ty, ts, AVI_PILL);
+}
+
 static bool aviAskResume(uint32_t ms) {
   aviLoaderEnd(false);   // AVI_LOADER_V1: dialog ini menggambar layar sendiri
   int W = display.width(), H = display.height();
   uint32_t dur = aviDurMs();
+  const int cw = (W - 28 > 280) ? 280 : W - 28, ch = 176;
+  const int cx0 = (W - cw) / 2, cy0 = (H - ch) / 2;
+  const int byb = 114, bh = 44;
+  lgfx::touch_point_t tp;
+  while (getInputPoint(tp)) delay(10);              // tunggu jari dari menu terangkat
+
+  if (aviCardMake(cw, ch)) {
+    if (!aviDimOn) display.fillScreen(TFT_BLACK);
+    aviAskRender(cw, ch, ms, dur, 0);
+    aviCardSpr.pushSprite(cx0, cy0, (uint16_t)0x0000);
+    while (true) {
+      if (getInputPoint(tp)) {
+        int x = (int)tp.x - cx0, y = (int)tp.y - cy0;
+        if (y >= byb - 10 && y <= byb + bh + 10) {
+          bool lanjut = (x >= cw / 2);
+          aviAskRender(cw, ch, ms, dur, lanjut ? 2 : 1);          // umpan balik tekan
+          aviCardSpr.pushSprite(cx0, cy0, (uint16_t)0x0000);
+          while (getInputPoint(tp)) delay(10);
+          delay(70);
+          aviCardFree();
+          return lanjut;
+        }
+      }
+      if (wifiConnected && webServerRunning) webServer.handleClient();
+      delay(10);
+    }
+  }
+
+  // cadangan tanpa sprite: dialog polos
   char a[12], b[12], tt[28];
   aviFmtTime(a, sizeof(a), ms);
   aviFmtTime(b, sizeof(b), dur);
@@ -1247,21 +1690,15 @@ static bool aviAskResume(uint32_t ms) {
   display.fillScreen(TFT_BLACK);
   aviTextC(RPTR("Lanjutkan menonton?"), W / 2, H / 2 - 70, 2, TFT_WHITE);
   aviTextC(tt, W / 2, H / 2 - 44, 2, AVI_GRAY);
-  display.fillRoundRect(20, H / 2 - 18, W - 40, 5, 2, AVI_DARK);
-  int fw = dur ? (int)(((uint64_t)ms * (uint32_t)(W - 40)) / dur) : 0;
-  if (fw > 0) display.fillRoundRect(20, H / 2 - 18, fw, 5, 2, TFT_WHITE);
-  int bw = (W - 50) / 2, bh = 50, by = H / 2 + 6;
-  display.drawRoundRect(20, by, bw, bh, 12, TFT_WHITE);
-  display.fillRoundRect(30 + bw, by, bw, bh, 12, TFT_WHITE);
+  int bw = (W - 50) / 2, by = H / 2 + 6;
+  display.drawRoundRect(20, by, bw, 50, 12, TFT_WHITE);
+  display.fillRoundRect(30 + bw, by, bw, 50, 12, TFT_WHITE);
   aviTextC(RPTR("Dari awal"), 20 + bw / 2, by + 18, 2, TFT_WHITE);
   aviTextC(RPTR("Lanjutkan"), 30 + bw + bw / 2, by + 18, 2, TFT_BLACK);
-
-  lgfx::touch_point_t tp;
-  while (getInputPoint(tp)) delay(10);              // tunggu jari dari menu terangkat
   while (true) {
     if (getInputPoint(tp)) {
       int x = (int)tp.x, y = (int)tp.y;
-      if (y >= by - 8 && y <= by + bh + 8) {
+      if (y >= by - 8 && y <= by + 58) {
         bool lanjut = (x >= 25 + bw);
         while (getInputPoint(tp)) delay(10);
         return lanjut;
@@ -1524,12 +1961,15 @@ void aviPlayFile(const String& filename) {
   aviFrameNo = 0; aviVqHead = 0; aviVqCount = 0;
   aviPausedAccum = 0;
   aviOsdOn = false; aviOsdBar = -1; aviOsdDirty = false;
+  aviOsdKind = 0; aviLocked = false; aviReqLock = false; aviSeekDir = 1; aviDimOn = false;   // VID_MEWAH_V1
+  aviSpdIdx = 2; aviSpd100 = 100;
   aviBarDirty = true; aviBarFw = -1; aviBarShow = true; aviBarUntil = millis() + AVI_BAR_HIDE_MS + 2000;
   aviOsdSprOk = false;
   aviOsdSpr.setColorDepth(16);
-  aviOsdSpr.setPsram(false);
-  if (aviOsdSpr.createSprite(150, 34)) aviOsdSprOk = true;
-  else { aviOsdSpr.setPsram(true); if (aviOsdSpr.createSprite(150, 34)) aviOsdSprOk = true; }
+  aviOsdSpr.setPsram(true);        // VID_MEWAH_V1: OSD pil 188x42 -> PSRAM dulu (hemat RAM internal)
+  if (aviOsdSpr.createSprite(AVI_OSD_W, AVI_OSD_H)) aviOsdSprOk = true;
+  else { aviOsdSpr.setPsram(false); if (aviOsdSpr.createSprite(AVI_OSD_W, AVI_OSD_H)) aviOsdSprOk = true; }
+  aviOsdX = (display.width() - AVI_OSD_W) / 2; if (aviOsdX < 0) aviOsdX = 0;
   aviVolCur = musExtGetVol(); aviVolPend = -1; aviVolMs = 0;
 
   // ---- indeks seek + tanya resume ----
@@ -1541,9 +1981,11 @@ void aviPlayFile(const String& filename) {
     uint32_t saved = aviResumeGet();
     uint32_t dur = aviDurMs();
     if (saved >= AVI_RESUME_MIN_MS && saved + AVI_RESUME_TAIL_MS <= dur) {
+      aviBackdrop(saved);                         // VID_MEWAH_V1: frame di titik lanjut jadi latar dialog
       if (aviAskResume(saved)) startMs = saved;
     }
   }
+  aviBackdrop(startMs);                           // latar layar loading = frame awal yg akan diputar
   aviSetPos(startMs);
   aviSplash("Memuat...", true);
 
@@ -1572,8 +2014,9 @@ void aviPlayFile(const String& filename) {
   if (audMsg) showToast(audMsg);
   if (aviCkN <= 0) showToast(RPTR("Tanpa indeks: seek/resume mati"));
   aviLoaderEnd(true);   // AVI_LOADER_V1: cincin memudar, sprite dibebaskan
+  aviDimOn = false;
   display.fillScreen(TFT_BLACK);
-  aviT0 = millis() - aviWallOriginMs;
+  aviT0 = aviWallT0For(aviWallOriginMs);
   aviCurMs = aviWallOriginMs;
   if (startMs) aviOsdSet(">>", startMs);
 
@@ -1588,6 +2031,8 @@ void aviPlayFile(const String& filename) {
   // tsMode: 0 belum jelas | 1 usap horizontal (seek saat lepas) | 2 cerah | 3 volume | 4 Home | 5 tahan = stop
   bool tsAct = false; int tsMode = 0, tsX0 = 0, tsY0 = 0, tsDx = 0, tsBase = 0;
   unsigned long tsT0 = 0;
+  bool tapPend = false; int tapPendZone = 0, chainZone = 0;      // VID_MEWAH_V1: ketuk 2x tepi
+  unsigned long tapPendAt = 0, chainUntil = 0;
 
   while (!stopReq) {
     // 1. demux selama <=6 ms (sisa waktu buat decode)
@@ -1599,7 +2044,7 @@ void aviPlayFile(const String& filename) {
     // 2. jam: audio putus / habis lebih dulu -> lanjut dgn jam dinding dari posisi terakhir
     if (aviAudioClk && !musExtActive()) {
       aviAudioClk = false;
-      aviT0 = millis() - aviCurMs; aviPausedAccum = 0;
+      aviT0 = aviWallT0For(aviCurMs); aviPausedAccum = 0;
       if (!aviFinSig) showToast(RPTR("Audio putus"));
     }
     uint32_t vt = aviNowMs();
@@ -1626,11 +2071,34 @@ void aviPlayFile(const String& filename) {
       delay(1);
     }
 
-    // 4. sentuhan
-    if (tsAct || millis() - lastTouchChk >= 40) {
+    // 4. sentuhan  (VID_MEWAH_V1: ketuk 2x tepi = +/-10 dtk beruntun, kunci layar)
+    if (tapPend && !tsAct && millis() - tapPendAt > 290) {            // ketukan tunggal di tepi & tak ada ketukan ke-2 -> panel
+      tapPend = false;
+      aviRunPanel(aviNowMs());
+      if (aviReqStop) { stopReq = true; goHome = aviReqHome; }
+      if (aviReqLock && !stopReq) { aviReqLock = false; aviLocked = true; aviOsdKind = 5; aviOsdSetTxt(RPTR("Terkunci"), -1); }
+      lastSave = millis();
+      lastTouchChk = millis();
+    }
+    if (!stopReq && (tsAct || millis() - lastTouchChk >= 40)) {
       lastTouchChk = millis();
       lgfx::touch_point_t tp;
-      if (getInputPoint(tp)) {
+      bool touching = getInputPoint(tp);
+      if (aviLocked) {
+        if (touching) {                               // tahan 0,9 dtk utk membuka kunci
+          if (!tsAct) { tsAct = true; tsMode = 0; tsT0 = millis(); }
+          unsigned long held = millis() - tsT0;
+          int pc = (int)(held * 100UL / 900UL); if (pc > 100) pc = 100;
+          aviOsdKind = 5; aviOsdSetTxt(RPTR("Tahan buka"), pc);
+          if (held >= 900) {
+            aviLocked = false; tsAct = false;
+            while (getInputPoint(tp)) delay(10);
+            aviOsdKind = 6; aviOsdSetTxt(RPTR("Terbuka"), -1);
+          }
+        } else if (tsAct) {
+          tsAct = false;
+        }
+      } else if (touching) {
         if (!tsAct) {
           tsAct = true; tsMode = 0; tsX0 = (int)tp.x; tsY0 = (int)tp.y; tsT0 = millis(); tsDx = 0;
           aviBarWake();
@@ -1652,16 +2120,15 @@ void aviPlayFile(const String& filename) {
           if (tsMode == 2 || tsMode == 3) {
             int span = H * 55 / 100;
             int dv = tsY0 - (int)tp.y;                // geser ke atas = naik
+            char b[20];
             if (tsMode == 2) {
-              int nb = tsBase + dv * 245 / span;
-              aviSetBri(nb);
-              char b[20]; snprintf(b, sizeof(b), "Cerah %d%%", aviBriPct());
-              aviOsdSetTxt(b, aviBriPct());
+              aviSetBri(tsBase + dv * 245 / span);
+              snprintf(b, sizeof(b), "%d%%", aviBriPct());
+              aviOsdKind = 1; aviOsdSetTxt(b, aviBriPct());
             } else {
-              int nv = tsBase + dv * 127 / span;
-              aviVolApply(nv, false);
-              char b[20]; snprintf(b, sizeof(b), "Vol %d%%", aviVolPct());
-              aviOsdSetTxt(b, aviVolPct());
+              aviVolApply(tsBase + dv * 127 / span, false);
+              snprintf(b, sizeof(b), "%d%%", aviVolPct());
+              aviOsdKind = 2; aviOsdSetTxt(b, aviVolPct());
             }
           }
           if (tsMode == 4) { stopReq = true; goHome = true; }
@@ -1670,18 +2137,39 @@ void aviPlayFile(const String& filename) {
       } else if (tsAct) {                             // jari lepas
         tsAct = false;
         if (tsMode == 3) aviVolFlush();
-        if (tsMode == 0) {                            // ketuk -> panel kontrol
-          aviRunPanel(vt);
-          if (aviReqStop) { stopReq = true; goHome = aviReqHome; }
-          lastSave = millis();
+        if (tsMode == 0) {                            // ketuk
+          int zone = (tsX0 < W * 38 / 100) ? 1 : ((tsX0 > W * 62 / 100) ? 2 : 0);   // 1 = kiri, 2 = kanan, 0 = tengah
+          unsigned long nowT = millis();
+          bool chain = (chainUntil != 0 && (long)(chainUntil - nowT) > 0 && zone == chainZone);
+          bool dbl = (tapPend && nowT - tapPendAt <= 290 && zone != 0 && zone == tapPendZone);
+          if (zone != 0 && aviCkN > 0 && (chain || dbl)) {      // ketuk 2x (dan ketukan beruntun) = loncat 10 dtk
+            tapPend = false; chainZone = zone; chainUntil = nowT + 550;
+            aviSeekDir = (zone == 2) ? 1 : -1;
+            uint32_t cur = aviNowMs();
+            uint32_t to = (zone == 2) ? cur + AVI_SEEK_STEP_MS : (cur > AVI_SEEK_STEP_MS ? cur - AVI_SEEK_STEP_MS : 0);
+            aviDoSeek(to, true);
+            lastSave = millis();
+          } else if (zone != 0 && aviCkN > 0) {                 // mungkin awal ketukan ganda: tunggu dulu
+            tapPend = true; tapPendAt = nowT; tapPendZone = zone;
+          } else {                                              // tengah / tanpa indeks -> panel langsung
+            tapPend = false;
+            aviRunPanel(vt);
+            if (aviReqStop) { stopReq = true; goHome = aviReqHome; }
+            if (aviReqLock && !stopReq) { aviReqLock = false; aviLocked = true; aviOsdKind = 5; aviOsdSetTxt(RPTR("Terkunci"), -1); }
+            lastSave = millis();
+          }
           lastTouchChk = millis();
         } else if (tsMode == 1) {                     // usap kanan/kiri -> loncat +/-10 dtk
+          tapPend = false;
           if (aviCkN > 0) {
+            aviSeekDir = (tsDx > 0) ? 1 : -1;
             uint32_t to = (tsDx > 0) ? vt + AVI_SEEK_STEP_MS : (vt > AVI_SEEK_STEP_MS ? vt - AVI_SEEK_STEP_MS : 0);
             aviDoSeek(to, true);
             lastSave = millis();
           }
           lastTouchChk = millis();
+        } else {
+          tapPend = false;
         }
       }
     }
@@ -1728,6 +2216,7 @@ void aviPlayFile(const String& filename) {
   aviAudioOn = false; aviAudioClk = false;
   aviFile.close();
   aviFreeAll();
+  aviDimOn = false; aviLocked = false; aviCardFree();     // VID_MEWAH_V1
   if (aviOsdSprOk) { aviOsdSpr.deleteSprite(); aviOsdSprOk = false; }
   display.setRotation(prevRotation);
 

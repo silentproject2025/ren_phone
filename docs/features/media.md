@@ -47,12 +47,17 @@ Plays MJPEG video with MP3 audio in one `.avi` file; sound goes out through the 
 
 | Gesture | Function |
 |---|---|
-| Tap | Opens the control panel and pauses. |
+| Tap (centre) | Opens the control panel and pauses. |
+| Double-tap left / right edge | Back / forward 10 seconds (keep tapping to repeat). A single tap on an edge opens the panel after a short wait. |
 | Swipe right / left | Forward / back 10 seconds. |
 | Swipe up/down, left half | Brightness. |
 | Swipe up/down, right half | TWS volume. |
 | Hold 0.6 s | Stop. |
 | Swipe up from the bottom edge | Return to Home. |
+| Locked screen: hold 0.9 s | Unlock (lock button is in the control panel). |
+
+<!-- VID_MEWAH_V1 -->
+**Look and feel.** Glass-style control panel with an ember accent (pill title, round buttons, capsule brightness/volume sliders, big play button), a pill OSD at the top centre, a *Continue?* card drawn over the dimmed video frame, and the comet loader inside a glass card. The speed chip (0.5x to 2x) works only for videos without sound, because the audio clock on the TWS is the master clock; with sound it is greyed out. The video list shows a big title with the video count, rounded thumbnails, a format badge (AVI / MP4 / MJPEG) and a small *Continue* progress capsule.
 
 **Creating a compatible video**
 
