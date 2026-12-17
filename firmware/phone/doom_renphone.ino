@@ -49,6 +49,9 @@ extern "C" {
 // ---- Kontrak minimal dgn library (lihat IDoomDisplay.h/IDoomInput.h) ----
 // DoomButton:: Up/Down/Left/Right/A/B/Start/Select (dipetakan oleh
 // DoomGlue.cpp ke KEY_UPARROW/DOWNARROW/LEFT/RIGHTARROW/FIRE/USE/ENTER/ESCAPE)
+int vidAudOpen(); uint32_t vidAudClock(int out); void vidAudPause(int out, bool p); void vidAudClose(int out);   // VID_AUDIO_V1
+uint32_t musExtWrite(const uint8_t* d, uint32_t n);
+static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh = false, vidAudPaused = false;
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4 (layar main dipakai bersama)
 // VID_HUD_V1
 static volatile uint32_t vidHudUntil = 0, vidBtnUntil = 0;
@@ -1448,7 +1451,10 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
       if(d > 32767) d = 32767; else if(d < -32768) d = -32768;
       sl_put16(lfxDtx + SL_HDR + 8, (uint16_t)(int16_t)d); sl_put16(lfxDtx + SL_HDR + 10, DOOM_LFX_CAPS);
     }
-    sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, 12);
+    // VID_AUDIO_V1: [12..15] jam audio ms, [16] segmen, [17] output
+    sl_put32(lfxDtx + SL_HDR + 12, vidAudOut ? vidAudClock(vidAudOut) : 0);
+    lfxDtx[SL_HDR + 16] = vidAudGen; lfxDtx[SL_HDR + 17] = (uint8_t)vidAudOut; lfxDtx[SL_HDR + 18] = lfxDtx[SL_HDR + 19] = 0;
+    sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, 20);
     memset(&t, 0, sizeof t);
     t.length = SL_FRAME * 8; t.tx_buffer = lfxDtx; t.rx_buffer = rx;
     if(spi_slave_queue_trans(SPI3_HOST, &t, 0) != ESP_OK) return false;
@@ -1669,6 +1675,20 @@ static bool doomLfxRun(String& err){
       DLP_T(dlp.open += micros() - tq;)
       if(ropen == SL_OK && emuSys == 3 && h.type == 'S' && h.len >= 8){   // VID_PANEL_V2: posisi & durasi
         vidPosMs = sl_get32(rxf + SL_HDR); vidDurMs = sl_get32(rxf + SL_HDR + 4); tLast = millis(); continue; }
+      if(ropen == SL_OK && emuSys == 3 && h.type == 'A' && h.len >= 2){   // VID_AUDIO_V1
+        const uint8_t* a = rxf + SL_HDR;
+        tLast = millis();
+        if(!vidAudOut) continue;
+        if(h.flags != vidAudGen){                       // segmen baru (lompat/putar): kosongkan buffer
+          if(!vidAudFresh){ vidAudClose(vidAudOut); vidAudOut = vidAudOpen(); }
+          vidAudFresh = false; vidAudPaused = false; vidAudGen = h.flags;
+          if(!vidAudOut) continue;
+        }
+        const bool p = (a[0] & 1) != 0;
+        if(p != vidAudPaused){ vidAudPaused = p; vidAudPause(vidAudOut, p); }
+        if(h.len > 2) musExtWrite(a + 2, h.len - 2);
+        continue;
+      }
       if(ropen != SL_OK || h.type != SL_T_VIDEO || h.len < VF_HDR) continue;   // NOP / sisa frame RPC / rusak
       doomLfxMouseOK = !emuSys && (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;   // DOOM_LFX_SPARSE_MOUSE_V1
       const uint8_t* p = rxf + SL_HDR;
@@ -1788,9 +1808,13 @@ static void doomLfxTaskFunc(void*){
   doomLfxMouseOK = false; __atomic_store_n(&doomMouseAcc, 0, __ATOMIC_RELAXED);   // DOOM_LFX_SPARSE_MOUSE_V1
   doomInput.begin();
   // Pegang SPI3 untuk diri sendiri; pemakai lain (HWmonitor, musik dari "SD", dsb) menunggu sampai DOOM selesai.
+  // VID_AUDIO_V1: siapkan audio SEBELUM link dikunci (musTask mungkin masih membaca lagu dari SD)
+  vidAudOut = 0; vidAudGen = 0; vidAudPaused = false; vidAudFresh = false;
+  if(emuSys == 3){ vidAudOut = vidAudOpen(); vidAudFresh = vidAudOut != 0; }
   const bool locked = lfxMux && xSemaphoreTakeRecursive(lfxMux, pdMS_TO_TICKS(5000)) == pdTRUE;
   if(!locked) err = "Link ke Luckfox sedang dipakai.\nCoba lagi sebentar lagi.";
   else doomLfxRun(err);
+  if(vidAudOut){ vidAudClose(vidAudOut); vidAudOut = 0; }
   if(locked) xSemaphoreGiveRecursive(lfxMux);
   doomLfxMode = false;
   if(doomRbDirty){                                          // DOOM_LFX_RB_TOGGLE_V1: simpan di luar jalur frame (stack task di RAM internal)

@@ -1,7 +1,7 @@
 # VID: pemutar video di Luckfox, tampil di ESP32-S3 (Accretion v3)   `VID_LFX_V1`
 
 `vid` membuka video (mp4 H.264) di Luckfox, men-decode lewat program `ffmpeg` terpisah, lalu mengirim frame 320x200
-ke layar HP lewat link SPI yang sama dengan DOOM/emulator. Tanpa suara.
+ke layar HP lewat link SPI yang sama dengan DOOM/emulator. Suara: lihat `vaud.h` (perlu ffmpeg dengan libmp3lame, lihat workflow release-luckfox).
 
 ## Status
 Teruji di PC (decode mp4, letterbox ke 320x200, palet kubus, tolak nama file berbahaya) dan tes `tests/splink/test_updater.sh`.

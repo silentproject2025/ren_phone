@@ -51,24 +51,28 @@ jobs:
           make -C firmware/spi_link/emu CC=arm-linux-gnueabihf-gcc CXX=arm-linux-gnueabihf-g++ AR=arm-linux-gnueabihf-ar LDFLAGS=-static
           arm-linux-gnueabihf-strip firmware/spi_link/emu/emugba firmware/spi_link/emu/emunes
           cp firmware/spi_link/emu/emugba firmware/spi_link/emu/emunes out/
-      - name: Build pemutar video vid + ffmpeg kecil (H.264 saja; boleh gagal, tidak menahan rilis lain)   # VID_LFX_V1
+      - name: Build pemutar video vid + ffmpeg kecil (video + audio MP3; boleh gagal, tidak menahan rilis lain)   # VID_LFX_V1
         continue-on-error: true
         run: |
           sudo apt-get install -y gcc-arm-linux-gnueabihf
           make -C firmware/spi_link/vid clean
           make -C firmware/spi_link/vid CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
           arm-linux-gnueabihf-strip firmware/spi_link/vid/vid
+          # VID_AUDIO_V1: libmp3lame statis untuk audio video
+          curl -fsSL -o /tmp/lame.tar.gz https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+          tar -C /tmp -xzf /tmp/lame.tar.gz
+          (cd /tmp/lame-3.100 && ./configure --host=arm-linux-gnueabihf --prefix=/tmp/lamearm --enable-static --disable-shared --disable-frontend && make -j"$(nproc)" && make install)
           git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git /tmp/ffmpeg
           cd /tmp/ffmpeg
           # FFMPEG_H264_FG_FIX: n7.1.1 hanya menautkan aom_film_grain.o lewat HEVC; build H.264-saja gagal link
           sed -i 's/^\(OBJS-\$(CONFIG_H264_SEI)[[:space:]]*+= h264_sei.o h2645_sei.o\)$/\1 aom_film_grain.o/' libavcodec/Makefile
           grep -n 'CONFIG_H264_SEI' libavcodec/Makefile
           ./configure --enable-cross-compile --cross-prefix=arm-linux-gnueabihf- --arch=arm --cpu=cortex-a7 --target-os=linux \
-            --enable-static --disable-shared --extra-ldflags=-static --disable-everything --disable-autodetect --disable-doc \
+            --enable-static --disable-shared --extra-cflags=-I/tmp/lamearm/include --extra-ldflags='-static -L/tmp/lamearm/lib' --extra-libs=-lm --enable-libmp3lame --disable-everything --disable-autodetect --disable-doc \
             --disable-network --disable-ffplay --disable-ffprobe \
-            --enable-protocol=file,pipe --enable-demuxer=mov,matroska,avi --enable-parser=h264,hevc,mjpeg,mpeg4video --enable-decoder=h264,hevc,mjpeg,mpeg4 \
-            --enable-encoder=rawvideo --enable-muxer=rawvideo \
-            --enable-filter=scale,pad,fps,format,null,buffer,buffersink
+            --enable-protocol=file,pipe --enable-demuxer=mov,matroska,avi --enable-parser=h264,hevc,mjpeg,mpeg4video,aac,aac_latm,mpegaudio,ac3,opus,vorbis,flac --enable-decoder=h264,hevc,mjpeg,mpeg4,aac,aac_latm,mp3,ac3,opus,vorbis,flac,pcm_s16le \
+            --enable-encoder=rawvideo,libmp3lame --enable-muxer=rawvideo,mp3 \
+            --enable-filter=scale,pad,fps,format,null,buffer,buffersink,aresample,aformat,anull,abuffer,abuffersink
           make -j"$(nproc)" ffmpeg
           arm-linux-gnueabihf-strip ffmpeg
           cd "$GITHUB_WORKSPACE"

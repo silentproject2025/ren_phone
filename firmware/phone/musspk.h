@@ -112,6 +112,8 @@ static volatile bool     spkCmdWav    = false;
 static volatile uint32_t spkCmdOff    = 0;
 static volatile bool     spkCmdFfat   = false;   // SPK_FFAT_V1: sesi ini membaca dari FFat
 static char              spkCmdUrl[256] EXT_RAM_BSS_ATTR;         // JAM_STREAM_V1: URL MP3 (http/https)
+static volatile bool     spkCmdRing   = false;   // VID_AUDIO_V1: sumber = ring di RAM (audio video)
+static int (*spkRingRead)(uint8_t*, size_t) = nullptr;   // >0 byte, 0 = kosong sementara
 static volatile bool     spkCmdNet    = false;   // JAM_STREAM_V1: sesi ini membaca dari jaringan
 
 // ---- status ----
@@ -315,7 +317,7 @@ static void spkTaskFn(void* arg) {
     return;
   }
   uint32_t seen = 0;
-  bool fileOpen = false, ffat = false;
+  bool fileOpen = false, ffat = false, ringOn = false;
   bool playing = false, wav = false, pausedHandled = false, ramLogged = false;
   uint32_t wavSr = 16000; int wavCh = 1;
 
@@ -330,8 +332,9 @@ static void spkTaskFn(void* arg) {
       if (spkCmdPath[0] && !spkLive) {
         spkNetOn = spkCmdNet;                        // JAM_STREAM_V1 (sesi lama sudah ditutup di atas)
         ffat = spkCmdFfat && !spkNetOn;
-        bool ok = spkOpenFile(spkNetOn ? spkCmdUrl : spkCmdPath, ffat);
-        fileOpen = ok;
+        ringOn = spkCmdRing;
+        bool ok = ringOn ? true : spkOpenFile(spkNetOn ? spkCmdUrl : spkCmdPath, ffat);
+        fileOpen = ok && !ringOn;
         wav = spkCmdWav;
         if (ok && wav && !spkNetOn) {                             // memo WAV (selalu dari SD): header 44 byte, PCM 16-bit
           uint8_t h[44];
@@ -360,7 +363,8 @@ static void spkTaskFn(void* arg) {
 
     if (!ramLogged && spkRate && spkFrames > spkRate * 2u) { ramLogged = true; musRamLog("main-2d"); }
 
-    int n = spkReadFile(ffat, buf, SPK_IN_CHUNK);
+    int n = ringOn ? spkRingRead(buf, SPK_IN_CHUNK) : spkReadFile(ffat, buf, SPK_IN_CHUNK);
+    if (ringOn && n == 0) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
     if (n <= 0) {                                    // file habis (atau FFat macet kalau n < 0)
       spkSilence();
       if (fileOpen) { spkCloseFile(ffat); fileOpen = false; }
@@ -400,7 +404,7 @@ static bool spkPlay(const char* path, bool wav, uint32_t off) {
   spkCmdPath[sizeof(spkCmdPath) - 1] = 0;
   spkCmdWav = wav; spkCmdOff = off;
   spkCmdFfat = (!wav && musUseFfat);          // memo WAV selalu dari SD; lagu ikut hasil pindai
-  spkCmdNet = false;                          // JAM_STREAM_V1
+  spkCmdNet = false; spkCmdRing = false;      // JAM_STREAM_V1
   spkPausedF = false; spkEndedF = false; spkFailF = false;
   spkFrames = 0;
   __sync_synchronize();
@@ -413,7 +417,17 @@ static bool spkPlayUrl(const char* url) {
   if (!spkEnsureTask()) return false;
   strncpy(spkCmdUrl, url, sizeof(spkCmdUrl) - 1); spkCmdUrl[sizeof(spkCmdUrl) - 1] = 0;
   strcpy(spkCmdPath, "net");                         // hanya penanda "ada perintah"
-  spkCmdWav = false; spkCmdOff = 0; spkCmdFfat = false; spkCmdNet = true;
+  spkCmdWav = false; spkCmdOff = 0; spkCmdFfat = false; spkCmdNet = true; spkCmdRing = false;
+  spkPausedF = false; spkEndedF = false; spkFailF = false;
+  spkFrames = 0;
+  __sync_synchronize();
+  spkCmdSeq++;
+  return true;
+}
+static bool spkPlayRing() {                           // VID_AUDIO_V1
+  if (spkLive || !spkRingRead || !spkEnsureTask()) return false;
+  strcpy(spkCmdPath, "ring");
+  spkCmdWav = false; spkCmdOff = 0; spkCmdFfat = false; spkCmdNet = false; spkCmdRing = true;
   spkPausedF = false; spkEndedF = false; spkFailF = false;
   spkFrames = 0;
   __sync_synchronize();

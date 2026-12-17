@@ -69,6 +69,9 @@ static uint32_t vtx_hz;
 static uint16_t vtx_seq, vtx_no;
 static uint16_t vtx_buttons, vtx_s3_fps;
 static uint32_t vtx_s3_drop;
+#define SL_T_AUDIO 'A'                   // VID_AUDIO_V1: Luckfox -> S3 (flags = nomor segmen)
+static volatile uint32_t vtx_aud_clock;  // ms audio yang sudah diputar HP pada segmen ini
+static volatile uint8_t  vtx_aud_gen, vtx_aud_out;   // out: 0 = tanpa suara, 1 = TWS, 2 = speaker
 
 // ---- Kemampuan (handshake dua arah; nilai HARUS sama dengan DOOM_LFX_CAPS / DOOM_LFX_FLAG_MOUSE di doom_renphone.ino) ----
 //  S3 -> Luckfox : paket INPUT len>=12:  [8..9] dx geser-lihat (int16, piksel sejak paket INPUT sebelumnya), [10..11] caps
@@ -149,6 +152,7 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
         __atomic_fetch_add(&vtx_mouse_acc, (int32_t)(int16_t)sl_get16(rx + SL_HDR + 8), __ATOMIC_RELAXED);
         vtx_caps = sl_get16(rx + SL_HDR + 10);
       } else vtx_caps = 0;                                         // S3 lama: selalu frame penuh, tanpa mouse
+      if (h.len >= 20) { vtx_aud_clock = sl_get32(rx + SL_HDR + 12); vtx_aud_gen = rx[SL_HDR + 16]; vtx_aud_out = rx[SL_HDR + 17]; }
     }
     {                                                              // LFX_PROF_V1
       const double tp4 = now_s();

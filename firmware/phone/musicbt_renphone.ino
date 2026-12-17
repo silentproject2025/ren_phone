@@ -115,6 +115,14 @@ static TaskHandle_t      mbTaskH   = nullptr;
 static StaticTask_t*      mbTCB = nullptr;
 static StackType_t*      mbStack   = nullptr;
 static bool musNetBtStart(const char* url);             // definisi di bagian API audio eksternal
+static int musRingPull(uint8_t* d, size_t n) {          // VID_AUDIO_V1: dipanggil spkTask
+  uint32_t avail = musExtHead - musExtTail;
+  if (n > avail) n = avail;
+  for (size_t i = 0; i < n; i++) d[i] = musExtRing[(musExtTail + i) & (MUS_EXT_RING - 1)];
+  __sync_synchronize();
+  musExtTail += n;
+  return (int)n;
+}
 static void musNetBtHalt(bool wait) {
   musNetBt = false; mbReady = false; mbUrlOk = false;
   if (!mbTaskH) return;
@@ -1492,6 +1500,20 @@ static void musHandleReq(uint8_t t, int32_t a, const char* s) {
       musExtReady = true;
       break;
     }
+    case '7': {                                   // VID_AUDIO_V1: ring -> speaker
+      musCloseFile();
+      spkStopPlay();
+      for (int i = 0; i < 100 && spkSeenSeq != spkCmdSeq; i++) vTaskDelay(pdMS_TO_TICKS(5));
+      musEndCurrent(3);
+      musExt = false; musLoaded = false; musStreaming = false; musPaused = false;
+      musWavMode = false; musNetMode = false;
+      rpSend(Serial1, RP_STOP, nullptr, 0);
+      musExtHead = 0; musExtTail = 0;
+      spkSetVolume((int)musVol);
+      spkRingRead = musRingPull;
+      musExtReady = spkPlayRing();
+      break;
+    }
     case 'L': {                                   // minta CAM ganti baud link (a = baud). musTask = pengirim tunggal UART
       uint32_t b = (uint32_t)a;
       uint8_t pl[4] = { (uint8_t)b, (uint8_t)(b >> 8), (uint8_t)(b >> 16), (uint8_t)(b >> 24) };
@@ -1769,12 +1791,19 @@ static void musTask(void* arg) {
         ryne->tick(nowT, musHourNow(), (int)musVol, (int)musRepeat, musLoaded && !musPaused);
         int top = ryne->vibeTop();
         musVibeIdx = top; musVibePct = (int)(ryne->pv[top] * 100.f + 0.5f);
-        if (musRyneDirty && nowT - musRyneSaveMs > 15000) {
+        if (musRyneDirty && nowT - musRyneSaveMs > 15000
+#if RP_LFX_LINK
+            && !doomLfxMode
+#endif
+        ) {
           musRyneDirty = false; musRyneSaveMs = nowT; musRyneSave();
         }
       }
     }
 
+#if RP_LFX_LINK
+    if (!doomLfxMode)                 // VID_AUDIO_V1: jangan menyentuh SD (Luckfox) selagi link dipakai video
+#endif
     musLyFsTick();   // LYRICS_V1: baca .lrc / cache, tulis cache
 
     // ---- 5c. cover art: dimuat SETELAH audio mulai mengalir (buffer CAM ~3 dtk PCM menutup jeda decode) ----
@@ -1967,6 +1996,25 @@ uint32_t musExtClockMs() {
   uint32_t age = millis() - musLastStatusMs;
   if (age > 120) age = 120;
   return base + age;
+}
+// VID_AUDIO_V1: 0 = tanpa suara, 1 = TWS, 2 = speaker (ikut pilihan output di app Musik)
+int vidAudOpen() {
+  btCcEnabled(); musBegin();
+  if (!musOutSpk) return musExtBegin() == 0 ? 1 : 0;
+  if (!musExtRing) musExtRing = (uint8_t*)heap_caps_malloc(MUS_EXT_RING, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!musExtRing) return 0;
+  musNetBtHalt(true);
+  musExtReady = false;
+  musPost('7', 0, nullptr);
+  uint32_t t0 = millis();
+  while (!musExtReady && millis() - t0 < 1500) delay(5);
+  return musExtReady ? 2 : 0;
+}
+uint32_t vidAudClock(int out) { return out == 1 ? musExtClockMs() : out == 2 ? spkPlayedMs() : 0; }
+void vidAudPause(int out, bool p) { if (out == 1) musExtPause(p); else if (out == 2) spkSetPause(p); }
+void vidAudClose(int out) {
+  if (out == 1) musExtEnd();
+  else if (out == 2) spkStopPlay();
 }
 // Pemutar AVI: true = minta link cepat utk sesi ini (dieksekusi di musExtBegin pertama; seek tidak menegosiasi ulang),
 // false = sesi selesai -> turunkan lagi ke RP_BAUD (musTask memprosesnya SETELAH 'e'/RP_STOP, urutan antrean terjaga).
@@ -5287,7 +5335,7 @@ bool aiPlayRamWav(uint8_t* wav, uint32_t len) {
   musBegin();
   if (!musQ || musRamPend) return false;
   musRamPend = wav; musRamPendLen = len;
-  musPost('R', 0, nullptr);
+  musPost('7', 0, nullptr);
   return true;
 }
 
@@ -5300,7 +5348,7 @@ bool aiPlayRamWavOpen(uint8_t* wav, uint32_t cap, uint32_t len) {
   if (!musRamMtx) musRamMtx = xSemaphoreCreateMutex();
   musRamPendCap = cap; musRamPendOpen = true;
   musRamPend = wav; musRamPendLen = len;
-  musPost('R', 0, nullptr);
+  musPost('7', 0, nullptr);
   return true;
 }
 // tambah PCM ke sesi terbuka. Return byte yang masuk (0 = sesi sudah berhenti / belum dimulai / buffer penuh).
