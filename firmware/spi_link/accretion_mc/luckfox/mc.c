@@ -1,0 +1,126 @@
+#define _GNU_SOURCE
+// mc.c -- Minecraft clone di Luckfox, tampil di ESP32-S3 lewat SPI link (MC_LFX_V1). Pola sama dengan DOOM
+// (accretion_doom/luckfox/dg_luckfox.c): vtx.h mengirim frame 320x200 berpalet, tombol dan geser-lihat datang dari HP.
+// Cross: make CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+#include <string.h>
+#include <pthread.h>
+#include "vtx.h"
+#include "mc_core.h"
+
+static const char* opt_dev = "/dev/spidev0.0";
+static uint32_t opt_hz = 40000000;
+static int opt_gpio = 54, opt_scale = 1, opt_fps = 30;
+static float opt_look = 0.006f;                      // radian per piksel geseran jari
+static const char* SAVE_PATH = ".savegame/mcworld.dat";
+
+static mc_world_t W; static mc_player_t P; static mc_gfx_t G;
+
+// ---- pengiriman di thread sendiri (waktu per frame = max(render, kirim)), sama seperti doom ----
+static pthread_t tx_thr;
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+static uint8_t slot_pix[2][VF_W * VF_H];
+static uint16_t slot_pal[2][256];
+static int ready = -1, sending = -1;
+static volatile unsigned sent, fail;
+static volatile double t_ok; static volatile int ever_ok;
+
+static void* tx_thread(void* a) {
+  (void)a;
+  for (;;) {
+    pthread_mutex_lock(&mu);
+    while (ready < 0) pthread_cond_wait(&cv, &mu);
+    sending = ready; ready = -1;
+    const int s = sending;
+    pthread_mutex_unlock(&mu);
+    if (vtx_send(slot_pix[s], slot_pal[s]) == 0) { sent++; t_ok = now_s(); ever_ok = 1; } else fail++;
+    pthread_mutex_lock(&mu); sending = -1; pthread_mutex_unlock(&mu);
+  }
+  return NULL;
+}
+
+static void save_world(void) {
+  if (access(".savegame", F_OK) != 0) { if (system("mkdir -p .savegame") != 0) return; }
+  if (mc_save(SAVE_PATH, &W, &P) == 0) printf("dunia tersimpan\n"); else printf("gagal menyimpan dunia\n");
+  fflush(stdout);
+}
+
+static void quit_now(const char* why) { printf("%s\n", why); save_world(); exit(0); }
+
+int main(int argc, char** argv) {
+  uint32_t seed = 1;
+  for (int i = 1; i + 1 < argc; i++) {
+    if (!strcmp(argv[i], "-hs")) opt_gpio = atoi(argv[i + 1]);
+    else if (!strcmp(argv[i], "-spihz")) opt_hz = (uint32_t)strtoul(argv[i + 1], NULL, 0);
+    else if (!strcmp(argv[i], "-spidev")) opt_dev = argv[i + 1];
+    else if (!strcmp(argv[i], "-scale")) opt_scale = atoi(argv[i + 1]) == 2 ? 2 : 1;
+    else if (!strcmp(argv[i], "-fps")) opt_fps = atoi(argv[i + 1]);
+    else if (!strcmp(argv[i], "-look")) opt_look = (float)atof(argv[i + 1]);
+    else if (!strcmp(argv[i], "-seed")) seed = (uint32_t)strtoul(argv[i + 1], NULL, 0);
+  }
+  for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0;
+  if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
+
+  mc_gfx_init(&G);
+  if (mc_load(SAVE_PATH, &W, &P) == 0) printf("dunia dimuat dari simpanan\n");
+  else { mc_world_gen(&W, seed); mc_spawn(&W, &P); printf("dunia baru, seed %u\n", (unsigned)seed); }
+  if (vtx_open(opt_dev, opt_hz, opt_gpio) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
+  pthread_create(&tx_thr, NULL, tx_thread, NULL);
+
+  static uint8_t fb[MC_OUT_W * MC_OUT_H];
+  const double period = 1.0 / opt_fps;
+  double t_prev = now_s(), t_stat = t_prev, render_acc = 0; unsigned render_n = 0, sent0 = 0;
+  uint16_t prev_btn = 0; uint8_t prev_wpn = 0;
+
+  for (;;) {
+    const double t0 = now_s(); float dt = (float)(t0 - t_prev); t_prev = t0;
+    const uint16_t b = vtx_buttons; const uint8_t wpn = vtx_wpn & 3;
+    if (b & BTN_QUIT) quit_now("S3 minta keluar");
+    if (!t_ok) t_ok = t0;
+    if (t0 - t_ok > (ever_ok ? 4.0 : 25.0)) quit_now("link ke S3 putus, mc berhenti");
+
+    const uint16_t rise = b & ~prev_btn, wrise = wpn & ~prev_wpn; prev_btn = b; prev_wpn = wpn;
+    if (rise & BTN_QSAVE) save_world();
+    if (rise & BTN_QLOAD) { mc_player_t pp = P; if (mc_load(SAVE_PATH, &W, &P) == 0) printf("dunia dimuat\n"); else { P = pp; printf("belum ada simpanan\n"); } }
+    if ((rise & BTN_MENU) || (wrise & 2)) P.sel = (P.sel + 1) % 6;
+    if (wrise & 1) P.sel = (P.sel + 5) % 6;
+
+    mc_input_t in; memset(&in, 0, sizeof in);
+    const int look = (b & BTN_MAP) != 0;            // sementara: tahan MAP + atas/bawah = dongak/tunduk (belum ada geseran vertikal)
+    if (b & BTN_UP)    { if (look) in.pitch += 1; else in.fwd += 1; }
+    if (b & BTN_DOWN)  { if (look) in.pitch -= 1; else in.fwd -= 1; }
+    if (b & BTN_LEFT)  in.turn -= 1;
+    if (b & BTN_RIGHT) in.turn += 1;
+    if (b & BTN_SLEFT) in.side -= 1;
+    if (b & BTN_SRIGHT) in.side += 1;
+    in.jump = (b & BTN_OK) != 0; in.brk = (b & BTN_FIRE) != 0; in.place = (b & BTN_USE) != 0; in.sprint = (b & BTN_RUN) != 0;
+    int dx = __atomic_exchange_n(&vtx_mouse_acc, 0, __ATOMIC_RELAXED);
+    if (dx > 4000) dx = 4000; else if (dx < -4000) dx = -4000;
+    in.look_dx = dx * opt_look;
+
+    mc_update(&W, &P, &in, dt);
+    int hit[3], prv[3];
+    const int has = mc_pick(&W, &P, hit, prv);
+    const double r0 = now_s();
+    mc_render(&W, &G, &P, fb, opt_scale, has ? hit[0] : 0, has ? hit[1] : -1, has ? hit[2] : 0);
+    render_acc += now_s() - r0; render_n++;
+
+    pthread_mutex_lock(&mu);
+    const int w = (sending == 0) ? 1 : 0;
+    ready = -1;
+    pthread_mutex_unlock(&mu);
+    memcpy(slot_pix[w], fb, sizeof fb);
+    memcpy(slot_pal[w], G.pal565, sizeof G.pal565);
+    pthread_mutex_lock(&mu); ready = w; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
+
+    const double t1 = now_s();
+    if (t1 - t_stat >= 2.0) {
+      printf("render=%.1f ms (%u fps)  kirim=%.1f fps  S3 tampil=%u fps  gagal=%u  pos=%.1f,%.1f,%.1f%s%s\n",
+             render_n ? render_acc / render_n * 1000.0 : 0.0, (unsigned)(render_n / (t1 - t_stat)), (sent - sent0) / (t1 - t_stat),
+             vtx_s3_fps, fail, P.x, P.y, P.z, (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
+      fflush(stdout); t_stat = t1; render_acc = 0; render_n = 0; sent0 = sent;
+    }
+    const double left = period - (t1 - t0);
+    if (left > 0.001) usleep((useconds_t)(left * 1e6));
+  }
+}
