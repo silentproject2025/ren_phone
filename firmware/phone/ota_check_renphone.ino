@@ -910,7 +910,8 @@ static const char* lfxuDownload(const String& url, uint8_t* buf, int size) {
   http.setUserAgent("RenPhone-OTA");
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   const char* err = nullptr;
-  if (http.GET() != HTTP_CODE_OK || http.getSize() != size) err = "Unduhan ditolak / ukuran beda";
+  int hcode; { UpdSpin sp; hcode = http.GET(); }   // LFXU_SPIN_V1: handshake TLS bisa beberapa detik, komet tetap berputar
+  if (hcode != HTTP_CODE_OK || http.getSize() != size) err = "Unduhan ditolak / ukuran beda";
   else {
     WiFiClient* s = http.getStreamPtr();
     int got = 0; uint32_t last = millis();
@@ -952,7 +953,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   updDrawBusy(title);
   const char* err = lfxuDownload(String(LFXU_BASE) + it.asset, buf, it.size);
   if (!err) {
-    uint8_t h[32]; bkSha256(buf, it.size, h);
+    uint8_t h[32]; { UpdSpin sp; bkSha256(buf, it.size, h); }   // LFXU_SPIN_V1
     char hex[65];
     for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", h[i]);
     if (it.sha != hex) err = "SHA-256 tidak cocok";
@@ -966,7 +967,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
       const String req = String(it.name) + " " + String(it.size);
       if (lfxuWrite("/.update/FREE.tmp", (const uint8_t*)req.c_str(), req.length()) && lfxSD.rename("/.update/FREE.tmp", "/.update/FREE")) {
         const uint32_t t0 = millis();
-        while (lfxSD.exists("/.update/FREE") && millis() - t0 < 10000) delay(500);
+        while (lfxSD.exists("/.update/FREE") && millis() - t0 < 10000) { for (int i = 0; i < 10; i++) { updRingDraw(-1); delay(50); } }   // LFXU_SPIN_V1
         lfxSD.remove("/.update/FREE");
       }
     }
