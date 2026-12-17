@@ -1,6 +1,6 @@
 # DOOM: jalan di Luckfox, tampil di ESP32-S3 (Accretion v3)
 
-Layar 320x200 di tengah, SPI link 40 MHz, tanpa suara.
+Layar 320x200 di tengah, SPI link 40 MHz. Efek suara dikirim ke HP sebagai PCM (`snd_luckfox.c`, hanya saat HP siap, lihat LFX_SND_V1); musik tidak ada. Sketsa `s3_doom/` mandiri tetap bisu.
 
 ## S3
 Arduino IDE: ESP32S3 Dev Module, PSRAM "OPI PSRAM", library LovyanGFX. Flash `s3_doom/`.

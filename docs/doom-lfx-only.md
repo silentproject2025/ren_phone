@@ -14,4 +14,4 @@ mengirim tombol. Karena itu engine Doom lokal (`third_party/esp_doom_core`) tida
 * CI (`build-firmware.yml`): varian `accretion3` hanya menyalin `IDoomInput.h` dan mengirim `-DRP_DOOM_LOCAL=0`;
   varian lain menyalin seluruh engine dan mengirim `-DRP_DOOM_LOCAL=1`.
 * Kembali ke mode lama di v3: ubah dua tempat itu (`DOOM_LOCAL=1` di langkah penyalinan dan flag `-DRP_DOOM_LOCAL=1`).
-* Suara belum ada di jalur Luckfox (lihat `accretion_doom/README.md`).
+* Suara efek di jalur Luckfox: `snd_luckfox.c` (LFX_SND_V1) lewat paket PCM ke HP. Musik belum ada. Varian lain: lihat DOOM_AUDIO_V1.

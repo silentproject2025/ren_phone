@@ -19,9 +19,8 @@
 //   diimplementasikan sbg kontrol virtual (joystick kiri + drag-look kanan +
 //   tombol TEMBAK/USE/PAUSE/KELUAR) di doom_renphone.ino, pola SAMA PERSIS
 //   dgn skema layar-sentuh game "Inferno" yg sudah ada di phone.ino.
-// - Audio TIDAK dipakai (permintaan user, project non-audio) -- lihat
-//   DOOM_NO_AUDIO di bawah. DoomSound.cpp/DoomSound.h dari library boleh
-//   tetap ikut ke-copy di folder src/, tapi tidak akan pernah dipanggil.
+// - Audio (DOOM_AUDIO_V1): efek suara lewat speaker/earbuds HP, lihat RP_DOOM_AUDIO di bawah
+//   dan RenPhoneDoomPCM di doom_renphone.ino.
 
 // --- Panel & viewport -------------------------------------------------
 // ILI9341 320x240 fisik. DOOM dipaksa jalan di ORIENTASI LANDSCAPE selagi
@@ -41,8 +40,21 @@
 #define DOOM_VIEWPORT_X    RP_DOOM_VIEW_X    // ST7796: 1:1 di tengah (80,60), tanpa scaling
 #define DOOM_VIEWPORT_Y    RP_DOOM_VIEW_Y
 
-// --- Audio: DIMATIKAN (permintaan user, project non-audio) ------------
+// --- Audio (DOOM_AUDIO_V1) ---------------------------------------------
+// RP_DOOM_AUDIO 1 = efek suara hidup (bawaan). 0 = bisu seperti dulu (DOOM_NO_AUDIO, DG_PCM tidak diisi).
+// RP_DOOM_MUSIC 1 = ditambah musik (DOOM_MUSIC_SYNTH, mus_synth.cpp): lebih berat di CPU/RAM, belum diuji.
+#ifndef RP_DOOM_AUDIO
+#define RP_DOOM_AUDIO 1
+#endif
+#ifndef RP_DOOM_MUSIC
+#define RP_DOOM_MUSIC 0
+#endif
+#if !RP_DOOM_AUDIO
 #define DOOM_NO_AUDIO
+#endif
+#if RP_DOOM_AUDIO && RP_DOOM_MUSIC
+#define DOOM_MUSIC_SYNTH
+#endif
 
 // --- WAD ---
 // WAD TIDAK disertakan di sini (isu hak cipta) -- user wajib menaruh file

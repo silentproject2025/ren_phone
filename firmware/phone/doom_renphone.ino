@@ -28,8 +28,8 @@
 //    cuma bisa di-Create() SEKALI per sesi & ukuran panelnya fixed
 //    compile-time lewat hw_conf.h -- lihat catatan panjang di file itu),
 //    lalu dikembalikan ke orientasi semula pas keluar.
-// 4. AUDIO: engine lokal tetap tanpa suara (DOOM_NO_AUDIO di hw_conf.h, DG_PCM nullptr, tidak ada include DoomSound.h).
-//    Suara hanya ada saat Doom jalan di Luckfox: PCM s16 mono 11025 Hz datang lewat SPI link (LFX_SND_V1) ->
+// 4. AUDIO (DOOM_AUDIO_V1): engine lokal punya efek suara: RenPhoneDoomPCM (IDoomPCMOutput) -> doomPcmPush() -> speaker/TWS.
+//    Matikan dgn -DRP_DOOM_AUDIO=0. Di Luckfox: PCM s16 mono 11025 Hz datang lewat SPI link (LFX_SND_V1) ->
 //    doomPcmPush() di musicbt_renphone.ino -> speaker, atau TWS lewat CAM kalau Output = Bluetooth (DOOM_TWS_V1).
 // =================================================================
 
@@ -39,6 +39,10 @@
 #endif
 #if RP_DOOM_LOCAL
 #include <DoomGlue.h>
+#if RP_DOOM_AUDIO   // DOOM_AUDIO_V1
+#include <DoomSound.h>
+#include <esp_timer.h>
+#endif
 extern "C" {
 #include <doomgeneric_fs.h>
 }
@@ -110,6 +114,36 @@ private:
   bool txOpen = false;
 };
 #endif   // RP_DOOM_LOCAL
+
+#if RP_DOOM_LOCAL && RP_DOOM_AUDIO   // DOOM_AUDIO_V1
+// Keluaran PCM untuk mixer DoomSound.cpp (mono s16 11025 Hz). Jalur keluar = doomPcmOpen/Push/Close (musicbt_renphone.ino):
+// speaker, atau TWS kalau Output = Bluetooth. doomPcmPush() tidak memblokir, sedangkan MixerTask menulis tanpa henti, jadi
+// write() menahan laju ke jam nyata (produsen maju maksimal ~40 ms dari yang sudah terdengar).
+class RenPhoneDoomPCM : public IDoomPCMOutput {
+public:
+  bool begin(uint32_t sr) override {
+    if(on) return true;
+    rate = sr ? sr : 11025;
+    if(!doomPcmOpen(rate)) return false;   // gagal: DoomSound menandai suara mati, Doom tetap jalan
+    written = 0; t0 = esp_timer_get_time(); on = true;
+    return true;
+  }
+  void write(const int16_t* s, size_t n) override {
+    if(!on || !n) return;
+    doomPcmPush(s, (int)n);
+    written += n;
+    const int64_t due = t0 + (int64_t)(written * 1000000ULL / rate), now = esp_timer_get_time();
+    if(now > due + 150000){ t0 = now - (due - t0); return; }   // tertinggal jauh (SD/WiFi menahan): mulai ulang jam, jangan ngebut mengejar
+    const int64_t lead = due - now - 40000;
+    if(lead > 1000) vTaskDelay(pdMS_TO_TICKS((lead + 500) / 1000));
+  }
+  void end() override { if(on){ on = false; doomPcmClose(); } }
+private:
+  bool on = false; uint32_t rate = 11025; uint64_t written = 0; int64_t t0 = 0;
+};
+static RenPhoneDoomPCM doomPcmOut;
+#endif   // RP_DOOM_AUDIO
+
 
 // -----------------------------------------------------------------
 // INPUT -- 8 tombol digital. `raw[]` diisi dari doomTouch() (dipanggil
@@ -566,6 +600,9 @@ static void doomTaskFunc(void* arg){
   DG_FS = doomWadFs ? doomWadFs : &SD_MMC;   // FFAT_UPLOAD_V1
   DG_Display = &doomDisplay;
   DG_Input   = &doomInput;
+#if RP_DOOM_AUDIO
+  DG_PCM     = &doomPcmOut;   // DOOM_AUDIO_V1: harus terisi sebelum DoomGlue_Begin() (I_InitSound)
+#endif
   DoomGlue_SetHooks(doomExtKeys, padTakeMouseDX, padTakeTyped);   // DOOM_LAYOUT_V2: padExtKeys (web) + tombol sentuh
   DoomGlue_SetBandHook(doomBandHook);
   doomOvlBuild();
