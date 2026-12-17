@@ -492,12 +492,9 @@ static int vc_ready(double pos, double fps, double dur, double* frac) {
   const double el = now_s() - vc_t0, f = pos * fps, total = dur * fps;
   *frac = 0;
   if (done) return 1;
-  if (el < 3 || !n || n < f + 2 * fps) { *frac = n / (f + 8 * fps); return 0; }
-  if (dur <= 0) return n >= f + 8 * fps;
-  const double rate = (n - vc_base) / el, left = total > n ? total - n : 0;
-  const double need = total - 0.75 * rate * (total - f) / fps;   // frame minimal yang harus sudah jadi
-  *frac = need > 0 ? n / need : 1;
-  return left / rate <= 0.75 * (total - f) / fps;
+  if (el < 1 || !n || n < f + 3 * fps) { *frac = n / (f + 8 * fps); return 0; }
+  (void)total; (void)dur;
+  return 1;   // VID_YT_V1: cukup 3 dtk di depan
 }
 
 // VID_EXTRA_V1: tulisan besar di layar (hanya huruf yang dipakai), tampil 4 detik
@@ -657,7 +654,7 @@ int main(int argc, char** argv) {
       }
       const double el = t - tbuf, rate = el > 0.3 ? cnt / el : 0;
       const int rb = (int)(fps * 8), need = initial || rb > ring_n ? ring_n : rb;   // isi ulang cukup ~8 dtk
-      if (cnt >= need || pe || (dump && cnt > 0) || (cnt >= (int)(fps * 2) && rate >= fps * 1.3) || (el >= fillmax && cnt >= (int)fps)) {
+      if (cnt >= need || (cache && cnt >= (int)(fps * 2)) || pe || (dump && cnt > 0) || (cnt >= (int)(fps * 2) && rate >= fps * 1.3) || (el >= fillmax && cnt >= (int)fps)) {
         buffering = 0; initial = 0; next = now_s();
         if (p_busy > 0.2 && p_done > 0) { dr = p_done / p_busy; dr_ok = 1; }                // VID_ADAPT_V1
         pb0 = p_busy; pd0 = p_done; twin = next;
@@ -683,7 +680,13 @@ int main(int argc, char** argv) {
       if (cur < fps * 0.2) cur = fps * 0.2;
       wstep = 1.0 / cur;
     }
-    got = 1; frames++; pos += step; next += wstep / spd;
+    got = 1; frames++; pos += step; { double w = wstep / spd;   // VID_YT_V1: kalau hampir menyusul cache, pelankan (jangan berhenti)
+      if (cache) {
+        pthread_mutex_lock(&rmu); const unsigned n = vc_built; const int done = vc_done; pthread_mutex_unlock(&rmu);
+        const double el = now_s() - vc_t0, rate = el > 1 ? (n - vc_base) / el : 0;
+        if (!done && rate > 0 && n - pos * fps < 6 * fps) { double m = 1.0 / (rate * 0.95); if (m > 2.5 / fps) m = 2.5 / fps; if (m > w) w = m; }
+      }
+      next += w; }
     if (!dump && frames % 100 == 0) pos_save(file, pos, src_dur);   // VID_EXTRA_V1
     if (!dump) queue_frame(held_pix, held_pal);
     if (dump && (int)frames >= limit) break;

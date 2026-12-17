@@ -59,6 +59,8 @@ static volatile bool vidPaused = false, vidDone = false;   // VID_END_V1
 #define VID_SL_W 44
 static volatile uint16_t vidVal = 0;       // nilai perintah: posisi (permil) / kecepatan (%)
 static int vidSpd = 2, vidDrag = -1, vidSlide = 0;
+static volatile uint32_t vidPendAt = 0;   // VID_YT_V1: panel muncul setelah jeda (menunggu ketukan ke-2)
+static volatile bool vidHidden = false;
 static const uint8_t VID_SPD[5] = { 50, 75, 100, 125, 150 };
 static volatile uint32_t vidPosMs = 0, vidDurMs = 0;
 static volatile bool vidLocked = false, vidDirty = false;
@@ -1261,8 +1263,23 @@ static void vidTouch(int x, int y, bool held, bool isNew){   // VID_LFX_MEWAH
     return;
   }
   if(vidDone){ void navBack(); navBack(); return; }
-  const bool shown = vidPaused || (int32_t)(vidHudUntil - now) > 0;
-  vidHudUntil = now + 3500; vidDirty = true;
+  const bool shown = !vidHidden && (vidPaused || (int32_t)(vidHudUntil - now) > 0);
+  const int side = x < W/3 ? -1 : x > W*2/3 ? 1 : 0;
+  const bool onCtl = shown && (y >= by || (!vidLocked && (y < VID_TOP_H || x < VID_SL_W)));
+  if(!onCtl && !vidLocked){
+    if(side && side == tapSide && now - tapAt < 350){   // ketuk 2x (boleh beruntun): loncat, panel tidak muncul
+      vidSend(side < 0 ? 4 : 8); vidPaused = false; tapAt = now; vidPendAt = 0;
+      vidHidden = true; vidHudUntil = now; return;
+    }
+    tapSide = side; tapAt = now;
+    if(shown){
+      if(side){ vidHidden = true; vidHudUntil = now; }
+      else { vidSend(128); vidPaused = !vidPaused; vidHudUntil = now + 3500; vidDirty = true; }
+    } else if(side) vidPendAt = now + 360;
+    else { vidHidden = false; vidHudUntil = now + 3500; vidDirty = true; }
+    return;
+  }
+  vidHidden = false; vidHudUntil = now + 3500; vidDirty = true;
   if(vidLocked){ if(shown && y >= by && abs(x - W/2) < 50) vidLocked = false; return; }
   if(shown && y < VID_TOP_H){
     if(x > W - 44){ void navBack(); navBack(); }
@@ -1283,9 +1300,6 @@ static void vidTouch(int x, int y, bool held, bool isNew){   // VID_LFX_MEWAH
     }
     return;
   }
-  const int side = x < W/3 ? -1 : x > W*2/3 ? 1 : 0;   // ketuk 2x tepi = -/+10 dtk
-  if(side && side == tapSide && now - tapAt < 400){ vidSend(side < 0 ? 4 : 8); vidPaused = false; tapSide = 0; }
-  else { tapSide = side; tapAt = now; }
 }
 static void vidTime(char* o, size_t n, uint32_t ms){
   const uint32_t s = ms / 1000;
@@ -1571,7 +1585,7 @@ static bool doomLfxRun(String& err){
     bool vidBig = vidCap && vidBigPref;
     bool hudOn = false, hudPause = false;
     vidPaused = false; vidDone = false; vidBtnUntil = 0; vidHudUntil = 0;
-    vidLocked = false; vidSpd = 2; vidDrag = -1; vidSlide = 0; vidPosMs = 0; vidDurMs = 0; uint32_t hudSec = 0;
+    vidLocked = false; vidHidden = false; vidPendAt = 0; vidSpd = 2; vidDrag = -1; vidSlide = 0; vidPosMs = 0; vidDurMs = 0; uint32_t hudSec = 0;
     LGFX_Sprite pnl(&display); pnl.setPsram(true); pnl.setColorDepth(16);
     const bool pnlOk = emuSys == 3 && pnl.createSprite(display.width(), VID_HUD_H);
     while(!doomStopRequested){
@@ -1582,7 +1596,8 @@ static bool doomLfxRun(String& err){
         display.waitDMA(); display.fillScreen(TFT_BLACK); doomDrawOverlay();
       }
       if(emuSys == 3){
-        const bool want = vidPaused || (int32_t)(vidHudUntil - millis()) > 0;
+        if(vidPendAt && (int32_t)(millis() - vidPendAt) >= 0){ vidPendAt = 0; vidHidden = false; vidHudUntil = millis() + 3500; vidDirty = true; }
+        const bool want = !vidHidden && (vidPaused || (int32_t)(vidHudUntil - millis()) > 0);
         const bool redraw = want && (!hudOn || hudPause != vidPaused || vidDirty || hudSec != vidPosMs / 1000);
         if(redraw || (!want && hudOn)){
           const int hy = display.height() - VID_HUD_H;
