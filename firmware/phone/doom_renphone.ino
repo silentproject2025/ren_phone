@@ -1079,7 +1079,13 @@ static void doomDrawPadV2(){
   lbl(doomMapCx(),doomMapCy(),emuSys == 4 ? "LIHAT" : "MAP",TFT_WHITE);
 }
 
-static inline bool mcFull();   // MC_TOUCH_V1 (mc_touch.h)
+#if RP_LFX_LINK   // MC_TOUCH_V1: definisinya di mc_touch.h (di-include di blok RP_LFX_LINK); varian tanpa Luckfox memakai stub
+static inline bool mcFull();
+static void mcSlotTouch(int s,int x,int y,bool held,bool isNew);
+#else
+static inline bool mcFull(){ return false; }
+static inline void mcSlotTouch(int,int,int,bool,bool){}
+#endif
 void doomDrawOverlay(){
   if(emuSys == 3 || mcFull()) return;   // VID_HUD_V1
   display.waitDMA();   // DMA frame terakhir harus selesai sebelum gambar langsung
@@ -1203,7 +1209,6 @@ bool doomExitGuard(){
 }
 
 static uint32_t doomRbHold[2] = {0,0};   // DOOM_RB_HOLD_V1: waktu mulai tahan (0 = tidak)
-static void mcSlotTouch(int s,int x,int y,bool held,bool isNew);
 static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
   if(mcFull()){ mcSlotTouch(s,x,y,held,isNew); return; }
   if(!held || isNew) doomRbHold[s] = 0;
