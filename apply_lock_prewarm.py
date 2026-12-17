@@ -128,7 +128,7 @@ ph = sub(ph,
  "unlockZoomHome")
 ph = sub(ph,
  'needRedrawNow(); Serial.println("[sd] Luckfox tersambung");',
- 'hpFlushImages(); needRedrawNow(); Serial.println("[sd] Luckfox tersambung");   // LOCK_PREWARM_V1: wallpaper baru -> gambar halaman pager lama dibuang',
+ 'hpFlushImages(); needRedrawNow(); Serial.println("[sd] Luckfox tersambung");  /* LOCK_PREWARM_V1: wallpaper baru -> gambar halaman pager lama dibuang */',
  "lfxTick")
 
 # ---------------- CHANGELOG.md ----------------

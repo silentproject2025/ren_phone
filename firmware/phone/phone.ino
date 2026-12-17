@@ -2340,7 +2340,7 @@ static void lfxTick(){
   static uint32_t last=0;
   if(sdReady || millis()-last < (millis()<60000 ? 1500UL : 3000UL)) return;
   last=millis();
-  if(lfxSD.ping()){ sdReady=true; loadNote(); loadWallpaper(); { extern bool homeCacheValid, homeBandReady; homeCacheValid=false; homeBandReady=false; } hpFlushImages(); needRedrawNow(); Serial.println("[sd] Luckfox tersambung");   // LOCK_PREWARM_V1: wallpaper baru -> gambar halaman pager lama dibuang }
+  if(lfxSD.ping()){ sdReady=true; loadNote(); loadWallpaper(); { extern bool homeCacheValid, homeBandReady; homeCacheValid=false; homeBandReady=false; } hpFlushImages(); needRedrawNow(); Serial.println("[sd] Luckfox tersambung"); /* LOCK_PREWARM_V1: wallpaper baru -> gambar halaman pager lama dibuang */ }
 }
 #endif
 void loadNote(){
