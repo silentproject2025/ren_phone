@@ -164,6 +164,7 @@ static void rot_save(const char* file) {
   FILE* f = fopen(p, "w"); if (!f) return;
   fprintf(f, "%d\n", rot); fclose(f);
 }
+static double src_fps;      // VID_FPS_SRC_V1: fps asli dari probe
 static int heavy;          // video >= 720p atau > 35 fps: lewati frame non-referensi supaya decode lebih ringan
 static void probe(const char* ff, const char* file) {
   char cmd[1024], line[512];
@@ -186,7 +187,7 @@ static void probe(const char* ff, const char* file) {
   const int side = meta == 90 || meta == 270, dw = side ? h : w, dh = side ? w : h;
   rot = (meta + (dh > dw ? 270 : 0)) % 360;      // video potret diputar supaya memenuhi layar landscape
   heavy = w * h >= 1280 * 720 || f > 35;
-  vid_w = w; vid_h = h;
+  vid_w = w; vid_h = h; src_fps = f;
   printf("video %dx%d %.0f fps, putar %d%s\n", w, h, f, rot, heavy ? ", mode ringan" : "");
 }
 // src berukuran sesuai keluaran ffmpeg; dst selalu SRC_W x SRC_H (RGB565)
@@ -199,23 +200,23 @@ static void rotate_frame(const uint16_t* src, uint16_t* dst) {
                        : src[y * w + x];
 }
 
-static FILE* open_decoder(const char* ff, const char* file, double ss, int fps) {
+static FILE* open_decoder(const char* ff, const char* file, double ss, double fps) {
   const int w = (rot % 180) ? SRC_H : SRC_W, h = (rot % 180) ? SRC_W : SRC_H;
   char cmd[1024];
   snprintf(cmd, sizeof cmd,
     "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 %s -noautorotate -ss %.2f -i '%s' -an -sn "
-    "-vf 'fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease:flags=bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
+    "-vf 'fps=%.3f,scale=%d:%d:force_original_aspect_ratio=decrease:flags=bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
     "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_loop_filter all -flags2 fast -skip_frame noref" : "", ss, file, fps, w, h, w, h);
   return popen(cmd, "r");
 }
 
 int main(int argc, char** argv) {
   const char *file = NULL, *ff = "ffmpeg", *dev = "/dev/spidev0.0", *dump = NULL;
-  uint32_t hz = 40000000; int hs = 54, fps = 15, limit = 0; double ss = 0;
+  uint32_t hz = 40000000; int hs = 54, limit = 0; double ss = 0, fps = 0;   // fps 0 = ikut video
   for (int i = 1; i + 1 < argc; i += 2) {
     if (!strcmp(argv[i], "-f")) file = argv[i + 1];
     else if (!strcmp(argv[i], "-ff")) ff = argv[i + 1];
-    else if (!strcmp(argv[i], "-fps")) fps = atoi(argv[i + 1]);
+    else if (!strcmp(argv[i], "-fps")) fps = atof(argv[i + 1]);
     else if (!strcmp(argv[i], "-ss")) ss = atof(argv[i + 1]);
     else if (!strcmp(argv[i], "-hs")) hs = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-spihz")) hz = (uint32_t)strtoul(argv[i + 1], NULL, 0);
@@ -223,8 +224,6 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-dump")) { dump = argv[i + 1]; limit = 45; }   // tes tanpa SPI: tulis frame terakhir sebagai PPM
   }
   if (!file || !safe_path(file) || !safe_path(ff)) { fprintf(stderr, "pakai: %s -f FILE (karakter: A-Z a-z 0-9 . _ - /)\n", argv[0]); return 1; }
-  if (fps < 5) fps = 5;
-  if (fps > 30) fps = 30;
   signal(SIGTERM, on_signal); signal(SIGINT, on_signal); signal(SIGPIPE, SIG_IGN);
   pthread_t th;
   if (!dump) {
@@ -233,6 +232,13 @@ int main(int argc, char** argv) {
   }
   static uint8_t buf[SRC_BYTES], turned[SRC_BYTES];
   probe(ff, file);
+  if (fps <= 0) {                                       // VID_FPS_SRC_V1
+    fps = src_fps > 0 ? src_fps : 24;
+    while (fps > 30.5) fps /= 2;                        // 60 -> 30, 50 -> 25: jarak frame tetap rata
+  }
+  if (fps < 5) fps = 5;
+  if (fps > 30) fps = 30;
+  printf("target %.3f fps\n", fps);
   rot_load(file);
   {   // VID_LOWMEM_V1: perkiraan kasar: ~6 frame YUV420 (referensi + keluaran) + 6 MB program/buffer
     const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
@@ -246,7 +252,7 @@ int main(int argc, char** argv) {
   if (!dec) { perror("ffmpeg"); return 1; }
   const double step = 1.0 / fps;
   double pos = ss, t0 = now_s(), next = t0, tlog = t0, t_pause = 0, t_eof = 0;
-  t_ok = t0; unsigned frames = 0, f0 = 0, s0 = 0, prevb = 0; int paused = 0, eof = 0, got = 0;
+  t_ok = t0; unsigned frames = 0, f0 = 0, s0 = 0, prevb = 0, skip = 0, dropped = 0; int paused = 0, eof = 0, got = 0;
   while (!stop) {
     const unsigned b = dump ? 0 : vtx_buttons, rise = b & ~prevb; prevb = b;
     const double t = now_s();
@@ -272,11 +278,16 @@ int main(int argc, char** argv) {
     frames++; pos += step;
     const double tn = now_s();
     next += step;
-    rotate_frame((const uint16_t*)buf, (uint16_t*)turned); convert(turned); got = 1;
-    if (!dump) queue_frame();
+    // VID_FPS_SRC_V1: telat lebih dari 1 frame -> lewati konversi & kirim (maks 3 berturut-turut)
+    if (!dump && got && tn > next + step && skip < 3) { skip++; dropped++; }
+    else {
+      skip = 0;
+      rotate_frame((const uint16_t*)buf, (uint16_t*)turned); convert(turned); got = 1;
+      if (!dump) queue_frame();
+    }
     if (dump && (int)frames >= limit) break;
     if (!dump && tn - tlog >= 5.0) {
-      printf("%.0f dtk  baca=%.1f fps  kirim=%.1f fps\n", pos, (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog)); fflush(stdout);
+      printf("%.0f dtk  baca=%.1f fps  kirim=%.1f fps  lewat=%u\n", pos, (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog), dropped); fflush(stdout);
       f0 = frames; s0 = sent; tlog = tn;
     }
     const double tw = now_s();
