@@ -5,7 +5,7 @@ ke layar HP lewat link SPI yang sama dengan DOOM/emulator. Suara: lihat `vaud.h`
 
 ## Status
 Teruji di PC (decode mp4, letterbox ke 320x200, palet kubus, tolak nama file berbahaya) dan tes `tests/splink/test_updater.sh`.
-**Belum diuji di perangkat dan belum ada tombol/app di UI HP** (app "Video" di firmware HP masih harus dibuat).
+**Diuji di perangkat oleh maintainer** (video, suara, cache, buffer, laju adaptif). Video dipilih dan diputar dari app *Emulator* di HP (folder `videos/`).
 
 ## Pasang di Luckfox
 1. `make CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static` di folder ini.

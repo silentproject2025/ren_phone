@@ -20,8 +20,8 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 | | |
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
-| **Built-in apps** | 51 entries in the app table, 52 on Accretion v3 (adds *Terminal*); 3 more when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0`. Home Layout and Developer options are hidden from the Home grid and opened from Settings, so the default Home grid shows 49 icons (50 on Accretion v3) |
-| **Code size** | 94,763 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware (counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h` and `boot_logo.h`, excluded) |
+| **Built-in apps** | 52 entries in the app table, 53 on Accretion v3 (adds *Terminal*); 3 more when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0` (the count is checked at compile time by a `static_assert` on `apps[]` in `phone.ino`). Home Layout and Developer options are hidden from the Home grid and opened from Settings, so the default Home grid shows 50 icons (51 on Accretion v3) |
+| **Code size** | 98,051 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware (counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h` and `boot_logo.h`, excluded) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
 | **Version** | 1.0.7 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
@@ -46,10 +46,10 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 > - **WiFi CSI** (the *WiFi CSI* app: amplitude, heat map, phase, motion / presence / breathing detection and recording of raw CSI to the SD card) is `BETA`: its signal processing (`wificsi_core.h`) is tested with synthetic signals on a PC (`tests/wificsi/`), but the app is not yet compiled on the real build or tested on a device. It replaces the earlier *WiFi Sensing* app. It needs CSI in the custom core libraries (input `wifi_csi`, on by default). Some labels on its screen (for example *Orang* and *Fase*) are still Indonesian only.
 > - **Automatic broker login** (Chat and Chess fetch their MQTT host, username and password from Supabase, plus the **Refetch** button) is `OK`: tested on devices. The login is **not secret**; see the [security notice](#security-notice).
 >
-> - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is `EXP`. The Luckfox now serves files as the phone's storage and can run DOOM (confirmed on a device). Terminal, the HWmonitor Luckfox tab, shared shutdown and updating the Luckfox from the phone are `OK`: tested on a device by the maintainer. See the [Accretion v3 changelog](./CHANGELOG-accretion-v3.md) and [Hardware](./docs/hardware.md#accretion-v3-variant).
+> - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is the newest platform and is still labelled `EXP` as a whole (one unit). These parts are `OK`: tested on a device by the maintainer: the Luckfox as the phone's storage; **DOOM on the Luckfox** (above 35 fps, FPS counter, smooth drag-to-look, quick save / quick load / autosave, the WAD picker, sound effects through the speaker and through the TWS earbuds); the **GBA and NES emulators** with sound; the **video player** (MP4 with sound, cache, RAM buffer, adaptive speed, 1:1 view); Terminal, the HWmonitor Luckfox tab, shared shutdown and updating the Luckfox from the phone; *Luckfox Score*, the boot loader animation, automatic freeing of space before an upload, the storage warning, the wallpaper and Gallery thumbnail pipeline (`wpprep`, RGA) and the wallpaper cache. Doom sound on the other board variants (local engine, `DOOM_AUDIO_V1`) was tested by an outside tester in another city. The Maps (*Peta*) screen rendered by the Luckfox is not confirmed yet (`BETA`). See [Accretion v3 at a glance](#accretion-v3-luckfox-at-a-glance), the [Accretion v3 changelog](./CHANGELOG-accretion-v3.md) and [Hardware](./docs/hardware.md#accretion-v3-variant).
 >
 > - **Newest additions** (see the *1.0.5* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, the PIN pad and glass look, the landscape page swipe feel, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on FFat. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
-> - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit. Also `BETA` and unreleased: the faster page warm-up of the landscape Home pager (`HP_WARM_FAST_V1`), `PSRAM_BSS_V5`, `DOOM_LFX_ONLY_V1` (Accretion v3 without the local Doom engine); none of them tested on a device yet. Also `BETA` and new in 1.0.7: the **accent color from the wallpaper** option (*Settings > Display*), default off (*Theme*). Also `BETA` and new in 1.0.6: the Dynamic Island strip redraw (`DI_STRIP_V1`) and web search in AI Chat and *Suara AI* (Live), none of them tested on a device yet. The new *accretion* boot logo and its transition to the lock screen (dot, island, fade) are `OK`: tested on a device by the maintainer. Also `BETA` and new in 1.0.5: the anonymous **Nyx Score** upload, the extra icon packs (Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons, Iconoir), the server-checked creator badge, Chess matchmaking and 2-player mode, the library profiles, the lock screen, Control Center and landscape Home pager fixes, and the `PSRAM_BSS_V4` RAM move (not built on a device yet).
+> - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit. Also `BETA` and unreleased: the faster page warm-up of the landscape Home pager (`HP_WARM_FAST_V1`) and `PSRAM_BSS_V5`; neither is tested on a device yet. Also `BETA` and new in 1.0.7: the **accent color from the wallpaper** option (*Settings > Display*), default off (*Theme*). Also `BETA` and new in 1.0.6: the Dynamic Island strip redraw (`DI_STRIP_V1`) and web search in AI Chat and *Suara AI* (Live), none of them tested on a device yet. The new *accretion* boot logo and its transition to the lock screen (dot, island, fade) are `OK`: tested on a device by the maintainer. Also `BETA` and new in 1.0.5: the anonymous **Nyx Score** upload, the extra icon packs (Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons, Iconoir), the server-checked creator badge, Chess matchmaking and 2-player mode, the library profiles, the lock screen, Control Center and landscape Home pager fixes, and the `PSRAM_BSS_V4` RAM move (not built on a device yet).
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
 
@@ -58,6 +58,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 - [Feature overview](#feature-overview)
 - [Architecture at a glance](#architecture-at-a-glance)
 - [Hardware](#hardware)
+- [Accretion v3 (Luckfox) at a glance](#accretion-v3-luckfox-at-a-glance)
 - [Quick start](#quick-start)
 - [Repository layout](#repository-layout)
 - [Continuous integration](#continuous-integration)
@@ -86,6 +87,7 @@ Status markers used throughout the documentation:
 |---|---|---|
 | **System UI** | Home, Lock Screen, Control Center, themes, squircle icons, bento widgets, app open/close animations — [details](./docs/features/system-ui.md) | `OK` |
 | | Charging animation on the lock screen | `OK` |
+| | Lock Screen clock styles, 25 in total (*Settings > Lock Screen > Clock style*): besides the first four there are *Segmen* (7-segment), *Titik* (dot matrix), *Flip*, *Cincin*, *Biner*, *Kata* (the time in words), *Analog Mini*, *Analog Angka*, *Garis*, *Neon*, *Gradien*, *Timbul*, *Besar-Kecil*, *Progres*, *Analog Romawi*, *Orbit*, *Kaca* (frosted glass), *Jangkung*, *Surya* (sun/moon arc), *Kapsul* and *Balon*; size, colour and position from *Atur jam* work for all. The landscape Home pager is warmed up while the screen is still locked (`-DRP_LOCK_PREWARM=0` turns it off) | `OK` |
 | | Redesigned File Explorer (glass rows, file tiles colored by type), Nyx Apps list and Nyx Store screens (squircle icons, detail cards) | `OK` (File Explorer) / `PARTIAL` (Nyx Apps and Store screens) |
 | | Landscape Home with swipeable pages (widgets first, then apps) and ST7796 hardware scroll (portrait Home grid, landscape page swipes) — [details](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796) | `OK` (ST7796 builds) |
 | | Hardware scroll on other portrait screens (Settings, Files, Notepad, AI Chat, Chat, Books, Backup, About, Gallery grid and more) — [details](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796) | `OK` (ST7796 builds) |
@@ -120,6 +122,7 @@ Status markers used throughout the documentation:
 | | [Online music (Jamendo, Audius)](./docs/features/media.md#online-music-jamendo): search or browse by tag, then play through the TWS earbuds (*Output: BT*) or the speaker (*Output: SPK*) | `OK` (*Output: BT*) / `BETA` (*Output: SPK*) |
 | **Apps** | Weather (current, hourly strip, 5-day forecast, choose a city), Satellites (low-orbit tracking, SGP4 computed on the device from CelesTrak TLEs), Earthquakes / *Gempa* (latest, M 5+ and felt events from BMKG, through the `gempa` Supabase function) | `OK` |
 | | Flights (aircraft radar around the weather city, airplanes.live) | `BETA` |
+| | Maps (*Peta*): offline tiles from `/maps/<z>/<x>/<y>.565` (made with `tools/make_tiles.py`), missing tiles downloaded from OpenStreetMap, place search through Nominatim, zoom 3-18. On Accretion v3 one full map screen is rendered by the Luckfox (`mapsrender`); if that program is missing or fails, the app reads tiles one by one as before | `BETA` |
 | | **Theme** app (the old Wallpaper app): *Wallpaper* tab (Picsum, Unsplash) and *Icons* tab with downloadable icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor Fill/Thin); *Icon style* in Settings (Color, Black, White) | `OK` |
 | | More icon packs in the *Icons* tab: Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons and Iconoir (up to 24 packs; an icon whose name is not found falls back to the built-in Phosphor icon) | `BETA` |
 | **Voice and AI** | [Wake word "Hei Nyx", Gemini AI Chat, *Suara AI* (Gemini Live voice conversation), voice memo](./docs/features/voice-and-ai.md) | `OK` |
@@ -138,18 +141,24 @@ Status markers used throughout the documentation:
 | | Delete a Chat message for yourself or for everyone | `BETA` |
 | **Boards** | ES3C35P (Elecrow / LCDwiki / Hosyond 3.5″, ST77922 QSPI, `-DRP_BOARD_ES3C35P`) with ES8311 audio | `BETA` |
 | | Ren Phone Lite for the M5Stack Cardputer ADV (separate sketch) | `BETA` |
-| **Accretion v3** | Storage through the Luckfox, DOOM running on the Luckfox | `OK` |
-| | Terminal (command catalog, free input behind a warning toggle), HWmonitor Luckfox tab, shared shutdown, Luckfox update from the phone | `OK` |
-| | Wallpaper, Gallery thumbnails and photo edits prepared on the Luckfox (`wpprep`, uses the RGA when its self-test passes) | `BETA` |
+| **Accretion v3** | Storage through the Luckfox; updating the Luckfox from the phone (launcher, updater, `splfsd` and the programs below) | `OK` |
+| | DOOM on the Luckfox: above 35 fps (camera interpolated between game tics) with an FPS counter, sparse frames and smooth drag-to-look, quick save / quick load / autosave, WAD picker with each game's own title picture, red/blue swap (hold 1 s) | `OK` |
+| | DOOM sound: 16-channel effects mixer on the Luckfox (11,025 Hz mono), sent as PCM over the SPI link to the speaker or the TWS earbuds; packets are batched and silent chunks are not sent, so the frame rate holds. No music | `OK` |
+| | *Emulator* app: GBA (gpSP) and NES (QuickNES) running on the Luckfox, with battery saves, save states and 22,050 Hz sound | `OK` |
+| | Video player on the Luckfox (MP4, M4V, MOV, MKV with H.264) with MP3 sound to the speaker or earbuds, a decoded-frame cache, a RAM ring buffer, adaptive speed, resume, 1:1 or enlarged view | `OK` |
+| | Terminal (command catalog, free input behind a warning toggle), HWmonitor Luckfox tab, shared shutdown | `OK` |
+| | *Luckfox Score* (six Luckfox tests in *About Phone*), boot loader animation, automatic freeing of space before an upload, storage warning, SPI link profiler and optional pipeline | `OK` |
+| | Wallpaper, Gallery thumbnails, screen-sized copies and the double-tap zoom image prepared on the Luckfox (`wpprep`, uses the RGA when its self-test passes); wallpaper cache in FFat while the Luckfox boots. The photo editor itself stays `BETA` (see the Gallery row) | `OK` |
 | **Newer features** | *Langit Malam* night sky (motion aiming, pinch zoom, *Kunci auto*) | `BETA` |
 | | Music 7-band equalizer with presets, keyboard size setting, low-RAM / high-performance profile switch | `BETA` |
-| **Games** | [Inferno, NES, DOOM, Maze, classics, PPU demo](./docs/features/games.md) | `OK` |
+| **Games** | [Inferno, NES (GBA and NES *Emulator* on Accretion v3), DOOM with sound effects, Maze, classics, PPU demo](./docs/features/games.md) | `OK` |
 | **Experimental** | [SPI overclock (`HW`), NyxPPU pixel engine (`EXP`)](./docs/features/experimental.md) | — |
 | | [`yt_server/`](./yt_server/README.md): a small FastAPI + yt-dlp + ffmpeg server (made for the Render Free plan) that streams YouTube video as small JPEG frames plus mono PCM audio. It is the server side of a planned *Tube* app; the firmware has no Tube app yet | `EXP` |
 | **Platform** | Custom core libraries (mbedTLS and WiFi/lwIP buffers in PSRAM, larger CPU cache, optional ELF loader, optional WiFi CSI for the WiFi CSI app), also as the ready-made profiles `hemat-ram` (most free internal RAM) and `high-performance`. Built **manually** once with *Build Arduino Libs*; every CI firmware build then installs them automatically when they exist — [details](#what-the-automatic-build-does-and-does-not-do) | `OK` |
 | | [`PSRAM_BSS_V4`](./docs/psram-bss4.md): more zero-initialised static data moved from internal RAM to PSRAM (tier 1: about 10.5 KB by default, tier 2 with `--warm`: about 11.7 KB more) | `BETA` (not built on a device yet) |
 | | `PSRAM_BSS_V5`: about 9 KB more of cold, zero-initialised static data (45 declarations in the sketch, 43 in the Doom core: status strings, app state, HUD and menu tables, chat buffer) moved from internal RAM to PSRAM. Hot data (render, DMA, ISR, audio, NES `ppu`/`cpu`/`apu`) stays in internal RAM | `BETA` (not tested on a device yet) |
-| | `DOOM_LFX_ONLY_V1` ([details](./docs/doom-lfx-only.md)): on Accretion v3 the local Doom engine is no longer built (about 22 KB less static internal RAM by `ram_report`, plus flash); DOOM there runs only through the Luckfox. Other boards still build it (`-DRP_DOOM_LOCAL=1`) | `BETA` |
+| | `DOOM_LFX_ONLY_V1` ([details](./docs/doom-lfx-only.md)): on Accretion v3 the local Doom engine is no longer built (about 22 KB less static internal RAM by `ram_report`, plus flash); DOOM there runs only through the Luckfox. Other boards still build it (`-DRP_DOOM_LOCAL=1`) | `OK` (Accretion v3) |
+| | `DOOM_AUDIO_V1`: sound effects for the local Doom engine on every variant except Accretion v3. `RenPhoneDoomPCM` writes the existing 8-channel mixer (`DoomSound.cpp`) to the speaker, or to the earbuds when *Output* in Music is Bluetooth. `-DRP_DOOM_AUDIO=0` makes DOOM silent again; `-DRP_DOOM_MUSIC=1` adds a chiptune music synth | `OK` (effects, tested by an outside tester) / `BETA` (music, never tested) |
 | | Web flasher on GitHub Pages: stable and test firmware, SHA-256 checksums, and a **Nyx Apps** tab with the example apps | `OK` (firmware) / `PARTIAL` (Nyx Apps tab) |
 
 ## Architecture at a glance
@@ -171,7 +180,7 @@ The device is built from two microcontrollers connected over UART. The ESP32-S3 
 
 Key design consequences:
 
-- **Audio goes to Bluetooth earbuds.** Music, video, calls, voice memos and the *Suara AI* answers go through the ESP32-CAM (the AI answer is one continuous stream, not separate pieces). An optional MAX98357A speaker module adds a second path: the HWmonitor "Test Speaker" tone, the Music app (*Output: SPK*) and phone calls when no earbuds are connected. Online music (Jamendo) follows the same output switch: with *Output: BT* a download task fills a PSRAM ring that the music task sends to the CAM, with *Output: SPK* the S3 decodes the stream itself. AVI video sound still needs Bluetooth, and the speaker path is `BETA` (see [Hardware](./docs/hardware.md)).
+- **Audio goes to Bluetooth earbuds.** Music, video, calls, voice memos and the *Suara AI* answers go through the ESP32-CAM (the AI answer is one continuous stream, not separate pieces). An optional MAX98357A speaker module adds a second path: the HWmonitor "Test Speaker" tone, the Music app (*Output: SPK*) and phone calls when no earbuds are connected. Online music (Jamendo) follows the same output switch: with *Output: BT* a download task fills a PSRAM ring that the music task sends to the CAM, with *Output: SPK* the S3 decodes the stream itself. AVI video sound still needs Bluetooth, and the speaker path is `BETA` (see [Hardware](./docs/hardware.md)). DOOM sound effects (local engine and Doom on the Luckfox), the Luckfox emulators and the Luckfox video player use the same switch: the speaker, or the earbuds when *Output* in Music is Bluetooth.
 - **The two firmwares must stay consistent.** `rplink.h` must be **identical** in `firmware/phone/` and `firmware/cam_bt_coprocessor/`.
 - **Memory is the scarcest resource.** HWmonitor reports 223 KB of internal RAM, of which 118-126 KB is already in use about 30 seconds after boot, and the largest contiguous free block is only about 30 KB (measurements below); see [Architecture](./docs/architecture.md).
 - **Fragmentation is handled by design, not by compaction.** Memory is judged by the *largest contiguous block*, not by total free bytes. Each Nyx App gets one PSRAM arena (allocated once, freed once, so apps cannot fragment system PSRAM); inside it a best-fit allocator merges neighbouring free blocks on `free()`. Before an HTTPS handshake a **TLS gate** waits for, and reclaims memory until, a contiguous internal-RAM block is available. Blocks are never moved (native apps use real pointers), so a long-running app can still fragment its own arena. See [SysMem](./docs/sysmem.md) and [Nyx Apps](./docs/features/native-apps.md).
@@ -212,6 +221,55 @@ Connecting to WiFi costs about 8 KB of internal RAM and 66 KB of PSRAM. HWmonito
 | Partition scheme | `app3M_fat9M_16MB` |
 
 The ILI9341 build is named **Accretion v1** and the 3.5″ ST7796 build **Accretion v2**. **Accretion v3** is v2 plus a Luckfox Pico Mini B as a second coprocessor (SPI link, `-DRP_BOARD_ACCRETION_V3`); the Aether Board keeps its own name. The **ES3C35P** (ST77922 QSPI 320×480, ES8311 audio) is a further board profile, not yet tested on a device. *About Phone* shows the board it is running on. Pin maps, assembly notes and the ST7796 and Aether Board variants are in [docs/hardware.md](./docs/hardware.md).
+
+## Accretion v3 (Luckfox) at a glance
+
+Accretion v3 adds a **Luckfox Pico Mini B** (RV1103, one Cortex-A7 core) next to the ESP32-S3 on a 40 MHz SPI link. The Luckfox is the SPI master: it serves the microSD card as the phone's storage and runs the heavy programs. The ESP32-S3 draws the frames it receives, plays the audio and sends touch input back. Wiring is in [Hardware](./docs/hardware.md#accretion-v3-variant).
+
+| Luckfox program | What it does | Source |
+|---|---|---|
+| `splfsd` + `updater.sh` | File server for the phone (storage, Terminal, system info for HWmonitor, benchmark for *Luckfox Score*, shutdown) and the launcher that stops it while another program owns the link | `firmware/spi_link/luckfox/` |
+| `doom` | DOOM (doomgeneric core) with sound effects, quick save and sparse frames | `firmware/spi_link/accretion_doom/luckfox/` |
+| `emugba`, `emunes` | GBA (gpSP) and NES (QuickNES) emulators | `firmware/spi_link/emu/` |
+| `vid` + `ffmpeg` | Video player: H.264 decoded on the Luckfox, MP3 sound | `firmware/spi_link/vid/` |
+| `wpprep` | Prepares the wallpaper, Gallery thumbnails and screen-sized copies (RGA when its self-test passes, CPU otherwise) | `firmware/spi_link/wpprep/` |
+| `mapsrender` | Renders one full map screen from tiles (Maps app) | `firmware/spi_link/mapsrender/` |
+| `rga_test` | RGA resize self-test, result in `rga_test.txt` | `firmware/spi_link/rga_test/` |
+
+**Install and update.** No PC or ADB is needed. The *Release Luckfox* workflow builds the programs and uploads them with `info.txt` to the `luckfox-latest` pre-release; **Update > Luckfox** on the phone downloads and installs them (and shows the item number and total). Run the workflow after any change under `firmware/spi_link/` that the Luckfox needs, then press *Update Luckfox*. The updater writes marker files in `/.update/` (`play.ok` for DOOM, `emu.ok` for the emulators, `mp4.ok` for video) and each app checks its marker, so an app whose program is missing shows a message instead of failing. If the SD card is nearly full, the phone first removes the old copy of the program it is about to upload (never `splfsd`, its config or the updater).
+
+**Where files go.** The folder the phone shows as the SD card is `/userdata/accretion` on the Luckfox:
+
+| What | Where |
+|---|---|
+| DOOM WADs (`doom2`, `doom1`, `doom`, `freedoom2`, `freedoom1`, `plutonia`, `tnt`) | the root of the SD folder; more than one WAD opens the picker |
+| GBA and NES ROMs (`.gba`, `.nes`) | `roms/` (the root is also scanned) |
+| Videos (`.mp4`, `.m4v`, `.mov`, `.mkv`, H.264) | `videos/`; names may only use letters, digits and `. _ - /` |
+| DOOM saves | `.savegame/` (`doomsav4.dsg` quick save, `doomsav5.dsg` autosave) |
+| Emulator saves | next to the ROM (`<rom>.sav` battery, `<rom>.state` save state) |
+| Wallpaper caches made by `wpprep` | `.wpc/` |
+
+**DOOM.** The Luckfox runs the game and sends 320x200 frames; the phone shows them in the middle of the screen and sends buttons. Only the 12-line blocks that changed are sent (*sparse frames*), and a finger drag becomes mouse movement for smooth looking. The game can render above 35 fps by interpolating the camera between tics, with an FPS counter on screen. **QS** and **QL** save and load quickly (slot 4); leaving the app autosaves (slot 5) and **QL** continues from the newest save. A WAD from another game is refused for quick load. On Accretion v3 the local Doom engine is not built at all (`RP_DOOM_LOCAL=0`), which frees about 22 KB of internal RAM; if the Luckfox is not ready, the app says so.
+
+**Sound.** The `doom` program mixes up to 16 effect channels at 11,025 Hz mono, in step with the real clock, and sends PCM packets only when the phone has opened its audio output. The phone plays them through the speaker, or through the TWS earbuds when *Output* in Music is Bluetooth (the ESP32-CAM resamples to 44.1 kHz stereo; expect 150-250 ms of lag behind the picture). Every PCM packet is a full 4,096-byte SPI frame, so two settings keep the cost low: packets wait for at least `LFX_SND_MIN` samples (640, about 58 ms) and chunks that are all zero are skipped (`LFX_SND_GATE`). There is no music. The GBA and NES emulators send mono 22,050 Hz audio the same way, and the video player streams MP3 and lets the audio clock drive the video timing.
+
+**Emulators and video.** Open the *Emulator* app, pick a ROM or a video. GBA and NES use the Luckfox's own cores; **QS** / **QL** make and load save states. The video player decodes each file once into a cache next to it (`<video>.r<rot>.f<fps>.vc`, about 54 MB per minute) and plays from that at up to 14 fps, resumes where you stopped and deletes the oldest caches when the card is nearly full. While the cache builds in the background, the loader comets turn on screen. A RAM ring evens out decode speed and the player slows down instead of stuttering when decoding is slower than the video. On 480x320 screens a button switches between the 1:1 and the enlarged view.
+
+**Build flags** (phone firmware unless noted):
+
+| Flag | Default | Effect |
+|---|---|---|
+| `RP_DOOM_LOCAL` | 1 (0 on Accretion v3) | Build the local ESP32 Doom engine |
+| `RP_DOOM_AUDIO` | 1 | Sound effects for the local engine; 0 = silent |
+| `RP_DOOM_MUSIC` | 0 | Chiptune music synth for the local engine (untested) |
+| `DOOM_TWS`, `DOOM_TWS_PREFILL`, `DOOM_TWS_BACKLOG_HI` / `_LO` | 1, 16384 bytes, 300 / 150 ms | Doom sound to the earbuds, and how much may queue in the ESP32-CAM before new audio is dropped |
+| `LFX_SND_MIN`, `LFX_SND_GATE` (Luckfox `doom` Makefile) | 640 samples, 1 | Samples per sound packet; skip silent chunks (set `LFX_SND_GATE=0` if the earbuds crackle) |
+| `DOOM_UNCAPPED_V1` (Luckfox `doom` Makefile) | 1 | Render above 35 fps; 0 = capped |
+| `DOOM_LFX_FPS_HUD`, `DOOM_LFX_PROF` | 1, 1 | FPS counter, and the cyan link-timing lines under it |
+| `RP_LFX_HALT_MS`, `BOOT_LFX_WAIT_MS` | 5000, 20000 | How long shutdown waits for the Luckfox, and how long boot waits for it |
+| `RP_LOCK_PREWARM` | 1 | Warm the landscape Home pager while the screen is locked |
+
+The link carries about 545 packets per second, so every extra packet costs frame rate; the profiler lines (`gap`, `wait`, `dma`, `drw`, `unp`) show where the time goes, and an empty file `.update/pipe` in the Luckfox data folder switches on the optional pipeline. Details per program are in the READMEs under `firmware/spi_link/` and in the [Accretion v3 changelog](./CHANGELOG-accretion-v3.md).
 
 ## Quick start
 
@@ -295,13 +353,13 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── phone/                NyxOS sketch for the ESP32-S3 (phone.ino + one .ino per feature)
 │   │   └── extras/           Sources the CI copies into the sketch's src/ folder
 │   ├── cam_bt_coprocessor/   ESP32-CAM coprocessor sketch (Bluetooth audio + camera)
-│   ├── spi_link/             Accretion v3 Luckfox side (file daemon, updater, DOOM, `wpprep`, RGA test) and the standalone SPI link tests
+│   ├── spi_link/             Accretion v3 Luckfox side (file daemon `splfsd`, updater, DOOM, GBA/NES emulators `emu`, video player `vid`, `wpprep`, `mapsrender`, RGA test) and the standalone SPI link tests
 │   ├── cardputer_adv/        Separate lite firmware for the M5Stack Cardputer ADV
 │   └── prebuilt/             Alternative prebuilt firmware (Bruce fork), separate from NyxOS
 ├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql), profile photos (avatar.sql), the creator badge list (creator.sql), Nyx Score uploads (nyx_scores.sql) and the Chat/Chess broker login (broker_config.sql), plus the `gempa` Edge Function (functions/gempa/index.ts, the BMKG proxy for the Earthquake app)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
 ├── yt_server/                Optional server for a planned Tube app (FastAPI + yt-dlp + ffmpeg, Dockerfile for Render); not part of the firmware build
-├── tests/                    Host-side (PC) tests: accent, avatar, backup, camera, chess, creator, devpins, dictionary, ebook, es8311, flight, galedit, gempa, gutenberg, iconpack, langit, nyxapp, sat, security, splink, sysmem, tcbpool, vtx_sparse, wallpaper, wificsi, wpprep
+├── tests/                    Host-side (PC) tests: accent, avatar, backup, camera, chess, creator, devpins, dictionary, ebook, es8311, flight, galedit, gempa, gutenberg, iconpack, langit, lfxscore, mapsrender, nyxapp, sat, security, splink, sysmem, tcbpool, vtx_sparse, wallpaper, wificsi, wpprep
 ├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, icons and icon packs, RAM report, Nyx App packaging)
 │   ├── count_loc.sh          Count the firmware lines exactly as the *Code size* row above does
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}
@@ -311,7 +369,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   ├── patches/              Idempotent patch scripts for the firmware, all already applied (`--check` reports "sudah terpasang"); the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history. The newer ones sit in subfolders by area (boot, lock-and-control-center, dynamic-island-and-pager, music, icons, ai-voice, build-and-libs, debug, ui-and-misc, diffs); run any of them from the repository root
 │   ├── ci/                   Helper scripts used by the CI workflows
 │   └── legacy-patches/       Archived one-shot patch scripts, including elf_loader.patch (see its README)
-├── apply_*.py                Newer one-shot patch scripts (Gallery, glass UI, Luckfox); run from the repository root
+├── apply_*.py                Newer one-shot patch scripts (Gallery, glass UI, clock styles, Luckfox, DOOM, video, sound, docs); run from the repository root
 ├── CHANGELOG.md              Release notes; the *Unreleased* section (else the current version) is shown on the phone during an OTA update
 ├── CHANGELOG-accretion-v3.md Changes specific to Accretion v3
 ├── CONTRIBUTING.md
@@ -334,7 +392,7 @@ The folder name `firmware/phone/` matches `phone.ino` so the sketch can also be 
 | **Build Icon Packs** (`build-iconpacks.yml`) | When `tools/gen_iconpacks.py`, `tools/gen_icons.py`, `iconpack_core.h` or `tests/iconpack/**` changes: generates the `.icp` icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor, SVG from npm through jsDelivr), runs the PC tests, and on `main`/`master` (or a manual run) publishes them to the `iconpacks` pre-release that the *Icons* tab of the Theme app reads. |
 | **Build SPI Link** (`build-spi-link.yml`) | When `firmware/spi_link/**` or `tests/splink/**` changes: checks that both copies of `splink.h` are identical, runs the PC framing tests with ASan + UBSan, compiles the Luckfox master test and the ESP32-S3 slave sketch. |
 | **Web Flasher (GitHub Pages)** (`flasher-pages.yml`) | Builds the flasher page: stable vs. test firmware, `.bin` downloads, SHA-256, and the Nyx Apps tab. |
-| **Release Luckfox** (`release-luckfox.yml`) | On `main`, when the Luckfox sources change (or manually): builds `splfsd`, DOOM, the RGA test and `wpprep`, then uploads them with `info.txt` to the `luckfox-latest` pre-release that the phone updates from. |
+| **Release Luckfox** (`release-luckfox.yml`) | On `main`, when the Luckfox sources change (or manually): builds `splfsd`, DOOM, the GBA/NES emulators (`emugba`, `emunes`), the video player (`vid` plus a small `ffmpeg`), `mapsrender`, the RGA test and `wpprep` (the optional programs may fail without blocking the release), then uploads them with `info.txt` to the `luckfox-latest` pre-release that the phone updates from. |
 | **Build Cardputer ADV Test** (`build-cardputer-adv.yml`) | When `firmware/cardputer_adv/**` changes (or manually): compiles the lite firmware and publishes a `cardputer-N` pre-release. |
 | **es8311-tests** (`es8311-tests.yml`) | Runs the PC tests of the ES8311 audio codec code when it changes. |
 | **nyxapp-tests**, **sysmem-tests**, **security-tests** | Run the PC test suites when the related files change. `security-tests` also checks the OTA signing flow (key generation, signing, device-style verification). |
@@ -376,6 +434,9 @@ More detail, including the install conditions and the log lines to look for, is 
 | SysMem: central memory manager for the main firmware (Indonesian) | [docs/sysmem.md](./docs/sysmem.md) |
 | PSRAM_BSS_V4: which static RAM moved to PSRAM and what stays in internal RAM (Indonesian) | [docs/psram-bss4.md](./docs/psram-bss4.md) |
 | DOOM_LFX_ONLY_V1: Doom engine not built on Accretion v3 (Indonesian) | [docs/doom-lfx-only.md](./docs/doom-lfx-only.md) |
+| DOOM on the Luckfox: build, WAD folder, sparse frames, quick save (Indonesian) | [firmware/spi_link/accretion_doom/README.md](./firmware/spi_link/accretion_doom/README.md) |
+| Video player on the Luckfox: install, options, cache, buffer (Indonesian) | [firmware/spi_link/vid/README.md](./firmware/spi_link/vid/README.md) |
+| `wpprep`: wallpaper and Gallery preparation on the Luckfox | [firmware/spi_link/wpprep/README.md](./firmware/spi_link/wpprep/README.md) |
 | Nyx Apps: manifest, API, building, storage, CI builds | [docs/features/native-apps.md](./docs/features/native-apps.md) |
 | Third-party icons (Phosphor masks, icon packs) | [docs/third-party-icons.md](./docs/third-party-icons.md) |
 | Known limitations | [docs/limitations.md](./docs/limitations.md) |
@@ -387,8 +448,9 @@ More detail, including the install conditions and the log lines to look for, is 
 A short list; the full list is in [docs/limitations.md](./docs/limitations.md).
 
 - Internal RAM is tight. `HTTP -1` errors usually indicate memory fragmentation rather than a network problem. Gemini, Trivia and the NASA apps now try even when the largest free block is below 12 KB and retry a failed connection up to 3 times, but they cannot work when almost no internal RAM is left.
-- Audio goes through Bluetooth by default. Without the ESP32-CAM and earbuds, sound needs the optional MAX98357A speaker (Music, online music and calls only, `BETA`); AVI video sound and everything else stay silent. Online music and AVI video share one PSRAM ring, so opening a video stops an online track. DOOM has no sound at all.
+- Audio goes through Bluetooth by default. Without the ESP32-CAM and earbuds, sound needs the optional MAX98357A speaker (Music, online music, calls, DOOM and the Luckfox emulators and videos; the speaker path of Music, online music and calls is `BETA`); AVI video sound stays silent without Bluetooth. Online music and AVI video share one PSRAM ring, so opening a video stops an online track. DOOM plays sound effects only, no music (the synth behind `-DRP_DOOM_MUSIC=1` is untested). Through earbuds sound arrives about 150-250 ms after the picture.
 - On Accretion v3 DOOM runs only through the Luckfox (the local engine is not built, `DOOM_LFX_ONLY_V1`): if the Luckfox is off or its `doom` program or WAD is missing, the DOOM app shows a message instead of falling back to the ESP32.
+- The Accretion v3 SPI link carries about 545 packets per second (4,096 bytes, about 1.83 ms each) shared by video frames, sound and input, and the Luckfox programs send 256-colour frames (320x200). DOOM, the emulators and the video player therefore trade frame rate against sound and picture detail; see [Accretion v3 at a glance](#accretion-v3-luckfox-at-a-glance).
 - DOOM needs a contiguous block of about 6.25 MB of PSRAM for its full 6 MiB zone; with less it runs with a 5 or 4 MiB zone and big levels may fail. A WAD on FFat is streamed by a helper task and no longer has to fit in PSRAM (see [Games](./docs/features/games.md#doom-wad-files)).
 - Hardware scroll and row-diff push exist only on ST7796-based builds (Accretion v2 and v3, Aether Board). Vertical scrolling in landscape cannot use hardware scroll, because the panel can only scroll along its long (480-pixel) axis; landscape Home uses swipeable pages instead. Hardware scroll also steps aside while someone views Remote Control, in game mode, while an overlay is open and, on portrait Home, when a wallpaper is set (see [System UI](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796)).
 - The Earthquake app cannot call BMKG directly: its server refuses the ESP32 TLS handshake (fatal alert `-0x7780`). Data goes through the `gempa` Supabase function, which you must deploy yourself on a fork (`supabase functions deploy gempa --no-verify-jwt`); without it the app shows the failure reason (TLS error, DNS, free internal block) instead of data.
@@ -439,3 +501,5 @@ Licensed under [AGPL-3.0](./LICENSE). Third-party code follows its own license:
 | yt-dlp, FastAPI, ffmpeg (`yt_server/`) | Installed in the server image at build time |
 | LovyanGFX, JPEGDEC, PubSubClient, WebSockets | Arduino libraries installed at build time |
 | audio-tools, arduino-libhelix, ESP32-A2DP | Libraries for the ESP32-CAM coprocessor firmware |
+| gpSP, QuickNES (libretro cores) | GBA and NES cores of the Luckfox emulators; fetched at pinned revisions by `firmware/spi_link/emu/Makefile` |
+| FFmpeg, librga | Built (FFmpeg) or linked (Rockchip librga) by the *Release Luckfox* workflow for the video player, `wpprep` and the RGA test |

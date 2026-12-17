@@ -59,3 +59,12 @@ Hanya mode Luckfox, layar lebar (Accretion v3). Dua tombol kecil di margin kiri 
 - Slot 4 dan 5 ikut tampil di menu Save/Load DOOM; pakai slot 0-3 untuk simpanan manual supaya tidak tertimpa.
 - Muat cepat menolak simpanan dari WAD lain (pesan "SAVE IS FROM ANOTHER WAD"), karena peta Doom dan Freedoom berbeda.
 - Butuh `doom` DAN firmware HP baru (bit `BTN_QSAVE`/`BTN_QLOAD` di `vframe.h`). Salah satu saja yang baru: tombol tidak muncul atau tidak berefek, simpan otomatis saat keluar tetap jalan dengan `doom` baru.
+
+## Suara DOOM (LFX_SND_V1) dan biaya link
+`snd_luckfox.c` memadukan sampai 16 kanal efek DMX menjadi mono 16-bit 11025 Hz mengikuti jam nyata. Thread pengirim mengirimnya ke HP dalam paket `A` (format 1) sesudah tiap frame, hanya kalau HP melaporkan keluaran audionya terbuka. Musik tidak ada.
+Satu paket PCM = satu frame SPI penuh (4096 byte, ~1,83 ms; link maks ~545 paket/dtk), jadi dua pengaturan menjaga FPS:
+
+| Makro (CFLAGS di Makefile) | Bawaan | Arti |
+|---|---|---|
+| `LFX_SND_MIN` | 640 | Sampel minimum per paket (~58 ms). 256 = perilaku lama (~35 paket/dtk, FPS turun ~2). |
+| `LFX_SND_GATE` | 1 | Potongan PCM yang semuanya nol tidak dikirim; HP menulis hening sendiri. 0 = kirim semua (coba kalau earbuds berderak). |
