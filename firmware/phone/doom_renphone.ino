@@ -208,6 +208,10 @@ static const char* doomFindWad(){
 static const char* doomPickName[DOOM_PICK_MAX];
 static uint8_t doomPickWhere[DOOM_PICK_MAX];   // 0 SD, 1 FFat, 2 Luckfox
 static int doomPickN = 0, doomPickSel = 0;
+static uint32_t doomPickSize[DOOM_PICK_MAX];   // DOOM_WADPICK_V2: ukuran file (byte), 0 = tak diketahui
+static int  doomPickScroll = 0;              // DOOM_WADPICK_V2: offset scroll daftar (px)
+static bool doomPickDown = false, doomPickMoved = false;
+static int  doomPickDownY = 0, doomPickLastY = 0;
 static void doomPickAdd(const char* nm, uint8_t where){ if(doomPickN < DOOM_PICK_MAX){ doomPickName[doomPickN] = nm; doomPickWhere[doomPickN] = where; doomPickN++; } }
 // Daftar WAD di tempat yang AKAN dipakai doomEnter(): folder Luckfox bila Doom jalan di Luckfox (sama syaratnya dgn doomLfxEnter()),
 // selain itu SD lalu FFat (nama yang sama di SD dan FFat = satu entri, SD menang, sama dgn doomFindWad()).
@@ -232,36 +236,143 @@ static int doomPickBuild(){
 #endif
   return doomPickN;
 }
-static void doomPickLoadLast(){
-  doomPickSel = 0;
-  Preferences pr;
-  if(!pr.begin("doompick", true)) return;
-  String last = pr.getString("last", "");
-  pr.end();
-  if(last.length()) for(int i = 0; i < doomPickN; i++) if(last == doomPickName[i]){ doomPickSel = i; break; }
+// ---- DOOM_WADPICK_V2: tampilan kartu, scroll, info file, tombol Mulai ----
+#define DOOM_PICK_ROW    54   // tinggi satu baris (kartu + jarak)
+#define DOOM_PICK_CARD_H 48
+// Nama tampil, keterangan, dan huruf lencana per nama file WAD (nama file tetap yang dikenal engine).
+static const char* doomPickInfo(const char* nm, const char** sub, const char** badge){
+  if(!strcmp(nm, "/doom2.wad"))     { *sub = "Hell on Earth";   *badge = "II"; return "DOOM II"; }
+  if(!strcmp(nm, "/doom1.wad"))     { *sub = "Shareware Ep.1";  *badge = "I";  return "DOOM"; }
+  if(!strcmp(nm, "/doom.wad"))      { *sub = "Registered";      *badge = "I";  return "DOOM"; }
+  if(!strcmp(nm, "/freedoom2.wad")) { *sub = "Fase 2 (open)";   *badge = "F2"; return "Freedoom 2"; }
+  if(!strcmp(nm, "/freedoom1.wad")) { *sub = "Fase 1 (open)";   *badge = "F1"; return "Freedoom 1"; }
+  if(!strcmp(nm, "/plutonia.wad"))  { *sub = "Final DOOM";      *badge = "P";  return "Plutonia"; }
+  if(!strcmp(nm, "/tnt.wad"))       { *sub = "Final DOOM";      *badge = "T";  return "TNT Evilution"; }
+  *sub = ""; *badge = "?"; return nm + 1;
 }
-static void doomPickGeom(int& top, int& rowH){
-  top = 46;
-  int avail = SCR_H - top - 12;
-  rowH = avail / (doomPickN > 0 ? doomPickN : 1);
-  if(rowH > 40) rowH = 40;
-  if(rowH < 22) rowH = 22;
+static uint32_t doomPickSizeOf(const char* nm, uint8_t where){
+  uint32_t sz = 0;
+#if RP_LFX_LINK
+  if(where == 2){ File f = lfxSD.open(nm, FILE_READ); if(f){ sz = (uint32_t)f.size(); f.close(); } return sz; }
+#endif
+#if RP_DOOM_LOCAL
+  if(where == 0){ File f = SD_MMC.open(nm, FILE_READ); if(f){ sz = (uint32_t)f.size(); f.close(); } }
+  else if(where == 1){ File f = FFat.open(nm, FILE_READ); if(f){ sz = (uint32_t)f.size(); f.close(); } }
+#endif
+  (void)nm; (void)where;
+  return sz;
+}
+static void doomPickFmtSize(uint32_t sz, char* out, size_t cap){
+  if(sz == 0){ out[0] = 0; return; }
+  if(sz >= 1048576UL) snprintf(out, cap, "%lu.%lu MB", (unsigned long)(sz >> 20), (unsigned long)(((sz & 1048575UL) * 10) >> 20));
+  else snprintf(out, cap, "%lu KB", (unsigned long)(sz >> 10));
+}
+// Tombol Mulai: sebaris dengan pil Kembali, di sisi kanan.
+static void doomPickBtn(int& x, int& y, int& w, int& h){
+  h = 34; y = SCR_H - h - 10; w = 126; x = SCR_W - 14 - w;
+  if(!backHidden()){ int minX = backX() + BACK_W + 18; if(x < minX){ x = minX; w = SCR_W - 14 - x; } }
+}
+static void doomPickView(int& top, int& bot){
+  top = 44;
+  int bx, by, bw, bh; doomPickBtn(bx, by, bw, bh);
+  bot = by - 8;
+}
+static int doomPickMaxScroll(){
+  int t, b; doomPickView(t, b);
+  int m = doomPickN * DOOM_PICK_ROW - (b - t);
+  return m > 0 ? m : 0;
+}
+static void doomPickClampScroll(){
+  int m = doomPickMaxScroll();
+  if(doomPickScroll > m) doomPickScroll = m;
+  if(doomPickScroll < 0) doomPickScroll = 0;
+}
+static void doomPickEnsureVisible(){
+  int t, b; doomPickView(t, b);
+  int y0 = doomPickSel * DOOM_PICK_ROW, y1 = y0 + DOOM_PICK_CARD_H;
+  if(y0 < doomPickScroll) doomPickScroll = y0;
+  else if(y1 > doomPickScroll + (b - t)) doomPickScroll = y1 - (b - t) + 4;
+  doomPickClampScroll();
+}
+static void doomPickLoadLast(){
+  doomPickSel = 0; doomPickScroll = 0; doomPickDown = false; doomPickMoved = false;
+  Preferences pr;
+  if(pr.begin("doompick", true)){
+    String last = pr.getString("last", "");
+    pr.end();
+    if(last.length()) for(int i = 0; i < doomPickN; i++) if(last == doomPickName[i]){ doomPickSel = i; break; }
+  }
+  for(int i = 0; i < doomPickN; i++) doomPickSize[i] = doomPickSizeOf(doomPickName[i], doomPickWhere[i]);   // hanya saat daftar tampil (jalur 0/1 WAD tak tersentuh)
+  doomPickEnsureVisible();
+}
+static void doomPickBg(LGFX_Sprite& s, int y0, int y1){
+  for(int yy = y0 & ~1; yy < y1; yy += 2){
+    int a = 34 - (yy * 34) / (SCR_H > 0 ? SCR_H : 1); if(a < 0) a = 0;
+    s.fillRect(0, yy, SCR_W, 2, blend565(TFT_BLACK, T().accent, (uint8_t)a));
+  }
 }
 static void doomPickDraw(LGFX_Sprite& s){
   s.fillSprite(TFT_BLACK);
-  s.setTextColor(TFT_WHITE); s.setTextSize(2);
-  s.setCursor(SCR_W/2 - 54, 14); s.print("Pilih WAD");
-  int top, rowH; doomPickGeom(top, rowH);
+  doomPickBg(s, 0, SCR_H);
+  int vt, vb; doomPickView(vt, vb);
+  doomPickClampScroll();
+  const int cx = 14, cw = SCR_W - 28;
+  // --- kartu (dipotong ke area daftar) ---
+  s.setClipRect(0, vt, SCR_W, vb - vt);
   for(int i = 0; i < doomPickN; i++){
-    const int y = top + i * rowH, h = rowH - 4;
+    const int y = vt + i * DOOM_PICK_ROW - doomPickScroll;
+    if(y + DOOM_PICK_CARD_H < vt || y > vb) continue;
     const bool sel = (i == doomPickSel);
-    s.fillRoundRect(14, y, SCR_W - 28, h, 6, sel ? T().accent : T().surface2);
-    s.setTextSize(2); s.setTextColor(sel ? TFT_BLACK : TFT_WHITE);
-    s.setCursor(24, y + (h - 16) / 2); s.print(doomPickName[i] + 1);   // tanpa "/" di depan
+    const int h = DOOM_PICK_CARD_H, cy = y + h / 2;
+    const uint16_t body = sel ? blend565(T().surface2, T().accent, 70) : T().surface2;
+    nyxAaRR(s, cx, y + 2, cw, h, 10, blend565(TFT_BLACK, T().accent, 18));              // bayangan
+    nyxAaRR(s, cx, y, cw, h, 10, body);
+    s.drawFastHLine(cx + 10, y + 1, cw - 20, blend565(body, 0xFFFF, 40));                // kilau atas
+    nyxAaRRRing(s, cx, y, cw, h, 10, sel ? T().accent : blend565(body, T().text, 45));
+    if(sel) nyxAaRRRing(s, cx + 1, y + 1, cw - 2, h - 2, 9, blend565(body, T().accent, 160));
+    // lencana (ikon bulat)
+    const char *sub, *badge; const char* title = doomPickInfo(doomPickName[i], &sub, &badge);
+    nyxAaCircle(s, cx + 26, cy, 16, sel ? T().accent : blend565(body, T().accent, 90));
+    nyxAaCircleRing(s, cx + 26, cy, 16, blend565(body, T().accent, 200));
+    s.setTextSize(2); s.setTextColor(sel ? TFT_BLACK : T().accent);
+    int bw = s.textWidth(badge); s.setCursor(cx + 26 - bw / 2, cy - 8); s.print(badge);
+    // judul + keterangan + ukuran/lokasi
+    const int tx = cx + 52;
+    s.setTextSize(2); s.setTextColor(T().text);
+    s.setCursor(tx, y + 8); s.print(title);
     const char* tag = doomPickWhere[i] == 0 ? "SD" : doomPickWhere[i] == 1 ? "FFat" : "Luckfox";
-    s.setTextSize(1); s.setTextColor(sel ? TFT_BLACK : T().subtext);
-    s.setCursor(SCR_W - 24 - (int)strlen(tag) * 6, y + (h - 8) / 2); s.print(tag);
+    char sz[16]; doomPickFmtSize(doomPickSize[i], sz, sizeof sz);
+    char right[28]; if(sz[0]) snprintf(right, sizeof right, "%s  %s", sz, tag); else snprintf(right, sizeof right, "%s", tag);
+    s.setTextSize(1); s.setTextColor(T().subtext);
+    s.setCursor(tx, y + 30); s.print(sub);
+    s.setTextColor(sel ? T().text : T().subtext);
+    s.setCursor(cx + cw - 10 - (int)strlen(right) * 6, y + 30); s.print(right);
   }
+  s.clearClipRect();
+  // jaga header & bilah bawah tetap bersih walau klip tak berlaku
+  doomPickBg(s, 0, vt); doomPickBg(s, vb, SCR_H);
+  // --- header ---
+  s.setTextColor(TFT_WHITE); s.setTextSize(2);
+  s.setCursor(16, 12); s.print("Pilih WAD");
+  char cnt[16]; snprintf(cnt, sizeof cnt, "%d WAD", doomPickN);
+  s.setTextSize(1); s.setTextColor(T().subtext);
+  s.setCursor(SCR_W - 16 - (int)strlen(cnt) * 6, 16); s.print(cnt);
+  s.drawFastHLine(14, vt - 6, SCR_W - 28, blend565(TFT_BLACK, T().text, 40));
+  // --- scrollbar ---
+  const int ms = doomPickMaxScroll();
+  if(ms > 0){
+    const int trH = vb - vt, thH = max(16, trH * trH / (trH + ms));
+    const int thY = vt + (int)((long)(trH - thH) * doomPickScroll / ms);
+    nyxAaRR(s, SCR_W - 9, vt, 3, trH, 1, blend565(TFT_BLACK, T().text, 30));
+    nyxAaRR(s, SCR_W - 9, thY, 3, thH, 1, T().accent);
+  }
+  // --- tombol Mulai ---
+  int bx, by, bw2, bh; doomPickBtn(bx, by, bw2, bh);
+  nyxAaRR(s, bx, by + 2, bw2, bh, bh / 2, blend565(TFT_BLACK, T().accent, 40));
+  nyxAaRR(s, bx, by, bw2, bh, bh / 2, T().accent);
+  s.fillTriangle(bx + bw2 / 2 - 34, by + bh / 2 - 7, bx + bw2 / 2 - 34, by + bh / 2 + 7, bx + bw2 / 2 - 22, by + bh / 2, TFT_BLACK);
+  s.setTextSize(2); s.setTextColor(TFT_BLACK);
+  s.setCursor(bx + bw2 / 2 - 14, by + (bh - 16) / 2); s.print("Mulai");
   drawBack(s);
 }
 static void doomPickChoose(int i){
@@ -272,12 +383,32 @@ static void doomPickChoose(int i){
   doomEnter();
   needRedrawNow();
 }
-static void doomPickTouch(int x, int y, bool isNew){
-  if(!isNew) return;
-  if(isBack(x, y)){ navBack(); return; }       // doomExit() mereset layar pilih
-  int top, rowH; doomPickGeom(top, rowH);
-  if(x < 14 || x > SCR_W - 14 || y < top) return;
-  doomPickChoose((y - top) / rowH);
+// Dipanggil TERUS tiap frame (juga saat jari terangkat), sama seperti jalur SCR_DOOM lain.
+// Ketuk kartu = sorot saja; geser = scroll; tombol Mulai = main.
+static void doomPickTouch(int x, int y, bool held, bool isNew){
+  int vt, vb; doomPickView(vt, vb);
+  if(isNew){
+    int bx, by, bw, bh; doomPickBtn(bx, by, bw, bh);
+    if(x >= bx && x <= bx + bw && y >= by && y <= by + bh){ doomPickChoose(doomPickSel); return; }
+    if(isBack(x, y)){ navBack(); return; }       // doomExit() mereset layar pilih
+    if(y >= vt && y < vb){ doomPickDown = true; doomPickMoved = false; doomPickDownY = y; doomPickLastY = y; }
+    return;
+  }
+  if(!doomPickDown) return;
+  if(held){
+    if(!doomPickMoved && abs(y - doomPickDownY) > 8) doomPickMoved = true;
+    if(doomPickMoved){
+      doomPickScroll -= (y - doomPickLastY); doomPickLastY = y;
+      doomPickClampScroll(); needRedrawNow();
+    }
+    return;
+  }
+  doomPickDown = false;                           // jari diangkat
+  if(!doomPickMoved){
+    const int rel = doomPickDownY - vt + doomPickScroll;
+    const int i = rel / DOOM_PICK_ROW;
+    if(rel >= 0 && i < doomPickN && (rel % DOOM_PICK_ROW) < DOOM_PICK_CARD_H && i != doomPickSel){ doomPickSel = i; needRedrawNow(); }
+  }
 }
 // ---- /DOOM_WADPICK_V1 ----
 
@@ -984,7 +1115,7 @@ static void vidTouch(int x, int y, bool isNew){   // VID_HUD_V1
   if(i == 2) vidPaused = !vidPaused;
 #endif
 }
-void doomTouch(int x,int y,bool held,bool isNew){ if(emuSys == 3){ vidTouch(x,y,isNew); return; } if(doomPickActive){ doomPickTouch(x,y,isNew); return; } doomTouchSlot(0,x,y,held,isNew); }   // DOOM_WADPICK_V1
+void doomTouch(int x,int y,bool held,bool isNew){ if(emuSys == 3){ vidTouch(x,y,isNew); return; } if(doomPickActive){ doomPickTouch(x,y,held,isNew); return; } doomTouchSlot(0,x,y,held,isNew); }   // DOOM_WADPICK_V1
 void doomTouch2(int x,int y,bool held,bool isNew){ if(emuSys != 3 && !doomPickActive) doomTouchSlot(1,x,y,held,isNew); }
 
 #if RP_LFX_LINK
