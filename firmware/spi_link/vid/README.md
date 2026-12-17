@@ -23,3 +23,10 @@ Teruji di PC (decode mp4, letterbox ke 320x200, palet kubus, tolak nama file ber
 ## Batas
 Hanya H.264 (decode software, Cortex-A7); video besar dikecilkan ke 320x200 dengan pita hitam. Kalau decode lebih lambat dari fps,
 frame dilewati. 256 warna (kubus 6x7x6 + dither), sama dengan jalur DOOM/emulator; RGB565 penuh butuh perubahan di sisi S3.
+
+## Buffer besar `VID_BUF_V1`
+Thread decode mengisi ring frame di RAM (64,5 KB per frame). Pemutar mulai setelah ring penuh, atau lebih awal kalau decode jelas lebih cepat
+dari fps video, atau setelah `-fill` detik (20). Kalau ring kosong saat putar, video berhenti di frame terakhir, mengisi ulang ~8 dtk, lalu lanjut
+(tidak ada lagi frame yang dilewati karena decode telat). Ukuran ring = `-bufmb` (24 MB) dikecilkan sesuai RAM bebas dikurangi kebutuhan ffmpeg.
+Log tiap 5 dtk: `putar` (frame diambil dari ring), `kirim` (frame yang benar-benar lolos SPI), `decode`, `buffer`, `isi_ulang`.
+Buffer hanya meratakan, tidak menambah kecepatan: kalau rata-rata `decode` di bawah fps video, buffer akan habis lagi dan video berhenti mengisi ulang.
