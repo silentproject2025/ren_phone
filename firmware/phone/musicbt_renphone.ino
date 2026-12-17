@@ -2036,8 +2036,50 @@ static void dpcmTask(void*) {
   dpcmDone = true;
   vTaskDelete(NULL);
 }
+// DOOM_TWS_V1: suara Doom ke TWS lewat CAM (jalur yang sama dgn telepon: header WAV -> CAM resample 44,1 kHz stereo -> A2DP).
+#ifndef DOOM_TWS
+#define DOOM_TWS 1
+#endif
+#ifndef DOOM_TWS_PREFILL
+#define DOOM_TWS_PREFILL 16384     // byte PCM 44,1 kHz stereo di CAM sebelum mulai diputar (~93 ms). Kecil = cepat, tapi gampang putus
+#endif
+#ifndef DOOM_TWS_BACKLOG_HI
+#define DOOM_TWS_BACKLOG_HI 300    // ms: antrean di CAM lebih dari ini -> buang paket baru
+#endif
+#ifndef DOOM_TWS_BACKLOG_LO
+#define DOOM_TWS_BACKLOG_LO 150    // ms: di bawah ini -> terima lagi
+#endif
+#ifndef RP_PREFILL
+#define RP_PREFILL 'Y'
+#endif
+void musExtEnd();                  // didefinisikan di bawah
+static bool dpcmBt = false, dpcmBtDrop = false;
+static uint32_t dpcmBtSent = 0, dpcmBtRate = 11025;   // dpcmBtSent = sampel yang SUDAH masuk ring musExt
+static void dpcmWavHdr(uint8_t* h, uint32_t sr) {     // 44 byte, PCM16 mono; CAM mengabaikan panjang data
+  static const uint8_t T[44] = { 'R','I','F','F', 0xF0,0xFF,0xFF,0x7F, 'W','A','V','E', 'f','m','t',' ', 16,0,0,0, 1,0, 1,0,
+                                 0,0,0,0, 0,0,0,0, 2,0, 16,0, 'd','a','t','a', 0xD0,0xFF,0xFF,0x7F };
+  memcpy(h, T, 44);
+  const uint32_t br = sr * 2u;
+  for (int i = 0; i < 4; i++) { h[24 + i] = (uint8_t)(sr >> (8 * i)); h[28 + i] = (uint8_t)(br >> (8 * i)); }
+}
 bool doomPcmOpen(uint32_t sr) {
-  if (dpcmRun) return true;
+  if (dpcmRun || dpcmBt) return true;
+#if DOOM_TWS
+  if (!musOutSpk && musBtOn && !musExt) {          // Output = Bluetooth: coba TWS dulu; gagal -> jatuh ke speaker di bawah
+    btCcEnabled(); musBegin();
+    const int rc = musExtBegin();                  // tunggu link CAM + TWS (maks ~2,5 dtk, sama spt video)
+    if (rc == 0) {
+      uint8_t pf[2] = { (uint8_t)(DOOM_TWS_PREFILL & 0xFF), (uint8_t)(DOOM_TWS_PREFILL >> 8) };
+      rpSend(Serial1, RP_PREFILL, pf, 2);          // CAM lama mengabaikan ini (prefill bawaan 32 KB)
+      uint8_t hdr[44];
+      dpcmWavHdr(hdr, sr);
+      musExtWrite(hdr, 44);
+      dpcmBtSent = 0; dpcmBtDrop = false; dpcmBtRate = sr ? sr : 11025; dpcmBt = true;
+      return true;
+    }
+    if (rc == 2) musExtEnd();                      // 'E' sempat terkirim tapi CAM tidak menjawab: bersihkan
+  }
+#endif
   if (!dpcmRing) dpcmRing = (int16_t*)heap_caps_malloc(DPCM_RING * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!dpcmRing) return false;
   ccVolSync();                                   // volume speaker = slider Volume (musik belum pernah dibuka: baca dari NVS)
@@ -2047,6 +2089,21 @@ bool doomPcmOpen(uint32_t sr) {
   return true;
 }
 void doomPcmPush(const int16_t* p, int n) {
+#if DOOM_TWS
+  if (dpcmBt) {                                    // DOOM_TWS_V1: TWS lewat CAM
+    if (n <= 0) return;
+    if (!musExtActive()) { dpcmBt = false; return; }   // CAM restart / TWS putus: Doom lanjut tanpa suara (sama spt telepon)
+    const uint32_t played = musExtClockMs();       // ms yang sudah diputar CAM; 0 = belum mulai
+    if (played) {
+      const int backlog = (int)((uint64_t)dpcmBtSent * 1000u / dpcmBtRate) - (int)played;
+      if (backlog > DOOM_TWS_BACKLOG_HI) dpcmBtDrop = true;
+      else if (backlog < DOOM_TWS_BACKLOG_LO) dpcmBtDrop = false;
+    }
+    if (dpcmBtDrop) return;
+    dpcmBtSent += musExtWrite((const uint8_t*)p, (uint32_t)n * 2u) / 2u;   // ring penuh: yang kelebihan dibuang
+    return;
+  }
+#endif
   if (!dpcmRun || !dpcmRing || n <= 0) return;
   const uint32_t h = dpcmHead, t = dpcmTail, space = DPCM_RING - (h - t);
   if ((uint32_t)n > space) n = (int)space;       // penuh: buang yang baru (latensi tetap rendah)
@@ -2054,6 +2111,15 @@ void doomPcmPush(const int16_t* p, int n) {
   dpcmHead = h + (uint32_t)n;
 }
 void doomPcmClose() {
+#if DOOM_TWS
+  if (dpcmBt) {                                    // DOOM_TWS_V1
+    dpcmBt = false;
+    musExtEnd();
+    uint8_t pf[2] = { 0, 0 };                      // 0 = kembali ke prefill bawaan CAM
+    rpSend(Serial1, RP_PREFILL, pf, 2);
+    return;
+  }
+#endif
   if (!dpcmRun) return;
   dpcmRun = false;
   while (!dpcmDone) vTaskDelay(pdMS_TO_TICKS(5));

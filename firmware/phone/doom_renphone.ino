@@ -28,9 +28,9 @@
 //    cuma bisa di-Create() SEKALI per sesi & ukuran panelnya fixed
 //    compile-time lewat hw_conf.h -- lihat catatan panjang di file itu),
 //    lalu dikembalikan ke orientasi semula pas keluar.
-// 4. NON-AUDIO (permintaan user) -- DOOM_NO_AUDIO di hw_conf.h, DG_PCM
-//    dibiarkan nullptr (default dari DoomSound.cpp bawaan library),
-//    tidak ada satupun include DoomSound.h di sini.
+// 4. AUDIO: engine lokal tetap tanpa suara (DOOM_NO_AUDIO di hw_conf.h, DG_PCM nullptr, tidak ada include DoomSound.h).
+//    Suara hanya ada saat Doom jalan di Luckfox: PCM s16 mono 11025 Hz datang lewat SPI link (LFX_SND_V1) ->
+//    doomPcmPush() di musicbt_renphone.ino -> speaker, atau TWS lewat CAM kalau Output = Bluetooth (DOOM_TWS_V1).
 // =================================================================
 
 #include "hw_conf.h"
@@ -1818,7 +1818,7 @@ static void doomLfxTaskFunc(void*){
   // VID_AUDIO_V1: siapkan audio SEBELUM link dikunci (musTask mungkin masih membaca lagu dari SD)
   vidAudOut = 0; vidAudGen = 0; vidAudPaused = false; vidAudFresh = false;
   if(emuSys == 3){ vidAudOut = vidAudOpen(); vidAudFresh = vidAudOut != 0; }
-  else if(emuSys == 0) doomPcmOn = doomPcmOpen(11025);   // LFX_SND_V1: suara Doom lewat speaker; gagal = Doom tetap jalan tanpa suara
+  else if(emuSys == 0) doomPcmOn = doomPcmOpen(11025);   // LFX_SND_V1: suara Doom lewat speaker, atau TWS kalau Output = Bluetooth (DOOM_TWS_V1); gagal = Doom tetap jalan tanpa suara
   const bool locked = lfxMux && xSemaphoreTakeRecursive(lfxMux, pdMS_TO_TICKS(5000)) == pdTRUE;
   if(!locked) err = "Link ke Luckfox sedang dipakai.\nCoba lagi sebentar lagi.";
   else doomLfxRun(err);
