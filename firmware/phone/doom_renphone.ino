@@ -189,12 +189,97 @@ static const char* const DOOM_WAD_CANDIDATES[] = {
 };
 static const char* doomWadSel = nullptr;
 static fs::FS* doomWadFs = nullptr;   // FFAT_UPLOAD_V1: filesystem tempat WAD ditemukan
+// DOOM_WADPICK_V1: pilihan WAD dari layar daftar (hanya muncul kalau WAD > 1). doomForceFs: 0 = SD, 1 = FFat, 2 = Luckfox.
+static const char* doomForceWad = nullptr;
+static int  doomForceFs = -1;
+static bool doomPickActive = false, doomPickGo = false;
 static const char* doomFindWad(){
   const size_t n = sizeof(DOOM_WAD_CANDIDATES)/sizeof(DOOM_WAD_CANDIDATES[0]);
+  if(doomForceWad && doomForceFs == 0 && sdReady && SD_MMC.exists(doomForceWad)){ doomWadFs = &SD_MMC; return doomForceWad; }   // DOOM_WADPICK_V1
+  if(doomForceWad && doomForceFs == 1 && ffatReady && FFat.exists(doomForceWad)){ doomWadFs = &FFat; return doomForceWad; }
   if(sdReady)   for(size_t i=0;i<n;i++) if(SD_MMC.exists(DOOM_WAD_CANDIDATES[i])){ doomWadFs=&SD_MMC; return DOOM_WAD_CANDIDATES[i]; }
   if(ffatReady) for(size_t i=0;i<n;i++) if(FFat.exists(DOOM_WAD_CANDIDATES[i])){  doomWadFs=&FFat;   return DOOM_WAD_CANDIDATES[i]; }
   return nullptr;
 }
+
+// ---- DOOM_WADPICK_V1 ----
+// Layar pilih WAD. Hidup di SCR_DOOM selagi doomPickActive (task Doom belum start, jadi core 0 boleh menggambar).
+#define DOOM_PICK_MAX 8
+static const char* doomPickName[DOOM_PICK_MAX];
+static uint8_t doomPickWhere[DOOM_PICK_MAX];   // 0 SD, 1 FFat, 2 Luckfox
+static int doomPickN = 0, doomPickSel = 0;
+static void doomPickAdd(const char* nm, uint8_t where){ if(doomPickN < DOOM_PICK_MAX){ doomPickName[doomPickN] = nm; doomPickWhere[doomPickN] = where; doomPickN++; } }
+// Daftar WAD di tempat yang AKAN dipakai doomEnter(): folder Luckfox bila Doom jalan di Luckfox (sama syaratnya dgn doomLfxEnter()),
+// selain itu SD lalu FFat (nama yang sama di SD dan FFat = satu entri, SD menang, sama dgn doomFindWad()).
+static int doomPickBuild(){
+  doomPickN = 0;
+  const size_t n = sizeof(DOOM_WAD_CANDIDATES)/sizeof(DOOM_WAD_CANDIDATES[0]);
+  bool lfx = false;
+#if RP_LFX_LINK
+  lfx = sdReady && lfxSD.ping() && lfxSD.exists("/.update/play.ok");
+  if(lfx){
+    for(size_t i = 0; i < n; i++) if(lfxSD.exists(DOOM_WAD_CANDIDATES[i])) doomPickAdd(DOOM_WAD_CANDIDATES[i], 2);
+    if(doomPickN == 0) lfx = false;   // WAD tak ada di Luckfox -> jalur lokal, persis doomLfxEnter()
+  }
+#endif
+#if RP_DOOM_LOCAL
+  if(!lfx){
+    for(size_t i = 0; i < n; i++){
+      if(sdReady && SD_MMC.exists(DOOM_WAD_CANDIDATES[i])) doomPickAdd(DOOM_WAD_CANDIDATES[i], 0);
+      else if(ffatReady && FFat.exists(DOOM_WAD_CANDIDATES[i])) doomPickAdd(DOOM_WAD_CANDIDATES[i], 1);
+    }
+  }
+#endif
+  return doomPickN;
+}
+static void doomPickLoadLast(){
+  doomPickSel = 0;
+  Preferences pr;
+  if(!pr.begin("doompick", true)) return;
+  String last = pr.getString("last", "");
+  pr.end();
+  if(last.length()) for(int i = 0; i < doomPickN; i++) if(last == doomPickName[i]){ doomPickSel = i; break; }
+}
+static void doomPickGeom(int& top, int& rowH){
+  top = 46;
+  int avail = SCR_H - top - 12;
+  rowH = avail / (doomPickN > 0 ? doomPickN : 1);
+  if(rowH > 40) rowH = 40;
+  if(rowH < 22) rowH = 22;
+}
+static void doomPickDraw(LGFX_Sprite& s){
+  s.fillSprite(TFT_BLACK);
+  s.setTextColor(TFT_WHITE); s.setTextSize(2);
+  s.setCursor(SCR_W/2 - 54, 14); s.print("Pilih WAD");
+  int top, rowH; doomPickGeom(top, rowH);
+  for(int i = 0; i < doomPickN; i++){
+    const int y = top + i * rowH, h = rowH - 4;
+    const bool sel = (i == doomPickSel);
+    s.fillRoundRect(14, y, SCR_W - 28, h, 6, sel ? T().accent : T().surface2);
+    s.setTextSize(2); s.setTextColor(sel ? TFT_BLACK : TFT_WHITE);
+    s.setCursor(24, y + (h - 16) / 2); s.print(doomPickName[i] + 1);   // tanpa "/" di depan
+    const char* tag = doomPickWhere[i] == 0 ? "SD" : doomPickWhere[i] == 1 ? "FFat" : "Luckfox";
+    s.setTextSize(1); s.setTextColor(sel ? TFT_BLACK : T().subtext);
+    s.setCursor(SCR_W - 24 - (int)strlen(tag) * 6, y + (h - 8) / 2); s.print(tag);
+  }
+  drawBack(s);
+}
+static void doomPickChoose(int i){
+  if(i < 0 || i >= doomPickN) return;
+  { Preferences pr; if(pr.begin("doompick", false)){ pr.putString("last", doomPickName[i]); pr.end(); } }
+  doomForceWad = doomPickName[i]; doomForceFs = doomPickWhere[i];
+  doomPickActive = false; doomPickGo = true;   // doomEnter() jangan hapus pilihan ini & jangan tampilkan daftar lagi
+  doomEnter();
+  needRedrawNow();
+}
+static void doomPickTouch(int x, int y, bool isNew){
+  if(!isNew) return;
+  if(isBack(x, y)){ navBack(); return; }       // doomExit() mereset layar pilih
+  int top, rowH; doomPickGeom(top, rowH);
+  if(x < 14 || x > SCR_W - 14 || y < top) return;
+  doomPickChoose((y - top) / rowH);
+}
+// ---- /DOOM_WADPICK_V1 ----
 
 extern volatile uint32_t padFrames; // gamepad_renphone.ino
 #if RP_DOOM_LOCAL   // DOOM_LFX_ONLY_V1: task engine lokal (DoomGlue) -- tidak dibangun di Accretion v3
@@ -348,6 +433,8 @@ static bool doomLfxEnter();   // LFX_DOOM_V1, didefinisikan di bawah (dekat draw
 #endif
 void doomEnter(){
   doomErrorMsg = "";
+  if(!doomPickGo){ doomForceWad = nullptr; doomForceFs = -1; }   // DOOM_WADPICK_V1: dibuka baru = pilih ulang
+  doomPickGo = false; doomPickActive = false;
 #if RP_SD_SPI && RP_DOOM_LOCAL
   DG_SdBusRelease = doomSdBusRel; DG_SdBusAcquire = doomSdBusAcq;   // AETHER_SD_FIX_V1
 #endif
@@ -357,6 +444,11 @@ void doomEnter(){
   if(doomBusy || doomTaskHandle != nullptr){ // DOOM_RACE_FIX_V1: jangan bikin task ke-2
     doomErrorMsg = "DOOM sebelumnya masih menutup.\nTunggu sebentar lalu buka lagi.";
     return;
+  }
+  if(!emuSys && !doomForceWad && doomPickBuild() >= 2){   // DOOM_WADPICK_V1: lebih dari satu WAD -> pilih dulu
+    doomPrevOrient = currentOrient;   // doomExit() dari layar pilih tidak boleh memutar ke orientasi basi
+    doomPickLoadLast();
+    doomPickActive = true; needRedrawNow(); return;
   }
 #if RP_LFX_LINK
   if(emuSys){ if(!doomLfxEnter()) doomErrorMsg = "Luckfox tidak menjawab."; return; }   // EMU_LFX_V1
@@ -471,6 +563,7 @@ void doomEnter(){
 }
 
 void doomExit(){
+  doomPickActive = false; doomPickGo = false; doomForceWad = nullptr; doomForceFs = -1;   // DOOM_WADPICK_V1
   if(doomTaskHandle != nullptr){
     doomStopRequested = true;
     // Tunggu task beneran selesai (DoomGlue_Shutdown terpanggil) sblm
@@ -891,8 +984,8 @@ static void vidTouch(int x, int y, bool isNew){   // VID_HUD_V1
   if(i == 2) vidPaused = !vidPaused;
 #endif
 }
-void doomTouch(int x,int y,bool held,bool isNew){ if(emuSys == 3){ vidTouch(x,y,isNew); return; } doomTouchSlot(0,x,y,held,isNew); }
-void doomTouch2(int x,int y,bool held,bool isNew){ if(emuSys != 3) doomTouchSlot(1,x,y,held,isNew); }
+void doomTouch(int x,int y,bool held,bool isNew){ if(emuSys == 3){ vidTouch(x,y,isNew); return; } if(doomPickActive){ doomPickTouch(x,y,isNew); return; } doomTouchSlot(0,x,y,held,isNew); }   // DOOM_WADPICK_V1
+void doomTouch2(int x,int y,bool held,bool isNew){ if(emuSys != 3 && !doomPickActive) doomTouchSlot(1,x,y,held,isNew); }
 
 #if RP_LFX_LINK
 // =================================================================
@@ -1329,7 +1422,8 @@ static bool doomLfxEnter(){
   if(!lfxSD.exists("/.update/play.ok")) return false;         // updater.sh lama, atau program doom belum dipasang
   doomWadSel = nullptr;
   const size_t n = sizeof(DOOM_WAD_CANDIDATES)/sizeof(DOOM_WAD_CANDIDATES[0]);
-  for(size_t i = 0; i < n; i++) if(lfxSD.exists(DOOM_WAD_CANDIDATES[i])){ doomWadSel = DOOM_WAD_CANDIDATES[i]; break; }
+  if(doomForceWad && doomForceFs == 2 && lfxSD.exists(doomForceWad)) doomWadSel = doomForceWad;   // DOOM_WADPICK_V1
+  if(!doomWadSel) for(size_t i = 0; i < n; i++) if(lfxSD.exists(DOOM_WAD_CANDIDATES[i])){ doomWadSel = DOOM_WAD_CANDIDATES[i]; break; }
   if(!doomWadSel) return false;                               // WAD tidak di folder Luckfox -> mode lama (mungkin di FFat)
   }
 
@@ -1489,6 +1583,7 @@ void emuTouch(int x, int y, bool held, bool isNew){
 // -----------------------------------------------------------------
 void drawDoom(LGFX_Sprite& s){
   s.fillSprite(TFT_BLACK);
+  if(doomPickActive && !emuSys){ doomPickDraw(s); return; }   // DOOM_WADPICK_V1
   if(emuSys == 3 && vidDone){   // VID_END_V1
     const int cx = s.width() / 2, cy = s.height() / 2 - 20;
     s.fillCircle(cx, cy, 36, T().accent);
