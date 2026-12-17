@@ -26513,6 +26513,7 @@ void setup(){
 #if RP_SD_REMOTE
   bootWaitLuckfox();   // BOOT_LOADER_V1
 #endif
+  const uint32_t bfT0 = millis();   // BOOT_FASTLOCK_V1: hitung waktu dari loader selesai sampai lock screen terlihat
   backupAutoBoot(); // NVS baru/kosong + ada /backup/auto.nbk -> pulihkan semua pengaturan lalu restart sekali
   initFfat(); // v47: siapin fallback wallpaper (flash internal) pas SD Card gak kedetek
   emjInit();  // emoji: muat set dari SD (/emoji.bin) SEBELUM teks apa pun dinormalisasi (loadNote dst)
@@ -26522,7 +26523,8 @@ void setup(){
   vaPrefsBoot();   // VA_VOICE_PICK_V1: suara + model Suara AI / TTS dari NVS
   loadKbTapDy();   // KB_TAPOFF_V1
   loadKbSize();    // KB_SIZE_V1
-  loadWallpaper(); // v47: muat wallpaper custom kalau ada (fallback warna solid tema kalau gak ada)
+  // BOOT_FASTLOCK_V1: loadWallpaper() eksplisit dihapus. applyOrientation(savedOrient,false) di bawah sudah memanggilnya
+  // (ukuran layar final), jadi yang di sini cuma mengulang baca cache/decode + blur + depth + aksen = ~1 muat terbuang.
   canvasApp.setPsram(true);
   rpHL("sebelum_canvasApp");
   canvasApp.createSprite(320,240-STATUS_H-44);
@@ -26543,17 +26545,7 @@ void setup(){
   inaBegin();                               // INA219 (bus sensor yg sama dgn MPU6050)
   battUpdate();
 
-  if(sdReady && !SD_MMC.exists(MJPEG_FOLDER)){
-    SD_MMC.mkdir(MJPEG_FOLDER);
-  }
-  if(sdReady && !SD_MMC.exists(UPDATE_FOLDER)){
-    SD_MMC.mkdir(UPDATE_FOLDER);
-  }
-  apodEnsureCacheDir(); // v21: folder cache gambar+terjemahan APOD (/apod_cache)
-  // v22: folder cache app astronomi tambahan
-#if !RP_NO_NASAAPPS
-  neoEnsureCacheDir(); epicEnsureCacheDir(); imgLibEnsureCacheDir();
-#endif // RP_NO_NASAAPPS
+  // BOOT_FASTLOCK_V1: blok exists()/mkdir() folder cache dipindah ke bawah (setelah lock screen terlihat).
 
   Serial.printf("[Boot] FreePsram=%u FreeInternal=%u LargestInternalBlock=%u\n",
                 ESP.getFreePsram(),
@@ -26566,9 +26558,24 @@ void setup(){
   // Hasilnya: begitu backlight mulai nyala, yang kelihatan sejak awal
   // memang lock screen asli via fade halus (persis gaya bootFade yg
   // dipakai animasi boot), bukan lagi boot screen yg ganti mendadak.
+  Serial.printf("[boot] FASTLOCK: loader selesai -> siap render %lu ms\n", (unsigned long)(millis()-bfT0));
   renderCurrentFrame();          // canvas = lock screen; panel masih menampilkan frame boot
+  Serial.printf("[boot] FASTLOCK: render lock screen selesai +%lu ms\n", (unsigned long)(millis()-bfT0));
   bootToLockReveal();            // v124: NyxOS mengecil ke atas -> lock screen membuka dari situ
   needRedraw = false;
+  Serial.printf("[boot] FASTLOCK: lock screen terlihat +%lu ms\n", (unsigned long)(millis()-bfT0));
+  // BOOT_FASTLOCK_V1: pembuatan folder cache (dulu sebelum render lock screen) -- cuma dibutuhkan saat app dibuka.
+  if(sdReady && !SD_MMC.exists(MJPEG_FOLDER)){
+    SD_MMC.mkdir(MJPEG_FOLDER);
+  }
+  if(sdReady && !SD_MMC.exists(UPDATE_FOLDER)){
+    SD_MMC.mkdir(UPDATE_FOLDER);
+  }
+  apodEnsureCacheDir(); // v21: folder cache gambar+terjemahan APOD (/apod_cache)
+  // v22: folder cache app astronomi tambahan
+#if !RP_NO_NASAAPPS
+  neoEnsureCacheDir(); epicEnsureCacheDir(); imgLibEnsureCacheDir();
+#endif // RP_NO_NASAAPPS
 
   // v46-fix: connectWifi() DIPINDAH ke SINI, SETELAH backlight nyala.
   // AKAR MASALAH keluhan "backlight mati abis nampilin NyxOS, baru
