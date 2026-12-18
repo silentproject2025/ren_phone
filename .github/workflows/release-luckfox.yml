@@ -3,7 +3,7 @@ name: Release Luckfox (update dari HP)
 on:
   push:
     branches: [ "main" ]
-    paths: [ "firmware/spi_link/vid/**", "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/accretion_mc/**", "firmware/spi_link/emu/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/mapsrender/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
+    paths: [ "firmware/spi_link/vid/**", "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/accretion_mc/**", "firmware/spi_link/tgl_demo/**", "firmware/spi_link/emu/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/mapsrender/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -47,6 +47,14 @@ jobs:
           make -C firmware/spi_link/accretion_mc/luckfox clean
           make -C firmware/spi_link/accretion_mc/luckfox CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
           cp firmware/spi_link/accretion_mc/luckfox/mc out/
+      - name: Build tgl (demo TinyGL; boleh gagal, tidak menahan rilis lain)   # TGL_LFX_V1
+        continue-on-error: true
+        run: |
+          rm -rf firmware/spi_link/tgl_demo/tinygl
+          git clone --depth 1 https://github.com/C-Chads/tinygl firmware/spi_link/tgl_demo/tinygl
+          make -C firmware/spi_link/tgl_demo clean
+          make -C firmware/spi_link/tgl_demo CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+          cp firmware/spi_link/tgl_demo/tgl out/
       - name: Build mapsrender (peta dirender Luckfox; boleh gagal, tidak menahan rilis lain)   # MAPS_LFX_V1
         continue-on-error: true
         run: |
@@ -127,10 +135,11 @@ jobs:
           arm-linux-gnueabihf-strip out/splfsd
           [ -f out/doom ] && arm-linux-gnueabihf-strip out/doom
           if [ -f out/mc ]; then arm-linux-gnueabihf-strip out/mc || rm -f out/mc; fi   # MC_LFX_V1: binary rusak dibuang
+          if [ -f out/tgl ]; then arm-linux-gnueabihf-strip out/tgl || rm -f out/tgl; fi   # TGL_LFX_V1: binary rusak dibuang
           [ -f out/rga_test ] && arm-linux-gnueabihf-strip out/rga_test
           [ -f out/wpprep ] && arm-linux-gnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-linux-gnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
-          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes vid:vid ffmpeg:ffmpeg; do
+          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc tgl:tgl rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes vid:vid ffmpeg:ffmpeg; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt
