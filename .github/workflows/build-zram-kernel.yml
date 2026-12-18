@@ -24,14 +24,15 @@ jobs:
         run: |
           git init sdk && cd sdk
           git remote add origin https://github.com/LuckfoxTECH/luckfox-pico.git
-          git fetch --depth 1 origin "$(git ls-remote origin HEAD | cut -f1)"
+          # SDK dengan kernel 5.10.110, sama seperti image di board
+          git fetch --depth 1 origin e79fd219757ebe534a31a4c566138b053af8ce3b
           git checkout -q FETCH_HEAD
           git log -1 --format='SDK %H'
 
-      - name: Pilih board Pico Mini dan aktifkan zram
+      - name: Pilih board Pico Mini B dan aktifkan zram
         working-directory: sdk
         run: |
-          CFG=project/cfg/BoardConfig_IPC/BoardConfig-${{ inputs.media }}-Buildroot-RV1103_Luckfox_Pico_Mini-IPC.mk
+          CFG=project/cfg/BoardConfig_IPC/BoardConfig-${{ inputs.media }}-Buildroot-RV1103_Luckfox_Pico_Mini_B-IPC.mk
           test -f "$CFG"
           ln -sf "$CFG" .BoardConfig.mk
           cat >> sysdrv/source/kernel/arch/arm/configs/luckfox_rv1106_linux_defconfig <<'EOF'
