@@ -86,8 +86,9 @@ jobs:
           # FFMPEG_H264_FG_FIX: n7.1.1 hanya menautkan aom_film_grain.o lewat HEVC; build H.264-saja gagal link
           sed -i 's/^\(OBJS-\$(CONFIG_H264_SEI)[[:space:]]*+= h264_sei.o h2645_sei.o\)$/\1 aom_film_grain.o/' libavcodec/Makefile
           grep -n 'CONFIG_H264_SEI' libavcodec/Makefile
+          # FFMPEG_UCLIBC_FIX_V1: <assert.h> uClibc 1.0.31 tidak punya static_assert -> configure ffmpeg gagal "C11 static assertions"
           ./configure --enable-cross-compile --cross-prefix=arm-rockchip830-linux-uclibcgnueabihf- --arch=arm --cpu=cortex-a7 --target-os=linux \
-            --enable-static --disable-shared --extra-cflags=-I/tmp/lamearm/include --extra-ldflags='-static -L/tmp/lamearm/lib' --extra-libs=-lm --enable-libmp3lame --disable-everything --disable-autodetect --disable-doc \
+            --enable-static --disable-shared --extra-cflags='-I/tmp/lamearm/include -Dstatic_assert=_Static_assert' --extra-ldflags='-static -L/tmp/lamearm/lib' --extra-libs=-lm --enable-libmp3lame --disable-everything --disable-autodetect --disable-doc \
             --disable-network --disable-ffplay --disable-ffprobe \
             --enable-protocol=file,pipe --enable-demuxer=mov,matroska,avi --enable-parser=h264,hevc,mjpeg,mpeg4video,aac,aac_latm,mpegaudio,ac3,opus,vorbis,flac --enable-decoder=h264,hevc,mjpeg,mpeg4,aac,aac_latm,mp3,ac3,opus,vorbis,flac,pcm_s16le \
             --enable-encoder=rawvideo,libmp3lame --enable-muxer=rawvideo,mp3 \
