@@ -196,11 +196,9 @@ static void mc_update(mc_world_t* w, mc_player_t* p, const mc_input_t* in, float
   if (dt < 0) dt = 0;
   p->tod += dt / MC_DAYLEN; if (p->tod >= 1.0f) p->tod -= 1.0f;
 
-  // geser-lihat diperhalus: sisa putaran diterapkan sebagian tiap frame (lag ~35 ms), bukan sekali loncat
-  { const float k = 1.0f - expf(-dt * 70.0f);
-    p->lyaw += in->look_dx; p->lpitch += in->look_dy;
-    const float ay = p->lyaw * k, ap = p->lpitch * k;
-    p->lyaw -= ay; p->lpitch -= ap; p->yaw += ay; p->pitch += ap; }
+  // MC_LOOK_DIRECT_V1: geser-lihat langsung diterapkan penuh di frame ini (tanpa perataan, seperti V1): tidak ada lag tambahan.
+  p->lyaw = p->lpitch = 0;
+  p->yaw += in->look_dx; p->pitch += in->look_dy;
   p->yaw += in->turn * dt * 2.2f;
   p->pitch += in->pitch * dt * 1.6f;
   if (p->pitch > 1.45f) p->pitch = 1.45f; if (p->pitch < -1.45f) p->pitch = -1.45f;

@@ -187,11 +187,11 @@ int main(void) {
     CHECK(nw > 100, "seed 1 punya air (%ld blok)", nw);
     CHECK(ok, "spawn di darat (bukan air, bukan dalam blok) untuk seed 1..30"); }
 
-  // 6d. geser-lihat diperhalus, simpanan lama (MCW1) tetap terbaca, hotbar 9 slot
+  // 6d. geser-lihat langsung diterapkan (MC_LOOK_DIRECT_V1), simpanan lama (MCW1) tetap terbaca, hotbar 9 slot
   { mc_player_t q; mc_spawn(&W, &q); mc_input_t a; memset(&a, 0, sizeof a); a.look_dx = 0.5f;
     mc_update(&W, &q, &a, 1.0f / 30); const float y1 = q.yaw; a.look_dx = 0;
     for (int i = 0; i < 30; i++) mc_update(&W, &q, &a, 1.0f / 30);
-    CHECK(y1 > 0.1f && y1 < 0.45f && fabsf(q.yaw - 0.5f) < 0.01f, "geser-lihat 0,5 rad: frame 1 = %.2f (halus), lalu tepat 0,5 (%.3f)", y1, q.yaw); }
+    CHECK(fabsf(y1 - 0.5f) < 0.001f && fabsf(q.yaw - 0.5f) < 0.001f, "geser-lihat 0,5 rad: langsung di frame 1 (%.3f), tetap 0,5 (%.3f)", y1, q.yaw); }
   { mc_player_v1_t o; memset(&o, 0, sizeof o); o.x = 12.5f; o.y = 14.0f; o.z = 9.5f; o.yaw = 1.0f; o.sel = 3;
     static mc_world_t L1; mc_world_gen(&L1, 7);
     FILE* f = fopen("out/lama.sav", "wb"); const uint32_t hdr[5] = { MC_MAGIC1, MC_W, MC_D, MC_H, 7 };
