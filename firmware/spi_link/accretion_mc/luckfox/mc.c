@@ -13,6 +13,7 @@ static int opt_gpio = 54, opt_scale = 1, opt_fps = 30;
 static float opt_look = 0.006f;                      // radian per piksel geseran jari
 static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
 static const char* SAVE_PATH = ".savegame/mcworld.dat";
+static int opt_keep = 1;                             // MC_KEEP_V1: -nokeep mematikan
 static int opt_pace = 1;                             // MC_PACE_V1: -nopace mematikan
 static int opt_adapt = 1;                            // MC_ADAPT_V1: -noadapt mematikan render adaptif + cache frame
 
@@ -24,7 +25,7 @@ static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static uint8_t slot_pix[2][VF_W * VF_H];
 static uint16_t slot_pal[2][256];
-static int ready = -1, sending = -1;
+static int ready = -1, sending = -1, ready_keep, sending_keep;   // MC_KEEP_V1: *_keep = kiriman penjaga (bukan frame baru)
 static volatile unsigned sent, fail;
 static volatile double t_send0, send_ema = 0.05;       // MC_PACE_V1: awal kirim terakhir + rata-rata lama kirim
 static volatile double t_ok; static volatile int ever_ok;
@@ -34,12 +35,12 @@ static void* tx_thread(void* a) {
   for (;;) {
     pthread_mutex_lock(&mu);
     while (ready < 0) pthread_cond_wait(&cv, &mu);
-    sending = ready; ready = -1;
-    const int s = sending;
+    sending = ready; ready = -1; sending_keep = ready_keep;
+    const int s = sending; const int kp = sending_keep;
     pthread_mutex_unlock(&mu);
     t_send0 = now_s();
     if (vtx_send(slot_pix[s], slot_pal[s]) == 0) { sent++; t_ok = now_s(); ever_ok = 1; } else fail++;
-    send_ema = 0.8 * send_ema + 0.2 * (now_s() - t_send0);
+    if (!kp) send_ema = 0.8 * send_ema + 0.2 * (now_s() - t_send0);
     pthread_mutex_lock(&mu); sending = -1; pthread_mutex_unlock(&mu);
   }
   return NULL;
@@ -79,6 +80,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-seed")) seed = (uint32_t)strtoul(argv[i + 1], NULL, 0);
   }
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0;
+  for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nokeep")) opt_keep = 0;   // MC_KEEP_V1
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nopace")) opt_pace = 0;   // MC_PACE_V1
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-noadapt")) opt_adapt = 0;   // MC_ADAPT_V1
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
@@ -94,7 +96,7 @@ int main(int argc, char** argv) {
   const double period = 1.0 / opt_fps;
   double t_prev = now_s(), t_stat = t_prev, render_acc = 0; unsigned render_n = 0, sent0 = 0;
   uint16_t prev_btn = 0; uint8_t prev_wpn = 0;
-  double rend_ema = 0.025; double t_idle0 = now_s(), t_rend = 0; float last_v[9] = { 0 }; int last_sel = 0, last_swim = 0, have_st = 0;   // MC_ADAPT_V1
+  int last_w = -1; double rend_ema = 0.025; double t_idle0 = now_s(), t_rend = 0; float last_v[9] = { 0 }; int last_sel = 0, last_swim = 0, have_st = 0;   // MC_ADAPT_V1
 
   for (;;) {
     if (opt_pace) pace_wait(rend_ema);
@@ -154,7 +156,14 @@ int main(int argc, char** argv) {
     pthread_mutex_unlock(&mu);
     memcpy(slot_pix[w], fb, sizeof fb);
     memcpy(slot_pal[w], G.pal565, sizeof G.pal565);
-    pthread_mutex_lock(&mu); ready = w; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
+    pthread_mutex_lock(&mu); ready = w; ready_keep = 0; last_w = w; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
+    } else if (opt_keep && last_w >= 0) {
+      // MC_KEEP_V1: saat diam, frame lama tidak dirender ulang, tapi S3 hanya menyerahkan tombol + geseran lewat transaksi SPI, dan isinya
+      // sudah dibekukan sejak transaksi dipasang. Tanpa kiriman, input baru dibaca tiap 0,5 dtk dan terlambat satu transaksi lagi (sampai ~1 dtk).
+      // Kirim ulang frame terakhir (mode jarang: hanya paket penutup) supaya input terus mengalir.
+      pthread_mutex_lock(&mu);
+      if (ready < 0 && sending < 0) { ready = last_w; ready_keep = 1; pthread_cond_signal(&cv); }
+      pthread_mutex_unlock(&mu);
     }   // MC_ADAPT_V1: akhir blok render (frame yang dilewati tidak dikirim ulang)
 
     const double t1 = now_s();
