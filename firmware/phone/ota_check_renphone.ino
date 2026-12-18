@@ -934,7 +934,7 @@ static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "splfsd",  "splfsd",      "", 0 },
   { "doom",    "doom",        "", 0 },
   { "mc",      "mc",          "", 0 },   // MC_LFX_V1: Minecraft clone
-  { "tgl",     "tgl",         "", 0 },   // TGL_LFX_V1: demo TinyGL
+  // TGL_NOINSTALL_V1: tgl (demo TinyGL) tidak dipasang ke Luckfox
   { "wpprep",  "wpprep",      "", 0 },   // WPPIPE_V1
   { "mapsrender", "mapsrender", "", 0 },   // MAPS_LFX_V1: peta dirender Luckfox
   { "emugba",  "emugba",      "", 0 },   // EMU_LFX_V1
