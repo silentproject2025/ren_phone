@@ -105,6 +105,11 @@ int main(void) {
   view("v4_down", sx, sy, sz, 0.6f, -0.7f, 1);
   view("v5_up", sx, sy, sz, 0.6f, 0.6f, 1);
   view("v6_scale2", sx, sy, sz, 0.0f, -0.15f, 2);
+  view("v6_scale4", sx, sy, sz, 0.0f, -0.15f, 4);
+  { // scale 4: tiap blok 4x4 piksel (di luar HUD) seragam
+    mc_player_t q = P; q.x = sx; q.z = sz; q.y = sy; q.pitch = -0.1f; mc_render(&W, &G, &q, fb, 4, 0, -1, 0);
+    int bad = 0; for (int y = 0; y < 150; y += 4) for (int x = 0; x < 316; x += 4) { if (abs(x - 160) < 12 && abs(y - 100) < 12) continue; const uint8_t c = fb[y * MC_OUT_W + x]; for (int k = 0; k < 4; k++) for (int j = 0; j < 4; j++) if (fb[(y + k) * MC_OUT_W + x + j] != c) bad++; }
+    CHECK(bad == 0, "scale 4: blok 4x4 piksel seragam"); }
   view("v7_high", sx, sy + 14, sz, 2.0f, -0.35f, 1);
   { int sky = 0, ground = 0; view("v5_up", sx, sy + 14, sz, 0.6f, 0.6f, 1);
     for (int i = 0; i < MC_OUT_W * 60; i++) if (fb[i] >= MC_SKY0 && fb[i] < MC_SKY0 + MC_NSKY) sky++;
@@ -227,7 +232,7 @@ int main(void) {
       q.y = (float)(MC_SEA - 1) - 0.5f; q.y = 6.0f; q.pitch = 0.1f; mc_render(&W, &G, &q, fb, 1, 0, -1, 0); dump("d_dalam_air"); } }
 
   // 7. kecepatan (PC; HANYA perbandingan relatif, bukan angka Luckfox)
-  for (int sc = 1; sc <= 2; sc++) {
+  for (int sc = 1; sc <= 4; sc *= 2) {
     mc_player_t q = P; q.x = sx; q.z = sz; q.y = sy; q.pitch = -0.1f;
     const double t0 = now_s(); const int N = 60;
     for (int i = 0; i < N; i++) { q.yaw = i * 0.1f; mc_render(&W, &G, &q, fb, sc, 0, -1, 0); }

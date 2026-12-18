@@ -417,9 +417,12 @@ static void mc_gfx_init(mc_gfx_t* g) {
 }
 
 // ---------- renderer ----------
-// scale 1 = 320x200 penuh, 2 = 160x100 diperbesar 2x. (tx,ty,tz) = blok yang disorot (garis tepi hitam), ty < 0 = tidak ada.
+#ifndef MC_BSS_ATTR
+#define MC_BSS_ATTR   // ESP32: -DMC_BSS_ATTR=EXT_RAM_BSS_ATTR memindahkan 6 KB larik kerja renderer ke PSRAM
+#endif
+// scale 1 = 320x200 penuh, 2 = 160x100 diperbesar 2x, 4 = 80x50 diperbesar 4x (juga 5; harus membagi 200 dan 320). (tx,ty,tz) = blok yang disorot (garis tepi hitam), ty < 0 = tidak ada.
 static void mc_render(const mc_world_t* w, const mc_gfx_t* g, const mc_player_t* p, uint8_t* out, int scale, int tx, int ty, int tz) {
-  static float A[MC_OUT_W][3], Bv[MC_OUT_H][3];
+  static float MC_BSS_ATTR A[MC_OUT_W][3], Bv[MC_OUT_H][3];
   static const float bayer[16] = { 0.5f/16, 8.5f/16, 2.5f/16, 10.5f/16, 12.5f/16, 4.5f/16, 14.5f/16, 6.5f/16,
                                    3.5f/16, 11.5f/16, 1.5f/16, 9.5f/16, 15.5f/16, 7.5f/16, 13.5f/16, 5.5f/16 };
   const int rw = MC_OUT_W / scale, rh = MC_OUT_H / scale;
@@ -505,10 +508,9 @@ static void mc_render(const mc_world_t* w, const mc_gfx_t* g, const mc_player_t*
         const float depth = (blk ? t : MC_MAXT) - wt, thr = 0.5f + 0.5f * mc_clampf(depth * (1.0f / 3.0f), 0.0f, 1.0f);
         if (bayer[(y & 3) * 4 + (x & 3)] < thr) px = wpx;
       }
-      if (scale == 1) row[x] = px; else { row[x * 2] = px; row[x * 2 + 1] = px; }
+      for (int k = 0; k < scale; k++) row[x * scale + k] = px;
     }
-    if (scale == 1) memcpy(out + y * MC_OUT_W, row, MC_OUT_W);
-    else { memcpy(out + (y * 2) * MC_OUT_W, row, MC_OUT_W); memcpy(out + (y * 2 + 1) * MC_OUT_W, row, MC_OUT_W); }
+    for (int k = 0; k < scale; k++) memcpy(out + (y * scale + k) * MC_OUT_W, row, MC_OUT_W);
   }
 
   // HUD: crosshair + hotbar (9 slot)

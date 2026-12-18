@@ -8939,6 +8939,8 @@ void drawNes(LGFX_Sprite&); void nesTouch(int,int,bool,bool);
 #if RP_LFX_LINK
 void emuEnter(); void emuExit(); void drawEmu(LGFX_Sprite&); void emuTouch(int,int,bool,bool);   // EMU_LFX_V1
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool);   // MC_APP_V1
+#else
+void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool); void mcTouch2(int,int,bool,bool); bool mclActive();   // MC_LOCAL_V1: Minecraft lokal (mc_local_renphone.ino)
 #endif
 void nesWatchdogTick();
 bool nesIsPlaying(); // FIX race SPI: true selagi task nofrendo pegang display langsung
@@ -9126,12 +9128,14 @@ AppDef apps[] = {  // ukuran otomatis
 #if RP_LFX_LINK
   { "Terminal", '$', 0, termEnter, termExit, drawTerm, termTouch, SCR_TERM },   // LFX_TERM_V1
   { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_APP_V1: paling akhir, indeks apps[] lain tidak bergeser
+#else
+  { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_LOCAL_V1: versi lokal ESP32-S3 (tanpa Luckfox), juga paling akhir
 #endif
 };
 #if RP_LFX_LINK
 #define APP_COUNT (57 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1
 #else
-#define APP_COUNT (55 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1
+#define APP_COUNT (56 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1
 #endif
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
@@ -9307,9 +9311,7 @@ void initAppColors(){
   apps[41 - RP_NASA_N].color=0xE68A; // Buku - krem kecokelatan (kertas)
   apps[43 - RP_NASA_N].color=0xFE60; // Catur - emas
   apps[45 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
-#if RP_LFX_LINK
-  apps[APP_COUNT-1].color=0x5DC9; // MC_APP_V1: Minecraft - hijau rumput
-#endif
+  apps[APP_COUNT-1].color=0x5DC9; // MC_APP_V1 + MC_LOCAL_V1: Minecraft - hijau rumput (app terakhir di kedua varian)
   for(int i=0;i<APP_COUNT;i++) apps[i].color=modernTone(apps[i].color); // UI-MODERN: lembutkan warna neon
 }
 
@@ -26659,6 +26661,9 @@ bool dragCloseAllowed(){
   Screen sc=curScreen();
   if(sc==SCR_HOME||sc==SCR_NES||sc==SCR_DOOM||sc==SCR_CAMERA||sc==SCR_MJPEG||sc==SCR_CALL||sc==SCR_PPU) return false;
   if(gameModeActive||nesIsPlaying()) return false;
+#if !RP_LFX_LINK
+  if(sc==SCR_MC && mclActive()) return false;   // MC_LOCAL_V1
+#endif
   if(navDepth<1) return false;
   if(notepadNeedsConfirm()) return false;
   if(appSwitcherOpen||controlCenterOpen||notifShadeOpen||locked||diMenuOpen) return false;
@@ -27212,6 +27217,9 @@ void loop(){
     // layar Pilih ROM/error tetap aman krn itu digambar normal via
     // canvas (nesIsPlaying() return false di kondisi itu).
     bool nesBlocksCC = (curScreen()==SCR_NES && nesIsPlaying()) || (curScreen()==SCR_DOOM && doomIsBusy());   // DOOM_RACE_FIX_V1
+#if !RP_LFX_LINK
+    nesBlocksCC = nesBlocksCC || (curScreen()==SCR_MC && mclActive());   // MC_LOCAL_V1: geser dari atas = lihat, bukan buka Control Center
+#endif
     // v90: swipe-turun dari tepi atas SEKARANG dibagi 2 zona horizontal --
     // separuh KIRI = Notification Shade (histori notif), separuh KANAN =
     // Control Center (quick-toggle). Sebelumnya SELURUH tepi atas cuma
@@ -27636,6 +27644,9 @@ void loop(){
         int x2=d2?(int)p2.x:0, y2=d2?(int)p2.y:0;
         if(curScreen()==SCR_NES)       nesTouch2(x2,y2,held2,new2);   // dipanggil terus (utk melepas tombol)
         else if(curScreen()==SCR_DOOM) doomTouch2(x2,y2,held2,new2);  // idem
+#if !RP_LFX_LINK
+        else if(curScreen()==SCR_MC)   mcTouch2(x2,y2,held2,new2);   // MC_LOCAL_V1: jari kedua (stik + geser-lihat bersamaan)
+#endif
         else if(curScreen()==SCR_INF){ if(new2) infTouch2(x2,y2,false,true); else if(held2) infTouch2(x2,y2,true,false); }
         else if(curScreen()==SCR_LANGIT) lngTouch2(x2,y2,held2,new2);   // LANGIT_PINCH_V1: cubit 2 jari = zoom
 
@@ -27650,6 +27661,9 @@ void loop(){
     if(curScreen()==SCR_TERM) termPoll();   // LFX_TERM_V1
 #endif
     if(curScreen()==SCR_MAPS && mapsPending) needRedraw=true;   // MAPS_V1
+#if !RP_LFX_LINK
+    if(curScreen()==SCR_MC && mclActive()) needRedraw=true;      // MC_LOCAL_V1: game digambar terus
+#endif
     if(curScreen()==SCR_HWMON && millis()-hwmonLastPoll>500){ hwmonPoll(); needRedraw=true; hwmonLastPoll=millis(); }
     ownerLoopPoll(); // Profil: tutup Galeri setelah foto profil dipilih
     backupAutoPoll(); // simpan salinan otomatis seluruh NVS ke SD kalau ada yang berubah (tiap 10 mnt)

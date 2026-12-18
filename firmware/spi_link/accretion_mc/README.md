@@ -77,5 +77,12 @@ Dunia tersimpan otomatis saat keluar (ketuk Back 2x) atau link putus.
 
 Catatan: HP perlu firmware dengan `mc_touch.h` baru (hotbar 9 slot) supaya ketukan hotbar tepat; tanpa itu hanya 6 slot kiri yang bisa diketuk (tombol < > tetap jalan untuk semua 9).
 
+## Varian tanpa Luckfox (MC_LOCAL_V1)
+Aether, ES3C35P, v1 dan v2 menjalankan `mc_core.h` langsung di ESP32-S3 (`firmware/phone/mc_local_renphone.ino`). App **Minecraft** di Home
+sama dengan versi Luckfox: kontrol yang sama, dunia di `/mcworld.dat` (SD, atau FFat bila tanpa SD, format sama dengan Luckfox).
+*Detail*: **Ringan** = 80x50 diperbesar 4x (`scale 4`), **Tajam** = 160x100 diperbesar 2x. Butuh PSRAM (~210 KB).
+`firmware/phone/mc_core.h` adalah SALINAN `mc_core.h` di folder ini (sketch Arduino tidak bisa menyertakan file di luar foldernya);
+ubah di sini lalu `cp mc_core.h ../../phone/mc_core.h`. `test/run.sh` memeriksa keduanya sama.
+
 ## Belum ada
 Suara, mob, air mengalir, pencahayaan obor / bayangan, tekstur transparan (kaca), inventaris terbatas. Renderer ESP32-S3 untuk varian lain juga belum.
