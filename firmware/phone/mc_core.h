@@ -85,11 +85,16 @@ static int mc_height(uint32_t seed, int x, int z) {
   return 5 + (int)(n * 17.0f);          // 5..22
 }
 
+// MC_STACK_V1: peta tinggi TIDAK boleh di stack. Dulu `int hmap[64*64]` = 16 KB; stack loopTask ESP32-S3 cuma 8 KB -> panic
+// "Stack canary watchpoint". Sekarang 4 KB, statis, dan di PSRAM di ESP32 (-DMC_BSS_ATTR=EXT_RAM_BSS_ATTR). Tinggi maks 22 -> uint8_t.
+#ifndef MC_BSS_ATTR
+#define MC_BSS_ATTR
+#endif
 static void mc_world_gen(mc_world_t* w, uint32_t seed) {
   memset(w->b, 0, sizeof w->b); w->seed = seed;
-  int hmap[MC_W * MC_D];
+  static uint8_t MC_BSS_ATTR hmap[MC_W * MC_D];
   for (int z = 0; z < MC_D; z++) for (int x = 0; x < MC_W; x++) {
-    const int h = mc_height(seed, x, z); hmap[z * MC_W + x] = h;
+    const int h = mc_height(seed, x, z); hmap[z * MC_W + x] = (uint8_t)h;
     const int sandy = h <= 10;
     for (int y = 0; y <= h; y++) {
       uint8_t b;
