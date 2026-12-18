@@ -197,7 +197,7 @@ static void mc_update(mc_world_t* w, mc_player_t* p, const mc_input_t* in, float
   p->tod += dt / MC_DAYLEN; if (p->tod >= 1.0f) p->tod -= 1.0f;
 
   // geser-lihat diperhalus: sisa putaran diterapkan sebagian tiap frame (lag ~35 ms), bukan sekali loncat
-  { const float k = 1.0f - expf(-dt * 28.0f);
+  { const float k = 1.0f - expf(-dt * 70.0f);
     p->lyaw += in->look_dx; p->lpitch += in->look_dy;
     const float ay = p->lyaw * k, ap = p->lpitch * k;
     p->lyaw -= ay; p->lpitch -= ap; p->yaw += ay; p->pitch += ap; }

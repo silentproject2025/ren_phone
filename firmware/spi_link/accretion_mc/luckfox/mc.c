@@ -13,6 +13,7 @@ static int opt_gpio = 54, opt_scale = 1, opt_fps = 30;
 static float opt_look = 0.006f;                      // radian per piksel geseran jari
 static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
 static const char* SAVE_PATH = ".savegame/mcworld.dat";
+static int opt_pace = 1;                             // MC_PACE_V1: -nopace mematikan
 static int opt_adapt = 1;                            // MC_ADAPT_V1: -noadapt mematikan render adaptif + cache frame
 
 static mc_world_t W; static mc_player_t P; static mc_gfx_t G;
@@ -25,6 +26,7 @@ static uint8_t slot_pix[2][VF_W * VF_H];
 static uint16_t slot_pal[2][256];
 static int ready = -1, sending = -1;
 static volatile unsigned sent, fail;
+static volatile double t_send0, send_ema = 0.05;       // MC_PACE_V1: awal kirim terakhir + rata-rata lama kirim
 static volatile double t_ok; static volatile int ever_ok;
 
 static void* tx_thread(void* a) {
@@ -35,10 +37,25 @@ static void* tx_thread(void* a) {
     sending = ready; ready = -1;
     const int s = sending;
     pthread_mutex_unlock(&mu);
+    t_send0 = now_s();
     if (vtx_send(slot_pix[s], slot_pal[s]) == 0) { sent++; t_ok = now_s(); ever_ok = 1; } else fail++;
+    send_ema = 0.8 * send_ema + 0.2 * (now_s() - t_send0);
     pthread_mutex_lock(&mu); sending = -1; pthread_mutex_unlock(&mu);
   }
   return NULL;
+}
+
+// MC_PACE_V1: render baru dimulai ketika pengirim hampir selesai, jadi input dibaca tepat sebelum render dan frame yang dikirim
+// paling baru (dulu frame ditunggu 1-2 periode di antrean, dan render ikut merebut CPU yang cuma satu core dari pengirim).
+static void pace_wait(double rend_ema) {
+  for (int i = 0; i < 100; i++) {
+    pthread_mutex_lock(&mu); const int busy = sending >= 0, pend = ready >= 0; pthread_mutex_unlock(&mu);
+    if (!pend) {
+      if (!busy) return;
+      if (now_s() - t_send0 >= send_ema - rend_ema - 0.002) return;
+    }
+    usleep(1000);
+  }
 }
 
 static void save_world(void) {
@@ -62,6 +79,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-seed")) seed = (uint32_t)strtoul(argv[i + 1], NULL, 0);
   }
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0;
+  for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nopace")) opt_pace = 0;   // MC_PACE_V1
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-noadapt")) opt_adapt = 0;   // MC_ADAPT_V1
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
 
@@ -76,9 +94,10 @@ int main(int argc, char** argv) {
   const double period = 1.0 / opt_fps;
   double t_prev = now_s(), t_stat = t_prev, render_acc = 0; unsigned render_n = 0, sent0 = 0;
   uint16_t prev_btn = 0; uint8_t prev_wpn = 0;
-  double t_idle0 = now_s(), t_rend = 0; float last_v[9] = { 0 }; int last_sel = 0, last_swim = 0, have_st = 0;   // MC_ADAPT_V1
+  double rend_ema = 0.025; double t_idle0 = now_s(), t_rend = 0; float last_v[9] = { 0 }; int last_sel = 0, last_swim = 0, have_st = 0;   // MC_ADAPT_V1
 
   for (;;) {
+    if (opt_pace) pace_wait(rend_ema);
     const double t0 = now_s(); float dt = (float)(t0 - t_prev); t_prev = t0;
     const uint16_t b = vtx_buttons; const uint8_t wpn = vtx_wpn & 3;
     if (b & BTN_QUIT) quit_now("S3 minta keluar");
@@ -127,7 +146,7 @@ int main(int argc, char** argv) {
     t_rend = t0;
     const double r0 = now_s();
     mc_render(&W, &G, &P, fb, rs, has ? hit[0] : 0, has ? hit[1] : -1, has ? hit[2] : 0);
-    render_acc += now_s() - r0; render_n++;
+    { const double rd = now_s() - r0; render_acc += rd; render_n++; rend_ema = 0.8 * rend_ema + 0.2 * rd; }
 
     pthread_mutex_lock(&mu);
     const int w = (sending == 0) ? 1 : 0;
