@@ -14,7 +14,8 @@ static float opt_look = 0.006f;                      // radian per piksel gesera
 static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
 static const char* SAVE_PATH = ".savegame/mcworld.dat";
 static int opt_keep = 1;                             // MC_KEEP_V1: -nokeep mematikan
-static int opt_pace = 0;                             // MC_PACE_V1: -pace menyalakan
+static int opt_pace = 1;   // MC_PACE_DEFAULT_V1: bawaan nyala; -nopace atau file .savegame/nopace mematikan
+//                             // MC_PACE_V1: -pace menyalakan
 static int opt_adapt = 0;                            // MC_ADAPT_V1: -adapt menyalakan render adaptif + cache frame
 
 static mc_world_t W; static mc_player_t P; static mc_gfx_t G;
@@ -117,7 +118,10 @@ int main(int argc, char** argv) {
   }
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0;
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nokeep")) opt_keep = 0;   // MC_KEEP_V1
-  for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-pace")) opt_pace = 1;   // MC_PACE_V1: bawaan mati
+  for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-pace")) opt_pace = 1;
+  for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nopace")) opt_pace = 0;   // MC_PACE_DEFAULT_V1
+  if (access(".savegame/nopace", F_OK) == 0) opt_pace = 0;   // MC_PACE_DEFAULT_V1: pintu keluar tanpa build ulang
+  //   // MC_PACE_V1: bawaan mati
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-adapt")) opt_adapt = 1;   // MC_ADAPT_V1: bawaan mati (render tiap frame, input selalu mengalir)
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
 
