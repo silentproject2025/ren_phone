@@ -47,14 +47,7 @@ jobs:
           make -C firmware/spi_link/accretion_mc/luckfox clean
           make -C firmware/spi_link/accretion_mc/luckfox CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
           cp firmware/spi_link/accretion_mc/luckfox/mc out/
-      - name: Build tgl (demo TinyGL; boleh gagal, tidak menahan rilis lain)   # TGL_LFX_V1
-        continue-on-error: true
-        run: |
-          rm -rf firmware/spi_link/tgl_demo/tinygl
-          git clone --depth 1 https://github.com/C-Chads/tinygl firmware/spi_link/tgl_demo/tinygl
-          make -C firmware/spi_link/tgl_demo clean
-          make -C firmware/spi_link/tgl_demo CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
-          cp firmware/spi_link/tgl_demo/tgl out/
+      # TGL_OFF_V1: langkah build tgl dinonaktifkan
       - name: Build mapsrender (peta dirender Luckfox; boleh gagal, tidak menahan rilis lain)   # MAPS_LFX_V1
         continue-on-error: true
         run: |
@@ -139,7 +132,7 @@ jobs:
           [ -f out/rga_test ] && arm-linux-gnueabihf-strip out/rga_test
           [ -f out/wpprep ] && arm-linux-gnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-linux-gnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
-          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc tgl:tgl rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes vid:vid ffmpeg:ffmpeg; do
+          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes vid:vid ffmpeg:ffmpeg; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt

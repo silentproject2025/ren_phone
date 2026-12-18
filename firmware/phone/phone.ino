@@ -9143,11 +9143,11 @@ AppDef apps[] = {  // ukuran otomatis
 #if RP_LFX_LINK
   { "Terminal", '$', 0, termEnter, termExit, drawTerm, termTouch, SCR_TERM },   // LFX_TERM_V1
   { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_APP_V1: paling akhir, indeks apps[] lain tidak bergeser
-  { "TinyGL", '^', 0, tglEnter, tglExit, drawTgl, tglTouch, SCR_TGL },   // TGL_APP_V1: sesudah Minecraft
+  // TGL_OFF_V1: app TinyGL dinonaktifkan (entri dihapus)
 #endif
 };
 #if RP_LFX_LINK
-#define APP_COUNT (58 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + TGL_APP_V1
+#define APP_COUNT (57 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 (TGL_OFF_V1: TinyGL dinonaktifkan)
 #else
 #define APP_COUNT (56 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1
 #endif
@@ -9326,8 +9326,7 @@ void initAppColors(){
   apps[43 - RP_NASA_N].color=0xFE60; // Catur - emas
   apps[45 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
 #if RP_LFX_LINK
-  apps[APP_COUNT-2].color=0x5DC9; // MC_APP_V1: Minecraft - hijau rumput
-  apps[APP_COUNT-1].color=0x3D7F; // TGL_APP_V1: TinyGL - biru
+  apps[APP_COUNT-1].color=0x5DC9; // MC_APP_V1: Minecraft - hijau rumput   // TGL_OFF_V1
 #endif
 #if !RP_LFX_LINK
   apps[APP_COUNT-1].color=0x5DC9; // MC_LOCAL_V1: Minecraft - hijau rumput
