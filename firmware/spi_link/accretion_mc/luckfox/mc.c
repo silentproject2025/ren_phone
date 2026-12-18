@@ -211,6 +211,7 @@ int main(int argc, char** argv) {
       printf("render=%.1f ms (%u fps)  kirim=%.1f fps  S3 tampil=%u fps  gagal=%u  pos=%.1f,%.1f,%.1f hari=%.2f%s%s%s\n",
              render_n ? render_acc / render_n * 1000.0 : 0.0, (unsigned)(render_n / (t1 - t_stat)), (sent - sent0) / (t1 - t_stat),
              vtx_s3_fps, fail, P.x, P.y, P.z, P.tod, P.swim ? " [air]" : "", (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
+      { char pl[300]; if (vtx_prof_line(pl, sizeof pl)) printf("%s\n", pl); }   // MC_PROF_V1
       fflush(stdout); t_stat = t1; render_acc = 0; render_n = 0; sent0 = sent;
     }
     const double left = period - (t1 - t0);
