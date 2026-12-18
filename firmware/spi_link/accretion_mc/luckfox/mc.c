@@ -16,6 +16,7 @@ static const char* SAVE_PATH = ".savegame/mcworld.dat";
 static int opt_keep = 1;                             // MC_KEEP_V1: -nokeep mematikan
 static int opt_pace = 1;   // MC_PACE_DEFAULT_V1: bawaan nyala; -nopace atau file .savegame/nopace mematikan
 //                             // MC_PACE_V1: -pace menyalakan
+static int opt_lookres = 1;                          // MC_LOOK_LOWRES_V1: -nolookres / .savegame/nolookres mematikan
 static int opt_adapt = 0;                            // MC_ADAPT_V1: -adapt menyalakan render adaptif + cache frame
 
 static mc_world_t W; static mc_player_t P; static mc_gfx_t G;
@@ -123,6 +124,8 @@ int main(int argc, char** argv) {
   if (access(".savegame/nopace", F_OK) == 0) opt_pace = 0;   // MC_PACE_DEFAULT_V1: pintu keluar tanpa build ulang
   //   // MC_PACE_V1: bawaan mati
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-adapt")) opt_adapt = 1;   // MC_ADAPT_V1: bawaan mati (render tiap frame, input selalu mengalir)
+  for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nolookres")) opt_lookres = 0;   // MC_LOOK_LOWRES_V1
+  if (access(".savegame/nolookres", F_OK) == 0) opt_lookres = 0;   // MC_LOOK_LOWRES_V1
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
 
   mc_gfx_init(&G);
@@ -184,6 +187,10 @@ int main(int argc, char** argv) {
       if (moved || b || dx || dyy) t_idle0 = t0;
       if (t0 - t_idle0 >= 0.3) { rs = 1; do_render = (t0 - t_rend >= 0.5); }
     }
+    // MC_LOOK_LOWRES_V1: selama kamera digeser render ringan (scale 2), diam 0,25 dtk -> tajam lagi
+    { static double t_look = -1.0;
+      if (dx || dyy || (b & (BTN_LEFT | BTN_RIGHT))) t_look = t0;
+      if (rs == 1 && opt_lookres && t_look >= 0 && t0 - t_look < 0.25) rs = 2; }
     if (do_render) {
     t_rend = t0;
     const double r0 = now_s();
