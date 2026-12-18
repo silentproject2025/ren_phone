@@ -8,6 +8,14 @@
 
 #if defined(GALAI_RKNN)
 #include "rknn_api.h"
+#include <fcntl.h>
+#include <unistd.h>
+// librknnmrt.a (rknpu2, uClibc) memanggil drmOpen/drmClose milik libdrm, yang tidak ada di toolchain -> linker error.
+// Pengganti minimal: hanya membuka/menutup node DRM. Dipakai rknn_device_open/close, bukan jalur inferensi utama.
+extern "C" {
+int drmOpen(const char*, const char*) { return open("/dev/dri/card0", O_RDWR | O_CLOEXEC); }
+int drmClose(int fd) { return close(fd); }
+}
 static rknn_context      ga_ctx = 0;
 static rknn_tensor_attr  ga_in_attr, ga_out_attr;
 static rknn_tensor_mem  *ga_in_mem = NULL, *ga_out_mem = NULL;
