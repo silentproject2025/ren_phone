@@ -56,10 +56,17 @@ int main(int argc, char** argv) {
   // --- TinyGL ---
   // Fork C-Chads:  ZB_open(W, H, ZB_MODE_5R6G5B, 0)
   // TinyGL asli Bellard: ZB_open(W, H, ZB_MODE_5R6G5B, 0, NULL, NULL, NULL)
-#ifdef TGL_BELLARD
-  ZBuffer* zb = ZB_open(W, H, ZB_MODE_5R6G5B, 0, NULL, NULL, NULL);
+  // TGL_FIX2: fork C-Chads terbaru hanya mengaktifkan 32-bit (TGL_FEATURE_16_BITS=0), jadi ZB_MODE_5R6G5B ditolak (ZB_open -> NULL).
+  // Mode mengikuti TGL_FEATURE_RENDER_BITS.
+#if TGL_FEATURE_RENDER_BITS == 32
+#define TGL_MODE ZB_MODE_RGBA
 #else
-  ZBuffer* zb = ZB_open(W, H, ZB_MODE_5R6G5B, 0);
+#define TGL_MODE ZB_MODE_5R6G5B
+#endif
+#ifdef TGL_BELLARD
+  ZBuffer* zb = ZB_open(W, H, TGL_MODE, 0, NULL, NULL, NULL);
+#else
+  ZBuffer* zb = ZB_open(W, H, TGL_MODE, NULL);
 #endif
   if (!zb) { fprintf(stderr, "ZB_open gagal\n"); return 1; }
   glInit(zb);
