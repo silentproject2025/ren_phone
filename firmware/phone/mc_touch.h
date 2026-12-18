@@ -9,6 +9,7 @@
 #define MC_AY (SCR_H - 76)
 #define MC_AR 32
 static uint8_t mcSlotPick = 0;
+static uint32_t mcSlotUntil = 0;     // MC3_V1: ketukan hotbar = pulsa 180 ms (dulu nilai tetap yang tak pernah dikosongkan)
 static int32_t mcLookY = 0;
 static struct { uint8_t role; int sx, sy, x, y, lx, ly; uint32_t t0; bool moved, breaking; } mcF[2];   // role: 1 joystick, 2 lihat, 3 lompat
 static uint32_t mcPlaceUntil = 0;
@@ -26,7 +27,7 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
     f.sx = f.x = f.lx = x; f.sy = f.y = f.ly = y; f.t0 = millis();
     if(x < 56 && y < 44){ if(doomExitGuard()) navBack(); return; }            // keluar (ketuk 2x)
     const int hx = (SCR_W - 270) / 2;                                          // hotbar 9 slot x 30 px (= 9 x 20 px di frame 320x200)
-    if(y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; return; }
+    if(y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; mcSlotUntil = millis() + 180; return; }
     if(doomInCirc(x,y,MC_JX,MC_JY,MC_JR + 24)) f.role = 1;
     else if(doomInCirc(x,y,MC_AX,MC_AY,MC_AR + 10)) f.role = 3;
     else f.role = 2;

@@ -1,20 +1,20 @@
 #define _GNU_SOURCE
-// mc.c -- Minecraft clone di Luckfox, tampil di ESP32-S3 lewat SPI link (MC_LFX_V1). Pola sama dengan DOOM
-// (accretion_doom/luckfox/dg_luckfox.c): vtx.h mengirim frame 320x200 berpalet, tombol dan geser-lihat datang dari HP.
-// Cross: make CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+// mc.c -- Minecraft clone di Luckfox, tampil di ESP32-S3 lewat SPI link (MC_LFX_V1, inti MC_CORE_V3 = ../mc3_core.h).
+// Pola sama dengan DOOM (accretion_doom/luckfox/dg_luckfox.c): vtx.h mengirim frame 320x200 berpalet, tombol dan
+// geser-lihat datang dari HP. Cross: make CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
 #include <string.h>
+#include <time.h>
 #include <pthread.h>
 #include "vtx.h"
-#include "mc_core.h"
+#include "mc3_core.h"
 
 static const char* opt_dev = "/dev/spidev0.0";
 static uint32_t opt_hz = 40000000;
-static int opt_gpio = 54, opt_scale = 1, opt_fps = 30;
+static int opt_gpio = 54, opt_scale = 1, opt_fps = 30, opt_auto = 1, opt_slot = 0;
 static float opt_look = 0.006f;                      // radian per piksel geseran jari
 static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
-static const char* SAVE_PATH = ".savegame/mcworld.dat";
 
-static mc_world_t W; static mc_player_t P; static mc_gfx_t G;
+static mc_game_t G; static mc_gfx_t GF;
 
 // ---- pengiriman di thread sendiri (waktu per frame = max(render, kirim)), sama seperti doom ----
 static pthread_t tx_thr;
@@ -40,16 +40,36 @@ static void* tx_thread(void* a) {
   return NULL;
 }
 
+static void slot_path(int slot, char* out, size_t n) { snprintf(out, n, ".savegame/mcworld3_%d.dat", slot); }
 static void save_world(void) {
+  char p[64]; slot_path(G.slot, p, sizeof p);
   if (access(".savegame", F_OK) != 0) { if (system("mkdir -p .savegame") != 0) return; }
-  if (mc_save(SAVE_PATH, &W, &P) == 0) printf("dunia tersimpan\n"); else printf("gagal menyimpan dunia\n");
+  if (mc_save(p, &G) == 0) printf("dunia %d tersimpan\n", G.slot); else printf("gagal menyimpan dunia %d\n", G.slot);
   fflush(stdout);
 }
-
 static void quit_now(const char* why) { printf("%s\n", why); save_world(); exit(0); }
 
+static uint32_t fresh_seed(void) { struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); return (uint32_t)(ts.tv_nsec ^ (ts.tv_sec * 2654435761u)) | 1u; }
+
+// muat dunia slot `slot`; tidak ada / rusak -> dunia baru (mode dipertahankan)
+static void open_world(int slot, int mode, uint32_t seed) {
+  char p[64]; slot_path(slot, p, sizeof p);
+  G.slot = slot;
+  if (mc_load(p, &G) == 0) { printf("dunia %d dimuat\n", slot); return; }
+  mc_game_new(&G, seed, mode); G.slot = slot;
+  printf("dunia %d baru, seed %u\n", slot, (unsigned)seed);
+}
+
+// ulang tombol navigasi menu: sekali saat ditekan, lalu berulang kalau ditahan
+static int nav_rep(int down, double now, double* next) {
+  if (!down) { *next = 0; return 0; }
+  if (*next == 0) { *next = now + 0.35; return 1; }
+  if (now >= *next) { *next = now + 0.13; return 1; }
+  return 0;
+}
+
 int main(int argc, char** argv) {
-  uint32_t seed = 1;
+  uint32_t seed = 1; int mode = 0;
   for (int i = 1; i + 1 < argc; i++) {
     if (!strcmp(argv[i], "-hs")) opt_gpio = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-spihz")) opt_hz = (uint32_t)strtoul(argv[i + 1], NULL, 0);
@@ -59,73 +79,116 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-look")) opt_look = (float)atof(argv[i + 1]);
     else if (!strcmp(argv[i], "-tod")) opt_tod = (float)atof(argv[i + 1]);
     else if (!strcmp(argv[i], "-seed")) seed = (uint32_t)strtoul(argv[i + 1], NULL, 0);
+    else if (!strcmp(argv[i], "-slot")) opt_slot = atoi(argv[i + 1]);
+    else if (!strcmp(argv[i], "-mode")) mode = atoi(argv[i + 1]) ? 1 : 0;       // hanya untuk dunia baru: 0 survival, 1 kreatif
   }
-  for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0;
+  for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0; if (!strcmp(argv[i], "-noauto")) opt_auto = 0; }
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
+  if (opt_slot < 1 || opt_slot > 3) opt_slot = 1;
 
-  mc_gfx_init(&G);
-  if (mc_load(SAVE_PATH, &W, &P) == 0) printf("dunia dimuat dari simpanan\n");
-  else { mc_world_gen(&W, seed); mc_spawn(&W, &P); printf("dunia baru, seed %u\n", (unsigned)seed); }
-  if (opt_tod >= 0.0f && opt_tod < 1.0f) P.tod = opt_tod;
+  mc_gfx_init(&GF);
+  open_world(opt_slot, mode, seed);
+  if (opt_tod >= 0.0f && opt_tod < 1.0f) G.p.tod = opt_tod;
   if (vtx_open(opt_dev, opt_hz, opt_gpio) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
   pthread_create(&tx_thr, NULL, tx_thread, NULL);
 
   static uint8_t fb[MC_OUT_W * MC_OUT_H];
   const double period = 1.0 / opt_fps;
-  double t_prev = now_s(), t_stat = t_prev, render_acc = 0; unsigned render_n = 0, sent0 = 0;
-  uint16_t prev_btn = 0; uint8_t prev_wpn = 0;
+  int cur_scale = opt_scale;                        // -scale 1 = tajam, turun ke 2 sendiri kalau render tak kekejar (kecuali -noauto)
+  double t_prev = now_s(), t_stat = t_prev, t_save = t_prev, t_hold = 0, render_acc = 0, ema = 0; unsigned render_n = 0, sent0 = 0;
+  uint16_t prev_btn = 0; uint8_t prev_wpn = 0, prev_slot = 0; double t_menu = -9, nx_u = 0, nx_d = 0, nx_l = 0, nx_r = 0; int fire_lock = 0;
 
   for (;;) {
     const double t0 = now_s(); float dt = (float)(t0 - t_prev); t_prev = t0;
-    const uint16_t b = vtx_buttons; const uint8_t wpn = vtx_wpn & 3;
+    const uint16_t b = vtx_buttons; const uint8_t wpn = vtx_wpn & 3, slot = vtx_slot;
     if (b & BTN_QUIT) quit_now("S3 minta keluar");
     if (!t_ok) t_ok = t0;
     if (t0 - t_ok > (ever_ok ? 4.0 : 25.0)) quit_now("link ke S3 putus, mc berhenti");
 
-    const uint16_t rise = b & ~prev_btn, wrise = wpn & ~prev_wpn; prev_btn = b; prev_wpn = wpn;
+    const uint16_t rise = b & ~prev_btn; const uint8_t wrise = wpn & ~prev_wpn;
+    prev_btn = b; prev_wpn = wpn;
     if (rise & BTN_QSAVE) save_world();
-    if (rise & BTN_QLOAD) { mc_player_t pp = P; if (mc_load(SAVE_PATH, &W, &P) == 0) printf("dunia dimuat\n"); else { P = pp; printf("belum ada simpanan\n"); } }
-    if ((rise & BTN_MENU) || (wrise & 2)) P.sel = (P.sel + 1) % MC_HOT;
-    if (wrise & 1) P.sel = (P.sel + MC_HOT - 1) % MC_HOT;
+    if (rise & BTN_QLOAD) { char p[64]; slot_path(G.slot, p, sizeof p); if (mc_load(p, &G) == 0) printf("dunia dimuat\n"); else printf("belum ada simpanan\n"); }
+
+    // pilih slot hotbar: ketukan BARU pada slot (HP mengirim pulsa; HP lama mengirim nilai tetap = hanya ketukan pertama terbaca)
+    if (slot >= 1 && slot <= MC_HOT && slot != prev_slot) {
+      if (!G.menu && G.p.sel == slot - 1) mc_menu_event(&G, MC_EV_TOGGLE);        // ketuk slot yang sudah aktif = buka inventaris
+      else G.p.sel = slot - 1;
+    }
+    if (slot != prev_slot && slot == 0) prev_slot = 0; else prev_slot = slot;
+    if ((rise & BTN_MENU) && !G.menu) {                                            // tombol jeda: ganti slot; dua kali cepat = buka inventaris
+      if (t0 - t_menu < 0.4) { mc_menu_event(&G, MC_EV_TOGGLE); t_menu = -9; }
+      else { G.p.sel = (G.p.sel + 1) % MC_HOT; t_menu = t0; }
+    }
 
     mc_input_t in; memset(&in, 0, sizeof in);
-    const int look = (b & BTN_MAP) != 0;            // sementara: tahan MAP + atas/bawah = dongak/tunduk (belum ada geseran vertikal)
-    if (b & BTN_UP)    { if (look) in.pitch += 1; else in.fwd += 1; }
-    if (b & BTN_DOWN)  { if (look) in.pitch -= 1; else in.fwd -= 1; }
-    if (b & BTN_LEFT)  in.turn -= 1;
-    if (b & BTN_RIGHT) in.turn += 1;
-    if (b & BTN_SLEFT) in.side -= 1;
-    if (b & BTN_SRIGHT) in.side += 1;
-    in.jump = (b & BTN_OK) != 0; in.brk = (b & BTN_FIRE) != 0; in.place = (b & BTN_USE) != 0; in.sprint = (b & BTN_RUN) != 0;
-    int dx = __atomic_exchange_n(&vtx_mouse_acc, 0, __ATOMIC_RELAXED);
-    if (dx > 4000) dx = 4000; else if (dx < -4000) dx = -4000;
-    in.look_dx = dx * opt_look;
-    int dyy = __atomic_exchange_n(&vtx_mouse_y_acc, 0, __ATOMIC_RELAXED);
-    if (dyy > 4000) dyy = 4000; else if (dyy < -4000) dyy = -4000;
-    in.look_dy = -dyy * opt_look;                  // geser ke bawah = menunduk
-    if (vtx_slot >= 1 && vtx_slot <= MC_HOT) P.sel = vtx_slot - 1;
+    if (G.menu) {
+      if (nav_rep((b & (BTN_UP)) != 0, t0, &nx_u)) mc_menu_event(&G, MC_EV_UP);
+      if (nav_rep((b & (BTN_DOWN)) != 0, t0, &nx_d)) mc_menu_event(&G, MC_EV_DOWN);
+      if (nav_rep((b & (BTN_SLEFT | BTN_LEFT)) != 0, t0, &nx_l)) mc_menu_event(&G, MC_EV_LEFT);
+      if (nav_rep((b & (BTN_SRIGHT | BTN_RIGHT)) != 0, t0, &nx_r)) mc_menu_event(&G, MC_EV_RIGHT);
+      if (wrise & 1) mc_menu_event(&G, MC_EV_LEFT);
+      if (wrise & 2) mc_menu_event(&G, MC_EV_RIGHT);
+      if (rise & BTN_USE) mc_menu_event(&G, MC_EV_OK);
+      if (rise & BTN_OK) mc_menu_event(&G, MC_EV_TAB);
+      if (rise & (BTN_FIRE | BTN_MENU)) { mc_menu_event(&G, MC_EV_CLOSE); fire_lock = 1; }
+      (void)__atomic_exchange_n(&vtx_mouse_acc, 0, __ATOMIC_RELAXED); (void)__atomic_exchange_n(&vtx_mouse_y_acc, 0, __ATOMIC_RELAXED);
+    } else {
+      nx_u = nx_d = nx_l = nx_r = 0;
+      if (wrise & 2) G.p.sel = (G.p.sel + 1) % MC_HOT;
+      if (wrise & 1) G.p.sel = (G.p.sel + MC_HOT - 1) % MC_HOT;
+      const int look = (b & BTN_MAP) != 0;            // tombol fisik: tahan MAP + atas/bawah = dongak/tunduk
+      if (b & BTN_UP)    { if (look) in.pitch += 1; else in.fwd += 1; }
+      if (b & BTN_DOWN)  { if (look) in.pitch -= 1; else in.fwd -= 1; }
+      if (b & BTN_LEFT)  in.turn -= 1;
+      if (b & BTN_RIGHT) in.turn += 1;
+      if (b & BTN_SLEFT) in.side -= 1;
+      if (b & BTN_SRIGHT) in.side += 1;
+      in.jump = (b & BTN_OK) != 0; in.brk = (b & BTN_FIRE) != 0 && !fire_lock; in.place = (b & BTN_USE) != 0; in.sprint = (b & BTN_RUN) != 0;
+      int dx = __atomic_exchange_n(&vtx_mouse_acc, 0, __ATOMIC_RELAXED);
+      if (dx > 4000) dx = 4000; else if (dx < -4000) dx = -4000;
+      in.look_dx = dx * opt_look;
+      int dyy = __atomic_exchange_n(&vtx_mouse_y_acc, 0, __ATOMIC_RELAXED);
+      if (dyy > 4000) dyy = 4000; else if (dyy < -4000) dyy = -4000;
+      in.look_dy = -dyy * opt_look;                  // geser ke bawah = menunduk
+    }
+    if (!(b & BTN_FIRE)) fire_lock = 0;
 
-    mc_update(&W, &P, &in, dt);
-    mc_gfx_light(&G, P.tod);                        // palet siang-malam (hanya dibangun ulang kalau berubah; dikirim bersama frame)
+    mc_update(&G, &in, dt);
+    if (G.req) {                                     // permintaan dari menu pengaturan
+      const int rq = G.req, arg = G.req_arg; G.req = MC_REQ_NONE;
+      if (rq == MC_REQ_SAVE) { save_world(); mc_msg(&G, "DUNIA TERSIMPAN"); }
+      else if (rq == MC_REQ_SLOT) { const int md = G.mode; save_world(); open_world(arg, md, fresh_seed()); G.menu = 0; mc_msg(&G, "DUNIA DIMUAT"); }
+      else if (rq == MC_REQ_NEW) { const int md = G.mode, sl = G.slot; mc_game_new(&G, fresh_seed(), md); G.slot = sl; save_world(); mc_msg(&G, "DUNIA BARU"); }
+    }
+    mc_gfx_light(&GF, G.p.tod);                      // palet siang-malam (hanya dibangun ulang kalau berubah; dikirim bersama frame)
     int hit[3], prv[3];
-    const int has = mc_pick(&W, &P, hit, prv);
+    const int has = !G.menu && !G.p.dead && mc_pick(&G.w, &G.p, hit, prv, NULL);
     const double r0 = now_s();
-    mc_render(&W, &G, &P, fb, opt_scale, has ? hit[0] : 0, has ? hit[1] : -1, has ? hit[2] : 0);
-    render_acc += now_s() - r0; render_n++;
+    mc_frame(&G, &GF, fb, cur_scale, has, hit);
+    const double rd = now_s() - r0; render_acc += rd; render_n++;
+    ema = ema == 0 ? rd : ema * 0.9 + rd * 0.1;
 
     pthread_mutex_lock(&mu);
     const int w = (sending == 0) ? 1 : 0;
     ready = -1;
     pthread_mutex_unlock(&mu);
     memcpy(slot_pix[w], fb, sizeof fb);
-    memcpy(slot_pal[w], G.pal565, sizeof G.pal565);
+    memcpy(slot_pal[w], GF.pal565, sizeof GF.pal565);
     pthread_mutex_lock(&mu); ready = w; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
 
     const double t1 = now_s();
+    if (opt_auto && opt_scale == 1) {                // resolusi adaptif: tajam kalau kuat, ringan kalau render lebih lama dari jatah frame
+      if (cur_scale == 1 && ema > period * 0.85 && t1 > t_hold) { cur_scale = 2; t_hold = t1 + 6.0; ema = ema / 3.2; printf("render lambat -> scale 2\n"); }
+      else if (cur_scale == 2 && t1 > t_hold && ema * 3.2 < period * 0.6) { cur_scale = 1; t_hold = t1 + 6.0; ema = ema * 3.2; printf("render kuat -> scale 1\n"); }
+    }
+    if (t1 - t_save > 120.0) { t_save = t1; save_world(); }
     if (t1 - t_stat >= 2.0) {
-      printf("render=%.1f ms (%u fps)  kirim=%.1f fps  S3 tampil=%u fps  gagal=%u  pos=%.1f,%.1f,%.1f hari=%.2f%s%s%s\n",
-             render_n ? render_acc / render_n * 1000.0 : 0.0, (unsigned)(render_n / (t1 - t_stat)), (sent - sent0) / (t1 - t_stat),
-             vtx_s3_fps, fail, P.x, P.y, P.z, P.tod, P.swim ? " [air]" : "", (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
+      int nm = 0; for (int i = 0; i < MC_MAXMOB; i++) if (G.mob[i].type) nm++;
+      printf("render=%.1f ms (%u fps) scale=%d  kirim=%.1f fps  S3 tampil=%u fps  gagal=%u  pos=%.1f,%.1f,%.1f hari=%.2f hp=%.0f mob=%d %s%s%s%s\n",
+             render_n ? render_acc / render_n * 1000.0 : 0.0, (unsigned)(render_n / (t1 - t_stat)), cur_scale, (sent - sent0) / (t1 - t_stat),
+             vtx_s3_fps, fail, G.p.x, G.p.y, G.p.z, G.p.tod, G.p.hp, nm, G.mode ? "[kreatif]" : "[survival]", G.p.swim ? " [air]" : "",
+             (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
       fflush(stdout); t_stat = t1; render_acc = 0; render_n = 0; sent0 = sent;
     }
     const double left = period - (t1 - t0);

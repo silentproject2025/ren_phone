@@ -1,4 +1,6 @@
-# Minecraft clone di Luckfox (Accretion v3) -- MC_LFX_V1, inti MC_CORE_V2
+# Minecraft clone di Luckfox (Accretion v3) -- MC_LFX_V1, inti MC_CORE_V3 (`mc3_core.h`)
+
+> Luckfox memakai `mc3_core.h` (V3, lihat bagian *MC_CORE_V3*). `mc_core.h` (V2) tinggal untuk mode lokal ESP32-S3. Bagian di bawah ini yang berawalan V2 masih berlaku untuk varian itu.
 
 Dunia voxel 64x32x64 yang menyambung (tanpa tepi), render software (DDA per piksel) di Luckfox, tampil di ESP32-S3 lewat
 SPI link yang sama dengan DOOM: frame 320x200 berpalet 256 warna (`../accretion_doom/luckfox/vframe.h`), tombol dan
@@ -84,5 +86,43 @@ sama dengan versi Luckfox: kontrol yang sama, dunia di `/mcworld.dat` (SD, atau 
 `firmware/phone/mc_core.h` adalah SALINAN `mc_core.h` di folder ini (sketch Arduino tidak bisa menyertakan file di luar foldernya);
 ubah di sini lalu `cp mc_core.h ../../phone/mc_core.h`. `test/run.sh` memeriksa keduanya sama.
 
+## MC_CORE_V3 (Luckfox) -- MC3_V1
+Luckfox sekarang memakai **`mc3_core.h`** (V3). `mc_core.h` (V2) tidak berubah dan tetap dipakai mode lokal ESP32-S3
+(`firmware/phone/mc_local_renphone.ino`, salinannya di `firmware/phone/` harus identik): dunia V3 (768 KB + larik render) tidak muat
+di sana. Jadi di Aether / ES3C35P / v1 / v2 Minecraft tetap V2.
+
+| Baru | Isi |
+|---|---|
+| Dunia 128 x 48 x 128 | 4x lebih luas, tetap menyambung. Biome: rumput, gurun (kaktus), salju (juga di puncak gunung). Gua, ruang besar di dasar, bijih (batu bara, besi, emas, berlian). Pohon bervariasi |
+| Air mengalir | Air jatuh, menyebar maks 6 blok, surut bertahap kalau sumbernya dibuang. Gali tepi laut = air masuk. Dihitung 8x/detik, maks 192 sel per langkah, antrean terbatas |
+| Obor + kaca | Obor menerangi radius ~6 blok (dither). Kaca tembus pandang. Gua dan bawah tanah gelap (tidak terkena cahaya langit); malam hari obor terlihat jelas |
+| Bayangan sudut (AO) | Pinggir dan sudut cekung antar-blok digelapkan lembut (dither) |
+| Mob | Zombie muncul malam hari / di gua gelap (terbakar matahari, tidak muncul dekat obor), babi di siang hari. Pukul pakai tombol HANCURKAN. Zombie memukul 3 nyawa per detik |
+| Nyawa | 10 hati. Jatuh > 3 blok melukai, tenggelam melukai (gelembung napas). Pulih sendiri. Mati = layar merah, lahir kembali di titik awal 3 detik kemudian |
+| Inventaris + crafting | Mode **Survival**: blok yang dihancurkan masuk tas (rumput jadi tanah, batu jadi batu bulat), menaruh blok memakai stok. Resep: papan, obor, kaca, bata, batu, batu pasir. Mode **Kreatif**: semua blok tak terbatas, tanpa damage dan tanpa zombie |
+| 3 slot dunia | `.savegame/mcworld3_1..3.dat` (~800 KB). Pindah slot menyimpan dunia lama dulu. Simpanan V2 (`mcworld.dat`) tidak dimuat dan tidak disentuh |
+| Render lebih cepat | Batas tinggi dunia (sinar ke langit berhenti lebih awal), `-ffast-math`, resolusi adaptif: *Tajam* turun sendiri ke 160x100 kalau render lebih lama dari jatah frame, naik lagi kalau lega (`-noauto` mematikan) |
+
+### Menu (inventaris / crafting / pengaturan)
+Buka: **ketuk slot hotbar yang sedang aktif** (butuh HP dengan `MC3_V1`, lihat bawah), atau tekan tombol jeda dua kali cepat.
+Saat menu terbuka dunia berhenti. Stik: pilih. Ketuk layar: pasang blok ke slot aktif / buat barang / tukar. LOM: tab berikut
+(Inventaris, Crafting, Pengaturan). Tahan layar (atau HANCURKAN): tutup. Ketuk slot lain di hotbar = ganti slot tujuan.
+Pengaturan: tukar Survival/Kreatif, pindah ke dunia 1/2/3, dunia baru (acak, perlu ketuk dua kali), simpan sekarang.
+
+### Sisi HP (MC3_V1, `mc_touch.h` + `doom_renphone.ino`)
+Dulu `mcSlotPick` tidak pernah dikosongkan, jadi slot terakhir yang diketuk terkirim terus dan menimpa tombol `<` `>`. Sekarang
+ketukan hotbar menjadi pulsa 180 ms; Luckfox membaca ketukan BARU (tepi naik). Tanpa patch HP semuanya tetap jalan, hanya
+"ketuk slot aktif = buka inventaris" tidak tersedia (pakai tombol jeda dua kali, atau pasang patch HP dan flash ulang).
+
+### Batas yang diketahui
+- Cahaya obor tidak terhalang dinding (tembus ke sisi lain dinding tipis).
+- Air digambar sebagai sel penuh (tinggi tingkat aliran tidak divisualkan); sumber air tidak bisa dipungut (tidak ada ember), hanya ditimpa blok.
+- Mob tidak disimpan di berkas dunia (muncul lagi sesuai waktu / tempat). Belum ada suara, belum ada makanan.
+- Layar menu memakai huruf 3x5 sendiri (hanya A-Z, 0-9 dan tanda dasar).
+
+### Tes
+`test/run.sh` menjalankan tes V2 (`mc_pc.c`), lalu 63 tes V3 (`mc3_pc.c`, ASan + UBSan, lalu ulang dengan flag Luckfox -O3 -ffast-math), termasuk
+batas frame stack 2 KB. Gambar contoh di `test/out/m3_*.ppm`.
+
 ## Belum ada
-Suara, mob, air mengalir, pencahayaan obor / bayangan, tekstur transparan (kaca), inventaris terbatas. Renderer ESP32-S3 untuk varian lain juga belum.
+V2 (varian ESP32-S3): suara, mob, air mengalir, obor / bayangan, kaca, inventaris. V3 (Luckfox): suara, makanan, ember air, mob disimpan ke berkas, cahaya yang terhalang dinding.

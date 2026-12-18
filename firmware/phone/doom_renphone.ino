@@ -1510,7 +1510,7 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
     lfxDtx[SL_HDR + 16] = vidAudGen; lfxDtx[SL_HDR + 17] = (uint8_t)(vidAudOut ? vidAudOut : (doomPcmOn ? 3 : 0));   // 3 = PCM Doom (LFX_SND_V1)
     { const uint32_t xe = doomExtKeys();   // WPN_BTN_V1: tombol senjata dulu tidak pernah sampai ke Luckfox
       lfxDtx[SL_HDR + 18] = (uint8_t)(((xe & DEXT_WPN_PREV) ? 1 : 0) | ((xe & DEXT_WPN_NEXT) ? 2 : 0)); }
-    lfxDtx[SL_HDR + 19] = mcSlotPick;
+    lfxDtx[SL_HDR + 19] = ((int32_t)(mcSlotUntil - millis()) > 0) ? mcSlotPick : 0;   // MC3_V1: pulsa, bukan nilai tetap
     { int32_t dy = __atomic_exchange_n(&mcLookY, 0, __ATOMIC_RELAXED); sl_put16(lfxDtx + SL_HDR + 20, (uint16_t)(int16_t)constrain(dy, -32768, 32767)); }
     sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, 22);
     memset(&t, 0, sizeof t);
