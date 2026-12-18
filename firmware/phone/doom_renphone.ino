@@ -61,7 +61,6 @@ uint32_t musExtWrite(const uint8_t* d, uint32_t n);
 static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh = false, vidAudPaused = false;
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4, 4 = Minecraft (MC_APP_V1) (layar main dipakai bersama)
 static bool mcDetail = false;       // MC_APP_V1: true = render tajam (scale 1), false = ringan (scale 2)
-static bool mcTgl = false;          // TGL_APP_V1: true = jalur Minecraft menjalankan program tgl (demo TinyGL), bukan mc
 #define EMU_PAD (emuSys && emuSys != 4)   // MC_APP_V1: tata letak gamepad emulator (GBA/NES/video); Minecraft memakai tata letak DOOM
 // VID_HUD_V1
 static volatile uint32_t vidHudUntil = 0, vidBtnUntil = 0;
@@ -1086,7 +1085,6 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew);
 #else
 static inline bool mcFull(){ return false; }
 static inline void mcSlotTouch(int,int,int,bool,bool){}
-static inline void mcRepaintCtl(const uint8_t*, const uint16_t*, uint16_t**, int&){}   // MC_JOYFIX_V1
 #endif
 void doomDrawOverlay(){
   if(emuSys == 3 || mcFull()) return;   // VID_HUD_V1
@@ -1548,7 +1546,7 @@ static bool doomLfxSendPlay(){
     lfxSD.mkdir("/.update"); lfxSD.remove("/.update/MC.tmp");
     File m = lfxSD.open("/.update/MC.tmp", "w");
     if(!m) return false;
-    m.print(mcDetail ? "1\n" : "2\n"); if(mcTgl) m.print("tgl\n"); m.close();   // TGL_APP_V1: baris 2 = program
+    m.print(mcDetail ? "1\n" : "2\n"); m.close();
     return lfxSD.rename("/.update/MC.tmp", "/.update/MC");
   }
   if(emuSys){                                              // EMU_LFX_V1: baris 1 = sistem, baris 2 = ROM
@@ -1729,11 +1727,11 @@ static bool doomLfxRun(String& err){
       if(!got){
         const uint32_t now = millis();
         if(!played && now - t0 > DOOM_LFX_START_MS){
-          err = emuSys == 4 ? (mcTgl ? "TinyGL tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\n(program tgl terpasang), kabel SPI." : "Minecraft tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\n(program mc terpasang), kabel SPI.") : emuSys ? "Emulator tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\ndan file ROM tidak rusak." : "Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS."; break;
+          err = emuSys == 4 ? "Minecraft tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\n(program mc terpasang), kabel SPI." : emuSys ? "Emulator tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\ndan file ROM tidak rusak." : "Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS."; break;
         }
         if(emuSys == 3 && played && vidPaused) continue;
         if(emuSys == 3 && played && now - tLast > DOOM_LFX_LOST_MS){ vidDone = true; break; }
-        if(played && now - tLast > DOOM_LFX_LOST_MS){ err = emuSys == 4 ? (mcTgl ? "TinyGL di Luckfox berhenti." : "Minecraft di Luckfox berhenti.") : emuSys ? "Emulator di Luckfox berhenti." : "DOOM di Luckfox sudah selesai."; break; }
+        if(played && now - tLast > DOOM_LFX_LOST_MS){ err = emuSys == 4 ? "Minecraft di Luckfox berhenti." : emuSys ? "Emulator di Luckfox berhenti." : "DOOM di Luckfox sudah selesai."; break; }
         continue;
       }
       sl_hdr_t h;
@@ -1782,7 +1780,7 @@ static bool doomLfxRun(String& err){
       else display.clearClipRect();
       // tampilkan 12 baris ini langsung (palet = dari frame sebelumnya bila belum datang; maks 1 frame telat)
       DLP_T(tq = micros();)
-      if(!mcFull()) display.waitDMA();   // MC_OVERLAP_V1: mcBlit menunggu sendiri tepat sebelum push; susun piksel berjalan tumpang tindih dengan DMA sebelumnya
+      display.waitDMA();
       DLP_T(const uint32_t tw = micros(); dlp.dma += tw - tq;)
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
@@ -1819,7 +1817,6 @@ static bool doomLfxRun(String& err){
       DLP_T(dlp.draw += micros() - tw; dlp.n++;)
       if(hudOn){ display.waitDMA(); display.clearClipRect(); }
       if(last){
-        if(mcFull()) mcRepaintCtl(fb, palx, dmab, c);   // MC_JOYFIX_V1: gambar ulang kenop/tombol keluar bila berubah
         frames++;
         const uint32_t now = millis();
         if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; display.waitDMA(); doomDrawOverlay();
@@ -2076,7 +2073,7 @@ static int mcPlayY(){ return SCR_H - 88; }
 static int mcDetY(){ return SCR_H - 38; }
 
 void mcEnter(){
-  mcReady = false; mcDown = false; mcDetail = false; mcTgl = false;   // TGL_APP_V1
+  mcReady = false; mcDown = false; mcDetail = false;
   { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; pr.end(); } }
   if(sdReady && lfxSD.ping()) mcReady = lfxSD.exists("/.update/mc.ok");
   needRedraw = true;
@@ -2145,70 +2142,6 @@ void mcTouch(int x, int y, bool held, bool isNew){
     vibTap(); needRedraw = true;
   }
 }
-
-// =================================================================
-// TGL_APP_V1 -- app "TinyGL": layar peluncur. Program `tgl` (firmware/spi_link/tgl_demo) jalan di Luckfox, tampil lewat layar
-// main DOOM yang sama (emuSys = 4, mcTgl = true): ketuk Main -> /.update/MC (baris 2 = tgl) -> updater.sh menjalankan tgl.
-// =================================================================
-static bool tglReady = false, tglDown = false;
-static int tglDX = 0, tglDY = 0;
-
-void tglEnter(){
-  tglReady = false; tglDown = false;
-  if(sdReady && lfxSD.ping()) tglReady = lfxSD.exists("/.update/tgl.ok");
-  needRedraw = true;
-}
-void tglExit(){ tglDown = false; }
-
-static void tglStart(){
-  if(!tglReady){ showToast("Jalankan Update Luckfox dulu"); return; }
-  emuRom[0] = 0; emuSys = 4; mcTgl = true;
-  vibTap();
-  navPush(SCR_DOOM);
-}
-
-void drawTgl(LGFX_Sprite& s){
-  s.fillSprite(T().bg);
-  drawStatusBar(s);
-  // logo: kubus kawat
-  const int L = min(56, (SCR_H - STATUS_H) / 5), w = max(10, L / 2 - 2), o = max(4, w / 2);
-  const int cx = SCR_W / 2, cy = STATUS_H + 14 + L / 2;
-  const int fx = cx - w - o / 2, fy = cy - w + o / 2, bx = cx - w + o / 2, by = cy - w - o / 2;
-  const auto c = T().accent;
-  s.drawRect(fx, fy, 2 * w, 2 * w, c); s.drawRect(fx + 1, fy + 1, 2 * w - 2, 2 * w - 2, c);
-  s.drawRect(bx, by, 2 * w, 2 * w, c);
-  s.drawLine(fx, fy, bx, by, c); s.drawLine(fx + 2 * w, fy, bx + 2 * w, by, c);
-  s.drawLine(fx, fy + 2 * w, bx, by + 2 * w, c); s.drawLine(fx + 2 * w, fy + 2 * w, bx + 2 * w, by + 2 * w, c);
-  int y = STATUS_H + 14 + L + 14;
-  s.setTextSize(2); s.setTextColor(T().text);
-  { const char* t = "TinyGL"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
-  y += 24;
-  s.setTextSize(1);
-  s.setTextColor(tglReady ? T().subtext : T().danger);
-  { const char* t = tglReady ? "Demo 3D - dirender CPU Luckfox" : "Jalankan Update Luckfox dulu"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
-  y += 18;
-  if(SCR_H >= 300){
-    s.setTextColor(T().subtext);
-    { const char* t = "kubus berputar + lighting + z-buffer"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); y += 14; }
-    { const char* t = "keluar: ketuk Back 2x"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
-  }
-  const int py = mcPlayY();
-  s.fillRoundRect(16, py, SCR_W - 32, MC_BTN_H, 10, tglReady ? T().accent : T().surface);
-  s.setTextSize(2); s.setTextColor(tglReady ? T().bg : T().subtext);
-  { const char* t = "Main"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
-  drawBack(s); drawToast(s);
-}
-
-void tglTouch(int x, int y, bool held, bool isNew){
-  if(isNew){
-    if(isBack(x, y)){ tglDown = false; navBack(); return; }
-    tglDown = true; tglDX = x; tglDY = y;
-    return;
-  }
-  if(held || !tglDown) return;                      // aksi dijalankan saat jari dilepas
-  tglDown = false;
-  if(tglDY >= mcPlayY() && tglDY < mcPlayY() + MC_BTN_H) tglStart();
-}
 #endif  // RP_LFX_LINK
 
 // -----------------------------------------------------------------
@@ -2232,7 +2165,7 @@ void drawDoom(LGFX_Sprite& s){
     return;
   }
   s.setTextColor(TFT_WHITE); s.setTextSize(2);
-  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : emuSys == 3 ? "VIDEO" : emuSys == 4 ? (mcTgl ? "TINYGL" : "MINECRAFT") : "DOOM");
+  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : emuSys == 3 ? "VIDEO" : emuSys == 4 ? "MINECRAFT" : "DOOM");
   s.setTextSize(1); s.setTextColor(T().subtext);
   if(doomErrorMsg.length()>0){
     // wrap kasar per baris (pesan sengaja pendek, lihat doomEnter())
