@@ -194,23 +194,28 @@ mp4run() {
 mccap() {
   if [ -f "$ROOT/.bin/mc" ]; then [ -f "$UP/mc.ok" ] || echo 1 >"$UP/mc.ok"; else rm -f "$UP/mc.ok"; fi
 }
+# TGL_APP_V1: $UP/tgl.ok muncul kalau $ROOT/.bin/tgl terpasang (app TinyGL di HP aktif)
+tglcap() {
+  if [ -f "$ROOT/.bin/tgl" ]; then [ -f "$UP/tgl.ok" ] || echo 1 >"$UP/tgl.ok"; else rm -f "$UP/tgl.ok"; fi
+}
 mcrun() {
-  { IFS= read -r sc; } <"$UP/MC"; rm -f "$UP/MC"
+  { IFS= read -r sc; IFS= read -r pg; } <"$UP/MC"; rm -f "$UP/MC"   # TGL_APP_V1: baris 2 = program (tgl; selain itu mc)
+  pg=$(printf %s "$pg" | tr -d '\r'); [ "$pg" = tgl ] || pg=mc
   sc=$(printf %s "$sc" | tr -d '\r')
   case "$sc" in 1|2) ;; *) sc=2 ;; esac
-  d=$ROOT/.bin/mc
-  if [ ! -f "$d" ]; then state playerr nofile mc; return; fi
-  x=$(xbin "$d") || { state playerr noexec mc; return; }
+  d=$ROOT/.bin/$pg
+  if [ ! -f "$d" ]; then state playerr nofile $pg; return; fi
+  x=$(xbin "$d") || { state playerr noexec $pg; return; }
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
   halt_d
   ( cd "$ROOT" && exec "$x" -scale "$sc" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
   DP=$!
-  state playing mc
+  state playing $pg
   wait $DP; DP=
   [ "$x" = "$d" ] || rm -f "$x"
-  state play-ended mc
+  state play-ended $pg
   start_d
 }
 restore() { [ -f "$1.old" ] && mv -f "$1.old" "$1"; rm -f "$1.trial"; sync; }
@@ -326,6 +331,7 @@ while true; do
   emucap
   mp4cap
   mccap
+  tglcap
   wppcap
   [ -f "$UP/PLAY" ] && play
   [ -f "$UP/EMU" ] && emurun

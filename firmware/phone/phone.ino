@@ -679,7 +679,7 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               SCR_GEMPA,
               // Langit Malam -- lihat langit_renphone.ino  // LANGIT_V1
               SCR_LANGIT, SCR_TERM,
-              SCR_MC };   // MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
+              SCR_MC, SCR_TGL };   // MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM); TGL_APP_V1: peluncur TinyGL
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -8681,6 +8681,15 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       { int sx=cx+rr/2, sy=cy-rr*2/3, a=max(3,rr/3); s.drawLine(sx-a,sy,sx+a,sy,ic); s.drawLine(sx,sy-a,sx,sy+a,ic); nyxAaCircle(s, sx,sy,1,ic); }
       break;
     }
+    case '^': { // TGL_APP_V1: TinyGL: kubus kawat (dua persegi digeser + empat rusuk)
+      const int w = max(8, r - 8), o = max(4, w / 2);
+      const int fx = cx - w - o / 2, fy = cy - w + o / 2, bx = cx - w + o / 2, by = cy - w - o / 2;
+      s.drawRect(fx, fy, 2 * w, 2 * w, ic); s.drawRect(fx + 1, fy + 1, 2 * w - 2, 2 * w - 2, ic);
+      s.drawRect(bx, by, 2 * w, 2 * w, ic);
+      s.drawLine(fx, fy, bx, by, ic); s.drawLine(fx + 2 * w, fy, bx + 2 * w, by, ic);
+      s.drawLine(fx, fy + 2 * w, bx, by + 2 * w, ic); s.drawLine(fx + 2 * w, fy + 2 * w, bx + 2 * w, by + 2 * w, ic);
+      break;
+    }
     case '&': { // MC_APP_V1: Minecraft: kubus isometrik (atas + kanan terisi, kiri garis)
       const int w = max(9, r - 5), dx = (w * 7) / 8, hy = w / 2;
       nyxAaTri(s, cx, cy - w, cx + dx, cy - hy, cx, cy, ic);
@@ -8939,6 +8948,7 @@ void drawNes(LGFX_Sprite&); void nesTouch(int,int,bool,bool);
 #if RP_LFX_LINK
 void emuEnter(); void emuExit(); void drawEmu(LGFX_Sprite&); void emuTouch(int,int,bool,bool);   // EMU_LFX_V1
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool);   // MC_APP_V1
+void tglEnter(); void tglExit(); void drawTgl(LGFX_Sprite&); void tglTouch(int,int,bool,bool);   // TGL_APP_V1
 #endif
 void nesWatchdogTick();
 bool nesIsPlaying(); // FIX race SPI: true selagi task nofrendo pegang display langsung
@@ -9126,10 +9136,11 @@ AppDef apps[] = {  // ukuran otomatis
 #if RP_LFX_LINK
   { "Terminal", '$', 0, termEnter, termExit, drawTerm, termTouch, SCR_TERM },   // LFX_TERM_V1
   { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_APP_V1: paling akhir, indeks apps[] lain tidak bergeser
+  { "TinyGL", '^', 0, tglEnter, tglExit, drawTgl, tglTouch, SCR_TGL },   // TGL_APP_V1: sesudah Minecraft
 #endif
 };
 #if RP_LFX_LINK
-#define APP_COUNT (57 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1
+#define APP_COUNT (58 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + TGL_APP_V1
 #else
 #define APP_COUNT (55 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1
 #endif
@@ -9308,7 +9319,8 @@ void initAppColors(){
   apps[43 - RP_NASA_N].color=0xFE60; // Catur - emas
   apps[45 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
 #if RP_LFX_LINK
-  apps[APP_COUNT-1].color=0x5DC9; // MC_APP_V1: Minecraft - hijau rumput
+  apps[APP_COUNT-2].color=0x5DC9; // MC_APP_V1: Minecraft - hijau rumput
+  apps[APP_COUNT-1].color=0x3D7F; // TGL_APP_V1: TinyGL - biru
 #endif
   for(int i=0;i<APP_COUNT;i++) apps[i].color=modernTone(apps[i].color); // UI-MODERN: lembutkan warna neon
 }
@@ -10130,7 +10142,7 @@ uint8_t homeCatOfScreen(Screen sc){
     case SCR_MJPEG: case SCR_MUSIC: case SCR_GALLERY: case SCR_CAMERA: case SCR_MEMO: case SCR_EBOOK:
       return 1; // Media
     case SCR_SNAKE: case SCR_FLAPPY: case SCR_2048: case SCR_TTT: case SCR_BREAKOUT: case SCR_TRIVIA:
-    case SCR_MAZE: case SCR_INF: case SCR_NES: case SCR_DOOM: case SCR_PPU: case SCR_CHESS: case SCR_MC:   // MC_APP_V1
+    case SCR_MAZE: case SCR_INF: case SCR_NES: case SCR_DOOM: case SCR_PPU: case SCR_CHESS: case SCR_MC: case SCR_TGL:   // MC_APP_V1 + TGL_APP_V1
       return 2; // Game
     case SCR_APOD: case SCR_NEOWS: case SCR_EPIC: case SCR_NASAIMG:
       return 4; // NASA
@@ -27615,7 +27627,7 @@ void loop(){
         if(newT) apps[idx].touch(tx,ty,false,true);
         else if(touched && held) apps[idx].touch(tx,ty,true,false);
         else if(!touched && wasTouched) apps[idx].touch(tx,ty,false,false);
-      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT || curScreen()==SCR_WCSI || curScreen()==SCR_THEME || curScreen()==SCR_ABOUT || curScreen()==SCR_LANGIT || curScreen()==SCR_TERM || curScreen()==SCR_MC){   // LANGIT_V2: ketukan dieksekusi saat jari dilepas (geser = koreksi arah/pan)  // NYXSCORE_REL_V1: About butuh event lepas (kartu Nyx Score + momentum scroll)
+      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT || curScreen()==SCR_WCSI || curScreen()==SCR_THEME || curScreen()==SCR_ABOUT || curScreen()==SCR_LANGIT || curScreen()==SCR_TERM || curScreen()==SCR_MC || curScreen()==SCR_TGL){   // LANGIT_V2: ketukan dieksekusi saat jari dilepas (geser = koreksi arah/pan)  // NYXSCORE_REL_V1: About butuh event lepas (kartu Nyx Score + momentum scroll)
         //   // THEME_REL_V1: tab Icons tap-saat-lepas (Get/Use/hapus)
           // DEVOPT_REL_V1: Opsi Developer juga tap-saat-lepas (tab/Terapkan/Reset/Sembunyikan)  // MUS_UX_V1: Musik juga butuh event lepas   // UI-REVAMP: Profil juga tap-saat-lepas
         // FIX Backup: ketukan baru dieksekusi saat JARI DILEPAS (supaya geser-scroll tdk memicu tombol),

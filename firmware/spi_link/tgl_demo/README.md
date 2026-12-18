@@ -10,3 +10,8 @@ Kalau langkah build tgl di CI gagal, rilis lain tetap jalan dan `tgl` tidak munc
     /etc/init.d/S99splfsd stop
     cp <folder SD>/.bin/tgl /tmp/tgl && chmod +x /tmp/tgl && cd /tmp && ./tgl -hs 54
 Opsi: `-hs N` (GPIO handshake), `-spihz`, `-spidev`. Keluar: tombol QUIT dari HP, atau stop prosesnya. Log tiap 2 detik: `render+konversi=.. ms`, `kirim=.. fps`.
+
+## App di HP (TGL_APP_V1)
+App **TinyGL** ada di Home (kategori Game), sesudah Minecraft. Ketuk **Main**: HP menulis `/.update/MC` dengan baris 2 `tgl`,
+`updater.sh` menjalankan `<folder SD>/.bin/tgl`, dan kubus tampil di layar main DOOM. Keluar: ketuk Back 2x.
+Kalau tombol Main abu-abu: jalankan **Update > Luckfox** (muncul `/.update/tgl.ok`). Butuh firmware HP terbaru.
