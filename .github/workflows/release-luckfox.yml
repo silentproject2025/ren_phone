@@ -131,7 +131,7 @@ jobs:
           # GALAI_V1: pelabel foto oleh NPU. Butuh rknn_api.h + librknnmrt.a (uClibc) dari rknn_model_zoo; tak ketemu / gagal -> build tanpa NPU.
           NPU=""; NPUL=""
           if git clone --depth 1 https://github.com/airockchip/rknn_model_zoo.git /tmp/zoo; then
-            RH=$(find /tmp/zoo -name rknn_api.h | head -n1); RL=$(find /tmp/zoo -name 'librknnmrt.a' -path '*uclibc*' | head -n1)
+            RH=$(find /tmp/zoo -name rknn_api.h -path '*rknpu2*' | head -n1); RL=$(find /tmp/zoo -name 'librknnmrt.a' -path '*uclibc*' | head -n1)
             echo "rknn_api.h: ${RH:-tidak ada}  librknnmrt.a: ${RL:-tidak ada}"
             if [ -n "$RH" ] && [ -n "$RL" ]; then NPU="-DGALAI_RKNN -I$(dirname "$RH")"; NPUL="$RL"; fi
           fi
