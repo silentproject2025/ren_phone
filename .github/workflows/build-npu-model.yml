@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ "main" ]
-    paths: [ "firmware/spi_link/galai/convert_model.py", ".github/workflows/build-npu-model.yml" ]
+    paths: [ "firmware/spi_link/galai/convert_model.py", "tests/galai/test_cats.py", ".github/workflows/build-npu-model.yml" ]
 
 permissions:
   contents: write
@@ -39,6 +39,8 @@ jobs:
           cp -r /tmp/zoo/examples /tmp/calibsrc/b
           python firmware/spi_link/galai/convert_model.py --calib /tmp/calibsrc --out out
           ls -l out
+      - name: Periksa label dan kategori (GALAI_V1)
+        run: python tests/galai/test_cats.py out/gal_cls_labels.txt
       - uses: actions/upload-artifact@v4
         with:
           name: gal_cls

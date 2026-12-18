@@ -480,10 +480,11 @@ static void clean_stale(const char* root, char names[][300], int nn) {
 #include "galedit_prep.h"
 
 int main(int argc, char** argv) {
-  const char* zoom = NULL; const char* edit = NULL; bool gallery = false;
+  const char* zoom = NULL; const char* edit = NULL; bool gallery = false; const char* gaModel = NULL; const char* gaLabels = NULL;
   const char* root = NULL; int W = 480, H = 320, opt; bool cpuOnly = false, selftest = false;
-  while ((opt = getopt(argc, argv, "r:w:h:cTvgz:NE:")) != -1) {
+  while ((opt = getopt(argc, argv, "r:w:h:cTvgz:NE:m:L:")) != -1) {
     switch (opt) {
+      case 'm': gaModel = optarg; break; case 'L': gaLabels = optarg; break;   // GALAI_V1: model .rknn dan berkas label
       case 'g': gallery = true; break; case 'z': zoom = optarg; break; case 'E': edit = optarg; break;
       case 'r': root = optarg; break; case 'w': W = atoi(optarg); break; case 'h': H = atoi(optarg); break;
       case 'c': cpuOnly = true; break; case 'T': selftest = true; break; case 'v': g_verbose = 1; break; case 'N': g_dither = false; break;
@@ -505,8 +506,19 @@ int main(int argc, char** argv) {
     if (mkdir(gv, 0755) != 0 && errno != EEXIST) { perror(gv); return 1; }
     const bool rga = !cpuOnly && rga_selftest();
     if (zoom) return gp_zoom(root, zoom, W, H, rga);
-    printf("wpprep: VIDTH_V1\n"); vt_all(root, rga);   // video dulu (sedikit, ada yg menunggu)
-    int left = 1000; gp_walk(root, "", 0, &left, W, H, rga);
+#ifdef GALAI_HAS_NPU
+    printf("wpprep: GALAI_NPU_V1\n");   // penanda dicari updater.sh (hanya ada di build dgn NPU)
+#endif
+    { char mp[1100], lp[1100];   // GALAI_V1: bawaan: <folder data>/.bin/gal_cls.rknn dan gal_cls_labels.txt
+      if (!gaModel)  { snprintf(mp, sizeof mp, "%s/.bin/gal_cls.rknn", root); gaModel = mp; }
+      if (!gaLabels) { snprintf(lp, sizeof lp, "%s/.bin/gal_cls_labels.txt", root); gaLabels = lp; }
+      ga_setup(root, gaModel, gaLabels);
+      printf("wpprep: VIDTH_V1\n"); vt_all(root, rga);   // video dulu (sedikit, ada yg menunggu)
+      int left = 1000; gp_walk(root, "", 0, &left, W, H, rga);
+      bool complete = left > 0;
+      if (g_gaOn) { g_gaForce = true; int left2 = 1000; gp_walk(root, "", 0, &left2, W, H, rga); complete = complete && left2 > 0; }   // putaran label
+      ga_finish(complete);
+    }
     return 0;
   }
   char wdir[1100]; snprintf(wdir, sizeof wdir, "%s/.wpc", root);

@@ -3,7 +3,7 @@ name: Release Luckfox (update dari HP)
 on:
   push:
     branches: [ "main" ]
-    paths: [ "firmware/spi_link/vid/**", "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/accretion_mc/**", "firmware/spi_link/emu/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/mapsrender/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/smartcrop_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
+    paths: [ "firmware/spi_link/vid/**", "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/accretion_mc/**", "firmware/spi_link/emu/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/galai/**", "firmware/phone/gallabel_core.h", "firmware/spi_link/mapsrender/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/smartcrop_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -40,6 +40,11 @@ jobs:
         run: |
           pip install pillow
           bash tests/wpprep/run.sh
+      - name: Tes pelabel foto Galeri / NPU (PC)   # GALAI_V1
+        continue-on-error: true
+        run: |
+          pip install pillow
+          bash tests/galai/run.sh
       - name: Build (ARM statis)
         run: |
           mkdir out
@@ -123,11 +128,25 @@ jobs:
           else
             echo "::warning::libjpeg gagal dibuild -> wallpaper > 6 MP tetap dilewati"
           fi
-          arm-rockchip830-linux-uclibcgnueabihf-g++ $F $J -I/tmp/librga/include firmware/spi_link/wpprep/wpprep.cpp $JL \
-            /tmp/librga/libs/Linux/gcc-uclib-armhf/librga.a -lpthread -o out/wpprep || {
-            echo "::warning::wpprep dengan RGA gagal dibuild -> versi CPU saja"
-            arm-rockchip830-linux-uclibcgnueabihf-g++ $F $J -DWPP_NO_RGA firmware/spi_link/wpprep/wpprep.cpp $JL -o out/wpprep
-          }
+          # GALAI_V1: pelabel foto oleh NPU. Butuh rknn_api.h + librknnmrt.a (uClibc) dari rknn_model_zoo; tak ketemu / gagal -> build tanpa NPU.
+          NPU=""; NPUL=""
+          if git clone --depth 1 https://github.com/airockchip/rknn_model_zoo.git /tmp/zoo; then
+            RH=$(find /tmp/zoo -name rknn_api.h | head -n1); RL=$(find /tmp/zoo -name 'librknnmrt.a' -path '*uclibc*' | head -n1)
+            echo "rknn_api.h: ${RH:-tidak ada}  librknnmrt.a: ${RL:-tidak ada}"
+            if [ -n "$RH" ] && [ -n "$RL" ]; then NPU="-DGALAI_RKNN -I$(dirname "$RH")"; NPUL="$RL"; fi
+          fi
+          [ -n "$NPU" ] || echo "::warning::runtime RKNN (rknn_api.h + librknnmrt.a uClibc) tidak ketemu -> wpprep tanpa NPU"
+          if [ -n "$NPU" ] && arm-rockchip830-linux-uclibcgnueabihf-g++ $F $J $NPU -I/tmp/librga/include firmware/spi_link/wpprep/wpprep.cpp $JL \
+               /tmp/librga/libs/Linux/gcc-uclib-armhf/librga.a $NPUL -lpthread -o out/wpprep; then
+            echo "wpprep dibuild dengan RGA + NPU"
+          else
+            [ -z "$NPU" ] || echo "::warning::wpprep dengan NPU gagal dibuild -> tanpa NPU"
+            arm-rockchip830-linux-uclibcgnueabihf-g++ $F $J -I/tmp/librga/include firmware/spi_link/wpprep/wpprep.cpp $JL \
+              /tmp/librga/libs/Linux/gcc-uclib-armhf/librga.a -lpthread -o out/wpprep || {
+              echo "::warning::wpprep dengan RGA gagal dibuild -> versi CPU saja"
+              arm-rockchip830-linux-uclibcgnueabihf-g++ $F $J -DWPP_NO_RGA firmware/spi_link/wpprep/wpprep.cpp $JL -o out/wpprep
+            }
+          fi
       - name: Publikasikan
         env:
           GH_TOKEN: ${{ github.token }}

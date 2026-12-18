@@ -50,6 +50,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include "galcache_core.h"
+#include "gallabel_core.h"   // GALAI_V1: format label foto buatan NPU Luckfox (dibaca HP)
 
 #if RP_SD_REMOTE   // GAL_LFX_V1: Accretion v3 -- SD ada di Luckfox (SD_MMC = lfxSD, fs::FS lewat RPC), TIDAK ada mount /sdcard,
                   // jadi opendir/stat POSIX gagal dan galeri selalu kosong. Pakai API fs::FS lewat pembungkus di bawah.
@@ -258,7 +259,13 @@ static bool galMemEnsure() {
   return true;
 }
 
+#if RP_SD_REMOTE
+static void galLbFree();   // GALAI_V1 (definisi di blok GALLB di bawah)
+#endif
 static void galMemFree() {
+#if RP_SD_REMOTE
+  galLbFree();
+#endif
   if (galMem) { heap_caps_free(galMem); galMem = nullptr; }
   galSlots = nullptr; galItems = nullptr; galWants = nullptr;
   galWantCnt = 0; galItemCount = 0;
@@ -426,6 +433,53 @@ static void galHiStep() {
   f.close();
   if (galHiState == 2 && galHiRow >= SCR_H) { galHiState = 3; needRedraw = true; }
 }
+// GALLB_BEGIN -- GALAI_V1: label foto buatan NPU Luckfox (/.gal/labels.bin; format di gallabel_core.h). HP hanya MEMBACA; yang menulis wpprep.
+// Berkas (maks ~80 KB) dibaca SEKALI per pembukaan Galeri ke PSRAM, lalu dicari biner per foto. Tanpa berkas / tanpa label = tidak tampil apa-apa.
+static uint8_t*  galLb = nullptr;
+static uint32_t  galLbN = 0;
+static bool      galLbTried = false;
+static bool      galLbHit = false;                  // hasil galLbLookup terakhir
+static uint8_t   galLbPct = 0, galLbCat = 0;
+static char      galLbName[GL_NAME];
+static void galLbFree() {
+  if (galLb) heap_caps_free(galLb);
+  galLb = nullptr; galLbN = 0; galLbTried = false; galLbHit = false;
+}
+static void galLbEnsure() {
+  if (galLbTried) return;
+  galLbTried = true;
+  if (!sdReady) return;
+  File f = SD_MMC.open(GL_PATH, FILE_READ);
+  if (!f) return;
+  const uint32_t sz = (uint32_t)f.size();
+  uint8_t h[GL_HDR]; uint32_t n = 0;
+  if (sz < GL_HDR || f.read(h, GL_HDR) != GL_HDR || !glCheckHdr(h, sz, &n) || n == 0) { f.close(); return; }
+  const size_t want = (size_t)n * GL_REC;
+  galLb = (uint8_t*)heap_caps_malloc(want, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!galLb) { f.close(); return; }
+  size_t got = 0;
+  while (got < want) {
+    size_t c = want - got; if (c > 3800) c = 3800;            // sepotong RPC file Luckfox (FS_CHUNK)
+    if (f.read(galLb + got, c) != c) break;
+    got += c;
+  }
+  f.close();
+  if (got != want) { heap_caps_free(galLb); galLb = nullptr; return; }
+  galLbN = n;
+}
+// isi galLbHit/galLbPct/galLbCat/galLbName utk foto idx (dihitung tiap gambar ulang: murah, dan tak bisa basi saat foto dihapus)
+static void galLbLookup(int idx) {
+  galLbHit = false;
+  galLbEnsure();
+  if (!galLb || idx < 0 || idx >= galItemCount) return;
+  galItemStat(idx);
+  char p[GAL_PATH_MAX]; galItemPath(p, sizeof(p), idx);
+  GlRec r;
+  if (!glFind(galLb, galLbN, gcKey64(p, galItems[idx].size, galItems[idx].mtime), &r)) return;
+  if (r.cls == GL_NONE || r.pct < GL_MIN_PCT) return;
+  galLbHit = true; galLbPct = r.pct; galLbCat = r.cat; memcpy(galLbName, r.name, GL_NAME);
+}
+// GALLB_END
 #endif
 static void galViewFree() {
 #if RP_SD_REMOTE
@@ -1672,6 +1726,18 @@ static void galDrawViewer(LGFX_Sprite& s) {
       char dm[24]; snprintf(dm, sizeof(dm), "%dx%d", galViewW, galViewH);
       s.setTextColor(0xBDF7); s.setCursor(SCR_W - 8 - s.textWidth(dm), 21); s.print(dm);
     }
+#if RP_SD_REMOTE   // GALAI_V1: label foto dari NPU Luckfox, mis. "Hewan: golden retriever 87%"
+    galLbLookup(galViewIdx);
+    if (galLbHit) {
+      char lb[GL_NAME + 24];
+      if (galLbCat) snprintf(lb, sizeof(lb), "%s: %s %d%%", glCatName(galLbCat), galLbName, (int)galLbPct);
+      else snprintf(lb, sizeof(lb), "%s %d%%", galLbName, (int)galLbPct);
+      int ln = (int)strlen(lb);
+      while (ln > 3 && s.textWidth(lb) > SCR_W - 84) lb[--ln] = 0;   // sisakan tempat utk ukuran foto di kanan
+      s.fillRectAlpha(4, 19, s.textWidth(lb) + 8, 13, 120, 0x0841);
+      s.setTextColor(0xBDF7); s.setCursor(8, 21); s.print(lb);
+    }
+#endif
     if (galItemCount > 1) {
       int cy = SCR_H / 2;
       uint16_t bg = 0x1082, fg = 0xFFFF;
