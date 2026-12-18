@@ -35,7 +35,7 @@
 #define MUS_UART_RX     rpPinV[DP_UART_RX]   // DEVPINS_V1: bawaan 42 / 41 (devpins.h)
 #define MUS_UART_TX     rpPinV[DP_UART_TX]
 #define MUS_DIR         "/music"
-#define MUS_MAX_TRACKS  200
+#define MUS_MAX_TRACKS  1000        // MUS_BIGLIST_V1: dulu 200; daftar di heap/PSRAM, bukan stack
 #define MUS_VOL_STEP    8
 #define MUS_SCAN_MAX    12
 #define MUS_CREDIT_MIN  (24*1024)   // sisa ruang CAM minimal sebelum kirim lagi (margin in-flight)
@@ -410,7 +410,7 @@ static void musScanPlaylist() {
   }
   musUseFfat = ff;
   std::sort(tmp.begin(), tmp.end(), [](const String& a, const String& b) { return a.compareTo(b) < 0; });
-  uint32_t keys[MUS_MAX_TRACKS];
+  std::vector<uint32_t> keys(MUS_MAX_TRACKS);       // MUS_BIGLIST_V1: di heap (1000 x 4 B terlalu besar utk stack task musik)
   int nk = (int)tmp.size(); if (nk > MUS_MAX_TRACKS) nk = MUS_MAX_TRACKS;
   for (int i = 0; i < nk; i++) keys[i] = musKey(tmp[i]);
   if (xSemaphoreTake(musMtx, portMAX_DELAY) == pdTRUE) {
@@ -421,7 +421,7 @@ static void musScanPlaylist() {
   if (musCur >= n) musCur = 0;
   if (musCur < 0) musCur = 0;
   musListTop = 0;
-  musRyneAttach(keys, n);
+  musRyneAttach(keys.data(), n);
 }
 
 // SPK_FFAT_V1: baca n byte ke dst (PSRAM boleh). FFat (hanya di worker) lewat buffer pantul internal.
@@ -3481,7 +3481,13 @@ static void musLsGlideTick(uint32_t now) {
   if (dt > 50) dt = 50;
   musLsGlideT = now;
   float px = musLsGet() + musPtrVel * (float)dt;
-  if (px < 0.f || px > (float)musLsMax()) { musLsGlide = false; musPtrVel = 0.f; }   // mentok ujung: berhenti
+  if (px < 0.f || px > (float)musLsMax()) {
+    float mx = (float)musLsMax();
+    if (musPage == 1 && mx > 0.f) {                 // MUS_WRAP_V1: daftar lagu lokal -- lewat ujung = muter ke ujung seberang
+      if (px > mx) { px -= mx; if (px > mx) px = 0.f; }
+      else         { px += mx; if (px < 0.f) px = 0.f; }
+    } else { musLsGlide = false; musPtrVel = 0.f; }   // mentok ujung: berhenti
+  }
   musLsSet(px);
   musPtrVel *= (1.0f - 0.0045f * (float)dt);
   if (musPtrVel < 0.02f && musPtrVel > -0.02f) { musLsGlide = false; musPtrVel = 0.f; }
@@ -5368,8 +5374,8 @@ void musicTouch(int x, int y, bool held, bool isNew) {
     if (musLsDown(x, y)) return;                    // MUS_UX_V1: daftar -- ketuk dijalankan saat jari dilepas, bisa digeser
     int bw3 = (SCR_W - 24 - 18) / 4;                // JAM_UI_V1: 4 tombol
     int bx0 = 12, bx1 = 12 + bw3 + 6, bxJ = 12 + 2 * (bw3 + 6), bx2 = 12 + 3 * (bw3 + 6);
-    if (musHit(x, y, bx0, mBotY, bw3, mBotH)) { musListTop -= rows; if (musListTop < 0) musListTop = 0; musLsFrac = 0; vibTap(); needRedraw = true; return; }
-    if (musHit(x, y, bx1, mBotY, bw3, mBotH)) { if (musListTop + rows < n) musListTop += rows; musLsFrac = 0; vibTap(); needRedraw = true; return; }
+    if (musHit(x, y, bx0, mBotY, bw3, mBotH)) { float px = musLsGet(); musLsSet(px <= 0.5f ? (float)musLsMax() : px - (float)(rows * 30)); vibTap(); needRedraw = true; return; }   // MUS_WRAP_V1: di paling atas -> loncat ke paling bawah
+    if (musHit(x, y, bx1, mBotY, bw3, mBotH)) { float px = musLsGet(); musLsSet(px >= (float)musLsMax() - 0.5f ? 0.f : px + (float)(rows * 30)); vibTap(); needRedraw = true; return; }   // MUS_WRAP_V1: di paling bawah -> balik ke atas
     if (musHit(x, y, bxJ, mBotY, bw3, mBotH)) { musOpenJam(); vibTap(); needRedraw = true; return; }
     if (musHit(x, y, bx2, mBotY, bw3, mBotH)) { musPage = 0; vibTap(); needRedraw = true; return; }
     return;

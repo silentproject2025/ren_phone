@@ -34,8 +34,8 @@
 #define RY_D       28
 #define RY_NV      8
 #define RY_NF      13
-#define RY_MAXENT  256
-#define RY_MAXPL   200
+#define RY_MAXENT  1100   // MUS_BIGLIST_V1: dulu 256 (>= RY_MAXPL supaya semua lagu muat)
+#define RY_MAXPL   1000   // MUS_BIGLIST_V1: dulu 200
 
 static const char* const RY_VIBE_NAME[RY_NV] = {
   "Semangat", "Sendu", "Bosen", "Nostalgik", "Fokus", "Gelisah", "Santai", "Excited"
