@@ -470,6 +470,8 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include "sysmem_fw.h"   // SYSMEM_V1: API manajer memori firmware (tipe sysmem:: harus terbaca sebelum prototipe otomatis)
 #include "tcbpool.h"    // TCB_DYN_V1: TCB task dialokasi saat task dibuat (bukan static permanen)
 #include "nyxhost.h"   // NYXAPP_V1: tipe nyx:: harus terbaca sebelum prototipe otomatis arduino-cli
+#define WPPAL_PHONE 1   // HP hanya membaca palet; k-means (4096 sampel, ~80 KB statis) hanya dipakai wpprep
+#include "wppal_core.h"    // WPPAL_V1: palet wallpaper + salinan buram kuat dari wpprep (diuji di tests/wppal)
 #include "wpblur_core.h"   // WP_BLUR_V1: blur wallpaper utk kaca widget Home (logika murni, diuji di tests/wallpaper/test_wpblur.cpp)
 #include <Update.h>   // OTA: flashing firmware baru (dari SD lokal atau WiFi)
 #include <esp_ota_ops.h> // OTA guard/rollback (ota_check_renphone.ino): tipe esp_partition_t dipakai di prototype
@@ -5309,6 +5311,21 @@ void drawFrostCardSampled(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t 
 static uint16_t* wpbBuf = nullptr;
 static int  wpbBw = 0, wpbBh = 0;
 static bool wpbReady = false;
+// WPPAL_V1: berkas pendamping .wpx buatan wpprep (Luckfox). wpPal = palet 5 warna wallpaper; wpxBuf = salinan buram KUAT (radius
+// WPX_CC_RADIUS) utk Control Center, ukuran sama dgn wpbBuf. Keduanya hanya ada bila cache wallpaper dimuat dari Luckfox.
+#ifndef WPX_CC_V1
+#define WPX_CC_V1 1       // 0 = Control Center tetap mem-blur layar sendiri (jalur lama)
+#endif
+static WpPal wpPal; static bool wpPalOk = false;
+static uint16_t* wpxBuf = nullptr;
+static int  wpxBw = 0, wpxBh = 0;
+static void ccBlurDetachWpx();   // definisi di blok Control Center: lepas pinjaman ccBlurBuf sebelum wpxBuf dibebaskan
+static void wpxFree(){
+  ccBlurDetachWpx();
+  wpPalOk = false;
+  if(wpxBuf){ heap_caps_free(wpxBuf); wpxBuf = nullptr; }
+  wpxBw = wpxBh = 0;
+}
 void wpBlurFree(){
   wpbReady = false;
   if(wpbBuf){ heap_caps_free(wpbBuf); wpbBuf = nullptr; }
@@ -7814,11 +7831,14 @@ static void ccDrawMusicCard(LGFX_Sprite& s){
 static uint16_t* ccBlurBuf=nullptr;
 static int  ccBlurBw=0, ccBlurBh=0;
 static bool ccBlurValid=false;
+static bool ccBlurBorrowed=false;   // WPPAL_V1: true = ccBlurBuf menunjuk wpxBuf (milik wallpaper) -> JANGAN dibebaskan di sini
 static void ccBlurFree(){
   ccBlurValid=false;
-  if(ccBlurBuf){ heap_caps_free(ccBlurBuf); ccBlurBuf=nullptr; }
+  if(ccBlurBuf && !ccBlurBorrowed) heap_caps_free(ccBlurBuf);
+  ccBlurBuf=nullptr; ccBlurBorrowed=false;
   ccBlurBw=ccBlurBh=0;
 }
+static void ccBlurDetachWpx(){ if(ccBlurBorrowed) ccBlurFree(); }
 static uint8_t ovBlurOwner=0;   // 1 = Control Center, 2 = Notification Shade, 3 = menu Daya (snapshot hanya sah utk pemilik yg membuatnya)
 static void ccBlurBuildRows(LGFX_Sprite& s,int rows){
 #if CC_GLASS_V1 && WP_BLUR_CARD
@@ -7845,7 +7865,23 @@ static void ccBlurBuildRows(LGFX_Sprite& s,int rows){
   (void)s;
 #endif
 }
-static void ccBlurBuild(LGFX_Sprite& s){ ccBlurBuildRows(s, ccPanelH()+8); ovBlurOwner = ccBlurValid ? 1 : 0; }
+// WPPAL_V1: di atas Home / layar kaca latar panel = wallpaper buram, jadi pakai salinan buram KUAT buatan Luckfox (wpxBuf) alih-alih
+// mem-blur ulang canvas di ESP32 tiap panel ditarik (bagian terberat awal tarikan Control Center). Tanpa salinan / di atas app polos -> jalur lama.
+static bool ccBlurBorrow(int rows){
+#if WPX_CC_V1 && CC_GLASS_V1 && WP_BLUR_CARD
+  if(!wpxBuf || !wallpaperReady || rpFlatLandscape() || hwsFlatBgNow()) return false;
+  if(!(uiGlassOn || (curScreen()==SCR_HOME && !homeAodActive))) return false;
+  ccBlurFree();
+  if(rows>SCR_H) rows=SCR_H;
+  int bh=wpbDimH(rows); if(bh>wpxBh) bh=wpxBh;
+  if(bh<=0) return false;
+  ccBlurBuf=wpxBuf; ccBlurBw=wpxBw; ccBlurBh=bh; ccBlurBorrowed=true; ccBlurValid=true;
+  return true;
+#else
+  (void)rows; return false;
+#endif
+}
+static void ccBlurBuild(LGFX_Sprite& s){ if(!ccBlurBorrow(ccPanelH()+8)) ccBlurBuildRows(s, ccPanelH()+8); ovBlurOwner = ccBlurValid ? 1 : 0; }
 // awal sesi gerak CC: dibuka dari tertutup (offset kecil) -> snapshot baru; mulai menutup -> pakai yg sudah ada
 static void ccBlurSession(LGFX_Sprite& s){
   if(!ccBlurValid || ovBlurOwner!=1 || ccOffset < (float)ccPanelH()*0.5f) ccBlurBuild(s);
@@ -10393,6 +10429,28 @@ static void wpCacheSave(const char* srcPath){
 // rusak -> wpcTryLoad() gagal dengan tenang (tanpa menyentuh apa pun) dan jalur JPEG lama dipakai; setelah itu wpcRequest() meminta
 // Luckfox menyiapkannya. Cuma tipe primitif di parameter fungsi (aturan prototipe otomatis arduino-cli, lihat gallery_renphone.ino).
 static void wpcRequest();   // definisi di bawah
+// WPPAL_V1: muat berkas pendamping <cache>.wpx (palet + salinan buram kuat). Gagal/tak ada = diam saja; fitur lama jalan.
+static void wpxTryLoad(const char* wpName, uint32_t srcSize){
+  char xp[220]; if(wpxName(wpName, xp, sizeof xp)!=0) return;
+  File x = SD_MMC.open(xp, FILE_READ);
+  if(!x) return;
+  uint8_t h[WPX_HDR];
+  if(x.read(h, WPX_HDR)!=WPX_HDR || wpxCheckHdr(h, SCR_W, SCR_H, srcSize, (size_t)x.size())!=0){ x.close(); return; }
+  WpPal p; if(wppalParse(h, &p)){ wpPal=p; wpPalOk=true; }
+#if WPX_CC_V1 && WP_BLUR_CARD
+  const size_t blurB = wpxBlurBytes(SCR_W, SCR_H);
+  if(wpxBlurUsable(h) && wpbDimW(SCR_W)<=WPB_MAX_W && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= blurB+1200000UL){
+    uint16_t* b=(uint16_t*)heap_caps_malloc(blurB, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(b){
+      size_t g=0;
+      while(g<blurB){ size_t r=x.read(((uint8_t*)b)+g, (blurB-g)>8192 ? 8192 : (blurB-g)); if(!r) break; g+=r; }
+      if(g==blurB){ wpxBuf=b; wpxBw=wpbDimW(SCR_W); wpxBh=wpbDimH(SCR_H); }
+      else heap_caps_free(b);
+    }
+  }
+#endif
+  x.close();
+}
 static bool wpcTryLoad(const char* srcPath){
   if(!sdReady) return false;
   char cp[200];
@@ -10427,6 +10485,8 @@ static bool wpcTryLoad(const char* srcPath){
   }
 #endif
   c.close();
+  wpxTryLoad(cp, srcSize);   // WPPAL_V1
+  if(!wpPalOk && SD_MMC.exists("/.update/pal.ok")) wpcRequest();   // WPPAL_V1: wpprep baru terpasang tapi .wpx belum ada -> minta dibuat (dipakai saat wallpaper dimuat berikutnya)
   if(!wpcRevOk(h)) wpcRequest();   // BLUR_DITHER_V1: cache masih revisi blur lama -> dipakai dulu, wpprep diminta membuat ulang (blur baru terpasang otomatis)
   return true;
 }
@@ -10571,6 +10631,7 @@ static bool loadWallpaperImpl(){   // ACCENT_WP_V1: dibungkus loadWallpaper() di
   const uint32_t tWp0=millis();   // WPPIPE_V1: waktu muat utk log serial
   wallpaperReady=false;
   wpBlurFree(); // WP_BLUR_V1: salinan buram lama tak berlaku lagi
+  wpxFree();    // WPPAL_V1
   wallpaperImg.deleteSprite(); // lepas punya lama dulu (kalau ada) -- jaga2 dipanggil ulang pas ganti orientasi/upload baru
 
   // v47: SD Card diprioritaskan (sama kaya Gemini key) -- FFat cuma
@@ -10663,6 +10724,7 @@ bool accentModeSet(int v){
   return ok;
 }
 static uint16_t accBase[THEME_COUNT][2];
+static uint16_t accBaseSurf[THEME_COUNT][2];   // WPPAL_V1: surface/surface2 asli (tema ditimpa tint palet)
 static bool accBaseOk=false;
 static bool accActive=false;   // true selama themes[] sedang ditimpa aksen wallpaper
 // ~560 titik merata di wallpaper (28 x 20); false kalau wallpaper tidak ada / hampir abu-abu
@@ -10678,16 +10740,30 @@ static bool accWallpaperHue(float& hue){
 }
 void accentRefresh(){
   if(!accBaseOk){
-    for(int i=0;i<THEME_COUNT;i++){ accBase[i][0]=themes[i].accent; accBase[i][1]=themes[i].accent2; }
+    for(int i=0;i<THEME_COUNT;i++){ accBase[i][0]=themes[i].accent; accBase[i][1]=themes[i].accent2; accBaseSurf[i][0]=themes[i].surface; accBaseSurf[i][1]=themes[i].surface2; }
     accBaseOk=true;
   }
   float hue=0;
-  bool use=(accentModeGet()==1) && accWallpaperHue(hue);
+  // WPPAL_V1: palet 5 warna dari Luckfox (aksen, aksen2, tint kartu) bila ada; kalau tidak, satu hue dari cuplikan wallpaper seperti sebelumnya
+  bool palUse=false, use=false;
+  if(accentModeGet()==1){
+    uint16_t d0,d1,d2;
+    palUse = wpPalOk && wppalRoles(wpPal,false,&d0,&d1,&d2);
+    use = palUse || accWallpaperHue(hue);
+  }
   if(!use && !accActive) return;   // tidak ada yang berubah: jangan gambar ulang cache apa pun
   accActive=use;
   for(int i=0;i<THEME_COUNT;i++){
+    themes[i].surface=accBaseSurf[i][0]; themes[i].surface2=accBaseSurf[i][1];   // WPPAL_V1
     if(!use){ themes[i].accent=accBase[i][0]; themes[i].accent2=accBase[i][1]; continue; }
     bool light=(accLuma565(themes[i].bg)>150);
+    uint16_t pa,pb,pt;
+    if(palUse && wppalRoles(wpPal,light,&pa,&pb,&pt)){
+      themes[i].accent=pa; themes[i].accent2=pb;
+      const int ta = light ? 26 : 34;   // ~10% / ~13% tint wallpaper di kartu
+      themes[i].surface=wppalMix(accBaseSurf[i][0],pt,ta); themes[i].surface2=wppalMix(accBaseSurf[i][1],pt,ta);
+      continue;
+    }
     themes[i].accent=accMake(hue,light,false);
     themes[i].accent2=accMake(hue,light,true);
   }

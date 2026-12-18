@@ -71,7 +71,7 @@ for exe, label, env in ((CPU, "cpu", {}), (MOCK, "rga-tiruan", {}), (MOCK, "rga-
         make_src(os.path.join(root, "wallpaper2.jpg"), 800, 600)
         run(exe, root, "-w", "480", "-h", "320", env=env)
         names = sorted(os.listdir(os.path.join(root, ".wpc")))
-        want = ["wallpaper.jpg_320x480.wp", "wallpaper2.jpg_480x320.wp"]
+        want = ["wallpaper.jpg_320x480.wp", "wallpaper.jpg_320x480.wpx", "wallpaper2.jpg_480x320.wp", "wallpaper2.jpg_480x320.wpx"]   # WPPAL_V1: .wpx ikut dibuat
         if names != want: die(f"isi .wpc salah: {names} seharusnya {want}")
         # sumber terlalu besar -> .bad, tidak dicoba lagi; sumber rusak -> .bad
         shutil.rmtree(os.path.join(root, ".wpc")); os.remove(os.path.join(root, "wallpaper2.jpg"))

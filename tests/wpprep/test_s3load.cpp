@@ -44,6 +44,9 @@ static struct {
 static bool sdReady = true;
 static int SCR_W = 480, SCR_H = 320;
 static uint16_t* wpbBuf = NULL; static int wpbBw = 0, wpbBh = 0; static bool wpbReady = false;
+#include "wppal_core.h"   // WPPAL_V1
+#define WPX_CC_V1 1
+static WpPal wpPal; static bool wpPalOk = false; static uint16_t* wpxBuf = NULL; static int wpxBw = 0, wpxBh = 0;
 #include S3BLOCK
 
 static std::string slurp(const std::string& p) { FILE* f = fopen(p.c_str(), "rb"); assert(f); std::string s; char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f); return s; }
@@ -54,6 +57,11 @@ int main(int argc, char** argv) {
   assert(wpcTryLoad("/wallpaper.jpg"));
   assert(memcmp(wallpaperImg.buf, cf.data() + WPC_HDR, wpcImgBytes(480, 320)) == 0);
   assert(wpbReady && wpbBw == 240 && wpbBh == 160 && memcmp(wpbBuf, cf.data() + WPC_HDR + wpcImgBytes(480, 320), wpcBlurBytes(480, 320)) == 0);
+  // WPPAL_V1: berkas pendamping .wpx ikut termuat: palet + salinan buram kuat persis isi berkas
+  { const std::string xf = slurp(gRoot + "/.wpc/wallpaper.jpg_480x320.wpx");
+    assert(wpPalOk && wpPal.n >= 1 && wpxBuf && wpxBw == 240 && wpxBh == 160);
+    assert(memcmp(wpxBuf, xf.data() + WPX_HDR, wpxBlurBytes(480, 320)) == 0);
+    free(wpxBuf); wpxBuf = NULL; wpPalOk = false; }
   wallpaperImg.deleteSprite(); wpbReady = false; free(wpbBuf); wpbBuf = NULL;
   // orientasi lain: wpprep membuat dua orientasi sekaligus -> portrait juga ada
   SCR_W = 320; SCR_H = 480; assert(wpcTryLoad("/wallpaper.jpg") && wallpaperImg.buf); wallpaperImg.deleteSprite(); wpbReady = false; free(wpbBuf); wpbBuf = NULL;

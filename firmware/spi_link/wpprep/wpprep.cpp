@@ -41,6 +41,7 @@
 #define STBI_NO_HDR
 #include "stb_image.h"
 #include "wpblur_core.h"
+#include "wppal_core.h"   // WPPAL_V1
 #include "galcache_core.h"
 #include <strings.h>
 #include <sys/wait.h>
@@ -340,7 +341,7 @@ static void box_line(const uint16_t* s, uint16_t* d, int n, size_t st, int rad) 
     sum += s[(size_t)a * st]; sum -= s[(size_t)r * st];
   }
 }
-static bool blur_bake_dither(const uint8_t* rgb, int stride, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out) {
+static bool blur_bake_dither(const uint8_t* rgb, int stride, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out, int rad = WPB_RADIUS) {   // WPPAL_V1: rad bisa diganti utk salinan kuat
   const int bw = wpbDimW(W), bh = wpbDimH(H);
   const size_t n = (size_t)bw * (size_t)bh * 3;
   uint16_t* c = (uint16_t*)malloc(n * 2); uint16_t* t = (uint16_t*)malloc(n * 2);
@@ -362,8 +363,8 @@ static bool blur_bake_dither(const uint8_t* rgb, int stride, int cx, int cy, int
     }
   }
   for (int p = 0; p < WPB_PASSES; p++) {                   // 2) box blur terpisah (H lalu V), tepi = ulangi piksel tepi, presisi x16
-    for (int y = 0; y < bh; y++) for (int k = 0; k < 3; k++) box_line(c + (size_t)y * bw * 3 + k, t + (size_t)y * bw * 3 + k, bw, 3, WPB_RADIUS);
-    for (int x = 0; x < bw; x++) for (int k = 0; k < 3; k++) box_line(t + (size_t)x * 3 + k, c + (size_t)x * 3 + k, bh, (size_t)bw * 3, WPB_RADIUS);
+    for (int y = 0; y < bh; y++) for (int k = 0; k < 3; k++) box_line(c + (size_t)y * bw * 3 + k, t + (size_t)y * bw * 3 + k, bw, 3, rad);
+    for (int x = 0; x < bw; x++) for (int k = 0; k < 3; k++) box_line(t + (size_t)x * 3 + k, c + (size_t)x * 3 + k, bh, (size_t)bw * 3, rad);
   }
   static const uint8_t B4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
   for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) {   // 3) turunkan ke RGB565 dgn dither (nilai harapan = nilai asli)
@@ -404,6 +405,48 @@ static bool write_cache(const char* root, const char* name, const uint16_t* nat,
     }
   }
   free(be); free(a); free(b); free(sums);
+  return ok;
+}
+
+// WPPAL_V1: berkas pendamping <cache>.wpx = palet 5 warna + salinan buram KUAT utk Control Center. Format: wppal_core.h.
+static bool wpx_valid(const char* root, const char* name, int W, int H, uint32_t srcSize) {
+  char xn[320]; if (wpxName(name, xn, sizeof xn) != 0) return false;
+  char p[1100]; snprintf(p, sizeof p, "%s%s", root, xn);
+  struct stat st; uint8_t h[WPX_HDR];
+  if (stat(p, &st) != 0) return false;
+  FILE* f = fopen(p, "rb"); if (!f) return false;
+  bool ok = fread(h, 1, sizeof h, f) == sizeof h && wpxCheckHdr(h, W, H, srcSize, (size_t)st.st_size) == 0 && h[19] == 1;
+  fclose(f); return ok;
+}
+static bool write_wpx(const char* root, const char* name, const uint16_t* nat, int W, int H, uint32_t srcSize,
+                      const uint8_t* rgb, int stride, int cx, int cy, int cw, int ch) {
+  const size_t blurB = wpxBlurBytes(W, H); const int bw = wpbDimW(W), bh = wpbDimH(H);
+  if (bw > WPB_MAX_W) return false;
+  char xn[320]; if (wpxName(name, xn, sizeof xn) != 0) return false;
+  WpPal pal; wppalCompute(nat, W, H, &pal);
+  uint16_t* a = (uint16_t*)malloc(blurB); uint16_t* b = (uint16_t*)malloc(blurB); uint16_t* be = NULL;
+  int32_t* sums = (int32_t*)malloc((size_t)bw * 3 * sizeof(int32_t));
+  bool ok = false;
+  if (a && b && sums) {
+    if (!(g_dither && rgb && blur_bake_dither(rgb, stride, cx, cy, cw, ch, W, H, a, WPX_CC_RADIUS))) {   // cadangan: dari RGB565 (tanpa dither)
+      be = (uint16_t*)malloc((size_t)W * H * 2);
+      if (be) { for (size_t i = 0; i < (size_t)W * H; i++) be[i] = wpbSwap(nat[i]); wpbDownscaleBE(be, W, H, a); wpbBlur(a, b, bw, bh, WPX_CC_RADIUS, WPB_PASSES, sums); }
+      else { free(a); free(b); free(sums); return false; }
+    }
+    uint8_t hdr[WPX_HDR]; wpxPutHdr(hdr, W, H, srcSize, &pal, 1);
+    char p[1100], t[1110]; snprintf(p, sizeof p, "%s%s", root, xn); snprintf(t, sizeof t, "%s.tmp", p);
+    FILE* f = fopen(t, "wb");
+    if (f) {
+      ok = fwrite(hdr, 1, sizeof hdr, f) == sizeof hdr && fwrite(a, 1, blurB, f) == blurB;
+      ok = (fflush(f) == 0) && ok;
+      if (ok) fsync(fileno(f));
+      ok = (fclose(f) == 0) && ok;
+      ok = ok && rename(t, p) == 0;
+      if (!ok) unlink(t);
+    }
+    if (ok) LOG("palet %d warna, luma %d, %s", pal.n, pal.luma, pal.light ? "terang" : "gelap");
+  }
+  free(a); free(b); free(be); free(sums);
   return ok;
 }
 
@@ -479,10 +522,10 @@ int main(int argc, char** argv) {
   for (int i = 0; i < nj; i++) {
     char name[300]; if (wpcName(jobs[i].src, jobs[i].W, jobs[i].H, name, sizeof name) != 0) continue;
     char badn[310]; snprintf(badn, sizeof badn, "%s.bad", name);
-    if (nk + 2 <= 8) { snprintf(keep[nk++], 300, "%s", name); snprintf(keep[nk++], 300, "%s", badn); }
+    if (nk + 3 <= 8) { snprintf(keep[nk++], 300, "%s", name); snprintf(keep[nk++], 300, "%s", badn); wpxName(name, keep[nk++], 300); }   // WPPAL_V1: .wpx ikut disimpan
     char full[1100]; uint32_t srcSize; snprintf(full, sizeof full, "%s%s", root, jobs[i].src);
     if (!file_size(full, &srcSize)) continue;
-    if (cache_valid(root, name, jobs[i].W, jobs[i].H, srcSize)) { LOG("%s -> %dx%d sudah terbaru", jobs[i].src, jobs[i].W, jobs[i].H); continue; }
+    if (cache_valid(root, name, jobs[i].W, jobs[i].H, srcSize) && wpx_valid(root, name, jobs[i].W, jobs[i].H, srcSize)) { LOG("%s -> %dx%d sudah terbaru", jobs[i].src, jobs[i].W, jobs[i].H); continue; }
     if (is_bad(root, name, srcSize)) { LOG("%s: ditandai tak bisa diproses (.bad)", jobs[i].src); continue; }
     if (!ensure_decoded(&dec, root, jobs[i].src, useRga)) { if (dec.failed) write_bad(root, name, srcSize); continue; }
 
@@ -498,6 +541,7 @@ int main(int argc, char** argv) {
     double ts = now_ms() - t0; t0 = now_ms();
     bool ok = write_cache(root, name, nat, jobs[i].W, jobs[i].H, srcSize, dec.rgb, dec.stride, cx, cy, cw, ch);
     LOG("%s -> %dx%d: skala %s %.0f ms, tulis %.0f ms %s", jobs[i].src, jobs[i].W, jobs[i].H, how, ts, now_ms() - t0, ok ? "OK" : "GAGAL");
+    if (ok) { t0 = now_ms(); bool okx = write_wpx(root, name, nat, jobs[i].W, jobs[i].H, srcSize, dec.rgb, dec.stride, cx, cy, cw, ch); LOG("WPPAL_V1 %s: %.0f ms %s", name, now_ms() - t0, okx ? "OK" : "GAGAL"); }
     free(nat);
   }
   dec_free(&dec);
