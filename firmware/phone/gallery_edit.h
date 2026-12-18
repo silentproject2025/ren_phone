@@ -2,11 +2,13 @@
 // Di-include oleh gallery_renphone.ino di dalam blok RP_SD_REMOTE.
 //  * Atur   : pilih Terang/Kontras/Warna/Hangat/Tajam lalu GESER slider (halus, -100..100); ketuk nilai = reset
 //  * Potong : tarik sudut/sisi kotak, geser isinya; chip rasio (Bebas, 1:1, 4:3, 16:9, Layar)
+//             + "Smart Crop": satu ketukan, kotak otomatis mengikuti subjek (ikut rasio terpilih); hasil disimpan di folder "Smart Crop"
 //  * Filter : deretan thumbnail yang bisa digeser + slider intensitas
 //  * Putar  : kiri/kanan/cermin/balik
 //  * Tahan foto = lihat versi asli; panah atas = Undo/Redo
 // Catatan arduino-cli: semua fungsi di sini ada di header, jadi tidak ikut dibuatkan prototipe otomatis.
 #include "galedit_core.h"
+#include "smartcrop_core.h"   // SMARTCROP_EDIT_V1
 
 enum { GE_TAB_ROT, GE_TAB_CROP, GE_TAB_ADJ, GE_TAB_FILT };
 enum { GK_NONE, GK_TAP, GK_SLIDER, GK_STRIP, GK_CROP, GK_CMP };
@@ -22,6 +24,10 @@ static uint16_t* geThumb = nullptr;          // thumbnail filter (GE_FILTERS x G
 static uint32_t  geId = 0;
 static unsigned long geT0 = 0, gePoll = 0;
 static char      geDst[GAL_PATH_MAX];
+#define GE_SC_DIR   "/Smart Crop"             // SMARTCROP_EDIT_V1: hasil Smart Crop dikumpulkan di satu album
+#define GE_SC_TITLE "Smart Crop"
+static bool      geSmart = false;             // Smart Crop dipakai di sesi edit ini
+static bool      geSavedSc = false;           // salinan yang sedang disimpan masuk ke folder Smart Crop
 
 #define GE_HIST  20
 static GeParams  geHist[GE_HIST];
@@ -51,7 +57,7 @@ static void geClose() {
   if (geSrc) heap_caps_free(geSrc);
   if (geOut) heap_caps_free(geOut);
   if (geThumb) heap_caps_free(geThumb);
-  geSrc = geOut = geThumb = nullptr; geOn = false; geBusy = false; geDown = false; needRedraw = true;
+  geSrc = geOut = geThumb = nullptr; geSmart = false; geOn = false; geBusy = false; geDown = false; needRedraw = true;
 }
 
 static inline void geRgb(uint16_t be, uint8_t* c) {
@@ -79,6 +85,40 @@ static void geHistGo(int to) {
 static bool geChanged() {
   GeParams z; ge_reset(&z); z.scrW = geP.scrW; z.scrH = geP.scrH;
   return memcmp(z.v, geP.v, sizeof(z.v)) != 0;
+}
+
+// ---------- Smart Crop (SMARTCROP_EDIT_V1) ----------
+static bool geCropped() {
+  return geP.v[GE_CX0] != 0 || geP.v[GE_CY0] != 0 || geP.v[GE_CX1] != 1000 || geP.v[GE_CY1] != 1000;
+}
+static float geRatioR(int ri) {                      // lebar/tinggi kotak untuk chip rasio; Bebas dan 1:1 = persegi
+  const int tw = (geP.v[GE_ROT] & 1) ? gePh : gePw, th = (geP.v[GE_ROT] & 1) ? gePw : gePh;
+  const bool land = tw >= th;
+  if (ri == 2) return land ? 4.0f / 3 : 3.0f / 4;
+  if (ri == 3) return land ? 16.0f / 9 : 9.0f / 16;
+  if (ri == 4) return (float)SCR_W / SCR_H;
+  return 1.0f;
+}
+// Cari subjek pada foto (sudah diputar/dicermin seperti tampilan), lalu taruh kotak potong di sana.
+// true = subjek ditemukan; false = foto rata, kotak ditaruh di tengah. Kalau memori kurang, kotak tidak diubah.
+static bool geSmartApply() {
+  GeParams pv = geP;
+  pv.v[GE_CX0] = 0; pv.v[GE_CY0] = 0; pv.v[GE_CX1] = 1000; pv.v[GE_CY1] = 1000;
+  GeGeom g; ge_geom(&pv, gePw, gePh, &g);
+  const int tw = g.tw, th = g.th, mx = tw > th ? tw : th;
+  int sw = mx > 192 ? tw * 192 / mx : tw, sh = mx > 192 ? th * 192 / mx : th;
+  if (sw < 16 || sh < 16) return false;
+  uint8_t* buf = (uint8_t*)heap_caps_malloc((size_t)sw * sh * 3, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!buf) { showToast(RPTR("Memori kurang untuk Smart Crop")); return false; }
+  for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) {
+    int sx, sy; ge_map(&pv, &g, x * tw / sw, y * th / sh, &sx, &sy);
+    geRgb(geSrc[(size_t)sy * gePw + sx], buf + ((size_t)y * sw + x) * 3);
+  }
+  ScCrop c; const bool found = scCompute(buf, sw, sw, sh, &c);
+  heap_caps_free(buf);
+  int box[4]; scBox(&c, sw, sh, tw, th, geRatioR(geRatio), GE_MINC, box);
+  for (int i = 0; i < 4; i++) geP.v[GE_CX0 + i] = box[i];
+  return found;
 }
 
 // ---------- thumbnail filter: pusat foto, persegi, tiap filter diterapkan SEKALI saat dibuka ----------
@@ -122,7 +162,7 @@ static void geOpen() {
   geHN = 1; geHI = 0; geHist[0] = geP;
   galZ = 1.0f; galPx = 0; galPy = 0;
   geOn = true; geBusy = false; geDirty = true; geLo = false; geCompare = false; geDown = false;
-  geTab = GE_TAB_ADJ; geAdj = 0; geRatio = 0; geStripX = 0; needRedraw = true;
+  geTab = GE_TAB_ADJ; geAdj = 0; geRatio = 0; geStripX = 0; geSmart = false; needRedraw = true;
 }
 
 // ---------- render preview ----------
@@ -227,8 +267,9 @@ static void geDrawCtx(LGFX_Sprite& s) {
     }
   } else if (geTab == GE_TAB_CROP) {
     for (int i = 0; i < 5; i++) geChip(s, i * SCR_W / 5 + 3, c0 + 4, SCR_W / 5 - 6, 28, geRatioName[i], i == geRatio);
-    geChip(s, 6, c0 + 38, SCR_W / 2 - 9, 28, geP.v[GE_HALF] ? "Hasil: 1/2 ukuran" : "Hasil: ukuran penuh", geP.v[GE_HALF]);
-    geChip(s, SCR_W / 2 + 3, c0 + 38, SCR_W / 2 - 9, 28, "Reset potong", false);
+    geChip(s, 3, c0 + 38, SCR_W / 3 - 6, 28, "Smart Crop", geSmart);
+    geChip(s, SCR_W / 3 + 3, c0 + 38, SCR_W / 3 - 6, 28, geP.v[GE_HALF] ? "Hasil: 1/2" : "Hasil: penuh", geP.v[GE_HALF] != 0);
+    geChip(s, 2 * SCR_W / 3 + 3, c0 + 38, SCR_W / 3 - 6, 28, "Reset potong", false);
   } else if (geTab == GE_TAB_ADJ) {
     for (int i = 0; i < 6; i++) {
       const bool on = (i < 5) ? (i == geAdj) : geP.v[GE_AUTO] != 0;
@@ -302,14 +343,17 @@ static void geDraw(LGFX_Sprite& s) {
 static void geSave() {
   if (!geChanged()) { showToast(RPTR("Belum ada perubahan")); return; }
   char src[GAL_PATH_MAX]; galItemPath(src, sizeof(src), galViewIdx);
-  char stem[36]; strncpy(stem, galItems[galViewIdx].name, 35); stem[35] = 0;   // nama Galeri maks 43 karakter
+  char stem[36]; strncpy(stem, galItems[galViewIdx].name, 34); stem[34] = 0;   // nama Galeri maks 43 karakter (+ "_sc99.jpg")
   char* dot = strrchr(stem, '.'); if (dot) *dot = 0;
+  const bool sc = geSmart && geCropped();            // Smart Crop terpakai -> salinan masuk folder "Smart Crop"
+  if (sc && !SD_MMC.exists(GE_SC_DIR) && !SD_MMC.mkdir(GE_SC_DIR)) { showToast(RPTR("Gagal membuat folder Smart Crop")); vibError(); return; }
   int i = 1;
   for (; i < 100; i++) {
-    char name[44]; snprintf(name, sizeof(name), "%s_e%d.jpg", stem, i);
-    galJoin(geDst, sizeof(geDst), galCurDir, name);
+    char name[44]; snprintf(name, sizeof(name), sc ? "%s_sc%d.jpg" : "%s_e%d.jpg", stem, i);
+    galJoin(geDst, sizeof(geDst), sc ? GE_SC_DIR : galCurDir, name);
     if (!SD_MMC.exists(geDst)) break;
   }
+  geSavedSc = sc;
   if (i >= 100) { showToast(RPTR("Terlalu banyak salinan")); return; }
   geId = (uint32_t)esp_random();
   char body[2 * GAL_PATH_MAX + 160];
@@ -326,12 +370,18 @@ static void geSave() {
 static void geFinish() {
   const char* name = strrchr(geDst, '/'); name = name ? name + 1 : geDst;
   char want[44]; strncpy(want, name, 43); want[43] = 0;
+  const bool toSc = geSavedSc; geSavedSc = false;
   geClose();
+  if (toSc) {                                        // tampilkan hasilnya di dalam album Smart Crop
+    strncpy(galCurDir, GE_SC_DIR, 63); galCurDir[63] = 0;
+    strncpy(galCurTitle, GE_SC_TITLE, 23); galCurTitle[23] = 0;
+    galScrollY = 0; galScrollVel = 0; galPressIdx = -1;
+  }
   galLoadItems(); galAdjInvalidate(); galAlbumsDirty = true;
   int idx = -1;
   for (int i = 0; i < galItemCount; i++) if (!strcmp(galItems[i].name, want)) { idx = i; break; }
   galViewIdx = idx >= 0 ? idx : 0; galViewPending = galItemCount > 0; galSnapReady = false;
-  showToast(RPTR("Tersimpan sebagai salinan baru")); vibSuccess(); needRedraw = true;
+  showToast(toSc ? RPTR("Tersimpan di folder Smart Crop") : RPTR("Tersimpan sebagai salinan baru")); vibSuccess(); needRedraw = true;
 }
 
 // dipanggil tiap loop selagi menunggu Luckfox
@@ -453,15 +503,24 @@ static void geTap(int x, int y) {
       v[GE_ROT] = (v[GE_ROT] + (i ? 1 : 3)) & 3;
       const int t = v[GE_FLIPH]; v[GE_FLIPH] = v[GE_FLIPV]; v[GE_FLIPV] = t;
       geCropReset();
+      if (geSmart) geSmartApply();                   // putar -> cari ulang subjek di arah baru
     } else if (i == 2) {
       v[GE_FLIPH] ^= 1; const int a = v[GE_CX0]; v[GE_CX0] = 1000 - v[GE_CX1]; v[GE_CX1] = 1000 - a;
     } else if (i == 3) {
       v[GE_FLIPV] ^= 1; const int a = v[GE_CY0]; v[GE_CY0] = 1000 - v[GE_CY1]; v[GE_CY1] = 1000 - a;
     } else { v[GE_ROT] = v[GE_FLIPH] = v[GE_FLIPV] = 0; geCropReset(); }
   } else if (geTab == GE_TAB_CROP) {
-    if (y < c0 + 36) geCropSetRatio(ge_clamp(x * 5 / SCR_W, 0, 4));
-    else if (x < SCR_W / 2) { v[GE_HALF] ^= 1; showToast(v[GE_HALF] ? "Hasil diperkecil 1/2" : "Ukuran penuh"); }
-    else geCropReset();
+    if (y < c0 + 36) {
+      geCropSetRatio(ge_clamp(x * 5 / SCR_W, 0, 4));
+      if (geSmart) geSmartApply();                   // ganti rasio -> kotak pintar menyesuaikan
+    } else if (x < SCR_W / 3) {
+      if (geSmart) { geSmart = false; geCropReset(); showToast(RPTR("Smart Crop mati")); }
+      else {
+        geSmart = true;
+        showToast(geSmartApply() ? RPTR("Smart Crop: kotak mengikuti subjek") : RPTR("Tidak ada subjek jelas, dipotong di tengah"), 1800);
+      }
+    } else if (x < 2 * SCR_W / 3) { v[GE_HALF] ^= 1; showToast(v[GE_HALF] ? "Hasil diperkecil 1/2" : "Ukuran penuh"); }
+    else { geCropReset(); geSmart = false; }
   } else if (geTab == GE_TAB_ADJ) {
     if (y < c0 + 32) {
       const int i = ge_clamp(x * 6 / SCR_W, 0, 5);

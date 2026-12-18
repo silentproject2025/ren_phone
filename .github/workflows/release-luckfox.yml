@@ -17,6 +17,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Toolchain uClibc Luckfox (SAMA dengan libc di HP; bukan glibc)   # LFX_UCLIBC_V1
+        run: |
+          # HP Luckfox memakai uClibc (ld-uClibc-1.0.31). Biner buatan toolchain glibc (arm-linux-gnueabihf) bisa
+          # gagal/bermasalah di sana, jadi semua dibangun dengan toolchain resmi SDK Luckfox + librga versi uClibc.
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/LuckfoxTECH/luckfox-pico /tmp/lfx
+          git -C /tmp/lfx sparse-checkout set tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf
+          TC=/tmp/lfx/tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf/bin
+          echo "$TC" >> "$GITHUB_PATH"
+          "$TC/arm-rockchip830-linux-uclibcgnueabihf-gcc" --version | head -1
       - name: Tes launcher + updater
         run: sh tests/splink/test_updater.sh
       - name: Tes mapsrender (PC)   # MAPS_LFX_V1
@@ -33,15 +42,13 @@ jobs:
           bash tests/wpprep/run.sh
       - name: Build (ARM statis)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf
           mkdir out
-          make -C firmware/spi_link/luckfox CC=arm-linux-gnueabihf-gcc LDFLAGS=-static splfsd
+          make -C firmware/spi_link/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static splfsd
           cp firmware/spi_link/luckfox/splfsd firmware/spi_link/luckfox/updater.sh firmware/spi_link/luckfox/splfsd.conf out/
       - name: Build doom (boleh gagal, tidak menahan rilis lain)
         continue-on-error: true
         run: |
-          make -C firmware/spi_link/accretion_doom/luckfox CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+          make -C firmware/spi_link/accretion_doom/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
           cp firmware/spi_link/accretion_doom/luckfox/doom out/
       - name: Tes mc (PC; boleh gagal, tidak menahan rilis lain)   # MC_LFX_V1
         continue-on-error: true
@@ -50,62 +57,58 @@ jobs:
         continue-on-error: true
         run: |
           make -C firmware/spi_link/accretion_mc/luckfox clean
-          make -C firmware/spi_link/accretion_mc/luckfox CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+          make -C firmware/spi_link/accretion_mc/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
           cp firmware/spi_link/accretion_mc/luckfox/mc out/
       - name: Build mapsrender (peta dirender Luckfox; boleh gagal, tidak menahan rilis lain)   # MAPS_LFX_V1
         continue-on-error: true
         run: |
           make -C firmware/spi_link/mapsrender clean   # MAPS_CI_FIX_V1: buang binary x86 dari tes PC, kalau tidak make menganggapnya sudah jadi
-          make -C firmware/spi_link/mapsrender CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+          make -C firmware/spi_link/mapsrender CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
           cp firmware/spi_link/mapsrender/mapsrender out/
       - name: Build emulator GBA/NES (boleh gagal, tidak menahan rilis lain)   # EMU_LFX_V1
         continue-on-error: true
         run: |
-          sudo apt-get install -y g++-arm-linux-gnueabihf
-          make -C firmware/spi_link/emu CC=arm-linux-gnueabihf-gcc CXX=arm-linux-gnueabihf-g++ AR=arm-linux-gnueabihf-ar LDFLAGS=-static
-          arm-linux-gnueabihf-strip firmware/spi_link/emu/emugba firmware/spi_link/emu/emunes
+          make -C firmware/spi_link/emu CC=arm-rockchip830-linux-uclibcgnueabihf-gcc CXX=arm-rockchip830-linux-uclibcgnueabihf-g++ AR=arm-rockchip830-linux-uclibcgnueabihf-ar LDFLAGS=-static
+          arm-rockchip830-linux-uclibcgnueabihf-strip firmware/spi_link/emu/emugba firmware/spi_link/emu/emunes
           cp firmware/spi_link/emu/emugba firmware/spi_link/emu/emunes out/
       - name: Build pemutar video vid + ffmpeg kecil (video + audio MP3; boleh gagal, tidak menahan rilis lain)   # VID_LFX_V1
         continue-on-error: true
         run: |
-          sudo apt-get install -y gcc-arm-linux-gnueabihf
           make -C firmware/spi_link/vid clean
-          make -C firmware/spi_link/vid CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
-          arm-linux-gnueabihf-strip firmware/spi_link/vid/vid
+          make -C firmware/spi_link/vid CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
+          arm-rockchip830-linux-uclibcgnueabihf-strip firmware/spi_link/vid/vid
           # VID_AUDIO_V1: libmp3lame statis untuk audio video
           curl -fsSL -o /tmp/lame.tar.gz https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
           tar -C /tmp -xzf /tmp/lame.tar.gz
-          (cd /tmp/lame-3.100 && ./configure --host=arm-linux-gnueabihf --prefix=/tmp/lamearm --enable-static --disable-shared --disable-frontend && make -j"$(nproc)" && make install)
+          (cd /tmp/lame-3.100 && ./configure --host=arm-rockchip830-linux-uclibcgnueabihf --prefix=/tmp/lamearm --enable-static --disable-shared --disable-frontend && make -j"$(nproc)" && make install)
           git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git /tmp/ffmpeg
           cd /tmp/ffmpeg
           # FFMPEG_H264_FG_FIX: n7.1.1 hanya menautkan aom_film_grain.o lewat HEVC; build H.264-saja gagal link
           sed -i 's/^\(OBJS-\$(CONFIG_H264_SEI)[[:space:]]*+= h264_sei.o h2645_sei.o\)$/\1 aom_film_grain.o/' libavcodec/Makefile
           grep -n 'CONFIG_H264_SEI' libavcodec/Makefile
-          ./configure --enable-cross-compile --cross-prefix=arm-linux-gnueabihf- --arch=arm --cpu=cortex-a7 --target-os=linux \
+          ./configure --enable-cross-compile --cross-prefix=arm-rockchip830-linux-uclibcgnueabihf- --arch=arm --cpu=cortex-a7 --target-os=linux \
             --enable-static --disable-shared --extra-cflags=-I/tmp/lamearm/include --extra-ldflags='-static -L/tmp/lamearm/lib' --extra-libs=-lm --enable-libmp3lame --disable-everything --disable-autodetect --disable-doc \
             --disable-network --disable-ffplay --disable-ffprobe \
             --enable-protocol=file,pipe --enable-demuxer=mov,matroska,avi --enable-parser=h264,hevc,mjpeg,mpeg4video,aac,aac_latm,mpegaudio,ac3,opus,vorbis,flac --enable-decoder=h264,hevc,mjpeg,mpeg4,aac,aac_latm,mp3,ac3,opus,vorbis,flac,pcm_s16le \
             --enable-encoder=rawvideo,libmp3lame --enable-muxer=rawvideo,mp3 \
             --enable-filter=scale,pad,fps,format,null,buffer,buffersink,aresample,aformat,anull,abuffer,abuffersink
           make -j"$(nproc)" ffmpeg
-          arm-linux-gnueabihf-strip ffmpeg
+          arm-rockchip830-linux-uclibcgnueabihf-strip ffmpeg
           cd "$GITHUB_WORKSPACE"
           cp firmware/spi_link/vid/vid /tmp/ffmpeg/ffmpeg out/
       - name: Build tes RGA (boleh gagal, tidak menahan rilis lain)
         continue-on-error: true
         run: |
-          sudo apt-get install -y g++-arm-linux-gnueabihf
-          git clone https://codeberg.org/airockchip/librga.git /tmp/librga
+          git clone https://github.com/airockchip/librga.git /tmp/librga
           git -C /tmp/librga checkout 562b2cd11b2e639b27a2a7f26f3798f77d17299f
-          arm-linux-gnueabihf-g++ -O2 -static -I/tmp/librga/include \
+          arm-rockchip830-linux-uclibcgnueabihf-g++ -O2 -static -I/tmp/librga/include \
             firmware/spi_link/rga_test/rga_test.cpp \
-            /tmp/librga/libs/Linux/gcc-armhf/librga.a -lpthread -o out/rga_test
+            /tmp/librga/libs/Linux/gcc-uclib-armhf/librga.a -lpthread -o out/rga_test
       - name: Build wpprep (cache wallpaper; RGA kalau bisa, kalau tidak CPU saja)
         continue-on-error: true
         run: |
-          sudo apt-get install -y g++-arm-linux-gnueabihf
           if [ ! -d /tmp/librga ]; then
-            git clone https://codeberg.org/airockchip/librga.git /tmp/librga
+            git clone https://github.com/airockchip/librga.git /tmp/librga
             git -C /tmp/librga checkout 562b2cd11b2e639b27a2a7f26f3798f77d17299f
           fi || true
           F="-O2 -static -Wno-format-truncation -Ifirmware/phone"
@@ -113,28 +116,28 @@ jobs:
           if git clone https://github.com/libjpeg-turbo/libjpeg-turbo /tmp/ljt &&
              git -C /tmp/ljt checkout f29eda648547b36aa594c4116c7764a6c8a079b9 &&
              cmake -S /tmp/ljt -B /tmp/ljt/build -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
-               -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=0 -DWITH_TURBOJPEG=0 -DWITH_SIMD=0 &&
+               -DCMAKE_C_COMPILER=arm-rockchip830-linux-uclibcgnueabihf-gcc -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=0 -DWITH_TURBOJPEG=0 -DWITH_SIMD=0 &&
              cmake --build /tmp/ljt/build --target jpeg-static -j4; then
             J="-DWPP_LIBJPEG -I/tmp/ljt -I/tmp/ljt/build"; JL=/tmp/ljt/build/libjpeg.a
           else
             echo "::warning::libjpeg gagal dibuild -> wallpaper > 6 MP tetap dilewati"
           fi
-          arm-linux-gnueabihf-g++ $F $J -I/tmp/librga/include firmware/spi_link/wpprep/wpprep.cpp $JL \
-            /tmp/librga/libs/Linux/gcc-armhf/librga.a -lpthread -o out/wpprep || {
+          arm-rockchip830-linux-uclibcgnueabihf-g++ $F $J -I/tmp/librga/include firmware/spi_link/wpprep/wpprep.cpp $JL \
+            /tmp/librga/libs/Linux/gcc-uclib-armhf/librga.a -lpthread -o out/wpprep || {
             echo "::warning::wpprep dengan RGA gagal dibuild -> versi CPU saja"
-            arm-linux-gnueabihf-g++ $F $J -DWPP_NO_RGA firmware/spi_link/wpprep/wpprep.cpp $JL -o out/wpprep
+            arm-rockchip830-linux-uclibcgnueabihf-g++ $F $J -DWPP_NO_RGA firmware/spi_link/wpprep/wpprep.cpp $JL -o out/wpprep
           }
       - name: Publikasikan
         env:
           GH_TOKEN: ${{ github.token }}
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
         run: |
-          arm-linux-gnueabihf-strip out/splfsd
-          [ -f out/doom ] && arm-linux-gnueabihf-strip out/doom
-          if [ -f out/mc ]; then arm-linux-gnueabihf-strip out/mc || rm -f out/mc; fi   # MC_LFX_V1: binary rusak dibuang
-          [ -f out/rga_test ] && arm-linux-gnueabihf-strip out/rga_test
-          [ -f out/wpprep ] && arm-linux-gnueabihf-strip out/wpprep
-          if [ -f out/mapsrender ]; then arm-linux-gnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
+          arm-rockchip830-linux-uclibcgnueabihf-strip out/splfsd
+          [ -f out/doom ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/doom
+          if [ -f out/mc ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mc || rm -f out/mc; fi   # MC_LFX_V1: binary rusak dibuang
+          [ -f out/rga_test ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/rga_test
+          [ -f out/wpprep ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/wpprep
+          if [ -f out/mapsrender ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
           for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes vid:vid ffmpeg:ffmpeg; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"

@@ -55,5 +55,21 @@ int main() {
   }
   { uint8_t fc[SC_FC_LEN]; ScCrop c = { 0, 0, 100, 77, 200, 85 }; scPutFc(fc, &c); int fx, fy, fs;
     CHECK(scGetFc(fc, &fx, &fy, &fs) && fx == 77 && fy == 200 && fs == 85, "format .fc bolak-balik"); fc[0] = 'X'; CHECK(!scGetFc(fc, &fx, &fy, &fs), "magic salah ditolak"); }
+  { // 9. SMARTCROP_EDIT_V1: kotak potong editor (scBox) mengikuti subjek untuk tiap rasio
+    const int w = 800, h = 600; auto v = img(w, h, 90, 110, 90); box(v, w, 640, 220, 100, 100, 230, 30, 30);
+    const int sw = 192, sh = 144; std::vector<uint8_t> sm((size_t)sw * sh * 3);                        // peta kecil seperti di HP
+    for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) for (int k = 0; k < 3; k++) sm[((size_t)y * sw + x) * 3 + k] = v[((size_t)(y * h / sh) * w + x * w / sw) * 3 + k];
+    ScCrop c; bool f = scCompute(sm.data(), sw, sw, sh, &c); CHECK(f, "subjek ditemukan di peta kecil");
+    const float R[4] = { 1.0f, 4.0f / 3, 16.0f / 9, 480.0f / 320 };
+    for (int i = 0; i < 4; i++) {
+      int b[4]; scBox(&c, sw, sh, w, h, R[i], 60, b);
+      const float bw = (b[2] - b[0]) * w / 1000.0f, bh = (b[3] - b[1]) * h / 1000.0f;
+      CHECK(b[0] >= 0 && b[1] >= 0 && b[2] <= 1000 && b[3] <= 1000 && b[2] - b[0] >= 60 && b[3] - b[1] >= 60, "rasio %d: kotak di dalam gambar (%d,%d,%d,%d)", i, b[0], b[1], b[2], b[3]);
+      CHECK(fabsf(bw / bh - R[i]) < 0.04f * R[i], "rasio %d: rasio terjaga (%.3f vs %.3f)", i, bw / bh, R[i]);
+      CHECK(b[0] * w / 1000 <= 640 && b[2] * w / 1000 >= 740 && b[1] * h / 1000 <= 220 && b[3] * h / 1000 >= 320, "rasio %d: kotak memuat subjek", i);
+    }
+    int b[4]; scBox(&c, sw, sh, w, h, 1.0f, 60, b); CHECK(b[0] > 1000 - b[2] , "kotak persegi condong ke kanan (subjek di kanan)");
+    int t[4]; ScCrop z; scCenter(100, 80, &z); scBox(&z, 100, 80, 1000, 800, 16.0f / 9, 60, t); CHECK(t[0] == 0 && t[2] == 1000, "tengah + 16:9 -> selebar gambar");
+  }
   printf(fails ? "ADA YANG GAGAL\n" : "SEMUA OK\n"); return fails ? 1 : 0;
 }

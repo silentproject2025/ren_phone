@@ -10,5 +10,5 @@ memakai jalur JPEG lama kalau cache belum ada. Format dan penamaan: `firmware/ph
 
 * RGA dipakai untuk crop+skala RGB888 -> RGB565. Sebelum dipakai diuji dgn gambar berpita warna dan dibandingkan dgn CPU; menyimpang = CPU.
 * Decode JPEG di CPU (stb_image; sumber > 6 MP atau RAM kurang dilewati; sumber rusak/terlalu besar ditandai `<nama>.bad`).
-* Build: `arm-linux-gnueabihf-g++ -O2 -static -Ifirmware/phone -I<librga>/include wpprep.cpp librga.a -lpthread` (tambah `-DWPP_NO_RGA` utk CPU saja; CI melakukannya otomatis kalau build RGA gagal).
+* Build: `arm-rockchip830-linux-uclibcgnueabihf-g++ -O2 -static -Ifirmware/phone -I<librga>/include wpprep.cpp <librga>/libs/Linux/gcc-uclib-armhf/librga.a -lpthread` (toolchain uClibc dari SDK Luckfox + librga versi **uclib**, sama dgn libc di HP; jangan pakai `arm-linux-gnueabihf` / `gcc-armhf` yang glibc) (tambah `-DWPP_NO_RGA` utk CPU saja; CI melakukannya otomatis kalau build RGA gagal).
 * Tes: `bash tests/wpprep/run.sh` (PC, dengan librga tiruan di `tests/wpprep/mock`).

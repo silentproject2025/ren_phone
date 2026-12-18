@@ -82,6 +82,9 @@ static int ge_run(const char* root, const char* job) {
   if (mem) {
     char out[1100], tmp[1110];
     snprintf(out, sizeof out, "%s%s", root, dst); snprintf(tmp, sizeof tmp, "%s.tmp", out);
+    { char dir[1100]; snprintf(dir, sizeof dir, "%s", out);          // SMARTCROP_EDIT_V1: folder tujuan (mis. "/Smart Crop") dibuat bila belum ada
+      char* sl = strrchr(dir, '/');
+      if (sl && sl > dir + strlen(root)) { *sl = 0; mkdir(dir, 0755); } }
     if (access(out, F_OK) != 0) {                                // jangan pernah menimpa file yang ada
       FILE* o = fopen(tmp, "wb");
       if (o) {

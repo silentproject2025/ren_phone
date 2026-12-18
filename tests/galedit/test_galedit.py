@@ -43,6 +43,7 @@ r, o = run(23, sat=-100);        p = o.getpixel((10,10)); assert max(p) - min(p)
 r, o = run(9, sharp=100, auto=1, sat=50, bright=10, contrast=20); assert o.size == (640, 480)
 r, o = run(24, sharp=40);        assert o.size == (640, 480)
 assert run(10, dst="/o1.jpg")[0].startswith("ERR"), "tidak boleh menimpa"
+assert run(26, dst="/Smart Crop/o26.jpg")[0] == "OK", "folder tujuan baru (Smart Crop) dibuat otomatis"   # SMARTCROP_EDIT_V1
 assert run(11, src="/../x.jpg")[0].startswith("ERR")
 assert run(12, src="/tidakada.jpg")[0].startswith("ERR")
 assert run(25, dst="/o25.jpg", raw="25 0 0 0 0 0 1000 1000 0 0 0 0 0 100 0 0 0 480 320")[0] == "OK"                 # baris benar

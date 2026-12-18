@@ -125,4 +125,31 @@ static inline bool scGetFc(const uint8_t* p, int* fx, int* fy, int* fs) {
   if (p[0] != 'F' || p[1] != 'C' || p[2] != '1') return false;
   *fx = p[4]; *fy = p[5]; *fs = p[6]; return true;
 }
+// SMARTCROP_EDIT_V1: kotak potong untuk editor Galeri. Jendela persegi hasil scCompute (di peta kecil sw x sh) diubah jadi
+// kotak berrasio R (= lebar/tinggi) pada gambar tw x th (sudah diputar/dicermin), per-mil 0..1000 -> out = { x0, y0, x1, y1 }.
+// Kotak selalu memuat jendela subjek (kalau muat), berpusat di subjek, dan digeser masuk ke dalam gambar.
+static inline void scBox(const ScCrop* c, int sw, int sh, int tw, int th, float R, int minPm, int* out) {
+  if (R < 0.2f) R = 0.2f;
+  if (R > 5.0f) R = 5.0f;
+  const float side = (float)c->s * (float)tw / (float)sw;
+  const float cx = ((float)c->x + c->s * 0.5f) * (float)tw / (float)sw;
+  const float cy = ((float)c->y + c->s * 0.5f) * (float)th / (float)sh;
+  float bh = side > side / R ? side : side / R, bw = bh * R;
+  if (bw > (float)tw) { bw = (float)tw; bh = bw / R; }
+  if (bh > (float)th) { bh = (float)th; bw = bh * R; }
+  float x0 = cx - bw * 0.5f, y0 = cy - bh * 0.5f;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x0 + bw > (float)tw) x0 = (float)tw - bw;
+  if (y0 + bh > (float)th) y0 = (float)th - bh;
+  int a = (int)(x0 * 1000.0f / tw + 0.5f), b = (int)(y0 * 1000.0f / th + 0.5f);
+  int e = (int)((x0 + bw) * 1000.0f / tw + 0.5f), f = (int)((y0 + bh) * 1000.0f / th + 0.5f);
+  if (a < 0) a = 0;
+  if (b < 0) b = 0;
+  if (e > 1000) e = 1000;
+  if (f > 1000) f = 1000;
+  if (e - a < minPm) { a = e - minPm; if (a < 0) { a = 0; e = minPm; } }
+  if (f - b < minPm) { b = f - minPm; if (b < 0) { b = 0; f = minPm; } }
+  out[0] = a; out[1] = b; out[2] = e; out[3] = f;
+}
 #endif
