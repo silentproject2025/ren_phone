@@ -59,9 +59,45 @@ static void pace_wait(double rend_ema) {
   }
 }
 
+// MC_ATOMIC_V1 -- begin
+// FAT tidak punya jurnal. Urutan aman: data ke .tmp -> fsync -> simpanan lama jadi .bak -> .tmp jadi simpanan -> fsync folder.
+// Kalau daya putus di tengah, selalu tersisa minimal satu salinan utuh (mcworld.dat, .tmp, atau .bak).
+#define MC_SAVE_TMP ".savegame/mcworld.dat.tmp"
+#define MC_SAVE_BAK ".savegame/mcworld.dat.bak"
+static int save_safe(void) {
+  FILE* f = fopen(MC_SAVE_TMP, "wb"); if (!f) return -1;
+  const uint32_t hdr[5] = { MC_MAGIC2, MC_W, MC_D, MC_H, W.seed };
+  int ok = fwrite(hdr, sizeof hdr, 1, f) == 1 && fwrite(&P, sizeof P, 1, f) == 1 && fwrite(W.b, sizeof W.b, 1, f) == 1;
+  ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
+  ok = (fclose(f) == 0) && ok;
+  if (!ok) { remove(MC_SAVE_TMP); return -1; }
+  if (access(SAVE_PATH, F_OK) == 0) {
+    remove(MC_SAVE_BAK);
+    if (rename(SAVE_PATH, MC_SAVE_BAK) != 0) { remove(MC_SAVE_TMP); return -1; }
+  }
+  if (rename(MC_SAVE_TMP, SAVE_PATH) != 0) return -1;   // .tmp utuh tetap ada, dipakai saat muat
+  { int d = open(".savegame", O_RDONLY); if (d >= 0) { fsync(d); close(d); } }
+  return 0;
+}
+// Muat ke buffer sementara dulu: file rusak tidak menimpa dunia yang sedang berjalan. P tidak berubah kalau semua gagal.
+static int load_world(void) {
+  static mc_world_t T; mc_player_t tp;
+  const char* c[3] = { SAVE_PATH, MC_SAVE_TMP, MC_SAVE_BAK };
+  for (int i = 0; i < 3; i++) {
+    memset(&tp, 0, sizeof tp);
+    if (mc_load(c[i], &T, &tp) == 0) {
+      memcpy(W.b, T.b, sizeof W.b); W.seed = T.seed; P = tp;
+      if (i) printf("simpanan utama rusak/hilang, dimuat dari %s\n", c[i]);
+      return 0;
+    }
+  }
+  return -1;
+}
+// MC_ATOMIC_V1 -- end
+
 static void save_world(void) {
   if (access(".savegame", F_OK) != 0) { if (system("mkdir -p .savegame") != 0) return; }
-  if (mc_save(SAVE_PATH, &W, &P) == 0) printf("dunia tersimpan\n"); else printf("gagal menyimpan dunia\n");
+  if (save_safe() == 0) printf("dunia tersimpan\n"); else printf("gagal menyimpan dunia\n");
   fflush(stdout);
 }
 
@@ -86,7 +122,7 @@ int main(int argc, char** argv) {
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
 
   mc_gfx_init(&G);
-  if (mc_load(SAVE_PATH, &W, &P) == 0) printf("dunia dimuat dari simpanan\n");
+  if (load_world() == 0) printf("dunia dimuat dari simpanan\n");
   else { mc_world_gen(&W, seed); mc_spawn(&W, &P); printf("dunia baru, seed %u\n", (unsigned)seed); }
   if (opt_tod >= 0.0f && opt_tod < 1.0f) P.tod = opt_tod;
   if (vtx_open(opt_dev, opt_hz, opt_gpio) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
@@ -108,7 +144,7 @@ int main(int argc, char** argv) {
 
     const uint16_t rise = b & ~prev_btn, wrise = wpn & ~prev_wpn; prev_btn = b; prev_wpn = wpn;
     if (rise & BTN_QSAVE) save_world();
-    if (rise & BTN_QLOAD) { mc_player_t pp = P; if (mc_load(SAVE_PATH, &W, &P) == 0) printf("dunia dimuat\n"); else { P = pp; printf("belum ada simpanan\n"); } }
+    if (rise & BTN_QLOAD) { if (load_world() == 0) printf("dunia dimuat\n"); else printf("belum ada simpanan\n"); }
     if ((rise & BTN_MENU) || (wrise & 2)) P.sel = (P.sel + 1) % MC_HOT;
     if (wrise & 1) P.sel = (P.sel + MC_HOT - 1) % MC_HOT;
 
