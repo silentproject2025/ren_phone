@@ -49,11 +49,20 @@ jobs:
       - name: Pastikan zram masuk, lalu kumpulkan hasil
         working-directory: sdk
         run: |
-          CONF=$(find sysdrv -name .config -path '*objs_kernel*' | head -n1)
+          # cari .config kernel hasil build (lokasi bisa in-tree atau objs_kernel)
+          CONF=$(grep -l 'CONFIG_ARCH_ROCKCHIP=y' $(find sysdrv -name .config 2>/dev/null) 2>/dev/null | head -n1)
+          if [ -z "$CONF" ]; then
+            echo "::error::.config kernel tidak ditemukan"
+            find sysdrv \( -name .config -o -name boot.img \) | head -50
+            exit 1
+          fi
+          echo "Pakai $CONF"
           grep -x 'CONFIG_ZRAM=y' "$CONF"
           grep -x 'CONFIG_ZSMALLOC=y' "$CONF"
           mkdir -p ../out
-          cp "$(find output sysdrv/out -name boot.img | head -n1)" ../out/
+          BOOT=$(find output sysdrv -name boot.img 2>/dev/null | head -n1)
+          test -n "$BOOT"
+          cp "$BOOT" ../out/
           test "$(stat -Lc %s ../out/boot.img)" -le 4194304   # partisi boot = 4M
           cp "$CONF" ../out/kernel.config
           (cd ../out && sha256sum * > SHA256SUMS)
