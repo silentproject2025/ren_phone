@@ -109,3 +109,23 @@ static void mcBlit(const uint8_t* fb, const uint16_t* palx, int y, int n, uint16
     c ^= 1;
   }
 }
+
+// MC_JOYFIX_V1: mode jarang tidak mengirim pita yang tidak berubah, jadi kenop yang sudah bergeser/dilepas tertinggal di layar.
+// Dipanggil di akhir tiap frame: kalau posisi kenop atau status tombol keluar berubah, gambar ulang pita-pita itu dari fb.
+static uint32_t mcPaintSig = 0xFFFFFFFFu;
+static uint32_t mcSigNow(){
+  int kx = 0, ky = 0; uint32_t joy = 0;
+  if(mcF[0].role == 1 || mcF[1].role == 1){
+    const auto &f = mcF[0].role == 1 ? mcF[0] : mcF[1];
+    kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30); joy = 1;
+  }
+  return (joy << 24) | ((uint32_t)(kx + 30) << 16) | ((uint32_t)(ky + 30) << 8) | (doomBackArmed() ? 2u : 0u);
+}
+static void mcRepaintCtl(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab, int &c){
+  const uint32_t s = mcSigNow();
+  if(s == mcPaintSig) return;
+  mcPaintSig = s;
+  const int sy0 = max(0, (MC_JY - MC_JR) * VF_H / 320 - 1), sy1 = min((int)VF_H, (MC_JY + MC_JR) * VF_H / 320 + 2);
+  if(sy1 > sy0) mcBlit(fb, palx, sy0, sy1 - sy0, dmab, c);   // cincin joystick + kenop
+  mcBlit(fb, palx, 0, 24, dmab, c);                           // tombol keluar (merah saat siaga)
+}

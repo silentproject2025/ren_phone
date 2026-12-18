@@ -1086,6 +1086,7 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew);
 #else
 static inline bool mcFull(){ return false; }
 static inline void mcSlotTouch(int,int,int,bool,bool){}
+static inline void mcRepaintCtl(const uint8_t*, const uint16_t*, uint16_t**, int&){}   // MC_JOYFIX_V1
 #endif
 void doomDrawOverlay(){
   if(emuSys == 3 || mcFull()) return;   // VID_HUD_V1
@@ -1818,6 +1819,7 @@ static bool doomLfxRun(String& err){
       DLP_T(dlp.draw += micros() - tw; dlp.n++;)
       if(hudOn){ display.waitDMA(); display.clearClipRect(); }
       if(last){
+        if(mcFull()) mcRepaintCtl(fb, palx, dmab, c);   // MC_JOYFIX_V1: gambar ulang kenop/tombol keluar bila berubah
         frames++;
         const uint32_t now = millis();
         if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; display.waitDMA(); doomDrawOverlay();
