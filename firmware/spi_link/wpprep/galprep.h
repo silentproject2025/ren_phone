@@ -1,5 +1,6 @@
 // GALRGA_V1: mode galeri wpprep. Di-include oleh wpprep.cpp (memakai decoder, RGA, dan cpu_scale miliknya).
 #include <sys/statvfs.h>
+#include "smartcrop_core.h"   // SMARTCROP_V1
 #define GP_MIN_FREE (16ull * 1024 * 1024)   // sisakan ruang flash
 
 static bool gp_scale(const Decoded* d, int cx, int cy, int cw, int ch, int W, int H, uint16_t* out, bool useRga) {
@@ -42,7 +43,9 @@ static void gp_one(const char* root, const char* rel, int W, int H, bool useRga)
   const uint64_t k = gcKey64(rel, size, 0);
   gp_thumb_path(root, k, tp, sizeof tp);
   gcViewPath(name, sizeof name, k, W, H); snprintf(vp, sizeof vp, "%s%s", root, name);
-  const bool haveT = access(tp, F_OK) == 0;
+  char fcp[1100]; snprintf(fcp, sizeof fcp, "%s", tp);   // SMARTCROP_V1: pendamping .fc (titik fokus); tanpa .fc = thumbnail lama (crop tengah) -> dibuat ulang
+  { size_t fn = strlen(fcp); if (fn > 3) memcpy(fcp + fn - 2, "fc", 2); }
+  const bool haveT = access(tp, F_OK) == 0 && access(fcp, F_OK) == 0;
   if (haveT && access(vp, F_OK) == 0) return;
   // ukuran dicek dari header dulu: gambar kecil tidak butuh versi pas layar, jadi tak perlu decode ulang
   if (haveT) {
@@ -53,11 +56,14 @@ static void gp_one(const char* root, const char* rel, int W, int H, bool useRga)
   Decoded d; memset(&d, 0, sizeof d);
   if (!ensure_decoded(&d, root, rel, useRga)) { dec_free(&d); return; }
   if (!haveT) {
-    const int cs = d.w < d.h ? d.w : d.h;
+    ScCrop sc; scCompute(d.rgb, d.stride, d.w, d.h, &sc);   // SMARTCROP_V1: jendela persegi mengikuti subjek (tengah bila tak ada)
     static uint16_t th[GC_THUMB * GC_THUMB];
-    gp_scale(&d, (d.w - cs) / 2, (d.h - cs) / 2, cs, cs, GC_THUMB, GC_THUMB, th, useRga);
+    gp_scale(&d, sc.x, sc.y, sc.s, sc.s, GC_THUMB, GC_THUMB, th, useRga);
     const uint8_t mg[4] = { 'N', 'T', 'H', '1' };
-    gp_write(tp, mg, 4, th, GC_THUMB * GC_THUMB);
+    if (gp_write(tp, mg, 4, th, GC_THUMB * GC_THUMB)) {
+      uint8_t fc[SC_FC_LEN]; scPutFc(fc, &sc);
+      FILE* ff = fopen(fcp, "wb"); if (ff) { fwrite(fc, 1, SC_FC_LEN, ff); fclose(ff); }
+    }
   }
   struct statvfs sv;
   const bool room = statvfs(root, &sv) == 0 && (uint64_t)sv.f_bavail * sv.f_frsize > GP_MIN_FREE;
