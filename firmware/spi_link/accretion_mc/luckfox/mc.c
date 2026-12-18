@@ -13,6 +13,7 @@ static int opt_gpio = 54, opt_scale = 1, opt_fps = 30;
 static float opt_look = 0.006f;                      // radian per piksel geseran jari
 static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
 static const char* SAVE_PATH = ".savegame/mcworld.dat";
+static int opt_adapt = 1;                            // MC_ADAPT_V1: -noadapt mematikan render adaptif + cache frame
 
 static mc_world_t W; static mc_player_t P; static mc_gfx_t G;
 
@@ -61,6 +62,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-seed")) seed = (uint32_t)strtoul(argv[i + 1], NULL, 0);
   }
   for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0;
+  for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "-noadapt")) opt_adapt = 0;   // MC_ADAPT_V1
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
 
   mc_gfx_init(&G);
@@ -74,6 +76,7 @@ int main(int argc, char** argv) {
   const double period = 1.0 / opt_fps;
   double t_prev = now_s(), t_stat = t_prev, render_acc = 0; unsigned render_n = 0, sent0 = 0;
   uint16_t prev_btn = 0; uint8_t prev_wpn = 0;
+  double t_idle0 = now_s(), t_rend = 0; float last_v[9] = { 0 }; int last_sel = 0, last_swim = 0, have_st = 0;   // MC_ADAPT_V1
 
   for (;;) {
     const double t0 = now_s(); float dt = (float)(t0 - t_prev); t_prev = t0;
@@ -109,8 +112,21 @@ int main(int argc, char** argv) {
     mc_gfx_light(&G, P.tod);                        // palet siang-malam (hanya dibangun ulang kalau berubah; dikirim bersama frame)
     int hit[3], prv[3];
     const int has = mc_pick(&W, &P, hit, prv);
+    // MC_ADAPT_V1: bergerak = render biasa; diam >= 0,3 dtk = render tajam tiap 0,5 dtk, frame lama dipakai ulang di antaranya
+    int do_render = 1, rs = opt_scale;
+    if (opt_adapt) {
+      const float cur[9] = { P.x, P.y, P.z, P.yaw, P.pitch, P.camoff, P.lyaw, P.lpitch, P.vy };
+      int moved = !have_st || P.sel != last_sel || P.swim != last_swim;
+      for (int k = 0; k < 9 && !moved; k++)
+        if (fabsf(cur[k] - last_v[k]) > ((k < 3 || k == 5 || k == 8) ? 0.002f : 0.0005f)) moved = 1;
+      if (moved) { memcpy(last_v, cur, sizeof cur); last_sel = P.sel; last_swim = P.swim; have_st = 1; }
+      if (moved || b || dx || dyy) t_idle0 = t0;
+      if (t0 - t_idle0 >= 0.3) { rs = 1; do_render = (t0 - t_rend >= 0.5); }
+    }
+    if (do_render) {
+    t_rend = t0;
     const double r0 = now_s();
-    mc_render(&W, &G, &P, fb, opt_scale, has ? hit[0] : 0, has ? hit[1] : -1, has ? hit[2] : 0);
+    mc_render(&W, &G, &P, fb, rs, has ? hit[0] : 0, has ? hit[1] : -1, has ? hit[2] : 0);
     render_acc += now_s() - r0; render_n++;
 
     pthread_mutex_lock(&mu);
@@ -120,6 +136,7 @@ int main(int argc, char** argv) {
     memcpy(slot_pix[w], fb, sizeof fb);
     memcpy(slot_pal[w], G.pal565, sizeof G.pal565);
     pthread_mutex_lock(&mu); ready = w; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
+    }   // MC_ADAPT_V1: akhir blok render (frame yang dilewati tidak dikirim ulang)
 
     const double t1 = now_s();
     if (t1 - t_stat >= 2.0) {

@@ -77,5 +77,10 @@ Dunia tersimpan otomatis saat keluar (ketuk Back 2x) atau link putus.
 
 Catatan: HP perlu firmware dengan `mc_touch.h` baru (hotbar 9 slot) supaya ketukan hotbar tepat; tanpa itu hanya 6 slot kiri yang bisa diketuk (tombol < > tetap jalan untuk semua 9).
 
+## Render adaptif + cache frame (MC_ADAPT_V1)
+Bawaan nyala, matikan dengan `-noadapt`. Selagi bergerak atau ada input, `mc` merender tiap loop dengan `-scale` pilihan. Kalau pemain diam >= 0,3 detik,
+`mc` merender tajam (scale 1) tiap 0,5 detik saja; frame di antaranya dipakai ulang dan tidak dikirim lewat SPI. Air dan awan tetap bergerak pelan (2x/detik).
+Log `render=` hanya menghitung frame yang benar-benar dirender, `kirim=` turun jadi sekitar 2 fps saat diam.
+
 ## Belum ada
 Suara, mob, air mengalir, pencahayaan obor / bayangan, tekstur transparan (kaca), inventaris terbatas. Renderer ESP32-S3 untuk varian lain juga belum.
