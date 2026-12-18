@@ -1,0 +1,47 @@
+name: Build model NPU Galeri (gal_cls.rknn)   # GALAI_MODEL_V1
+
+# Konversi model ke format RKNN (NPU RV1103) di runner x86. Tanpa PC, tanpa training.
+# Jalankan manual: Actions > Build model NPU Galeri > Run workflow.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+    paths: [ "firmware/spi_link/galai/convert_model.py", ".github/workflows/build-npu-model.yml" ]
+
+permissions:
+  contents: write
+
+concurrency: build-npu-model
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Ambil rknn-toolkit2 + gambar contoh kalibrasi
+        run: |
+          git clone --depth 1 https://github.com/airockchip/rknn-toolkit2.git /tmp/rk2
+          git clone --depth 1 https://github.com/airockchip/rknn_model_zoo.git /tmp/zoo
+      - name: Pasang dependensi
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.4.0 torchvision==0.19.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r /tmp/rk2/rknn-toolkit2/packages/x86_64/requirements_cp310.txt
+          pip install /tmp/rk2/rknn-toolkit2/packages/x86_64/rknn_toolkit2-2.5.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl pillow
+      - name: Konversi (ONNX -> INT8 RKNN, target rv1103)
+        run: |
+          mkdir -p /tmp/calibsrc
+          cp -r /tmp/rk2/rknn-toolkit2/examples /tmp/calibsrc/a
+          cp -r /tmp/zoo/examples /tmp/calibsrc/b
+          python firmware/spi_link/galai/convert_model.py --calib /tmp/calibsrc --out out
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gal_cls
+          path: |
+            out/gal_cls.rknn
+            out/gal_cls_labels.txt
