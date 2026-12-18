@@ -1782,7 +1782,7 @@ static bool doomLfxRun(String& err){
       else display.clearClipRect();
       // tampilkan 12 baris ini langsung (palet = dari frame sebelumnya bila belum datang; maks 1 frame telat)
       DLP_T(tq = micros();)
-      display.waitDMA();
+      if(!mcFull()) display.waitDMA();   // MC_OVERLAP_V1: mcBlit menunggu sendiri tepat sebelum push; susun piksel berjalan tumpang tindih dengan DMA sebelumnya
       DLP_T(const uint32_t tw = micros(); dlp.dma += tw - tq;)
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
