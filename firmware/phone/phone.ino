@@ -8950,6 +8950,10 @@ void emuEnter(); void emuExit(); void drawEmu(LGFX_Sprite&); void emuTouch(int,i
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool);   // MC_APP_V1
 void tglEnter(); void tglExit(); void drawTgl(LGFX_Sprite&); void tglTouch(int,int,bool,bool);   // TGL_APP_V1
 #endif
+#if !RP_LFX_LINK
+void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool); void mcTouch2(int,int,bool,bool);   // MC_LOCAL_V1 (mc_local_renphone.ino)
+#endif
+bool mcLocalPlaying();   // MC_LOCAL_V1: true selagi dunia lokal berjalan (false di Accretion v3)
 void nesWatchdogTick();
 bool nesIsPlaying(); // FIX race SPI: true selagi task nofrendo pegang display langsung
 // ---- DOOM: forward declarations (port doomgeneric, lib ESP-DOOM --
@@ -9133,6 +9137,9 @@ AppDef apps[] = {  // ukuran otomatis
   { "Langit Malam", '%', 0, lngEnter, lngExit, drawLng, lngTouch, SCR_LANGIT },
   // MAPS_V1: Peta di akhir (sebelum Terminal) supaya indeks apps[N].color di bawah tidak bergeser
   { "Peta", '~', 0, mapsEnter, mapsExit, drawMaps, mapsTouch, SCR_MAPS },   // MAPS_V1
+#if !RP_LFX_LINK
+  { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_LOCAL_V1: varian tanpa Luckfox, paling akhir
+#endif
 #if RP_LFX_LINK
   { "Terminal", '$', 0, termEnter, termExit, drawTerm, termTouch, SCR_TERM },   // LFX_TERM_V1
   { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_APP_V1: paling akhir, indeks apps[] lain tidak bergeser
@@ -9142,7 +9149,7 @@ AppDef apps[] = {  // ukuran otomatis
 #if RP_LFX_LINK
 #define APP_COUNT (58 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + TGL_APP_V1
 #else
-#define APP_COUNT (55 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1
+#define APP_COUNT (56 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1
 #endif
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
@@ -9321,6 +9328,9 @@ void initAppColors(){
 #if RP_LFX_LINK
   apps[APP_COUNT-2].color=0x5DC9; // MC_APP_V1: Minecraft - hijau rumput
   apps[APP_COUNT-1].color=0x3D7F; // TGL_APP_V1: TinyGL - biru
+#endif
+#if !RP_LFX_LINK
+  apps[APP_COUNT-1].color=0x5DC9; // MC_LOCAL_V1: Minecraft - hijau rumput
 #endif
   for(int i=0;i<APP_COUNT;i++) apps[i].color=modernTone(apps[i].color); // UI-MODERN: lembutkan warna neon
 }
@@ -27648,6 +27658,9 @@ void loop(){
         int x2=d2?(int)p2.x:0, y2=d2?(int)p2.y:0;
         if(curScreen()==SCR_NES)       nesTouch2(x2,y2,held2,new2);   // dipanggil terus (utk melepas tombol)
         else if(curScreen()==SCR_DOOM) doomTouch2(x2,y2,held2,new2);  // idem
+#if !RP_LFX_LINK
+        else if(curScreen()==SCR_MC) mcTouch2(x2,y2,held2,new2);   // MC_LOCAL_V1: gerak + lihat bersamaan
+#endif
         else if(curScreen()==SCR_INF){ if(new2) infTouch2(x2,y2,false,true); else if(held2) infTouch2(x2,y2,true,false); }
         else if(curScreen()==SCR_LANGIT) lngTouch2(x2,y2,held2,new2);   // LANGIT_PINCH_V1: cubit 2 jari = zoom
 
@@ -27662,6 +27675,7 @@ void loop(){
     if(curScreen()==SCR_TERM) termPoll();   // LFX_TERM_V1
 #endif
     if(curScreen()==SCR_MAPS && mapsPending) needRedraw=true;   // MAPS_V1
+    if(curScreen()==SCR_MC && mcLocalPlaying()) needRedraw=true;   // MC_LOCAL_V1: game jalan terus selagi layar dibuka
     if(curScreen()==SCR_HWMON && millis()-hwmonLastPoll>500){ hwmonPoll(); needRedraw=true; hwmonLastPoll=millis(); }
     ownerLoopPoll(); // Profil: tutup Galeri setelah foto profil dipilih
     backupAutoPoll(); // simpan salinan otomatis seluruh NVS ke SD kalau ada yang berubah (tiap 10 mnt)

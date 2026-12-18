@@ -14,6 +14,10 @@
 #include <stdio.h>
 #include <math.h>
 
+#ifndef MC_EXT_BSS
+#define MC_EXT_BSS   /* di ESP32: -DMC_EXT_BSS=EXT_RAM_BSS_ATTR memindahkan buffer statis renderer ke PSRAM */
+#endif
+
 #define MC_W 64
 #define MC_D 64
 #define MC_H 32
@@ -415,9 +419,9 @@ static void mc_gfx_init(mc_gfx_t* g) {
 }
 
 // ---------- renderer ----------
-// scale 1 = 320x200 penuh, 2 = 160x100 diperbesar 2x. (tx,ty,tz) = blok yang disorot (garis tepi hitam), ty < 0 = tidak ada.
+// scale 1 = 320x200 penuh, 2 = 160x100 diperbesar 2x, 4 = 80x50 diperbesar 4x (MC_SCALE_N_V1, untuk ESP32-S3 tanpa Luckfox). (tx,ty,tz) = blok yang disorot (garis tepi hitam), ty < 0 = tidak ada.
 static void mc_render(const mc_world_t* w, const mc_gfx_t* g, const mc_player_t* p, uint8_t* out, int scale, int tx, int ty, int tz) {
-  static float A[MC_OUT_W][3], Bv[MC_OUT_H][3];
+  static float A[MC_OUT_W][3] MC_EXT_BSS, Bv[MC_OUT_H][3] MC_EXT_BSS;
   static const float bayer[16] = { 0.5f/16, 8.5f/16, 2.5f/16, 10.5f/16, 12.5f/16, 4.5f/16, 14.5f/16, 6.5f/16,
                                    3.5f/16, 11.5f/16, 1.5f/16, 9.5f/16, 15.5f/16, 7.5f/16, 13.5f/16, 5.5f/16 };
   const int rw = MC_OUT_W / scale, rh = MC_OUT_H / scale;
@@ -503,10 +507,9 @@ static void mc_render(const mc_world_t* w, const mc_gfx_t* g, const mc_player_t*
         const float depth = (blk ? t : MC_MAXT) - wt, thr = 0.5f + 0.5f * mc_clampf(depth * (1.0f / 3.0f), 0.0f, 1.0f);
         if (bayer[(y & 3) * 4 + (x & 3)] < thr) px = wpx;
       }
-      if (scale == 1) row[x] = px; else { row[x * 2] = px; row[x * 2 + 1] = px; }
+      for (int k = 0; k < scale; k++) row[x * scale + k] = px;
     }
-    if (scale == 1) memcpy(out + y * MC_OUT_W, row, MC_OUT_W);
-    else { memcpy(out + (y * 2) * MC_OUT_W, row, MC_OUT_W); memcpy(out + (y * 2 + 1) * MC_OUT_W, row, MC_OUT_W); }
+    for (int k = 0; k < scale; k++) memcpy(out + (y * scale + k) * MC_OUT_W, row, MC_OUT_W);   // MC_SCALE_N_V1: skala 1, 2, 4 (pembagi 320 dan 200)
   }
 
   // HUD: crosshair + hotbar (9 slot)
