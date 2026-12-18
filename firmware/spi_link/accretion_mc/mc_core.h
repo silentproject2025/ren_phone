@@ -201,8 +201,17 @@ static void mc_update(mc_world_t* w, mc_player_t* p, const mc_input_t* in, float
   p->tod += dt / MC_DAYLEN; if (p->tod >= 1.0f) p->tod -= 1.0f;
 
   // MC_LOOK_DIRECT_V1: geser-lihat langsung diterapkan penuh di frame ini (tanpa perataan, seperti V1): tidak ada lag tambahan.
-  p->lyaw = p->lpitch = 0;
-  p->yaw += in->look_dx; p->pitch += in->look_dy;
+  // MC_LOOK_SMOOTH_V1: ratakan geser-lihat antar frame (tau 35 ms); total putaran tetap, tanpa tambahan lag berarti
+  {
+    p->lyaw += in->look_dx; p->lpitch += in->look_dy;
+    const float k = 1.0f - expf(-dt / 0.035f);
+    float sy = p->lyaw * k, sp = p->lpitch * k;
+    if (fabsf(p->lyaw) < 0.0003f) sy = p->lyaw;       // sisa kecil langsung habis (supaya deteksi diam di mc.c bisa jalan)
+    if (fabsf(p->lpitch) < 0.0003f) sp = p->lpitch;
+    p->yaw += sy; p->lyaw -= sy;
+    p->pitch += sp; p->lpitch -= sp;
+    if (p->pitch >= 1.45f || p->pitch <= -1.45f) p->lpitch = 0;   // sudah mentok: buang sisa
+  }
   p->yaw += in->turn * dt * 2.2f;
   p->pitch += in->pitch * dt * 1.6f;
   if (p->pitch > 1.45f) p->pitch = 1.45f; if (p->pitch < -1.45f) p->pitch = -1.45f;
