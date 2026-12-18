@@ -11,9 +11,8 @@
 #include <GL/gl.h>
 #include "zbuffer.h"
 
-#if TGL_FEATURE_RENDER_BITS != 16
-#error "tgl_demo butuh TGL_FEATURE_RENDER_BITS=16 (Makefile memberinya lewat -D)"
-#endif
+// TGL_FIX1: fork C-Chads memakai piksel 32-bit (0x00RRGGBB), TinyGL Bellard 16-bit (RGB565); keduanya ditangani di bawah.
+// Kalau warna tertukar merah<->biru di layar, bangun dengan CFLAGS_EXTRA=-DTGL_SWAPRB
 
 #define W VF_W
 #define H VF_H
@@ -85,11 +84,23 @@ int main(int argc, char** argv) {
     cube();
     ang += 1.5f; if (ang > 3600) ang -= 3600;
 
-    const unsigned short* src = (const unsigned short*)zb->pbuf;   // RGB565, pitch = W piksel
+#if TGL_FEATURE_RENDER_BITS == 32
+    const PIXEL* src = (const PIXEL*)zb->pbuf;                      // 0x00RRGGBB
+    for (int i = 0; i < W * H; i++) {
+      const unsigned p = (unsigned)src[i];
+#ifdef TGL_SWAPRB
+      pix[i] = (uint8_t)(((p << 0) & 0xE0) | ((p >> 11) & 0x1C) | ((p >> 22) & 0x03));
+#else
+      pix[i] = (uint8_t)(((p >> 16) & 0xE0) | ((p >> 11) & 0x1C) | ((p >> 6) & 0x03));
+#endif
+    }
+#else
+    const unsigned short* src = (const unsigned short*)zb->pbuf;   // RGB565
     for (int i = 0; i < W * H; i++) {
       unsigned p = src[i];
       pix[i] = (uint8_t)(lut_r[p >> 11] | lut_g[(p >> 5) & 63] | lut_b[p & 31]);
     }
+#endif
     rd_acc += now_s() - t0; n++;
 
     if (vtx_send(pix, pal) == 0) { ok++; t_ok = now_s(); } else fail++;
