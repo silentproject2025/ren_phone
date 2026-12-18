@@ -470,7 +470,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include "sysmem_fw.h"   // SYSMEM_V1: API manajer memori firmware (tipe sysmem:: harus terbaca sebelum prototipe otomatis)
 #include "tcbpool.h"    // TCB_DYN_V1: TCB task dialokasi saat task dibuat (bukan static permanen)
 #include "nyxhost.h"   // NYXAPP_V1: tipe nyx:: harus terbaca sebelum prototipe otomatis arduino-cli
-#define WPPAL_PHONE 1   // HP hanya membaca palet; k-means (4096 sampel, ~80 KB statis) hanya dipakai wpprep
+#include "wppal_phone.h"   // WPPAL_HOIST_FIX_V1: define WPPAL_PHONE (HP hanya membaca palet; k-means hanya dipakai wpprep)
 #include "wppal_core.h"    // WPPAL_V1: palet wallpaper + salinan buram kuat dari wpprep (diuji di tests/wppal)
 #include "wpblur_core.h"   // WP_BLUR_V1: blur wallpaper utk kaca widget Home (logika murni, diuji di tests/wallpaper/test_wpblur.cpp)
 #include <Update.h>   // OTA: flashing firmware baru (dari SD lokal atau WiFi)
