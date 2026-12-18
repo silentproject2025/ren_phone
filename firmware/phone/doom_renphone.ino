@@ -1569,7 +1569,7 @@ static bool doomLfxSendPlay(){
 
 // VID_HALUS_V1: rata-rata dua warna RGB565, dan loading video = 3 komet (boot_loader_core.h) + ikon play.
 static inline uint16_t vidAvg(uint16_t a, uint16_t b){ return (uint16_t)(((a & 0xF7DE) >> 1) + ((b & 0xF7DE) >> 1) + (a & b & 0x0821)); }
-static void vidLoaderDraw(LGFX_Sprite& g, float t){
+static void vidLoaderDraw(LGFX_Sprite& g, float t, bool play = true){   // LFX_LOADER_V1: play = false -> cincin komet saja
   BlParams p; blParams(t, p);
   const uint16_t c0 = bootRGB(250,62,4), c1 = bootRGB(255,205,185);
   const float fade = t < 0.3f ? t / 0.3f : 1.0f;
@@ -1578,7 +1578,7 @@ static void vidLoaderDraw(LGFX_Sprite& g, float t){
     float m; const float a = blPixel((float)x, (float)y, p, &m) * fade;
     if(a > 0.01f) g.drawPixel(BL_EXT + x, BL_EXT + y, lerpColor565(0x0000, lerpColor565(c0, c1, m), a));
   }
-  g.fillTriangle(BL_EXT - 3, BL_EXT - 5, BL_EXT - 3, BL_EXT + 5, BL_EXT + 5, BL_EXT, lerpColor565(0x0000, 0xFFFF, fade));
+  if(play) g.fillTriangle(BL_EXT - 3, BL_EXT - 5, BL_EXT - 3, BL_EXT + 5, BL_EXT + 5, BL_EXT, lerpColor565(0x0000, 0xFFFF, fade));
 }
 
 // true = sempat menampilkan frame. err terisi bila ada yang perlu dilaporkan ke layar.
@@ -1634,11 +1634,12 @@ static bool doomLfxRun(String& err){
     doomDrawOverlay();                          // tombol di margin hitam (frame tidak menyentuh area itu)
     LGFX_Sprite vidSpr(&display);   // VID_HALUS_V1
     bool vidSprOk = false;
-    if(emuSys == 3){ vidSpr.setPsram(true); vidSpr.setColorDepth(16); vidSprOk = vidSpr.createSprite(2 * BL_EXT + 1, 2 * BL_EXT + 1) != nullptr; }
+    { vidSpr.setPsram(true); vidSpr.setColorDepth(16); vidSprOk = vidSpr.createSprite(2 * BL_EXT + 1, 2 * BL_EXT + 1) != nullptr; }   // LFX_LOADER_V1: semua program, bukan hanya video
     display.setTextColor(TFT_WHITE);
     if(vidSprOk){
       display.setTextSize(1);
-      display.setCursor((display.width() - 12 * 6) / 2, display.height() / 2 + BL_EXT + 14); display.print("Memuat video");
+      { const char* cap = emuSys == 3 ? "Memuat video" : "Menjalankan di Luckfox";   // LFX_LOADER_V1
+        display.setCursor((display.width() - display.textWidth(cap)) / 2, display.height() / 2 + BL_EXT + 14); display.print(cap); }
     } else {
       display.setTextSize(2);
       display.setCursor(GX + 20, GY + 88); display.print("Menjalankan di Luckfox...");
@@ -1691,7 +1692,7 @@ static bool doomLfxRun(String& err){
         static uint32_t ldAt = 0;
         if(millis() - ldAt >= 16){
           ldAt = millis();
-          vidLoaderDraw(vidSpr, (float)(ldAt - t0) / 1000.0f);
+          vidLoaderDraw(vidSpr, (float)(ldAt - t0) / 1000.0f, emuSys == 3);   // LFX_LOADER_V1
           display.waitDMA();
           vidSpr.pushSprite(display.width() / 2 - BL_EXT, display.height() / 2 - BL_EXT);
         }
