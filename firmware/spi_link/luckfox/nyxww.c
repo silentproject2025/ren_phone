@@ -332,6 +332,31 @@ static void npu_variants(nyxww_t* w,float ec[3][EMBD]){
     fprintf(stderr,"nyxww: varian %d %-22s cosine t0=%.4f t1=%.4f t2=%.4f\n",v,nm[v],cs[0],cs[1],cs[2]);
   }
 }
+static void npu_sweep_one(nyxww_t* w,const char* nm,size_t tot){      /* NYXWW_SWEEP */
+  for(int rep=0;rep<2;rep++){
+    rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
+    int rr=rknn_run(w->nctx,NULL); rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE);
+    const int8_t* o=(const int8_t*)w->nomem->virt_addr;
+    fprintf(stderr,"nyxww: SWEEP %s #%d rr=%d o=",nm,rep,rr); for(int k=0;k<12;k++) fprintf(stderr,"%d ",(int)o[k]); fprintf(stderr,"\n");
+  }
+  (void)tot;
+}
+static void npu_sweep(nyxww_t* w){
+  const size_t tot=w->nin.size_with_stride?(size_t)w->nin.size_with_stride:(size_t)w->nin.n_elems;
+  const int wsn=(w->nin.w_stride>NMEL)?(int)w->nin.w_stride:NMEL; uint8_t* d=(uint8_t*)w->nimem->virt_addr; char nm[48];
+  fprintf(stderr,"nyxww: SWEEP mulai tot=%u wsn=%d zp_in=%d scale_in=%.6f zp_out=%d scale_out=%.6f\n",(unsigned)tot,wsn,(int)w->nin.zp,(double)w->nin.scale,(int)w->nout.zp,(double)w->nout.scale);
+  for(int c=-128;c<=127;c+=8){ memset(d,(uint8_t)c,tot); snprintf(nm,sizeof nm,"konstan%d",c); npu_sweep_one(w,nm,tot); }
+  memset(d,(uint8_t)127,tot); snprintf(nm,sizeof nm,"konstan127"); npu_sweep_one(w,nm,tot);
+  static const int a[4]={100,0,100,0}, b[4]={0,100,0,100};
+  for(int p=0;p<4;p++){
+    memset(d,0,tot);
+    for(int y=0;y<MELH;y++) for(int x=0;x<NMEL;x++){
+      int top=(p<2)?(y<MELH/2):(x<NMEL/2);   /* p0,p1: atas/bawah ; p2,p3: kiri/kanan */
+      d[(size_t)y*(size_t)wsn+(size_t)x]=(uint8_t)(top?a[p]:b[p]);
+    }
+    snprintf(nm,sizeof nm,"%s%s",(p<2)?"baris":"kolom",(p&1)?"_balik":""); npu_sweep_one(w,nm,tot);
+  }
+}
 static int npu_try(nyxww_t* w,const char* path){
   FILE* f=fopen(path,"rb"); if(!f) return 0;            /* tak ada model NPU: CPU, diam */
   fseek(f,0,SEEK_END); long sz=ftell(f); fseek(f,0,SEEK_SET);
@@ -379,6 +404,7 @@ static int npu_try(nyxww_t* w,const char* path){
   float bak[MELH][NMEL]; memcpy(bak,w->melbuf,sizeof bak);
   float ec[3][EMBD]; for(int t=0;t<3;t++){ npu_mkmel(w,t); embed(w,ec[t]); }
   if(getenv("NYXWW_VARIANTS")){ npu_variants(w,ec); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_VARIANTS */
+  if(getenv("NYXWW_SWEEP")){ npu_sweep(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_SWEEP */
   static const int ils[5]={4,3,0,1,2}, oss[5]={1,16,2,4,8};
   double worst=-2.0; int bi=0,bo=1;
   for(int ii=0;ii<5;ii++) for(int oo=0;oo<5;oo++){
