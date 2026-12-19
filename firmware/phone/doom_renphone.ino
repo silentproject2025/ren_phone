@@ -1519,9 +1519,15 @@ static TaskHandle_t  lfxWebTaskH = NULL;
 static StackType_t*  lfxWebStack = nullptr;
 static StaticTask_t* lfxWebTCB = nullptr;
 
-static void lfxWebJobFree(LfxWebJob* j){ if(!j) return; if(j->buf) heap_caps_free(j->buf); heap_caps_free(j); }
+static void lfxWebJobFree(void* vj){   // void*: prototipe otomatis Arduino muncul sebelum struct LfxWebJob
+  LfxWebJob* j = (LfxWebJob*)vj;
+  if(!j) return;
+  if(j->buf) heap_caps_free(j->buf);
+  heap_caps_free(j);
+}
 // Dilepas dari sisi loop. Task unduh yang masih jalan membebaskan job-nya sendiri begitu selesai (tidak ada yang menunggu).
-static void lfxWebJobDrop(LfxWebJob* j){
+static void lfxWebJobDrop(void* vj){
+  LfxWebJob* j = (LfxWebJob*)vj;
   if(!j) return;
   if(__atomic_exchange_n(&j->st, (uint8_t)LJ_ORPHAN, __ATOMIC_ACQ_REL) == LJ_DONE) lfxWebJobFree(j);
 }
