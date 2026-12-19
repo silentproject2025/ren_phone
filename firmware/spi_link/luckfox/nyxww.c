@@ -370,7 +370,10 @@ static int npu_try(nyxww_t* w,const char* path){
       if(!okapi){ fprintf(stderr,"nyxww: API umum NPU gagal -> zero-copy\n"); w->nzc=1; } }
     fprintf(stderr,"nyxww: NPU mode masukan=%s\n",w->nzc?"zero-copy":"API umum"); }
   if(w->nzc){
-  w->nimem=rknn_create_mem(w->nctx,w->nin.size_with_stride); w->nomem=rknn_create_mem(w->nctx,w->nout.size_with_stride);
+  { const char* cc=getenv("NYXWW_CACHED"); int nc=!(cc&&*cc=='1'); w->nimem=NULL; w->nomem=NULL;   /* NYXWW_NC */
+    if(nc&&rknn_create_mem2){ w->nimem=rknn_create_mem2(w->nctx,w->nin.size_with_stride,RKNN_FLAG_MEMORY_NON_CACHEABLE); w->nomem=rknn_create_mem2(w->nctx,w->nout.size_with_stride,RKNN_FLAG_MEMORY_NON_CACHEABLE); }
+    if(!w->nimem||!w->nomem){ nc=0; w->nimem=rknn_create_mem(w->nctx,w->nin.size_with_stride); w->nomem=rknn_create_mem(w->nctx,w->nout.size_with_stride); }
+    fprintf(stderr,"nyxww: memori NPU %s\n",nc?"non-cacheable":"default"); }
   if(!w->nimem||!w->nomem||rknn_set_io_mem(w->nctx,w->nimem,&w->nin)<0||rknn_set_io_mem(w->nctx,w->nomem,&w->nout)<0){ fprintf(stderr,"nyxww: siapkan memori NPU gagal -> CPU\n"); npu_free(w); return 0; } }
   /* uji-diri NYXWW_NPU_FIX4: 3 jendela mel buatan lewat CPU dan NPU; tata letak masukan (nilay) dan langkah keluaran (nostr) dipilih yang cosine-nya terbaik */
   float bak[MELH][NMEL]; memcpy(bak,w->melbuf,sizeof bak);
