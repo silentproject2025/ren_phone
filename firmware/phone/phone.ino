@@ -7910,6 +7910,64 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast);
 static void ccDrawLiveH(LGFX_Sprite& s, int ph, bool withToast){   // CC_NO_SHADOW_V1
   ccNoShadow=true; ccDrawLiveH_impl(s,ph,withToast); ccNoShadow=false;
 }
+// CC_SLIDER_FAST_V1: pil slider (Kecerahan | Volume) digambar lewat fungsi sendiri supaya bisa digambar ulang
+// sendirian selagi digeser (ccSliderFast). Isinya sama persis dgn blok lama di ccDrawLiveH_impl.
+static void ccDrawSliderPills(LGFX_Sprite& s, float openP){
+  // CC_STYLE_V2 + CC_VOL_V1: dua slider PIL berdampingan. Kiri = Kecerahan (ikon matahari), kanan = Volume (ikon speaker;
+  // ketuk ikon = bisukan / pulihkan). Isi aksen mengisi pil dari kiri, persen di ujung kanan.
+  {
+    float sp=(openP-0.55f)/0.45f; if(sp>1.0f) sp=1.0f;
+    if(sp>0.0f){
+      const int ry=ccSliderRowY(), sh=CC_SLD_H, sw=ccSliderW();
+      const int w=(int)(sw*sp);
+      const int vol=ccVolGet();
+      const uint16_t inkA=appIconInk(T().accent);
+      s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
+      for(int k=0;k<2 && w>=sh;k++){
+        const int px=ccSliderX(k);
+        const float f = (k==0) ? (float)brightness/255.0f : (float)vol/127.0f;
+        const int pct = (k==0) ? (int)(brightness*100/255) : (int)(vol*100/127);
+        nyxAaRR(s, px,ry,w,sh,sh/2,blend565(T().surface,0xFFFF,38));
+        int fillW=(int)(w*f); if(fillW>w) fillW=w;
+        if(fillW>0){
+          int fw2=max(fillW,sh);
+          if(fw2>w) fw2=w;
+          nyxAaRR(s, px,ry,fw2,sh,sh/2,T().accent);
+          s.drawFastHLine(px+sh/2,ry+2,max(0,fw2-sh),blend565(T().accent,0xFFFF,ccSliderDrag&&ccSliderWhich==k?150:90));
+        }
+        const bool covered = fillW>0;
+        const uint16_t ink = covered ? inkA : T().text;
+        const int icx=px+sh/2+1, icy=ry+sh/2;
+        if(sp>=1.0f){
+          if(k==0){   // matahari
+            nyxAaCircle(s, icx,icy,3,ink);
+            for(int q=0;q<8;q++){
+              float an=(float)q*PI/4.0f;
+              s.drawLine(icx+(int)lroundf(cosf(an)*5.0f),icy+(int)lroundf(sinf(an)*5.0f),icx+(int)lroundf(cosf(an)*7.0f),icy+(int)lroundf(sinf(an)*7.0f),ink);
+            }
+          } else {    // speaker
+            s.fillRect(icx-6,icy-2,4,5,ink);
+            nyxAaTri(s, icx-3,icy-2, icx+1,icy-5, icx+1,icy+5, ink);
+            nyxAaTri(s, icx-3,icy-2, icx-3,icy+2, icx+1,icy+5, ink);
+            if(vol<=0){
+              s.drawLine(icx+4,icy-3,icx+9,icy+3,T().danger); s.drawLine(icx+4,icy+3,icx+9,icy-3,T().danger);
+            } else {
+              s.drawFastVLine(icx+4,icy-2,5,ink);
+              if(vol>=64) s.drawFastVLine(icx+7,icy-4,9,ink);
+            }
+          }
+          if(w>=90){   // persen di ujung kanan pil
+            char pb[8]; snprintf(pb,sizeof(pb),"%d%%",pct);
+            const int tw3=(int)s.textWidth(pb);
+            const int tx3=px+w-8-tw3;
+            s.setTextColor(fillW>tx3-px+2 ? inkA : T().subtext);
+            s.setCursor(tx3, ry+(sh-8)/2); s.print(pb);
+          }
+        }
+      }
+    }
+  }
+}
 static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
   if(ph<=0) return;
   int mx = ccMarginX(), pw = ccPanelW();
@@ -7983,60 +8041,7 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
 
   if(openP>0.62f) ccDrawMusicCard(s);   // SYSUI_CC_MUSIC_V1
 
-  // CC_STYLE_V2 + CC_VOL_V1: dua slider PIL berdampingan. Kiri = Kecerahan (ikon matahari), kanan = Volume (ikon speaker;
-  // ketuk ikon = bisukan / pulihkan). Isi aksen mengisi pil dari kiri, persen di ujung kanan.
-  {
-    float sp=(openP-0.55f)/0.45f; if(sp>1.0f) sp=1.0f;
-    if(sp>0.0f){
-      const int ry=ccSliderRowY(), sh=CC_SLD_H, sw=ccSliderW();
-      const int w=(int)(sw*sp);
-      const int vol=ccVolGet();
-      const uint16_t inkA=appIconInk(T().accent);
-      s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-      for(int k=0;k<2 && w>=sh;k++){
-        const int px=ccSliderX(k);
-        const float f = (k==0) ? (float)brightness/255.0f : (float)vol/127.0f;
-        const int pct = (k==0) ? (int)(brightness*100/255) : (int)(vol*100/127);
-        nyxAaRR(s, px,ry,w,sh,sh/2,blend565(T().surface,0xFFFF,38));
-        int fillW=(int)(w*f); if(fillW>w) fillW=w;
-        if(fillW>0){
-          int fw2=max(fillW,sh);
-          if(fw2>w) fw2=w;
-          nyxAaRR(s, px,ry,fw2,sh,sh/2,T().accent);
-          s.drawFastHLine(px+sh/2,ry+2,max(0,fw2-sh),blend565(T().accent,0xFFFF,ccSliderDrag&&ccSliderWhich==k?150:90));
-        }
-        const bool covered = fillW>0;
-        const uint16_t ink = covered ? inkA : T().text;
-        const int icx=px+sh/2+1, icy=ry+sh/2;
-        if(sp>=1.0f){
-          if(k==0){   // matahari
-            nyxAaCircle(s, icx,icy,3,ink);
-            for(int q=0;q<8;q++){
-              float an=(float)q*PI/4.0f;
-              s.drawLine(icx+(int)lroundf(cosf(an)*5.0f),icy+(int)lroundf(sinf(an)*5.0f),icx+(int)lroundf(cosf(an)*7.0f),icy+(int)lroundf(sinf(an)*7.0f),ink);
-            }
-          } else {    // speaker
-            s.fillRect(icx-6,icy-2,4,5,ink);
-            nyxAaTri(s, icx-3,icy-2, icx+1,icy-5, icx+1,icy+5, ink);
-            nyxAaTri(s, icx-3,icy-2, icx-3,icy+2, icx+1,icy+5, ink);
-            if(vol<=0){
-              s.drawLine(icx+4,icy-3,icx+9,icy+3,T().danger); s.drawLine(icx+4,icy+3,icx+9,icy-3,T().danger);
-            } else {
-              s.drawFastVLine(icx+4,icy-2,5,ink);
-              if(vol>=64) s.drawFastVLine(icx+7,icy-4,9,ink);
-            }
-          }
-          if(w>=90){   // persen di ujung kanan pil
-            char pb[8]; snprintf(pb,sizeof(pb),"%d%%",pct);
-            const int tw3=(int)s.textWidth(pb);
-            const int tx3=px+w-8-tw3;
-            s.setTextColor(fillW>tx3-px+2 ? inkA : T().subtext);
-            s.setCursor(tx3, ry+(sh-8)/2); s.print(pb);
-          }
-        }
-      }
-    }
-  }
+  ccDrawSliderPills(s, openP);   // CC_SLIDER_FAST_V1
   s.clearClipRect();
 
   if(withToast) drawToast(s);
@@ -17563,6 +17568,34 @@ void ccWarmAdopt(bool shade){
   if(ok){ ccBgValid=true; ccWarmOk=false; }   // milik sesi tarik sekarang
   else ccWarmDrop();
   Serial.printf("[cc] tarik: cache %s\n", ok ? "siap" : "belum");
+}
+
+// CC_SLIDER_FAST_V1: selagi slider di-drag, gambar ulang HANYA baris slider (latar dari ccBg, kaca panel di-clip
+// ke baris itu, lalu pil). Tombol / kartu musik / header tidak disentuh (canvas masih berisi frame penuh terakhir).
+// Return false = syarat tak terpenuhi -> pemanggil memakai jalur lama (renderCurrentFrame penuh).
+static bool ccSlFast=false;   // true = ada frame cepat sejak jari menyentuh -> satu frame penuh saat jari lepas
+static bool ccSliderFast(){
+  if(!ccSliderDrag || !controlCenterOpen || ccAnimating || panelPullActive) return false;
+  if(!ccSliderKeep || locked || appSwitcherOpen || homeAodActive || powerMenuOpen || notifShadeOpen) return false;
+  if(callOverlayActive() || lcOpen || diMenuOpen || nyxShotThumbActive() || callBannerActive() || toastVisibleNow()) return false;
+  if(!ccBlurValid || canvas.getColorDepth()!=16 || !canvas.getBuffer() || !ccBg.getBuffer()) return false;
+  if(ccBg.width()!=canvas.width() || ccBg.height()!=canvas.height()) return false;
+  const int PH=ccPanelH();
+  int y0=ccSliderRowY()-2, y1=ccSliderRowY()+CC_SLD_H+3;           // baris [y0,y1)
+  if(y0<0) y0=0;
+  if(y1>canvas.height()) y1=canvas.height();
+  if(y1<=y0 || y1>PH-10) return false;                              // harus di dalam area isi panel
+  const size_t rowB=(size_t)canvas.width()*2;
+  memcpy((uint8_t*)canvas.getBuffer()+(size_t)y0*rowB, (const uint8_t*)ccBg.getBuffer()+(size_t)y0*rowB, rowB*(size_t)(y1-y0));
+  const int mx=ccMarginX(), pw=ccPanelW(), rad=min(22, PH/2);
+  canvas.setClipRect(mx, y0, pw, y1-y0);
+  ccNoShadow=true;
+  ccDrawGlassPanel(canvas, mx, 0, pw, PH, rad, T().surface, CC_GLASS_A);
+  ccNoShadow=false;
+  ccDrawSliderPills(canvas, 1.0f);
+  canvas.clearClipRect();
+  ccSlFast=true;
+  return true;
 }
 // =====================================================================
 // DI_STRIP_V1 -- frame animasi Dynamic Island cuma menggambar ulang strip atas.
@@ -27315,8 +27348,8 @@ void loop(){
     }
     if(!touched) ccSwArm=false;
     ccHoldTick(touched,tx,ty); // CC-LONGPRESS: tahan tile = buka pengaturannya; ketuk = aksi saat jari lepas
-    if(!touched){ if(ccSliderDrag && ccSliderWhich==1) ccVolCommit(); ccSliderDrag=false; }   // CC_VOL_V1: simpan volume saat jari lepas
-    if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
+    if(!touched){ if(ccSliderDrag && ccSliderWhich==1) ccVolCommit(); if(ccSliderDrag && ccSlFast){ ccSlFast=false; needRedraw=true; } ccSliderDrag=false; }   // CC_VOL_V1: simpan volume saat jari lepas; CC_SLIDER_FAST_V1: satu frame penuh
+    if(needRedraw){ if(!ccSliderFast()) renderCurrentFrame(); push(); needRedraw=false; }   // CC_SLIDER_FAST_V1
     wasTouched=touched; delay(1); return;
   }
 
@@ -27384,7 +27417,7 @@ void loop(){
     // separuh KIRI = Notification Shade (histori notif), separuh KANAN =
     // Control Center (quick-toggle). Sebelumnya SELURUH tepi atas cuma
     // buka Control Center, gak ada cara lain buka histori notif.
-    if(gStartY<STATUS_H+6 && dy>10 && abs(dy)>abs(dx) && !nesBlocksCC){
+    if(gStartY<STATUS_H+6 && dy>6 && abs(dy)>abs(dx) && !nesBlocksCC){   // CC_SLIDER_FAST_V1: 10 -> 6 px, awal tarikan lebih responsif
       panelPullBegin(gStartX < SCR_W/2, gStartY); // PANEL-PULL: panel tumbuh mengikuti jari; lepas -> buka (memantul) / tutup
       gGestureDone=true;
       panelPullHandle(true,tx,ty);
