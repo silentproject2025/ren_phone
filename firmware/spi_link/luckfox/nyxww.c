@@ -238,7 +238,7 @@ static __attribute__((unused)) void embed(nyxww_t* w,float* out96){   /* jalur j
   for(int k=0;k<EMBD;k++) out96[k]=a[k];
 }
 
-/* ---- NYXWW_NPU_V1: embedding di NPU. Masukan = jendela mel 76x32 (sama dgn embed()), keluaran 96 float (dikuantisasi INT8 di NPU). ---- */
+/* ---- NYXWW_NPU_V1 / NYXWW_NPU_FIX1: embedding di NPU. Masukan = jendela mel 76x32 (sama dgn embed()), keluaran 96 float (dikuantisasi INT8 di NPU). ---- */
 #ifdef NYXWW_RKNN
 static void npu_free(nyxww_t* w){
   if(w->nimem){ rknn_destroy_mem(w->nctx,w->nimem); w->nimem=NULL; }
@@ -246,13 +246,17 @@ static void npu_free(nyxww_t* w){
   if(w->nctx){ rknn_destroy(w->nctx); w->nctx=0; }
   free(w->nbuf); w->nbuf=NULL; w->npu_ok=0;
 }
-static void npu_fill(nyxww_t* w,const float* mel){
-  const rknn_tensor_attr* a=&w->nin; const int ws=a->w_stride?(int)a->w_stride:NMEL;     /* baris di memori NPU bisa lebih lebar dari 32 */
+static void npu_fill(nyxww_t* w,const float* mel){   /* NYXWW_NPU_FIX1: tata letak dibaca dari atribut NPU */
+  const rknn_tensor_attr* a=&w->nin; const int nh=(a->fmt==RKNN_TENSOR_NHWC);
+  const int C=nh?(int)a->dims[3]:(int)a->dims[1], H=nh?(int)a->dims[1]:(int)a->dims[2], W=nh?(int)a->dims[2]:(int)a->dims[3];
+  const int ws=a->w_stride?(int)a->w_stride:W, tr=(C==MELH);     /* tr: C=76,H=32,W=1 -> waktu = kanal, bin mel = tinggi */
   const float inv=1.0f/a->scale; const int zp=(int)a->zp, un=(a->type==RKNN_TENSOR_UINT8); uint8_t* d=(uint8_t*)w->nimem->virt_addr;
   for(int y=0;y<MELH;y++) for(int x=0;x<NMEL;x++){
+    int cc,hh,ww; if(tr){ cc=y; hh=x; ww=0; } else { cc=0; hh=y; ww=x; }
+    size_t off=nh?((size_t)hh*ws+ww)*C+cc:((size_t)cc*H+hh)*ws+ww;
     int q=(int)lrintf(mel[y*NMEL+x]*inv)+zp;
-    if(un){ if(q<0) q=0; if(q>255) q=255; d[(size_t)y*ws+x]=(uint8_t)q; }
-    else { if(q<-128) q=-128; if(q>127) q=127; ((int8_t*)d)[(size_t)y*ws+x]=(int8_t)q; }
+    if(un){ if(q<0) q=0; if(q>255) q=255; d[off]=(uint8_t)q; }
+    else { if(q<-128) q=-128; if(q>127) q=127; ((int8_t*)d)[off]=(int8_t)q; }
   }
 }
 static int npu_embed(nyxww_t* w,float* e){      /* 1 = ok */
@@ -281,13 +285,18 @@ static int npu_try(nyxww_t* w,const char* path){
     fprintf(stderr,"nyxww: bentuk/tipe model NPU tak didukung -> CPU\n"); npu_free(w); return 0; }
   if(w->nin.fmt!=RKNN_TENSOR_NCHW&&w->nin.fmt!=RKNN_TENSOR_NHWC) w->nin.fmt=RKNN_TENSOR_NHWC;   /* 1 kanal: tata letak NCHW = NHWC */
   if(w->nout.n_dims==4) w->nout.fmt=RKNN_TENSOR_NCHW;
+  fprintf(stderr,"nyxww: NPU masukan n_dims=%u dims=[%u,%u,%u,%u]\n",(unsigned)w->nin.n_dims,(unsigned)w->nin.dims[0],(unsigned)w->nin.dims[1],(unsigned)w->nin.dims[2],(unsigned)w->nin.dims[3]);   /* NYXWW_NPU_FIX1 */
+  { const rknn_tensor_attr* a=&w->nin; int ok=0;
+    if(a->n_dims==4){ int nh=(a->fmt==RKNN_TENSOR_NHWC); int C=nh?(int)a->dims[3]:(int)a->dims[1], H=nh?(int)a->dims[1]:(int)a->dims[2], W=nh?(int)a->dims[2]:(int)a->dims[3];
+      ok=(C==MELH&&H==NMEL&&W==1)||(C==1&&H==MELH&&W==NMEL); }
+    if(!ok){ fprintf(stderr,"nyxww: tata letak masukan NPU tak dikenal -> CPU\n"); npu_free(w); return 0; } }
   w->nimem=rknn_create_mem(w->nctx,w->nin.size_with_stride); w->nomem=rknn_create_mem(w->nctx,w->nout.size_with_stride);
   if(!w->nimem||!w->nomem||rknn_set_io_mem(w->nctx,w->nimem,&w->nin)<0||rknn_set_io_mem(w->nctx,w->nomem,&w->nout)<0){ fprintf(stderr,"nyxww: siapkan memori NPU gagal -> CPU\n"); npu_free(w); return 0; }
   /* uji-diri: 3 jendela mel buatan (halus, rentang -8..+3 seperti mel asli) lewat NPU dan lewat jalur CPU penuh; cosine harus tinggi */
   float bak[MELH][NMEL]; memcpy(bak,w->melbuf,sizeof bak); double worst=1.0;
   for(int t=0;t<3;t++){
     for(int y=0;y<MELH;y++) for(int x=0;x<NMEL;x++)
-      w->melbuf[y][x]=-3.0f+2.5f*sinf(0.21f*y+0.37f*x+1.3f*t)+1.5f*sinf(0.11f*x*(t+1)-0.05f*y)-1.0f*(float)x/NMEL;
+      w->melbuf[y][x]=7.5f+2.5f*sinf(0.21f*y+0.37f*x+1.3f*t)+1.5f*sinf(0.11f*x*(t+1)-0.05f*y)-1.5f*(float)x/NMEL;
     float ec[EMBD],en[EMBD]; embed(w,ec);
     if(!npu_embed(w,en)){ worst=-1; break; }
     double dt=0,na=0,nb=0; for(int k=0;k<EMBD;k++){ dt+=(double)ec[k]*en[k]; na+=(double)ec[k]*ec[k]; nb+=(double)en[k]*en[k]; }

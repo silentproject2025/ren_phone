@@ -99,6 +99,16 @@ def main():
             wins.append(m[t0:t0 + MELH].astype(np.float32))
     random.Random(5).shuffle(wins)
     wins = wins[: a.maxwin]
+    # Awal aliran nyata: bingkai mel hening digital = -8 (lihat prefill_silence di nyxww.c). Ikutkan jendela berpadding -8
+    # + satu jendela hening penuh, supaya rentang kuantisasi mencakup -8 .. ~12 dan awal aliran tidak terpotong.
+    pad = []
+    base = list(wins[:30])
+    for i, w0 in enumerate(base):
+        p = 8 * (1 + i % 9)
+        pad.append(np.vstack([np.full((p, NMEL), -8.0, np.float32), w0[: MELH - p]]))
+    pad.append(np.full((MELH, NMEL), -8.0, np.float32))
+    wins = wins + pad
+    random.Random(6).shuffle(wins)
     if len(wins) < 20:
         sys.exit("contoh masukan terlalu sedikit: %d" % len(wins))
     print("jendela kalibrasi:", len(wins), " rentang nilai: %.2f .. %.2f" % (min(w.min() for w in wins), max(w.max() for w in wins)))
@@ -133,17 +143,23 @@ def main():
             raise RuntimeError("init_runtime gagal")
         test = wins[len(cal):][:30] or wins[:30]
         best = None
-        for fmt in (None, ["nhwc"], ["nchw"]):
-            cs = []
-            for w in test:
-                ref = emb.run(None, {ei.name: w.reshape(shape)})[0].reshape(-1)
-                kw = {} if fmt is None else {"data_format": fmt}
-                got = np.array(r.inference(inputs=[w.reshape(shape)], **kw)[0]).reshape(-1)
-                cs.append(float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got) + 1e-9)))
+        for fmt in (["nchw"], None, ["nhwc"]):
+            try:
+                cs = []
+                for w in test:
+                    ref = emb.run(None, {ei.name: w.reshape(shape)})[0].reshape(-1)
+                    kw = {} if fmt is None else {"data_format": fmt}
+                    got = np.array(r.inference(inputs=[w.reshape(shape)], **kw)[0]).reshape(-1)
+                    cs.append(float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got) + 1e-9)))
+            except Exception as ex:
+                lines.append("data_format=%s gagal: %s" % (fmt, str(ex).strip().splitlines()[-1][:160]))
+                continue
             if best is None or np.mean(cs) > best[0]:
                 best = (float(np.mean(cs)), float(np.min(cs)), fmt)
             if np.mean(cs) > 0.98:
                 break
+        if best is None:
+            raise RuntimeError("semua data_format gagal")
         lines.append("cosine NPU-simulator vs FP32: rata-rata %.4f, terburuk %.4f (data_format=%s), %d jendela uji" % (best[0], best[1], best[2], len(test)))
         if best[1] < 0.90:
             lines.append("PERINGATAN: kuantisasi INT8 menyimpang jauh; periksa sebelum dipakai")
