@@ -17420,33 +17420,12 @@ unsigned long getPushLastUs(){ return nyxPushLastUs; }
 // justru karena push() lama synchronous 100% (jaminan "bus pasti idle
 // begitu push() selesai"). Versi async ngerusak jaminan itu -> dua
 // transfer numpuk di kabel yg sama. Balik ke synchronous biasa.
-#ifndef RP_PERF_OVERLAY
-#define RP_PERF_OVERLAY 1   // RP_PERF_V1
-#endif
-static uint32_t rpFrameT0=0;                 // RP_PERF_V1: diisi renderCurrentFrame()
-static uint32_t rpPfN=0, rpPfRend=0, rpPfPush=0, rpPfT0=0;
-static char rpPfTxt[40]={0};
 void push(){ if(nyxThFreezeFrame()) return;
-#if RP_PERF_OVERLAY
-  if(rpFrameT0){ rpPfRend += (uint32_t)(micros()-rpFrameT0); rpFrameT0=0; }
-  if(rpPfTxt[0] && canvas.getBuffer() && canvas.getColorDepth()==16){
-    canvas.setFont(&lgfx::fonts::Font0); canvas.setTextSize(1); canvas.setTextColor(0x07E0,0x0000);
-    canvas.fillRect(0,canvas.height()-10,132,10,0x0000); canvas.setCursor(2,canvas.height()-9); canvas.print(rpPfTxt);
-  }
-#endif
   if(curScreen()==SCR_DOOM && doomIsBusy()) return;   // DOOM_RACE_FIX_V1: core 0 dilarang nyentuh display selagi task DOOM hidup
 #if RP_TOUCH_CAPACITIVE
   display.touchPoll();   // TOUCH_RESP_V1: sampling lebih rapat di tengah putaran render
 #endif
   unsigned long t0=micros(); if(!hpPushHook() && !hwsPushHook()) rpPushCanvas(); nyxPushLastUs=micros()-t0;   // ST7796_DIFFPUSH_V1 + HW_SCROLL_V1
-#if RP_PERF_OVERLAY
-  rpPfPush += (uint32_t)nyxPushLastUs; rpPfN++;
-  { uint32_t nowM=millis(); if(rpPfT0==0) rpPfT0=nowM;
-    if((uint32_t)(nowM-rpPfT0)>=2000){
-      if(rpPfN>=4) snprintf(rpPfTxt,sizeof rpPfTxt,"r%lu p%lu f%lu",(unsigned long)(rpPfRend/rpPfN/1000),(unsigned long)(rpPfPush/rpPfN/1000),(unsigned long)(rpPfN*1000UL/(nowM-rpPfT0)));
-      else rpPfTxt[0]=0;
-      rpPfN=rpPfRend=rpPfPush=0; rpPfT0=nowM; } }
-#endif
 #if RP_TOUCH_CAPACITIVE
   display.touchPoll();
 #endif
@@ -17618,7 +17597,6 @@ static void diStripRender(){
 }
 
 void renderCurrentFrame(){
-  rpFrameT0=micros();   // RP_PERF_V1
   if(nyxThFreezeFrame()) return;   // NYX_TH_V4
   uiGlassOn=false;   // GLASS_PANEL_V1: dinyalakan lagi oleh layar yg memang berlatar wallpaper buram
   diSnapValid=false; diStripReq=false;   // DI_STRIP_V1: frame penuh/layar lain -> snapshot lama tak sah (dibuat lagi saat pil digambar di Home)
