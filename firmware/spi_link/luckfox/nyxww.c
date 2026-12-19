@@ -277,19 +277,25 @@ static int npu_try(nyxww_t* w,const char* path){
   rknn_input_output_num io; memset(&io,0,sizeof io);
   if(rknn_query(w->nctx,RKNN_QUERY_IN_OUT_NUM,&io,sizeof io)<0||io.n_input!=1||io.n_output!=1){ fprintf(stderr,"nyxww: model NPU harus 1 masukan 1 keluaran -> CPU\n"); npu_free(w); return 0; }
   memset(&w->nin,0,sizeof w->nin); memset(&w->nout,0,sizeof w->nout);
-  if(rknn_query(w->nctx,RKNN_QUERY_INPUT_ATTR,&w->nin,sizeof w->nin)<0||rknn_query(w->nctx,RKNN_QUERY_OUTPUT_ATTR,&w->nout,sizeof w->nout)<0){ fprintf(stderr,"nyxww: rknn_query atribut gagal -> CPU\n"); npu_free(w); return 0; }
+  w->nin.index=0; w->nout.index=0;   /* NYXWW_NPU_FIX2: atribut NATIVE seperti demo resmi RV1103/RV1106 */
+  int qi=rknn_query(w->nctx,RKNN_QUERY_NATIVE_INPUT_ATTR,&w->nin,sizeof w->nin);
+  if(qi<0){ memset(&w->nin,0,sizeof w->nin); qi=rknn_query(w->nctx,RKNN_QUERY_INPUT_ATTR,&w->nin,sizeof w->nin); }
+  int qo=rknn_query(w->nctx,RKNN_QUERY_NATIVE_NHWC_OUTPUT_ATTR,&w->nout,sizeof w->nout);
+  if(qo<0){ memset(&w->nout,0,sizeof w->nout); qo=rknn_query(w->nctx,RKNN_QUERY_OUTPUT_ATTR,&w->nout,sizeof w->nout); }
+  if(qi<0||qo<0){ fprintf(stderr,"nyxww: rknn_query atribut gagal -> CPU\n"); npu_free(w); return 0; }
   fprintf(stderr,"nyxww: NPU masukan tipe=%d fmt=%d elem=%u wstride=%u zp=%d skala=%g | keluaran tipe=%d fmt=%d elem=%u zp=%d skala=%g\n",
     (int)w->nin.type,(int)w->nin.fmt,(unsigned)w->nin.n_elems,(unsigned)w->nin.w_stride,(int)w->nin.zp,(double)w->nin.scale,
     (int)w->nout.type,(int)w->nout.fmt,(unsigned)w->nout.n_elems,(int)w->nout.zp,(double)w->nout.scale);
   if((int)w->nin.n_elems!=MELH*NMEL||(int)w->nout.n_elems!=EMBD||(w->nin.type!=RKNN_TENSOR_INT8&&w->nin.type!=RKNN_TENSOR_UINT8)||w->nout.type!=RKNN_TENSOR_INT8||!(w->nin.scale>0)||!(w->nout.scale>0)){
     fprintf(stderr,"nyxww: bentuk/tipe model NPU tak didukung -> CPU\n"); npu_free(w); return 0; }
   if(w->nin.fmt!=RKNN_TENSOR_NCHW&&w->nin.fmt!=RKNN_TENSOR_NHWC) w->nin.fmt=RKNN_TENSOR_NHWC;   /* 1 kanal: tata letak NCHW = NHWC */
-  if(w->nout.n_dims==4) w->nout.fmt=RKNN_TENSOR_NCHW;
   fprintf(stderr,"nyxww: NPU masukan n_dims=%u dims=[%u,%u,%u,%u]\n",(unsigned)w->nin.n_dims,(unsigned)w->nin.dims[0],(unsigned)w->nin.dims[1],(unsigned)w->nin.dims[2],(unsigned)w->nin.dims[3]);   /* NYXWW_NPU_FIX1 */
   { const rknn_tensor_attr* a=&w->nin; int ok=0;
     if(a->n_dims==4){ int nh=(a->fmt==RKNN_TENSOR_NHWC); int C=nh?(int)a->dims[3]:(int)a->dims[1], H=nh?(int)a->dims[1]:(int)a->dims[2], W=nh?(int)a->dims[2]:(int)a->dims[3];
       ok=(C==MELH&&H==NMEL&&W==1)||(C==1&&H==MELH&&W==NMEL); }
     if(!ok){ fprintf(stderr,"nyxww: tata letak masukan NPU tak dikenal -> CPU\n"); npu_free(w); return 0; } }
+  fprintf(stderr,"nyxww: NPU native masukan size=%u | keluaran n_dims=%u dims=[%u,%u,%u,%u] wstride=%u size=%u\n",(unsigned)w->nin.size_with_stride,
+    (unsigned)w->nout.n_dims,(unsigned)w->nout.dims[0],(unsigned)w->nout.dims[1],(unsigned)w->nout.dims[2],(unsigned)w->nout.dims[3],(unsigned)w->nout.w_stride,(unsigned)w->nout.size_with_stride);   /* NYXWW_NPU_FIX2 */
   w->nimem=rknn_create_mem(w->nctx,w->nin.size_with_stride); w->nomem=rknn_create_mem(w->nctx,w->nout.size_with_stride);
   if(!w->nimem||!w->nomem||rknn_set_io_mem(w->nctx,w->nimem,&w->nin)<0||rknn_set_io_mem(w->nctx,w->nomem,&w->nout)<0){ fprintf(stderr,"nyxww: siapkan memori NPU gagal -> CPU\n"); npu_free(w); return 0; }
   /* uji-diri: 3 jendela mel buatan (halus, rentang -8..+3 seperti mel asli) lewat NPU dan lewat jalur CPU penuh; cosine harus tinggi */
@@ -301,6 +307,9 @@ static int npu_try(nyxww_t* w,const char* path){
     if(!npu_embed(w,en)){ worst=-1; break; }
     double dt=0,na=0,nb=0; for(int k=0;k<EMBD;k++){ dt+=(double)ec[k]*en[k]; na+=(double)ec[k]*ec[k]; nb+=(double)en[k]*en[k]; }
     double cs=dt/(sqrt(na*nb)+1e-12); if(cs<worst) worst=cs;
+    if(t==0){ const int8_t* ro=(const int8_t*)w->nomem->virt_addr;   /* NYXWW_NPU_FIX2: bantu diagnosa */
+      fprintf(stderr,"nyxww: contoh CPU=[%.2f %.2f %.2f %.2f] NPU=[%.2f %.2f %.2f %.2f] mentah=[%d %d %d %d] zp=%d skala=%g\n",
+        ec[0],ec[1],ec[2],ec[3],en[0],en[1],en[2],en[3],(int)ro[0],(int)ro[1],(int)ro[2],(int)ro[3],(int)w->nout.zp,(double)w->nout.scale); }
   }
   memcpy(w->melbuf,bak,sizeof bak);
   const char* fo=getenv("NYXWW_NPU_FORCE");
