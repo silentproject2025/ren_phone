@@ -44,7 +44,7 @@ jobs:
         run: |
           gh release view luckfox-latest >/dev/null 2>&1 || \
             gh release create luckfox-latest --prerelease --title "Update Luckfox" --notes "Update Luckfox untuk Accretion v3"
-          gh release upload luckfox-latest out/nyxww_emb*.rknn out/nyxww_emb_check.txt out/nyxww_emb_variants.txt --clobber   # NYXWW_VARIANTS_CI
+          gh release upload luckfox-latest out/nyxww_emb*.rknn out/nyxww_emb_check.txt out/nyxww_emb_variants.txt out/nyxww_emb_h24.txt --clobber   # NYXWW_H24_CI   # NYXWW_VARIANTS_CI
       - uses: actions/upload-artifact@v4
         with:
           name: nyxww_emb
@@ -52,3 +52,4 @@ jobs:
             out/nyxww_emb*.rknn
             out/nyxww_emb_check.txt
             out/nyxww_emb_variants.txt
+            out/nyxww_emb_h24.txt

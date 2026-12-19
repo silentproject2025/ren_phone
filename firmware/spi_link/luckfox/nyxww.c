@@ -415,6 +415,100 @@ static void npu_sweep(nyxww_t* w){
     snprintf(nm,sizeof nm,"%s%s",(p<2)?"baris":"kolom",(p&1)?"_balik":""); npu_sweep_one(w,nm,tot);
   }
 }
+/* NYXWW_H24: hybrid. Layer 1 (konv 1->24, 3x3, LeakyRelu 0.2, batas bawah -0.4) dihitung CPU; sisa model di NPU (masukan 24 kanal 74x32). Uji: NYXWW_H24=1 */
+static const float h24_w[24][9]={
+  {-0.37210387f,-0.231535241f,-0.235642999f,0.660972595f,0.616113424f,1.38231122f,0.164972201f,-1.97316957f,-0.0119178304f},
+  {-0.16457507f,1.8504349f,0.61939168f,-0.0980576575f,0.704855084f,0.0708566308f,0.239515454f,-2.43645692f,-0.785963953f},
+  {0.36569643f,0.436253756f,-0.0263406932f,0.239496931f,0.0169685706f,0.529821157f,-1.18651175f,-0.374228537f,-0.00115600275f},
+  {-0.0774820819f,-2.48323202f,2.64894867f,-0.0756117925f,-0.237791479f,-0.197214514f,-0.335775256f,3.29955602f,-2.54139781f},
+  {0.506901085f,-0.0846368521f,-0.373405814f,0.953796506f,0.40335685f,-1.61843586f,-1.48815906f,-0.752108395f,2.45269179f},
+  {0.133170858f,-0.106504984f,-0.636082351f,-0.675563097f,-1.29203594f,3.69445395f,0.288175762f,0.0431323685f,-1.44874644f},
+  {1.08099544f,-0.576034188f,-0.347980648f,1.69838214f,-0.469829947f,-0.377069682f,-0.792773962f,-0.86330086f,0.647611797f},
+  {-0.706985533f,3.44796395f,-1.8067472f,-0.104056433f,-0.261103421f,-0.316787332f,0.248196334f,-2.61288166f,2.11240125f},
+  {0.74274987f,-0.281752378f,-0.669538796f,0.461695611f,0.262506157f,-0.365986854f,-2.1412437f,3.05217409f,-1.06060433f},
+  {-0.236285493f,0.157343045f,0.0903512761f,-0.825781047f,-0.0371498019f,0.935851157f,-0.495157629f,0.192276642f,0.218551859f},
+  {-0.752224505f,1.35142851f,1.11592412f,0.28965959f,-1.30547357f,-0.42699191f,0.256485134f,-0.275926918f,-0.252880394f},
+  {-0.234885633f,-0.13868162f,-0.0262906514f,-0.132654831f,0.211817026f,-0.520343125f,-0.0540053472f,-1.68974292f,2.58478713f},
+  {-1.51468873f,1.23260915f,-0.170103431f,-0.982541025f,2.04673576f,-0.882271051f,1.75454569f,-0.765604258f,-0.71868223f},
+  {0.276863456f,-0.13678892f,-0.0356235802f,0.82077384f,-0.0312000867f,-1.0470767f,0.211530253f,-0.0301299691f,-0.0283483341f},
+  {-0.710384011f,-0.333904386f,-1.08459044f,2.21321821f,-0.295091033f,2.13808179f,-1.94361186f,0.689685047f,-0.673403382f},
+  {-0.159452498f,0.167161688f,-0.0266295616f,-0.92078054f,0.712309718f,-0.349808097f,-1.74694371f,4.4201684f,-2.09602547f},
+  {0.0502222553f,-1.75942612f,-0.436005771f,-0.499675423f,3.32567739f,0.878468513f,0.414596945f,-1.43225884f,-0.541598856f},
+  {0.572438538f,-0.106432885f,0.0614082105f,-2.63821292f,0.810260952f,-0.0218181517f,2.46469522f,-1.17073178f,0.0283926949f},
+  {0.129624531f,1.63875246f,0.00568360556f,0.156154737f,-1.06253183f,-0.379401892f,-0.25968349f,0.275228679f,-0.503826857f},
+  {0.0987316966f,-1.61492383f,-0.713162363f,0.160196751f,-0.75743705f,-0.000661888043f,-0.302644789f,2.31050515f,0.819396019f},
+  {-0.12166433f,0.231899574f,-0.113610037f,-1.53703845f,1.14925027f,-0.694129646f,-0.604667902f,0.82089138f,0.869069159f},
+  {-0.0427421369f,-0.0877552181f,0.143867522f,1.44131744f,-1.15675735f,0.708649337f,0.612608612f,-0.815158427f,-0.804029763f},
+  {-0.518123209f,-0.604417503f,0.0416406579f,-0.50266391f,0.0296420529f,-0.825918317f,1.92087817f,0.528843343f,-0.0698812231f},
+  {-0.17340517f,-0.154389903f,0.407510102f,-0.0462597273f,-0.944358468f,0.418849111f,0.951062918f,-0.804753006f,0.345744103f}
+};
+static const float h24_b[24]={ -1.62478375f,-0.017404139f,3.13651752f,1.32155418f,-0.211312503f,-0.833758593f,-2.10121918f,0.432749689f,-0.575299978f,-0.027107209f,0.0941752493f,-0.79160285f,-0.676786482f,0.301980823f,-1.42455518f,-1.94184911f,-0.36327228f,0.133428186f,-0.0666308701f,1.87321234f,2.20634103f,1.24096942f,0.347382784f,2.22959805f };
+#define H24H 74
+static void h24_conv1(const float* mel,float* out){
+  for(int c=0;c<24;c++) for(int y=0;y<H24H;y++) for(int x=0;x<NMEL;x++){
+    float s=h24_b[c];
+    for(int ky=0;ky<3;ky++) for(int kx=0;kx<3;kx++){ int xx=x+kx-1; if(xx<0||xx>=NMEL) continue; s+=h24_w[c][ky*3+kx]*mel[(y+ky)*NMEL+xx]; }
+    if(s<0.f) s*=0.2f;   /* LeakyRelu alpha=0.2 */
+    if(s<-0.4f) s=-0.4f; /* Max(., -0.4) */
+    out[((size_t)c*H24H+y)*NMEL+x]=s;
+  }
+}
+static void h24_fill(nyxww_t* w,const float* a24,int lay){   /* lay 0=NCHW planar, 1=NHWC (kanal dipadatkan), 2=NC1HWC2 */
+  const rknn_tensor_attr* a=&w->nin; const float inv=1.0f/a->scale; const int zp=(int)a->zp, un=(a->type==RKNN_TENSOR_UINT8);
+  const int lo=un?0:-128, hi=un?255:127; uint8_t* d=(uint8_t*)w->nimem->virt_addr;
+  const size_t tot=a->size_with_stride?(size_t)a->size_with_stride:(size_t)a->n_elems;
+  const int Ws=(a->w_stride>NMEL)?(int)a->w_stride:NMEL;
+  int Cp=(int)(tot/((size_t)H24H*(size_t)Ws)); if(Cp<24) Cp=24;
+  int C2=(a->n_dims==5&&a->dims[4]>0)?(int)a->dims[4]:8;
+  int zq=zp<lo?lo:(zp>hi?hi:zp); memset(d,(uint8_t)zq,tot);
+  for(int c=0;c<24;c++) for(int y=0;y<H24H;y++) for(int x=0;x<NMEL;x++){
+    size_t off;
+    switch(lay){
+      case 0:  off=((size_t)c*H24H+(size_t)y)*(size_t)Ws+(size_t)x; break;
+      case 1:  off=((size_t)y*(size_t)Ws+(size_t)x)*(size_t)Cp+(size_t)c; break;
+      default: off=((((size_t)(c/C2)*H24H+(size_t)y)*(size_t)Ws+(size_t)x)*(size_t)C2)+(size_t)(c%C2); break;
+    }
+    int q=(int)lrintf(a24[((size_t)c*H24H+y)*NMEL+x]*inv)+zp; if(q<lo) q=lo; if(q>hi) q=hi;
+    if(off<tot) d[off]=(uint8_t)q;
+  }
+}
+static int h24_run(nyxww_t* w,float* e){
+  rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
+  if(rknn_run(w->nctx,NULL)<0) return 0;
+  rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE);
+  npu_decode(w,e); return 1;
+}
+static void npu_h24(nyxww_t* w){
+  enum { NS=6, NA=1280*10+480+512 };
+  static float aud[NA]; static float win[80][NMEL]; static float ec[NS][EMBD], eh[3][NS][EMBD]; static float a24[24*H24H*NMEL];
+  const rknn_tensor_attr* a=&w->nin;
+  fprintf(stderr,"nyxww: H24 masukan fmt=%d n_dims=%u dims=[%u,%u,%u,%u,%u] wstride=%u hstride=%u size=%u elem=%u zp=%d skala=%g\n",(int)a->fmt,(unsigned)a->n_dims,
+    (unsigned)a->dims[0],(unsigned)a->dims[1],(unsigned)a->dims[2],(unsigned)a->dims[3],(unsigned)a->dims[4],(unsigned)a->w_stride,(unsigned)a->h_stride,
+    (unsigned)a->size_with_stride,(unsigned)a->n_elems,(int)a->zp,(double)a->scale);
+  if(!w->nimem||!w->nomem){ fprintf(stderr,"nyxww: H24 butuh mode zero-copy (jalankan dengan NYXWW_NPU_ZC=1)\n"); return; }
+  w->nostr=1;
+  for(int s=0;s<NS;s++){
+    unsigned st=1000u+(unsigned)s*77u;
+    float f0b=90.f+120.f*cmp_u(&st), fm=2.f+3.f*cmp_u(&st), amp=powf(10.f,2.5f+1.8f*cmp_u(&st))*0.3f, nz=powf(10.f,1.f+2.5f*cmp_u(&st));
+    double ph=0;
+    for(int i=0;i<NA;i++){ double t=i/16000.0; ph+=6.283185307*(f0b+20.0*sin(6.283185307*0.7*t))/16000.0;
+      double sg=0; for(int k=1;k<20;k++) sg+=sin(k*ph)/k;
+      double e=sin(6.283185307*fm*t); if(e<0) e=0; e*=e;
+      float u1=cmp_u(&st)+1e-7f,u2=cmp_u(&st); float g=sqrtf(-2.f*logf(u1))*cosf(6.2831853f*u2);
+      aud[i]=(float)(amp*sg*e)+nz*g; }
+    for(int c=0;c<10;c++) mel_chunk(w,aud+(size_t)c*1280,&win[c*8]);
+    memcpy(w->melbuf,&win[4][0],sizeof(float)*MELH*NMEL);
+    embed(w,ec[s]);
+    h24_conv1(&w->melbuf[0][0],a24);
+    double cs[3];
+    for(int l=0;l<3;l++){ h24_fill(w,a24,l); if(!h24_run(w,eh[l][s])) memset(eh[l][s],0,sizeof eh[l][s]); cs[l]=cmp_cos(ec[s],eh[l][s]); }
+    fprintf(stderr,"nyxww: H24 s%d cosCPU-NPU L0=%.4f L1=%.4f L2=%.4f\n",s,cs[0],cs[1],cs[2]);
+    if(s==0){ fprintf(stderr,"nyxww: H24 s0 CPU=[%.1f %.1f %.1f %.1f]\n",ec[0][0],ec[0][1],ec[0][2],ec[0][3]);
+      for(int l=0;l<3;l++) fprintf(stderr,"nyxww: H24 s0 NPU L%d=[%.1f %.1f %.1f %.1f]\n",l,eh[l][0][0],eh[l][0][1],eh[l][0][2],eh[l][0][3]); }
+  }
+  { double bc=0,bn[3]={0,0,0}; int m=0; for(int i=0;i<NS;i++) for(int j=i+1;j<NS;j++){ bc+=cmp_cos(ec[i],ec[j]); for(int l=0;l<3;l++) bn[l]+=cmp_cos(eh[l][i],eh[l][j]); m++; }
+    fprintf(stderr,"nyxww: H24 dasar: antar-jendela CPU=%.4f NPU L0=%.4f L1=%.4f L2=%.4f\n",bc/m,bn[0]/m,bn[1]/m,bn[2]/m); }
+}
 static int npu_try(nyxww_t* w,const char* path){
   FILE* f=fopen(path,"rb"); if(!f) return 0;            /* tak ada model NPU: CPU, diam */
   fseek(f,0,SEEK_END); long sz=ftell(f); fseek(f,0,SEEK_SET);
@@ -444,7 +538,7 @@ static int npu_try(nyxww_t* w,const char* path){
       ok=(C==MELH&&H==NMEL&&W==1)||(C==1&&H==MELH&&W==NMEL); }
     else if(a->n_dims==5&&a->fmt==RKNN_TENSOR_NC1HWC2){ int cp=(int)(a->dims[1]*a->dims[4]), c2=(int)a->dims[4];   /* NYXWW_NPU_FIX3 */
       ok=(a->dims[2]==NMEL&&a->dims[3]==1&&cp>=MELH&&cp<MELH+c2)||(a->dims[2]==MELH&&a->dims[3]==NMEL&&cp>=1&&cp<=c2); }
-    if(!ok){ fprintf(stderr,"nyxww: tata letak masukan NPU tak dikenal -> CPU\n"); npu_free(w); return 0; } }
+    if(!ok&&!getenv("NYXWW_H24")){ fprintf(stderr,"nyxww: tata letak masukan NPU tak dikenal -> CPU\n"); npu_free(w); return 0; } }
   fprintf(stderr,"nyxww: NPU native masukan size=%u | keluaran n_dims=%u dims=[%u,%u,%u,%u] wstride=%u size=%u\n",(unsigned)w->nin.size_with_stride,
     (unsigned)w->nout.n_dims,(unsigned)w->nout.dims[0],(unsigned)w->nout.dims[1],(unsigned)w->nout.dims[2],(unsigned)w->nout.dims[3],(unsigned)w->nout.w_stride,(unsigned)w->nout.size_with_stride);   /* NYXWW_NPU_FIX2 */
   { const char* zc=getenv("NYXWW_NPU_ZC"); w->nzc=(zc&&*zc=='1');   /* NYXWW_API: coba API umum dulu */
@@ -464,6 +558,7 @@ static int npu_try(nyxww_t* w,const char* path){
   if(getenv("NYXWW_VARIANTS")){ npu_variants(w,ec); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_VARIANTS */
   if(getenv("NYXWW_SWEEP")){ npu_sweep(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_SWEEP */
   if(getenv("NYXWW_RAMP")){ npu_ramp(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_RAMP */
+  if(getenv("NYXWW_H24")){ npu_h24(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_H24 */
   if(getenv("NYXWW_CMP")){ npu_cmp(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_CMP */
   static const int ils[5]={4,3,0,1,2}, oss[5]={1,16,2,4,8};
   double worst=-2.0; int bi=0,bo=1;

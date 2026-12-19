@@ -274,6 +274,65 @@ def main():
         vl.append(msg)
     open(os.path.join(a.out, "nyxww_emb_variants.txt"), "w").write("\n".join(vl) + "\n")
 
+    # ---- NYXWW_H24_CI: hybrid. Layer 1 (konv 1->24) dihitung di CPU, sisa model di NPU (masukan [1,24,74,32]) -> nyxww_emb_H24.rknn ----
+    h24 = []
+    try:
+        if not stripped:
+            raise RuntimeError("model tanpa Reshape tak tersedia")
+        import onnx, onnx.utils
+        gm = onnx.load(conv_path)
+        tname = next(n.output[0] for n in gm.graph.node if n.op_type == "Max")
+        pa = os.path.join(a.out, "emb_part1.onnx"); pb0 = os.path.join(a.out, "emb_h24_raw.onnx"); pb = os.path.join(a.out, "emb_h24.onnx")
+        onnx.utils.extract_model(conv_path, pa, [in_name], [tname])
+        onnx.utils.extract_model(conv_path, pb0, [tname], [gm.graph.output[0].name])
+        hm = onnx.load(pb0)                      # ganti nama tensor masukan yang berisi ':' dan '/' jadi nama sederhana
+        for n in hm.graph.node:
+            for i, x in enumerate(n.input):
+                if x == tname:
+                    n.input[i] = "mid_in"
+        hm.graph.input[0].name = "mid_in"
+        onnx.save(hm, pb)
+        s1 = ort.InferenceSession(pa, providers=P); s2 = ort.InferenceSession(pb, providers=P)
+        i1 = s1.get_inputs()[0].name
+        mids = [s1.run(None, {i1: w.reshape(shape)})[0].astype(np.float32) for w in wins]
+        worst = 0.0
+        for w, m in zip(wins[:6], mids[:6]):
+            y1 = emb.run(None, {ei.name: w.reshape(ref_shape)})[0].reshape(-1)
+            y2 = s2.run(None, {"mid_in": m})[0].reshape(-1)
+            worst = max(worst, float(np.abs(y1 - y2).max()))
+        h24.append("model H24 (masukan %s): selisih maks vs asli = %.3g" % (list(mids[0].shape), worst))
+        cd3 = os.path.join(a.out, "calib_h24"); os.makedirs(cd3, exist_ok=True)
+        lst3 = []
+        for i, m in enumerate(mids[: len(cal)]):
+            p = os.path.abspath(os.path.join(cd3, "m%04d.npy" % i)); np.save(p, m); lst3.append(p)
+        ds3 = os.path.join(cd3, "dataset.txt"); open(ds3, "w").write("\n".join(lst3) + "\n")
+        rh = RKNN(verbose=False)
+        rh.config(target_platform="rv1103")
+        if rh.load_onnx(model=pb, inputs=["mid_in"], input_size_list=[list(mids[0].shape)]) != 0:
+            raise RuntimeError("load_onnx H24 gagal")
+        if rh.build(do_quantization=True, dataset=ds3) != 0:
+            raise RuntimeError("build H24 gagal")
+        oph = os.path.join(a.out, "nyxww_emb_H24.rknn")
+        if rh.export_rknn(oph) != 0:
+            raise RuntimeError("export H24 gagal")
+        h24.append("nyxww_emb_H24.rknn: %d byte" % os.path.getsize(oph))
+        try:
+            if rh.init_runtime() != 0:
+                raise RuntimeError("init_runtime gagal")
+            cs = []
+            for w, m in zip(wins[len(cal):][:30] or wins[:30], mids[len(cal):][:30] or mids[:30]):
+                ref = emb.run(None, {ei.name: w.reshape(ref_shape)})[0].reshape(-1)
+                got = np.array(rh.inference(inputs=[m], data_format=["nchw"])[0]).reshape(-1)
+                cs.append(float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got) + 1e-9)))
+            h24.append("H24 simulator vs FP32: rata-rata %.4f terburuk %.4f" % (np.mean(cs), np.min(cs)))
+        except Exception as ex:
+            h24.append("H24 cek simulator dilewati: %s" % str(ex).strip().splitlines()[-1][:120])
+        rh.release()
+    except Exception as ex:
+        h24.append("H24 GAGAL: %s" % (str(ex).strip().splitlines()[-1][:160] if str(ex).strip() else ex.__class__.__name__))
+    print("\n".join(h24))
+    open(os.path.join(a.out, "nyxww_emb_h24.txt"), "w").write("\n".join(h24) + "\n")
+
 
 if __name__ == "__main__":
     main()
