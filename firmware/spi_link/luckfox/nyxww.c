@@ -472,11 +472,24 @@ static void h24_fill(nyxww_t* w,const float* a24,int lay){   /* lay 0=NCHW plana
     if(off<tot) d[off]=(uint8_t)q;
   }
 }
+static int h24_rc=0, h24_nz=0; static int h24_raw[8];   /* NYXWW_H24D */
 static int h24_run(nyxww_t* w,float* e){
   rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
-  if(rknn_run(w->nctx,NULL)<0) return 0;
+  h24_rc=rknn_run(w->nctx,NULL); h24_nz=-1; for(int k=0;k<8;k++) h24_raw[k]=0;
+  if(h24_rc<0) return 0;
   rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE);
+  { const int8_t* o=(const int8_t*)w->nomem->virt_addr; h24_nz=0; for(int k=0;k<EMBD;k++) if((int)o[k]!=(int)w->nout.zp) h24_nz++; for(int k=0;k<8;k++) h24_raw[k]=(int)o[k]; }
   npu_decode(w,e); return 1;
+}
+/* NYXWW_H24D: probe masukan konstan/acak; keluaran harus berubah kalau NPU memakai masukan */
+static void h24_probe(nyxww_t* w){
+  static const int pv[5]={-128,-126,0,64,127}; uint8_t* d=(uint8_t*)w->nimem->virt_addr; const size_t tot=(size_t)w->nin.size_with_stride; float tmp[EMBD];
+  fprintf(stderr,"nyxww: H24 probe: zp keluaran=%d skala=%g\n",(int)w->nout.zp,(double)w->nout.scale);
+  for(int p=0;p<6;p++){
+    if(p<5) memset(d,(uint8_t)pv[p],tot); else { unsigned st=4242u; for(size_t i=0;i<tot;i++) d[i]=(uint8_t)(cmp_u(&st)*256.f); }
+    int ok=h24_run(w,tmp);
+    fprintf(stderr,"nyxww: H24 probe masukan=%s%d rc=%d ok=%d bukan-zp=%d/96 mentah=%d %d %d %d %d %d %d %d\n",p<5?"":"acak",p<5?pv[p]:0,h24_rc,ok,h24_nz,
+      h24_raw[0],h24_raw[1],h24_raw[2],h24_raw[3],h24_raw[4],h24_raw[5],h24_raw[6],h24_raw[7]); }
 }
 static void npu_h24(nyxww_t* w){
   enum { NS=6, NA=1280*10+480+512 };
@@ -487,6 +500,7 @@ static void npu_h24(nyxww_t* w){
     (unsigned)a->size_with_stride,(unsigned)a->n_elems,(int)a->zp,(double)a->scale);
   if(!w->nimem||!w->nomem){ fprintf(stderr,"nyxww: H24 butuh mode zero-copy (jalankan dengan NYXWW_NPU_ZC=1)\n"); return; }
   w->nostr=1;
+  h24_probe(w);   /* NYXWW_H24D */
   for(int s=0;s<NS;s++){
     unsigned st=1000u+(unsigned)s*77u;
     float f0b=90.f+120.f*cmp_u(&st), fm=2.f+3.f*cmp_u(&st), amp=powf(10.f,2.5f+1.8f*cmp_u(&st))*0.3f, nz=powf(10.f,1.f+2.5f*cmp_u(&st));
@@ -500,8 +514,9 @@ static void npu_h24(nyxww_t* w){
     memcpy(w->melbuf,&win[4][0],sizeof(float)*MELH*NMEL);
     embed(w,ec[s]);
     h24_conv1(&w->melbuf[0][0],a24);
-    double cs[3];
-    for(int l=0;l<3;l++){ h24_fill(w,a24,l); if(!h24_run(w,eh[l][s])) memset(eh[l][s],0,sizeof eh[l][s]); cs[l]=cmp_cos(ec[s],eh[l][s]); }
+    double cs[3]; int rcs[3],nzs[3];
+    for(int l=0;l<3;l++){ h24_fill(w,a24,l); if(!h24_run(w,eh[l][s])) memset(eh[l][s],0,sizeof eh[l][s]); rcs[l]=h24_rc; nzs[l]=h24_nz; cs[l]=cmp_cos(ec[s],eh[l][s]); }
+    fprintf(stderr,"nyxww: H24 s%d rc=%d/%d/%d bukan-zp=%d/%d/%d\n",s,rcs[0],rcs[1],rcs[2],nzs[0],nzs[1],nzs[2]);   /* NYXWW_H24D */
     fprintf(stderr,"nyxww: H24 s%d cosCPU-NPU L0=%.4f L1=%.4f L2=%.4f\n",s,cs[0],cs[1],cs[2]);
     if(s==0){ fprintf(stderr,"nyxww: H24 s0 CPU=[%.1f %.1f %.1f %.1f]\n",ec[0][0],ec[0][1],ec[0][2],ec[0][3]);
       for(int l=0;l<3;l++) fprintf(stderr,"nyxww: H24 s0 NPU L%d=[%.1f %.1f %.1f %.1f]\n",l,eh[l][0][0],eh[l][0][1],eh[l][0][2],eh[l][0][3]); }
