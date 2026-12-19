@@ -23,6 +23,7 @@ jobs:
         run: |
           cmp firmware/spi_link/luckfox/splink.h firmware/phone/splink.h
           cmp firmware/spi_link/luckfox/splfs.h firmware/phone/splfs.h
+          cmp firmware/spi_link/luckfox/splweb.h firmware/phone/splweb.h   # WEB_LFX_V1
           cmp firmware/spi_link/s3_fs_test/splfs_client.h firmware/phone/splfs_client.h
           cmp firmware/spi_link/accretion_doom/luckfox/vframe.h firmware/spi_link/accretion_doom/s3_doom/vframe.h
           cmp firmware/spi_link/accretion_doom/luckfox/vframe.h firmware/phone/vframe.h
@@ -36,6 +37,11 @@ jobs:
           g++ -std=c++11 -O1 -Wall -Wextra -fsanitize=address,undefined \
               -Ifirmware/spi_link/luckfox -o /tmp/test_splink tests/splink/test_splink.cpp
           /tmp/test_splink
+      - name: Tes PC protokol web (potongan halaman di kanal lossy) + ASan/UBSan   # WEB_LFX_V1
+        run: |
+          g++ -std=c++11 -O1 -Wall -Wextra -fsanitize=address,undefined \
+              -Ifirmware/spi_link/luckfox -o /tmp/test_splweb tests/splink/test_splweb.cpp
+          /tmp/test_splweb
       - name: Compile master untuk host (peringatan dianggap error)
         run: make -C firmware/spi_link/luckfox CFLAGS="-O2 -Wall -Wextra -Werror"
 
