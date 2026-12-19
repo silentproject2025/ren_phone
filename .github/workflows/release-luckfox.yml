@@ -50,6 +50,12 @@ jobs:
           mkdir out
           make -C firmware/spi_link/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static splfsd
           cp firmware/spi_link/luckfox/splfsd firmware/spi_link/luckfox/updater.sh firmware/spi_link/luckfox/splfsd.conf out/
+      - name: Build nyxww_bench (boleh gagal)   # NYXWW_BENCH_CI_V1
+        continue-on-error: true
+        run: |
+          make -C firmware/spi_link/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static nyxww_bench
+          arm-rockchip830-linux-uclibcgnueabihf-strip firmware/spi_link/luckfox/nyxww_bench
+          cp firmware/spi_link/luckfox/nyxww_bench out/
       - name: Build doom (boleh gagal, tidak menahan rilis lain)
         continue-on-error: true
         run: |
