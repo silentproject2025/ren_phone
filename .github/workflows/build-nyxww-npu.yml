@@ -1,0 +1,53 @@
+name: Build model NPU wake word (nyxww_emb.rknn)   # NYXWW_NPU_V1
+
+# Konversi embedding_model.onnx (openWakeWord) ke RKNN INT8 untuk NPU RV1103, di runner x86.
+# Jalankan manual: Actions > Build model NPU wake word > Run workflow.
+# Hasil: nyxww_emb.rknn di rilis luckfox-latest (dan artifact). Taruh di folder yang sama dengan nyxww.bin di Luckfox.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+    paths: [ "tools/nyxww/convert_emb_rknn.py", ".github/workflows/build-nyxww-npu.yml" ]
+
+permissions:
+  contents: write
+
+concurrency: build-nyxww-npu
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Ambil rknn-toolkit2 + contoh audio
+        run: |
+          git clone --depth 1 https://github.com/airockchip/rknn-toolkit2.git /tmp/rk2
+          git clone --depth 1 https://github.com/airockchip/rknn_model_zoo.git /tmp/zoo
+      - name: Pasang dependensi
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r /tmp/rk2/rknn-toolkit2/packages/x86_64/requirements_cp310.txt
+          pip install /tmp/rk2/rknn-toolkit2/packages/x86_64/rknn_toolkit2-*-cp310-*x86_64.whl
+          python -c "import onnxruntime" 2>/dev/null || pip install onnxruntime
+      - name: Konversi (ONNX -> INT8 RKNN, target rv1103)
+        run: |
+          mkdir -p out
+          python tools/nyxww/convert_emb_rknn.py --audio /tmp/rk2 /tmp/zoo --out out
+          ls -l out
+      - name: Publikasikan ke rilis luckfox-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view luckfox-latest >/dev/null 2>&1 || \
+            gh release create luckfox-latest --prerelease --title "Update Luckfox" --notes "Update Luckfox untuk Accretion v3"
+          gh release upload luckfox-latest out/nyxww_emb.rknn out/nyxww_emb_check.txt --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nyxww_emb
+          path: |
+            out/nyxww_emb.rknn
+            out/nyxww_emb_check.txt

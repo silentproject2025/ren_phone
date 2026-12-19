@@ -13,8 +13,8 @@ ifneq (,$(findstring arm-,$(CC)))
 WWOPT += -mcpu=cortex-a7 -mfpu=neon-vfpv4
 endif
 nyxww.o: nyxww.c nyxww.h
-	$(CC) $(WWOPT) -Wall -c -o $@ nyxww.c
+	$(CC) $(WWOPT) $(NPUF) -Wall -c -o $@ nyxww.c   # NYXWW_NPU_V1: NPUF="-DNYXWW_RKNN -I<dir rknn_api.h>"
 splfsd: splfsd.c splfs_server.h splfs.h splink.h nyxww.o nyxww.h
-	$(CC) $(CFLAGS) -DLFX_WW_V1 -o $@ splfsd.c nyxww.o $(LDFLAGS) -lm -lpthread
+	$(CC) $(CFLAGS) -DLFX_WW_V1 -o $@ splfsd.c nyxww.o $(NPUL) $(LDFLAGS) -lm -lpthread   # NPUL=librknnmrt.a
 nyxww_bench: nyxww_bench.c nyxww.o nyxww.h
-	$(CC) $(CFLAGS) -o $@ nyxww_bench.c nyxww.o $(LDFLAGS) -lm
+	$(CC) $(CFLAGS) -o $@ nyxww_bench.c nyxww.o $(NPUL) $(LDFLAGS) -lm -lpthread

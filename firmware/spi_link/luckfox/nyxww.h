@@ -16,6 +16,7 @@ int      nyxww_feed(nyxww_t* w, const int16_t* pcm, int n, float* scores, int ma
 long     nyxww_macs_per_chunk(const nyxww_t* w); /* info: perkiraan MAC per 80 ms */
 void     nyxww_prof(const nyxww_t* w,double* mel_ms,double* emb_ms,double* head_ms,long* steps); /* NYXWW_FFT_V1: total ms per tahap */
 int      nyxww_uses_fft(const nyxww_t* w);
+int      nyxww_uses_npu(const nyxww_t* w);   /* NYXWW_NPU_V1: 1 = embedding di NPU */
 #ifdef __cplusplus
 }
 #endif

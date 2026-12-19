@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""NYXWW_NPU_V1 -- embedding_model.onnx (openWakeWord) -> nyxww_emb.rknn (NPU RV1103, INT8).
+
+Tidak ada training. Kuantisasi INT8 butuh contoh masukan (jendela mel 76x32): dibuat dari file wav yang ada di folder
+--audio (contoh rknn-toolkit2 / rknn_model_zoo) + audio sintetis, lewat melspectrogram.onnx yang sama dengan jalur CPU.
+Setelah build, hasil NPU (simulator) dibandingkan dengan onnxruntime FP32 -> out/nyxww_emb_check.txt.
+
+Pemakaian (dijalankan .github/workflows/build-nyxww-npu.yml):
+    python tools/nyxww/convert_emb_rknn.py --audio /tmp/rk2 /tmp/zoo --out out
+Model ONNX dicari di --models (default tools/nyxww/models), kalau tak ada diunduh dari rilis openWakeWord."""
+import argparse, glob, os, random, sys, urllib.request, wave
+import numpy as np
+
+REL = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/"
+MELH, NMEL = 76, 32
+
+
+def get_model(name, models, out):
+    for d in (models, out):
+        p = os.path.join(d, name)
+        if os.path.isfile(p):
+            return p
+    p = os.path.join(out, name)
+    print("unduh", REL + name)
+    urllib.request.urlretrieve(REL + name, p)
+    return p
+
+
+def load_wav(p):
+    try:
+        w = wave.open(p)
+        if w.getsampwidth() != 2:
+            return None
+        ch, sr = w.getnchannels(), w.getframerate()
+        a = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32)
+    except Exception:
+        return None
+    if ch > 1:
+        a = a[::ch]
+    if sr != 16000 and len(a) > 1:
+        n = int(len(a) * 16000 / sr)
+        a = np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a).astype(np.float32)
+    return a[: 16000 * 30]
+
+
+def synth(seed):
+    """Audio sintetis mirip rentang dinamis ucapan: dengung berharmonik + modulasi suku kata + derau di berbagai volume."""
+    r = np.random.RandomState(seed)
+    n = 16000 * 6
+    t = np.arange(n) / 16000.0
+    f0 = 90 + 120 * r.rand() + 20 * np.sin(2 * np.pi * 0.7 * t)
+    ph = 2 * np.pi * np.cumsum(f0) / 16000.0
+    sig = sum(np.sin(k * ph) / k for k in range(1, 20))
+    env = np.clip(np.sin(2 * np.pi * (2 + 3 * r.rand()) * t), 0, None) ** 2
+    amp = 10 ** (r.uniform(2.5, 4.3))
+    noise = r.randn(n) * 10 ** r.uniform(1.0, 3.5)
+    return (amp * 0.3 * sig * env + noise).astype(np.float32)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--audio", nargs="*", default=[])
+    ap.add_argument("--models", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
+    ap.add_argument("--out", default="out")
+    ap.add_argument("--maxwin", type=int, default=160)
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    import onnxruntime as ort
+    P = ["CPUExecutionProvider"]
+    emb_path = get_model("embedding_model.onnx", a.models, a.out)
+    mel_path = get_model("melspectrogram.onnx", a.models, a.out)
+    emb = ort.InferenceSession(emb_path, providers=P)
+    mel = ort.InferenceSession(mel_path, providers=P)
+    ei = emb.get_inputs()[0]
+    shape = [1 if (not isinstance(d, int) or d <= 0) else d for d in ei.shape]
+    print("embedding input:", ei.name, ei.shape, "->", shape)
+    if int(np.prod(shape)) != MELH * NMEL:
+        sys.exit("bentuk masukan embedding tak terduga: %s" % shape)
+
+    clips = []
+    wavs = []
+    for d in a.audio:
+        wavs += glob.glob(os.path.join(d, "**", "*.wav"), recursive=True)
+    random.Random(3).shuffle(wavs)
+    for p in wavs[:40]:
+        x = load_wav(p)
+        if x is not None and len(x) > 16000:
+            clips.append(x)
+    print("wav ditemukan:", len(clips), "dari", len(wavs))
+    for s in range(8):
+        clips.append(synth(s))
+
+    wins = []
+    for x in clips:
+        m = mel.run(None, {mel.get_inputs()[0].name: x[None]})[0].squeeze() / 10.0 + 2.0
+        if m.ndim != 2 or m.shape[1] != NMEL:
+            sys.exit("keluaran mel tak terduga: %s" % (m.shape,))
+        for t0 in range(0, m.shape[0] - MELH + 1, 8):
+            wins.append(m[t0:t0 + MELH].astype(np.float32))
+    random.Random(5).shuffle(wins)
+    wins = wins[: a.maxwin]
+    if len(wins) < 20:
+        sys.exit("contoh masukan terlalu sedikit: %d" % len(wins))
+    print("jendela kalibrasi:", len(wins), " rentang nilai: %.2f .. %.2f" % (min(w.min() for w in wins), max(w.max() for w in wins)))
+
+    cd = os.path.join(a.out, "calib_emb")
+    os.makedirs(cd, exist_ok=True)
+    lst = []
+    cal = wins[: max(20, len(wins) * 3 // 4)]
+    for i, w in enumerate(cal):
+        p = os.path.abspath(os.path.join(cd, "w%04d.npy" % i))
+        np.save(p, w.reshape(shape))
+        lst.append(p)
+    ds = os.path.join(cd, "dataset.txt")
+    open(ds, "w").write("\n".join(lst) + "\n")
+
+    from rknn.api import RKNN
+    r = RKNN(verbose=False)
+    r.config(target_platform="rv1103")
+    if r.load_onnx(model=emb_path, inputs=[ei.name], input_size_list=[shape]) != 0:
+        sys.exit("load_onnx gagal")
+    if r.build(do_quantization=True, dataset=ds) != 0:
+        sys.exit("build gagal")
+    outp = os.path.join(a.out, "nyxww_emb.rknn")
+    if r.export_rknn(outp) != 0:
+        sys.exit("export gagal")
+    print("nyxww_emb.rknn:", os.path.getsize(outp), "byte")
+
+    # ---- cek: simulator RKNN vs onnxruntime FP32 pada jendela yang TIDAK dipakai kalibrasi ----
+    lines = ["jendela kalibrasi: %d" % len(cal)]
+    try:
+        if r.init_runtime() != 0:
+            raise RuntimeError("init_runtime gagal")
+        test = wins[len(cal):][:30] or wins[:30]
+        best = None
+        for fmt in (None, ["nhwc"], ["nchw"]):
+            cs = []
+            for w in test:
+                ref = emb.run(None, {ei.name: w.reshape(shape)})[0].reshape(-1)
+                kw = {} if fmt is None else {"data_format": fmt}
+                got = np.array(r.inference(inputs=[w.reshape(shape)], **kw)[0]).reshape(-1)
+                cs.append(float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got) + 1e-9)))
+            if best is None or np.mean(cs) > best[0]:
+                best = (float(np.mean(cs)), float(np.min(cs)), fmt)
+            if np.mean(cs) > 0.98:
+                break
+        lines.append("cosine NPU-simulator vs FP32: rata-rata %.4f, terburuk %.4f (data_format=%s), %d jendela uji" % (best[0], best[1], best[2], len(test)))
+        if best[1] < 0.90:
+            lines.append("PERINGATAN: kuantisasi INT8 menyimpang jauh; periksa sebelum dipakai")
+    except Exception as e:
+        lines.append("cek simulator dilewati: %s" % e)
+    r.release()
+    open(os.path.join(a.out, "nyxww_emb_check.txt"), "w").write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

@@ -45,15 +45,29 @@ jobs:
         run: |
           pip install pillow
           bash tests/galai/run.sh
-      - name: Build (ARM statis)
+      - name: Build (ARM statis)   # NYXWW_NPU_V1
         run: |
           mkdir out
-          make -C firmware/spi_link/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static splfsd
+          # NYXWW_NPU_V1: embedding wake word di NPU bila runtime RKNN (uClibc) ada; gagal dibuild -> CPU saja, rilis tetap jalan
+          NPUF=""; NPUL=""
+          if git clone --depth 1 https://github.com/airockchip/rknn_model_zoo.git /tmp/zoo_ww; then
+            RH=$(find /tmp/zoo_ww -name rknn_api.h -path '*rknpu2*' | head -n1); RL=$(find /tmp/zoo_ww -name 'librknnmrt.a' -path '*uclibc*' | head -n1)
+            if [ -n "$RH" ] && [ -n "$RL" ]; then NPUF="-DNYXWW_RKNN -I$(dirname "$RH")"; NPUL="$RL"; fi
+          fi
+          LFX="make -C firmware/spi_link/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static"
+          if [ -n "$NPUL" ] && $LFX NPUF="$NPUF" NPUL="$NPUL" splfsd; then
+            echo "splfsd dibuild dengan NPU wake word"
+          else
+            [ -z "$NPUL" ] && echo "::warning::runtime RKNN tak ketemu -> wake word CPU saja" || echo "::warning::splfsd dengan NPU gagal dibuild -> wake word CPU saja"
+            NPUF=""; NPUL=""; rm -f firmware/spi_link/luckfox/nyxww.o firmware/spi_link/luckfox/splfsd
+            $LFX splfsd
+          fi
+          echo "NPUF=$NPUF" >> "$GITHUB_ENV"; echo "NPUL=$NPUL" >> "$GITHUB_ENV"
           cp firmware/spi_link/luckfox/splfsd firmware/spi_link/luckfox/updater.sh firmware/spi_link/luckfox/splfsd.conf out/
       - name: Build nyxww_bench (boleh gagal)   # NYXWW_BENCH_CI_V1
         continue-on-error: true
         run: |
-          make -C firmware/spi_link/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static nyxww_bench
+          make -C firmware/spi_link/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static NPUF="$NPUF" NPUL="$NPUL" nyxww_bench
           arm-rockchip830-linux-uclibcgnueabihf-strip firmware/spi_link/luckfox/nyxww_bench
           cp firmware/spi_link/luckfox/nyxww_bench out/
       - name: Build doom (boleh gagal, tidak menahan rilis lain)
