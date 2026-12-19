@@ -157,6 +157,9 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
       } else vtx_caps = 0;                                         // S3 lama: selalu frame penuh, tanpa mouse
       if (h.len >= 22) { vtx_slot = rx[SL_HDR + 19]; __atomic_fetch_add(&vtx_mouse_y_acc, (int32_t)(int16_t)sl_get16(rx + SL_HDR + 20), __ATOMIC_RELAXED); }
       if (h.len >= 20) { vtx_aud_clock = sl_get32(rx + SL_HDR + 12); vtx_aud_gen = rx[SL_HDR + 16]; vtx_aud_out = rx[SL_HDR + 17]; vtx_wpn = rx[SL_HDR + 18]; }
+#ifdef VTX_RX_HOOK                                               // WEB_LFX_V1: webview.c membaca potongan halaman di ekor frame INPUT. Program lain tidak mendefinisikannya.
+      VTX_RX_HOOK(rx + SL_HDR, h.len);
+#endif
     }
     {                                                              // LFX_PROF_V1
       const double tp4 = now_s();

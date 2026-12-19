@@ -3,7 +3,7 @@ name: Release Luckfox (update dari HP)
 on:
   push:
     branches: [ "main" ]
-    paths: [ "firmware/spi_link/vid/**", "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/accretion_mc/**", "firmware/spi_link/emu/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/galai/**", "firmware/phone/gallabel_core.h", "firmware/spi_link/mapsrender/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/smartcrop_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
+    paths: [ "firmware/spi_link/vid/**", "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/accretion_mc/**", "firmware/spi_link/emu/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/galai/**", "firmware/phone/gallabel_core.h", "firmware/spi_link/mapsrender/**", "firmware/spi_link/webview/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/smartcrop_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -64,6 +64,17 @@ jobs:
           make -C firmware/spi_link/accretion_mc/luckfox clean
           make -C firmware/spi_link/accretion_mc/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
           cp firmware/spi_link/accretion_mc/luckfox/mc out/
+      - name: Tes webview (PC; boleh gagal, tidak menahan rilis lain)   # WEB_LFX_V1
+        continue-on-error: true
+        run: |
+          sh tests/webview/run.sh
+          sh tests/webview/test_launch.sh
+      - name: Build webview (browser teks; boleh gagal, tidak menahan rilis lain)   # WEB_LFX_V1
+        continue-on-error: true
+        run: |
+          make -C firmware/spi_link/webview clean
+          make -C firmware/spi_link/webview CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
+          cp firmware/spi_link/webview/webview out/
       - name: Build mapsrender (peta dirender Luckfox; boleh gagal, tidak menahan rilis lain)   # MAPS_LFX_V1
         continue-on-error: true
         run: |
@@ -155,6 +166,7 @@ jobs:
           arm-rockchip830-linux-uclibcgnueabihf-strip out/splfsd
           [ -f out/doom ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/doom
           if [ -f out/mc ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mc || rm -f out/mc; fi   # MC_LFX_V1: binary rusak dibuang
+          if [ -f out/webview ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/webview || rm -f out/webview; fi   # WEB_LFX_V1: binary rusak dibuang
           [ -f out/rga_test ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/rga_test
           [ -f out/wpprep ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain

@@ -202,14 +202,23 @@ mcrun() {
   { IFS= read -r sc; } <"$UP/MC"; rm -f "$UP/MC"
   sc=$(printf %s "$sc" | tr -d '\r')
   case "$sc" in 1|2) ;; *) sc=2 ;; esac
-  d=$ROOT/.bin/mc
+  d=$ROOT/.bin/mc; wt=
+  # WEB_LFX_V1 (uji): ada $UP/WEBTEST dan $ROOT/.bin/webview -> tombol Minecraft menjalankan webview. Baris 1 WEBTEST = berkas HTML
+  # (relatif ke $ROOT, bawaan .web/test.html). WEBTEST dibuat/dihapus manual (adb), updater tidak pernah menulisnya.
+  if [ -f "$UP/WEBTEST" ] && [ -f "$ROOT/.bin/webview" ]; then
+    d=$ROOT/.bin/webview; { IFS= read -r wt; } <"$UP/WEBTEST"; wt=$(printf %s "$wt" | tr -d '\r'); [ -n "$wt" ] || wt=.web/test.html
+  fi
   if [ ! -f "$d" ]; then state playerr nofile mc; return; fi
   x=$(xbin "$d") || { state playerr noexec mc; return; }
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
   halt_d
-  ( cd "$ROOT" && exec "$x" -scale "$sc" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
+  if [ -n "$wt" ]; then
+    ( cd "$ROOT" && exec "$x" -f "$wt" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
+  else
+    ( cd "$ROOT" && exec "$x" -scale "$sc" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
+  fi
   DP=$!
   state playing mc
   wait $DP; DP=
