@@ -206,7 +206,7 @@ mcrun() {
   { IFS= read -r sc; } <"$UP/MC"; rm -f "$UP/MC"
   sc=$(printf %s "$sc" | tr -d '\r')
   case "$sc" in 1|2) ;; *) sc=2 ;; esac
-  d=$ROOT/.bin/mc; wt=
+  d=$ROOT/.bin/mc; wt=; wu=   # WEB_S3_V1
   # WEB_LFX_V1 (uji): ada $UP/WEBTEST dan $ROOT/.bin/webview -> tombol Minecraft menjalankan webview. Baris 1 WEBTEST = berkas HTML
   # (relatif ke $ROOT, bawaan .web/test.html). WEBTEST dibuat/dihapus manual (adb), updater tidak pernah menulisnya.
   if [ -f "$UP/WEBTEST" ] && [ -f "$ROOT/.bin/webview" ]; then
@@ -215,9 +215,12 @@ mcrun() {
   # WEB_PHONE_V1: HP menulis $UP/WEB (baris 1 = .web/<nama>.html) lalu $UP/MC. Sekali pakai: langsung dihapus. Nama di luar .web/ ditolak.
   if [ -f "$UP/WEB" ]; then
     { IFS= read -r ww; } <"$UP/WEB"; rm -f "$UP/WEB"; ww=$(printf %s "$ww" | tr -d '\r')
+    # WEB_S3_V1: baris 1 boleh berupa alamat http(s):// (dari app Browser di HP): webview dijalankan dengan -u dan S3 yang mengunduh.
+    # Hanya karakter URL aman yang diterima; alamat selalu dipakai sebagai SATU argumen berkutip (tidak pernah lewat eval).
+    case "$ww" in http://*|https://*) if [ "${#ww}" -le 1000 ] && printf %s "$ww" | grep -Eq '^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'; then wu=$ww; fi; ww= ;; esac
     case "$ww" in .web/*..*|.web/*/*) ww= ;; .web/*.html|.web/*.htm) ;; *) ww= ;; esac
-    [ -n "$ww" ] || ww=.web/test.html
-    if [ -f "$ROOT/.bin/webview" ]; then d=$ROOT/.bin/webview; wt=$ww; fi
+    [ -n "$ww" ] || [ -n "$wu" ] || ww=.web/test.html
+    if [ -f "$ROOT/.bin/webview" ]; then d=$ROOT/.bin/webview; wt=$ww; else wu=; fi
   fi
   if [ ! -f "$d" ]; then state playerr nofile mc; return; fi
   x=$(xbin "$d") || { state playerr noexec mc; return; }
@@ -225,7 +228,9 @@ mcrun() {
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
   halt_d
-  if [ -n "$wt" ]; then
+  if [ -n "$wu" ]; then   # WEB_S3_V1
+    ( cd "$ROOT" && exec "$x" -u "$wu" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
+  elif [ -n "$wt" ]; then
     ( cd "$ROOT" && exec "$x" -f "$wt" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
   else
     ( cd "$ROOT" && exec "$x" -scale "$sc" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &

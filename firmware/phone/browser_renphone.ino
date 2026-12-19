@@ -17,6 +17,17 @@
 
 #include "browser_core.h"
 
+// WEB_S3_V1: chip ke-5 "Web uji" (hanya Accretion v3): membuka halaman yang sedang tampil di program `webview` di Luckfox;
+// tanpa halaman, membuka halaman uji lokal. Fungsinya ada di doom_renphone.ino.
+#if RP_LFX_LINK
+#define BRW_NCHIPS 5
+bool webLfxStart(const char* url);
+static const uint8_t BRW_CHIP_WT[BRW_NCHIPS] = { 2, 4, 6, 4, 4 };   // lebar relatif: "<", Muat, Tautan N, Atas, Web uji
+#else
+#define BRW_NCHIPS 4
+static const uint8_t BRW_CHIP_WT[BRW_NCHIPS] = { 1, 1, 1, 1 };
+#endif
+
 #define BRW_BODY_MAX   (160 * 1024)   // batas unduhan HTML mentah
 #define BRW_HIST       8
 #define BRW_LH         11             // tinggi baris teks (px)
@@ -134,11 +145,11 @@ static const int BRW_TOP = 96;
 static int  brwBot()   { return SCR_H - 18; }
 static bool brwHitBox(int x, int y) { return y >= 24 && y < 54 && x >= 8 && x < SCR_W - 10 - BRW_GO_W - 4; }
 static bool brwHitGo(int x, int y)  { return y >= 24 && y < 54 && x >= SCR_W - 10 - BRW_GO_W - 2 && x < SCR_W - 4; }
-static int  brwChipX(int i) { int w = (SCR_W - 16 - 3 * 6) / 4; return 8 + i * (w + 6); }
-static int  brwChipW()      { return (SCR_W - 16 - 3 * 6) / 4; }
+static int  brwChipW(int i) { int sum = 0; for (int k = 0; k < BRW_NCHIPS; k++) sum += BRW_CHIP_WT[k]; return (SCR_W - 16 - (BRW_NCHIPS - 1) * 6) * BRW_CHIP_WT[i] / sum; }
+static int  brwChipX(int i) { int x = 8; for (int k = 0; k < i; k++) x += brwChipW(k) + 6; return x; }
 static int  brwChipAt(int x, int y) {
   if (y < BRW_CHIP_Y - 2 || y >= BRW_CHIP_Y + BRW_CHIP_H + 3) return -1;
-  for (int i = 0; i < 4; i++) if (x >= brwChipX(i) && x < brwChipX(i) + brwChipW()) return i;
+  for (int i = 0; i < BRW_NCHIPS; i++) if (x >= brwChipX(i) && x < brwChipX(i) + brwChipW(i)) return i;
   return -1;
 }
 static int  brwLinkRowH()    { return 26; }
@@ -175,12 +186,19 @@ static void brwDrawBar(LGFX_Sprite& s) {
 
 static void brwDrawChips(LGFX_Sprite& s) {
   char lk[16]; snprintf(lk, sizeof lk, "%s %d", RPTR("Tautan"), brwLinkN);
-  const char* lab[4] = { "<", RPTR("Muat"), lk, RPTR("Atas") };
-  bool on[4] = { brwHistN > 1, brwUrl[0] != 0, brwLinkN > 0, brwLnN > 0 };
-  int cw = brwChipW();
+  const char* lab[BRW_NCHIPS] = { "<", RPTR("Muat"), lk, RPTR("Atas")
+#if RP_LFX_LINK
+    , RPTR("Web uji")
+#endif
+  };
+  bool on[BRW_NCHIPS] = { brwHistN > 1, brwUrl[0] != 0, brwLinkN > 0, brwLnN > 0
+#if RP_LFX_LINK
+    , true
+#endif
+  };
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  for (int i = 0; i < 4; i++) {
-    int x = brwChipX(i);
+  for (int i = 0; i < BRW_NCHIPS; i++) {
+    int x = brwChipX(i), cw = brwChipW(i);
     nyxAaRR(s, x, BRW_CHIP_Y, cw, BRW_CHIP_H, 10, on[i] ? blend565(T().bg, T().accent, 90) : blend565(T().bg, T().text, 20));
     s.setTextColor(on[i] ? T().text : T().subtext);
     s.setCursor(x + (cw - (int)s.textWidth(lab[i])) / 2, BRW_CHIP_Y + 6); s.print(lab[i]);
@@ -325,6 +343,9 @@ void browserTouch(int x, int y, bool held, bool isNew) {
     else if (chip == 1 && brwUrl[0]) brwLoad(brwUrl, BRW_H_KEEP);
     else if (chip == 2 && brwLinkN > 0) { brwMode = (brwMode == 2) ? 0 : 2; brwLinkPage = 0; needRedraw = true; }
     else if (chip == 3) { brwScroll = 0; brwMode = 0; needRedraw = true; }
+#if RP_LFX_LINK
+    else if (chip == 4) { webLfxStart(brwUrl[0] ? brwUrl : ""); }   // WEB_S3_V1
+#endif
     return;
   }
   if (brwMode == 2) {

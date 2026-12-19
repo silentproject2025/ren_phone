@@ -11,13 +11,13 @@ frame 320x200 berpalet dikirim dengan `vtx.h`. Halaman datang dari ESP32-S3 (yan
 | Protokol halaman S3 -> Luckfox (`splweb.h`) | diuji di PC di kanal yang membuang/merusak frame (`tests/splink/test_splweb.cpp`) |
 | Peluncuran lewat `updater.sh` (`WEBTEST`) | diuji dengan biner tiruan (`sh tests/webview/test_launch.sh`) |
 | Jalan di Luckfox + tampil di HP | **belum dicoba di perangkat** |
-| Sisi S3: unduh HTTPS + jawab frame `'U'` + layar aplikasi (`emuSys = 5`) | **belum ditulis** |
+| Sisi S3 (WEB_S3_V1): unduh HTTP/HTTPS ke PSRAM + jawab frame `'U'`, memakai layar main Minecraft (`emuSys = 4`) | ditulis, **belum dicoba di perangkat** |
 | Mode gambar (NetSurf) | belum |
 
 ## Uji dari HP saja, tanpa adb (WEB_PHONE_V1)
 
 1. HP: *Daya/Update Luckfox*, ketuk dua kali sampai selesai. `webview` ikut terpasang bila rilis `luckfox-latest` memilikinya.
-2. Buka app Minecraft, ketuk **Web (uji)** di kanan baris Detail. HP menulis halaman uji `/.web/test.html` bila belum ada, lalu menjalankan `webview`.
+2. Buka app **Browser**, muat halaman (atau biarkan kosong), lalu ketuk chip **Web uji**. Halaman yang sedang tampil dibuka di `webview` (S3 mengunduhnya lewat WiFi); tanpa halaman, HP menulis halaman uji `/.web/test.html` bila belum ada dan membukanya. Tautan di halaman dibuka lewat S3 juga.
 3. Keluar seperti keluar dari Minecraft (tombol Back). Sekali pakai: ketuk **Main** berikutnya kembali ke Minecraft.
 
 ## Uji lewat adb (tanpa mengubah firmware HP)
@@ -44,8 +44,8 @@ Tombol (tata letak Minecraft):
 | `<` `>` (slot blok) | tautan sebelumnya / berikutnya |
 | HAN | halaman ke bawah |
 | jeda | halaman ke atas |
-| LOM | buka tautan terpilih (butuh sisi S3, belum ada) |
-| TAR | kembali (butuh sisi S3) |
+| LOM | buka tautan terpilih (lewat S3) |
+| TAR | kembali (riwayat 16 halaman) |
 
 Bila gulir terbalik arahnya, jalankan dengan `-dragsign -1`.
 

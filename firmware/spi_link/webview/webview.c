@@ -256,7 +256,8 @@ int main(int argc, char** argv) {
     const int st = __atomic_load_n(&g_rx.state, __ATOMIC_ACQUIRE);
     if (loading && st == WRX_DONE) { load_page(); fin_wait = 1; t_fin = t0; }
     else if (loading && st == WRX_ERR) { load_error(); fin_wait = 1; t_fin = t0; }
-    else if (loading && st == WRX_RECV && !opt_nospi && g_rx.got == 0 && t0 - t_req > 15.0) { loading = 0; __atomic_store_n(&g_rx.state, WRX_IDLE, __ATOMIC_SEQ_CST); set_msg("S3 tidak menjawab (firmware belum mendukung web?)", 1); }
+    else if (loading && st == WRX_RECV && !opt_nospi && g_rx.got == 0 && t0 - t_req > 30.0) {   // WEB_S3_V1: unduhan HTTPS di S3 bisa lebih dari 15 dtk
+       loading = 0; __atomic_store_n(&g_rx.state, WRX_IDLE, __ATOMIC_SEQ_CST); set_msg("S3 tidak menjawab (firmware belum mendukung web?)", 1); }
 
     if (fin_wait && (g_final_acks >= 3 || t0 - t_fin > 1.0)) { fin_wait = 0; __atomic_store_n(&g_rx.state, WRX_IDLE, __ATOMIC_SEQ_CST); }   // S3 sudah tahu halaman selesai
 

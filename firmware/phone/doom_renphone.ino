@@ -1493,6 +1493,138 @@ static uint16_t doomLfxButtons(){
 
 // Satu transaksi SPI slave: kirim frame INPUT (tombol), terima frame dari Luckfox.
 // true = transaksi selesai dan lfxDrx terisi. false = belum ada master (timeout); transaksi tetap terpasang.
+// WEB_S3_V1 -- sisi S3 untuk program `webview` di Luckfox (protokol: splweb.h, identik di dua sisi).
+// Luckfox mengirim frame 'U' (GET <url> / ACK); S3 mengunduh halaman lewat WiFi ke PSRAM di task sendiri, lalu menempelkan
+// satu potongan (<= 3800 byte) di ekor tiap frame INPUT. Semua keadaan protokol (lfxWebTx, lfxWebJob, ...) hanya disentuh dari
+// task Doom/LFX (loop frame); task unduh hanya mengisi job miliknya. Hanya aktif selama layar main menjalankan webview (lfxWebOn).
+#include "splweb.h"
+#define LFX_WEB_CAP   (700u * 1024u)           // lebih kecil dari batas bawaan webview (-maxkb 768): halaman lebih besar dipotong
+enum { LJ_RUN = 0, LJ_DONE = 1, LJ_ORPHAN = 2 };
+struct LfxWebJob {
+  uint8_t* buf; uint32_t len; uint16_t id; uint8_t status; bool taken;
+  volatile uint8_t st;                          // LJ_*: yang membebaskan job = pihak yang terakhir menyentuhnya (lihat lfxWebJobDrop)
+  char url[WEB_URLMAX + 1];
+};
+static bool          lfxWebOn = false;
+static web_tx_t      lfxWebTx;
+static LfxWebJob*    lfxWebJob = nullptr;      // permintaan sekarang (milik loop sampai dilepas)
+static volatile bool lfxWebTaskRun = false;
+static volatile uint32_t lfxWebTaskEnd = 0;    // millis() saat task unduh terakhir selesai (TCB statis perlu waktu dibersihkan)
+static bool          lfxWebHaveLast = false;
+static uint16_t      lfxWebLastId = 0;         // id GET terakhir yang sudah ditangani: GET yang diulang Luckfox diabaikan
+static bool          lfxWebPend = false;
+static uint16_t      lfxWebPendId = 0;
+static char          lfxWebPendUrl[WEB_URLMAX + 1];
+static TaskHandle_t  lfxWebTaskH = NULL;
+static StackType_t*  lfxWebStack = nullptr;
+static StaticTask_t* lfxWebTCB = nullptr;
+
+static void lfxWebJobFree(LfxWebJob* j){ if(!j) return; if(j->buf) heap_caps_free(j->buf); heap_caps_free(j); }
+// Dilepas dari sisi loop. Task unduh yang masih jalan membebaskan job-nya sendiri begitu selesai (tidak ada yang menunggu).
+static void lfxWebJobDrop(LfxWebJob* j){
+  if(!j) return;
+  if(__atomic_exchange_n(&j->st, (uint8_t)LJ_ORPHAN, __ATOMIC_ACQ_REL) == LJ_DONE) lfxWebJobFree(j);
+}
+
+// Penampung unduhan: menulis langsung ke buffer job. Kembalian < panjang membuat HTTPClient berhenti (halaman dipotong).
+class LfxWebSink : public Stream {
+ public:
+  LfxWebJob* j = nullptr;
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t* p, size_t n) override {
+    if(__atomic_load_n(&j->st, __ATOMIC_ACQUIRE) == LJ_ORPHAN) return 0;     // dibatalkan (pindah halaman / keluar)
+    const uint32_t room = LFX_WEB_CAP - j->len;
+    const size_t k = n < room ? n : room;
+    if(k){ memcpy(j->buf + j->len, p, k); j->len += (uint32_t)k; }
+    return k;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+};
+
+static void lfxWebTaskFunc(void* arg){
+  LfxWebJob* j = (LfxWebJob*)arg;
+  uint8_t st = WS_NET;
+  if(WiFi.status() == WL_CONNECTED){
+    nasaWaitForHeap();                                          // beri RAM internal waktu lega sebelum TLS (pola app Browser/Cuaca)
+    WiFiClientSecure sc; WiFiClient pc;                         // dibuat SEBELUM http supaya hidup lebih lama dari HTTPClient
+    HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(10000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setUserAgent("Mozilla/5.0 (RenPhone; ESP32-S3) TextBrowser/1.0");
+    http.addHeader("Accept", "text/html,text/plain;q=0.9,*/*;q=0.5");
+    http.addHeader("Accept-Language", "id,en;q=0.8");
+    bool began = false;
+    if(!strncasecmp(j->url, "https://", 8)){ sc.setInsecure(); sc.setTimeout(10000); began = http.begin(sc, j->url); }
+    else if(!strncasecmp(j->url, "http://", 7)){ pc.setTimeout(10000); began = http.begin(pc, j->url); }
+    if(began){
+      const int code = http.GET();
+      if(code == HTTP_CODE_OK){
+        LfxWebSink sink; sink.j = j;
+        http.writeToStream(&sink);                              // chunked dan tanpa Content-Length ditangani HTTPClient
+        st = j->len ? WS_OK : WS_NET;                           // sampai batas LFX_WEB_CAP: halaman terpotong tetap ditampilkan
+      } else if(code > 0) st = WS_HTTP;
+      http.end();
+    }
+  }
+  j->status = st;
+  if(__atomic_exchange_n(&j->st, (uint8_t)LJ_DONE, __ATOMIC_ACQ_REL) == LJ_ORPHAN) lfxWebJobFree(j);   // tidak boleh menyentuh j lagi
+  lfxWebTaskEnd = millis();
+  lfxWebTaskRun = false;
+  lfxWebTaskH = NULL;
+  vTaskDelete(NULL);
+}
+
+static void lfxWebStartJob(uint16_t id, const char* url){
+  LfxWebJob* j = (LfxWebJob*)heap_caps_calloc(1, sizeof(LfxWebJob), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if(j) j->buf = (uint8_t*)heap_caps_malloc(LFX_WEB_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if(!j || !j->buf || !nasaHeapReadyForTask()){ lfxWebJobFree(j); web_tx_fail(&lfxWebTx, id, WS_BUSY); return; }
+  j->id = id; strlcpy(j->url, url, sizeof j->url);
+  lfxWebJob = j; lfxWebTaskRun = true;
+  if(createTaskPsramStack(lfxWebTaskFunc, "lfxWeb", 16384, j, &lfxWebStack, &lfxWebTCB, &lfxWebTaskH, 0) != pdPASS){
+    lfxWebTaskRun = false; lfxWebJob = nullptr; lfxWebJobFree(j);
+    web_tx_fail(&lfxWebTx, id, WS_BUSY);
+  }
+}
+static void lfxWebTryStart(){                                   // satu unduhan pada satu waktu (TLS berat di RAM internal)
+  if(!lfxWebPend || lfxWebTaskRun || millis() - lfxWebTaskEnd < 80) return;
+  lfxWebPend = false;
+  lfxWebStartJob(lfxWebPendId, lfxWebPendUrl);
+}
+// Dipanggil tiap kali satu transaksi INPUT dipasang: ambil hasil unduhan yang baru selesai, lepas memori setelah terkirim semua.
+static void lfxWebPoll(){
+  LfxWebJob* j = lfxWebJob;
+  if(j && !j->taken && __atomic_load_n(&j->st, __ATOMIC_ACQUIRE) == LJ_DONE){
+    j->taken = true;
+    if(j->status == WS_OK && j->len) web_tx_begin(&lfxWebTx, j->buf, j->len, j->id);
+    else web_tx_fail(&lfxWebTx, j->id, j->status ? j->status : (uint8_t)WS_NET);
+  }
+  if(j && j->taken && !lfxWebTx.active){ lfxWebJobDrop(j); lfxWebJob = nullptr; }
+  lfxWebTryStart();
+}
+// Frame 'U' dari Luckfox (payload p, panjang len).
+static void lfxWebRequest(const uint8_t* p, uint16_t len){
+  web_req_t r;
+  if(!web_parse_req(p, len, &r)) return;
+  if(r.op == WOP_ACK){ web_tx_ack(&lfxWebTx, r.id, r.ack); return; }
+  if(r.op == WOP_CANCEL){ if(lfxWebHaveLast && r.id == lfxWebLastId){ lfxWebTx.active = 0; lfxWebPend = false; } return; }
+  if(r.op != WOP_GET) return;
+  if(lfxWebHaveLast && r.id == lfxWebLastId) return;            // Luckfox mengulang GET sampai potongan pertama tiba
+  lfxWebHaveLast = true; lfxWebLastId = r.id;
+  lfxWebTx.active = 0;                                          // permintaan lama (bila ada) dibatalkan
+  lfxWebJobDrop(lfxWebJob); lfxWebJob = nullptr;
+  lfxWebPend = false;
+  char url[WEB_URLMAX + 1]; memcpy(url, r.url, r.urllen); url[r.urllen] = 0;
+  if(strncasecmp(url, "http://", 7) && strncasecmp(url, "https://", 8)){ web_tx_fail(&lfxWebTx, r.id, WS_NET); return; }
+  if(!wifiConnected){ web_tx_fail(&lfxWebTx, r.id, WS_NET); return; }
+  lfxWebPend = true; lfxWebPendId = r.id; strlcpy(lfxWebPendUrl, url, sizeof lfxWebPendUrl);
+  lfxWebTryStart();
+}
+static void lfxWebStop(){
+  lfxWebOn = false; lfxWebTx.active = 0; lfxWebPend = false; lfxWebHaveLast = false;
+  lfxWebJobDrop(lfxWebJob); lfxWebJob = nullptr;
+}
+
 // LFX_PIPE_V1: memasang satu transaksi (rx = buffer terima). Dipisah dari doomLfxXfer supaya transaksi berikutnya bisa dipasang
 // SEBELUM paket sekarang diproses (pipeline).
 static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
@@ -1512,7 +1644,9 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
       lfxDtx[SL_HDR + 18] = (uint8_t)(((xe & DEXT_WPN_PREV) ? 1 : 0) | ((xe & DEXT_WPN_NEXT) ? 2 : 0)); }
     lfxDtx[SL_HDR + 19] = ((int32_t)(mcSlotUntil - millis()) > 0) ? mcSlotPick : 0;   // MC3_V1: pulsa, bukan nilai tetap
     { int32_t dy = __atomic_exchange_n(&mcLookY, 0, __ATOMIC_RELAXED); sl_put16(lfxDtx + SL_HDR + 20, (uint16_t)(int16_t)constrain(dy, -32768, 32767)); }
-    sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, 22);
+    uint16_t wl = 0;   // WEB_S3_V1: satu potongan halaman web di ekor frame INPUT (Luckfox lama hanya membaca 22 byte pertama)
+    if(lfxWebOn){ lfxWebPoll(); wl = web_tx_next(&lfxWebTx, lfxDtx + SL_HDR); }
+    sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, wl ? wl : 22);
     memset(&t, 0, sizeof t);
     t.length = SL_FRAME * 8; t.tx_buffer = lfxDtx; t.rx_buffer = rx;
     if(spi_slave_queue_trans(SPI3_HOST, &t, 0) != ESP_OK) return false;
@@ -1739,6 +1873,7 @@ static bool doomLfxRun(String& err){
       DLP_T(uint32_t tq = micros();)
       const int ropen = sl_open(rxf, &h);
       DLP_T(dlp.open += micros() - tq;)
+      if(ropen == SL_OK && h.type == SL_T_WREQ){ if(lfxWebOn) lfxWebRequest(rxf + SL_HDR, h.len); tLast = millis(); continue; }   // WEB_S3_V1
       if(ropen == SL_OK && emuSys == 3 && h.type == 'S' && h.len >= 8){   // VID_PANEL_V2: posisi & durasi
         vidPosMs = sl_get32(rxf + SL_HDR); vidDurMs = sl_get32(rxf + SL_HDR + 4); tLast = millis(); continue; }
       if(ropen == SL_OK && emuSys != 3 && doomPcmOn && h.type == 'A' && h.len > 2 && rxf[SL_HDR + 1] == (emuSys ? 2 : 1)){   // LFX_SND_V1 + EMU_SND_V1: format 1 = Doom PCM s16 mono 11025 Hz, 2 = GBA/NES 22050 Hz
@@ -1889,6 +2024,7 @@ static void doomLfxTaskFunc(void*){
   if(vidAudOut){ vidAudClose(vidAudOut); vidAudOut = 0; }
   if(doomPcmOn){ doomPcmClose(); doomPcmOn = false; }   // LFX_SND_V1
   if(locked) xSemaphoreGiveRecursive(lfxMux);
+  lfxWebStop();   // WEB_S3_V1
   doomLfxMode = false;
   if(doomRbDirty){                                          // DOOM_LFX_RB_TOGGLE_V1: simpan di luar jalur frame (stack task di RAM internal)
     Preferences pr; if(pr.begin("ui", false)){ pr.putInt("doomrb", doomLfxSwapRB ? 1 : 0); pr.end(); }
@@ -2083,14 +2219,16 @@ void mcExit(){ mcDown = false; }
 
 static void mcStart(){
   if(!mcReady){ showToast("Jalankan Update Luckfox dulu"); return; }
+  lfxWebOn = false;   // WEB_S3_V1
   emuRom[0] = 0; emuSys = 4;
   vibTap();
   navPush(SCR_DOOM);
 }
 
-// WEB_PHONE_V1: tombol "Web (uji)" -- menjalankan program `webview` di Luckfox lewat jalur yang sama dengan Minecraft.
-// Halaman uji lokal /.web/test.html ditulis bila belum ada; /.update/WEB (sekali pakai) memberi tahu updater.sh agar
-// menjalankan webview, bukan mc. Sisi S3 (unduh halaman internet) belum ada, jadi hanya halaman lokal.
+// WEB_PHONE_V1 + WEB_S3_V1: "Web uji" -- menjalankan program `webview` di Luckfox lewat jalur yang sama dengan Minecraft.
+// Tombolnya sekarang ada di app Browser (chip "Web uji"), bukan di layar Minecraft. Halaman uji lokal /.web/test.html ditulis bila
+// belum ada. /.update/WEB (sekali pakai) berisi baris 1 = alamat http(s):// (updater.sh: webview -u) atau .web/test.html (webview -f);
+// updater.sh menjalankan webview, bukan mc. Halaman internet diunduh oleh S3 (lfxWeb*, di atas doomLfxArm).
 static const char MC_WEB_HTML[] =
   "<html><head><title>Uji browser Accretion</title></head><body>\n"
   "<h1>Browser Accretion</h1>\n"
@@ -2099,23 +2237,41 @@ static const char MC_WEB_HTML[] =
   "<p><a href=\"https://example.com/\">example.com</a> | <a href=\"https://id.wikipedia.org/\">Wikipedia</a></p>\n"
   "<hr><pre>pre: spasi   dan   kolom\n  tetap</pre>\n"
   "</body></html>\n";
-static int mcWebX(){ return 16 + (SCR_W - 32) * 3 / 5 + 4; }
-static void mcWebStart(){
-  if(!(sdReady && lfxSD.ping() && lfxSD.exists("/.update/web.ok"))){ showToast("Jalankan Update Luckfox dulu"); return; }
-  lfxSD.mkdir("/.web");
-  if(!lfxSD.exists("/.web/test.html")){
-    File h = lfxSD.open("/.web/test.html", "w");
-    if(!h){ showToast("Gagal menulis halaman uji"); return; }
-    h.print(MC_WEB_HTML); h.close();
+static bool webLfxUrlOk(const char* u){   // harus sama dengan filter di updater.sh (karakter URL aman, huruf kecil pada skema)
+  const size_t n = strlen(u);
+  if(n < 8 || n > 1000) return false;
+  if(strncmp(u, "http://", 7) && strncmp(u, "https://", 8)) return false;
+  for(size_t i = 0; i < n; i++){
+    const char c = u[i];
+    if(!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("._~:/?#@!$&()*+,;=%-", c))) return false;
+  }
+  return true;
+}
+// url kosong/NULL = halaman uji lokal. true = layar main dibuka (webview jalan di Luckfox).
+bool webLfxStart(const char* url){
+  if(!(sdReady && lfxSD.ping() && lfxSD.exists("/.update/web.ok"))){ showToast("Jalankan Update Luckfox dulu"); return false; }
+  const bool useUrl = url && url[0];
+  if(useUrl && !webLfxUrlOk(url)){ showToast("Alamat tidak didukung"); vibWarn(); return false; }
+  if(useUrl && !wifiConnected){ showToast("WiFi belum terhubung"); vibWarn(); return false; }
+  lfxWebStop();
+  if(!useUrl){
+    lfxSD.mkdir("/.web");
+    if(!lfxSD.exists("/.web/test.html")){
+      File h = lfxSD.open("/.web/test.html", "w");
+      if(!h){ showToast("Gagal menulis halaman uji"); return false; }
+      h.print(MC_WEB_HTML); h.close();
+    }
   }
   lfxSD.mkdir("/.update"); lfxSD.remove("/.update/WEB.tmp");
   File w = lfxSD.open("/.update/WEB.tmp", "w");
-  if(!w){ showToast("Gagal menghubungi Luckfox"); return; }
-  w.print(".web/test.html\n"); w.close();
-  if(!lfxSD.rename("/.update/WEB.tmp", "/.update/WEB")){ showToast("Gagal menghubungi Luckfox"); return; }
+  if(!w){ showToast("Gagal menghubungi Luckfox"); return false; }
+  w.print(useUrl ? url : ".web/test.html"); w.print("\n"); w.close();
+  if(!lfxSD.rename("/.update/WEB.tmp", "/.update/WEB")){ showToast("Gagal menghubungi Luckfox"); return false; }
+  lfxWebOn = true;                                   // tautan di halaman (termasuk halaman uji) dibuka lewat S3
   emuRom[0] = 0; emuSys = 4;
   vibTap();
   navPush(SCR_DOOM);
+  return true;
 }
 
 void drawMc(LGFX_Sprite& s){
@@ -2152,12 +2308,9 @@ void drawMc(LGFX_Sprite& s){
   s.fillRoundRect(16, py, SCR_W - 32, MC_BTN_H, 10, mcReady ? T().accent : T().surface);
   s.setTextSize(2); s.setTextColor(mcReady ? T().bg : T().subtext);
   { const char* t = "Main"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
-  const int wx = mcWebX();   // WEB_PHONE_V1
-  s.fillRoundRect(16, dy, wx - 20, 30, 8, T().surface);
-  s.fillRoundRect(wx, dy, SCR_W - 16 - wx, 30, 8, T().surface);
+  s.fillRoundRect(16, dy, SCR_W - 32, 30, 8, T().surface);   // WEB_S3_V1: tombol Web uji pindah ke app Browser
   s.setTextSize(1); s.setTextColor(T().text);
-  { const char* t = mcDetail ? "Detail: Tajam" : "Detail: Ringan"; s.setCursor(16 + (wx - 20 - s.textWidth(t)) / 2, dy + 11); s.print(t); }
-  { const char* t = "Web (uji)"; s.setCursor(wx + (SCR_W - 16 - wx - s.textWidth(t)) / 2, dy + 11); s.print(t); }
+  { const char* t = mcDetail ? "Detail: Tajam (berat)" : "Detail: Ringan (cepat)"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, dy + 11); s.print(t); }
   drawBack(s); drawToast(s);
 }
 
@@ -2171,7 +2324,6 @@ void mcTouch(int x, int y, bool held, bool isNew){
   mcDown = false;
   if(mcDY >= mcPlayY() && mcDY < mcPlayY() + MC_BTN_H){ mcStart(); return; }
   if(mcDY >= mcDetY() - 4 && mcDY < mcDetY() + 34){
-    if(mcDX >= mcWebX() - 2){ mcWebStart(); return; }   // WEB_PHONE_V1
     mcDetail = !mcDetail;
     { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mcDetail ? 1 : 0); pr.end(); } }
     vibTap(); needRedraw = true;

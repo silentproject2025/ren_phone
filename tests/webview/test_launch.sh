@@ -23,6 +23,15 @@ echo 1 >"$UP/MC";            waitcall "^mc -scale 1 -hs 54"
 sleep 2; echo ".web/y.html" >"$UP/WEB"; echo 2 >"$UP/MC"; waitcall "^webview -f .web/y.html -hs 54"
 [ ! -f "$UP/WEB" ] || die "WEB tidak dihapus setelah dipakai"
 sleep 2; echo "../../etc/passwd" >"$UP/WEB"; echo 2 >"$UP/MC"; waitcall "^webview -f .web/test.html -hs 54"
+# WEB_S3_V1: baris 1 = alamat http(s):// -> webview -u (satu argumen); alamat dengan karakter berbahaya ditolak -> halaman uji
+waitn() { n=0; while [ $n -lt 12 ] && [ "$(grep -c "$1" "$T/calls")" -lt "$2" ]; do sleep 1; n=$((n+1)); done; [ "$(grep -c "$1" "$T/calls")" -ge "$2" ] || die "kurang dari $2 panggilan: $1"; }
+sleep 3; echo "https://situs.test/a?b=1&c=2" >"$UP/WEB"; echo 2 >"$UP/MC"; waitcall "^webview -u https://situs.test/a?b=1&c=2 -hs 54"
+[ ! -f "$UP/WEB" ] || die "WEB tidak dihapus setelah alamat dipakai"
+B=$(grep -c "^webview -f .web/test.html" "$T/calls")
+sleep 3; printf 'https://x.test/`id`\n' >"$UP/WEB"; echo 2 >"$UP/MC"; waitn "^webview -f .web/test.html" $((B+1))
+grep -q "^webview -u https://x.test" "$T/calls" && die "alamat berbahaya diteruskan ke webview"
+B=$(grep -c "^webview -f .web/test.html" "$T/calls")
+sleep 3; printf 'https://x.test/a b\n' >"$UP/WEB"; echo 2 >"$UP/MC"; waitn "^webview -f .web/test.html" $((B+1))
 sleep 2; echo 2 >"$UP/MC"; n=0; while [ $n -lt 12 ] && [ "$(grep -c "^mc -scale 2" "$T/calls")" -lt 2 ]; do sleep 1; n=$((n+1)); done
 [ "$(grep -c "^mc -scale 2" "$T/calls")" -ge 2 ] || die "mc tidak kembali setelah WEB sekali pakai"
 kill $P; kill "$(cat "$PIDF")" 2>/dev/null; wait $P 2>/dev/null

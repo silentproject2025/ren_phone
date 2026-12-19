@@ -31,3 +31,9 @@ Links appear in the text as `[1]`, `[2]`, ... after the link text. Links that ca
 ## Files
 
 `firmware/phone/browser_renphone.ino` (screen, touch, download task), `firmware/phone/browser_core.h` (URL handling, HTML to text, line wrapping), `tests/browser/` (`sh tests/browser/run.sh`).
+
+## Web uji on the Luckfox (Accretion v3 only)
+
+The fifth chip, **Web uji**, opens the page that is currently shown in the `webview` program running on the Luckfox (the text browser is drawn by the Luckfox and streamed to the screen over the SPI link, like Doom and Minecraft). With no page loaded it opens a local test page. The ESP32-S3 downloads every page over WiFi (HTTP/HTTPS, up to 700 KB, longer pages are cut) and hands it to the Luckfox; links inside the page are opened the same way.
+
+Needs: *Update Luckfox* done once (installs `webview`), WiFi connected. Back leaves the page like leaving Minecraft. Only addresses made of plain URL characters are accepted. (Marker `WEB_S3_V1`.)
