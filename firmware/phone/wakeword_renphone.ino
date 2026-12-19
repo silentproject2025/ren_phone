@@ -1,5 +1,5 @@
 // =====================================================================
-// WAKE WORD -- "Hei Nyx" (BARU v115, permintaan user: "Bisa kita buat
+// WAKE WORD -- "Hei Nyx"  [NYXWW_LFX_V1: bisa juga model hey_nyx di Luckfox, lihat bagian bertanda itu] (BARU v115, permintaan user: "Bisa kita buat
 // hp ini ada machine learning nya" -> "Wake word coba")
 // =====================================================================
 // Ide: HP dengerin terus lewat mic INMP441 (task terpisah, core 0). Begitu
@@ -112,6 +112,34 @@ static int    wkEnrollGot = 0;
 static float  wkEnrollRef = 0.0f;
 static unsigned long wkCooldownUntil = 0;
 static unsigned long wkLastPollDrawMs = 0;
+
+// ---------------------------------------------------------------------
+// NYXWW_LFX_V1 -- mode Luckfox: model hey_nyx (openWakeWord, 3 model: mel + embedding + head) jalan di Luckfox.
+// Task mic di sini hanya mengubah suara jadi blok 80 ms (1280 sampel, 16 kHz) di ring; loop() mengirimnya lewat link SPI
+// (FS_WWFEED, balasan langsung berisi skor langkah sebelumnya) dan memicu aksi yang sama dengan wake word DTW.
+// Aktif otomatis bila Luckfox menjawab FS_WWFEED dengan OK (butuh nyxww.bin di folder layanan Luckfox); kalau tidak,
+// jalur DTW lama (4 rekaman) tetap dipakai. Skor di mode ini 0..1, SEMAKIN TINGGI SEMAKIN MIRIP (kebalikan DTW).
+// ---------------------------------------------------------------------
+#if RP_LFX_LINK
+#define WW_LFX 1
+#else
+#define WW_LFX 0
+#endif
+#define WW_LFX_BLK  1280
+#define WW_LFX_RING 8
+#ifndef WW_LFX_GAIN
+#define WW_LFX_GAIN 3.0f          // penguat digital sebelum dikirim (INMP441 pelan); ubah bila skor "hey nyx" kecil terus
+#endif
+static const float WK_LFX_THR[5] = {0.85f,0.70f,0.55f,0.40f,0.28f};   // batas skor per Sensitivitas (Ketat+ .. Longgar+)
+volatile bool wkLfx = false;               // true = wake word dijalankan di Luckfox
+static bool wkLfxPref = false;             // terakhir kali aktif memakai mode Luckfox (disimpan di NVS)
+static int16_t* wkLfxRing = nullptr;       // WW_LFX_RING blok, dialokasi di PSRAM
+static volatile int wkLfxW = 0, wkLfxR = 0; // penulis = task mic, pembaca = loop() (counter berjalan, indeks = counter % RING)
+static int16_t wkLfxAcc[WW_LFX_BLK]; static int wkLfxAccN = 0;
+static float wkLfxDcx = 0.0f, wkLfxDcy = 0.0f;
+static volatile bool wkLfxResetReq = true; // minta Luckfox mengosongkan penyangga di blok berikutnya
+static unsigned long wkLfxProbeMs = 0;
+static uint32_t wkLfxSteps = 0; static int wkLfxHit = 0, wkLfxFail = 0;
 
 // ---------------------------------------------------------------------
 // DSP
@@ -344,6 +372,30 @@ static bool wwMicBusy(){
   return (sc==SCR_NES||sc==SCR_DOOM);               // NES/DOOM: hemat CPU
 }
 
+#if WW_LFX
+// 256 sampel I2S (stereo 32-bit) -> DC-block -> penguat -> akumulasi blok 1280 sampel int16 untuk Luckfox.
+static void wwLfxFeedRaw(const int32_t* raw){
+  double es=0;
+  for(int i=0;i<WW_HOP;i++){
+    float x=(float)(int16_t)(raw[i*2]>>MIC_SAMPLE_SHIFT);
+    float y=x-wkLfxDcx+0.995f*wkLfxDcy; wkLfxDcx=x; wkLfxDcy=y;
+    es+=(double)y*y;
+    float g=y*WW_LFX_GAIN; if(g>32767.0f) g=32767.0f; if(g<-32768.0f) g=-32768.0f;
+    wkLfxAcc[wkLfxAccN++]=(int16_t)g;
+    if(wkLfxAccN==WW_LFX_BLK){
+      wkLfxAccN=0;
+      int wv=wkLfxW;
+      if(wkLfxRing && wv-wkLfxR<WW_LFX_RING){      // penuh -> buang blok baru (loop() sedang tertahan)
+        memcpy(wkLfxRing+(size_t)(wv%WW_LFX_RING)*WW_LFX_BLK,wkLfxAcc,sizeof(wkLfxAcc));
+        wkLfxW=wv+1;
+      }
+    }
+  }
+  float logE=10.0f*log10f((float)(es/WW_HOP)+1.0f);
+  wkLevel=constrain((logE-25.0f)/35.0f,0.0f,1.0f);   // skala sama dengan jalur DTW
+}
+#endif
+
 static void wakeTaskFunc(void* param){
   (void)param;
   int32_t raw[WW_HOP*2];
@@ -354,10 +406,13 @@ static void wakeTaskFunc(void* param){
   float maxE=0.0f, dcx=0.0f, dcy=0.0f;
 
   for(;;){
-    bool want = (wkEnrollStep>0) || (wkEnabled && wkTplCount>0);
+    bool want = (wkEnrollStep>0) || (wkEnabled && (wkTplCount>0 || wkLfx));   // NYXWW_LFX_V1
     if(!want || wwMicBusy()){
       if(wkHolding){ micReleaseI2S(); wkHolding=false; }
       wkLevel=0.0f;
+#if WW_LFX
+      wkLfxAccN=0; wkLfxResetReq=true;      // NYXWW_LFX_V1: audio terputus -> Luckfox mulai dari penyangga bersih
+#endif
       st=S_IDLE; cntOn=0; ringCnt=0; nfInit=0;
       vTaskDelay(pdMS_TO_TICKS(60));
       continue;
@@ -375,6 +430,9 @@ static void wakeTaskFunc(void* param){
     }
     if(got<sizeof(raw)){ vTaskDelay(pdMS_TO_TICKS(2)); continue; }
 
+#if WW_LFX
+    if(wkLfx && wkEnrollStep==0){ wwLfxFeedRaw(raw); continue; }   // NYXWW_LFX_V1: deteksi dikerjakan Luckfox
+#endif
     memmove(wwB->dc,wwB->dc+WW_HOP,WW_HOP*sizeof(float));
     for(int i=0;i<WW_HOP;i++){
       int16_t s16=(int16_t)(raw[i*2]>>MIC_SAMPLE_SHIFT);
@@ -445,11 +503,13 @@ static fs::FS* wwFs(){
 static void wakePrefsSave(){
   Preferences p; p.begin("wake",false);
   p.putBool("en",wkEnabled); p.putInt("sens",wkSensIdx);
+  p.putBool("lfx",wkLfx||wkLfxPref);   // NYXWW_LFX_V1
   p.end();
 }
 static void wakePrefsLoad(){
   Preferences p; p.begin("wake",true);
   wkEnabled=p.getBool("en",false); wkSensIdx=p.getInt("sens",2);
+  wkLfxPref=p.getBool("lfx",false);    // NYXWW_LFX_V1
   p.end();
   if(wkSensIdx<0||wkSensIdx>4) wkSensIdx=2;
 }
@@ -535,9 +595,63 @@ void wakeBegin(){
 #endif
   wakePrefsLoad();
   wakeLoadTemplates();
-  if(wkTplCount==0) wkEnabled=false;
+#if WW_LFX
+  wkLfxRing=(int16_t*)heap_caps_malloc((size_t)WW_LFX_RING*WW_LFX_BLK*sizeof(int16_t),caps);
+  if(!wkLfxRing) wkLfxPref=false;
+#else
+  wkLfxPref=false;
+#endif
+  if(wkTplCount==0 && !wkLfxPref) wkEnabled=false;   // NYXWW_LFX_V1: tanpa rekaman DTW tetap aktif bila terakhir memakai Luckfox
   if(wkEnabled) wakeEnsureTask();
 }
+
+#if WW_LFX
+// NYXWW_LFX_V1: tanya Luckfox apakah model hey_nyx tersedia (nyxww.bin). true = mode Luckfox aktif.
+static bool wwLfxProbe(){
+  float sc; uint32_t st;
+  int s=lfxSD.wwFeed(nullptr,true,&sc,&st);
+  if(s!=FS_OK) return false;
+  wkLfx=true; wkLfxResetReq=true; wkLfxFail=0; wkLfxHit=0; wkLfxSteps=st; wkLfxPref=true;
+  return true;
+}
+
+// Dipanggil tiap loop(). Murah bila tidak ada kerjaan.
+static void wakeLfxPump(){
+  unsigned long now=millis();
+  if(!wkEnabled) return;
+  if(!wkLfx){
+    if(now-wkLfxProbeMs>=8000){ wkLfxProbeMs=now; wwLfxProbe(); }   // Luckfox belum menyala / model belum ada: coba lagi nanti
+    return;
+  }
+  if(wkLfxResetReq && wkLfxW-wkLfxR>1) wkLfxR=wkLfxW-1;    // setelah putus mic: buang audio lama, sisakan blok terbaru
+  for(int budget=2; budget>0 && wkLfxR!=wkLfxW; budget--){
+    int r=wkLfxR;
+    float sc=-1.0f; uint32_t st=0;
+    int rc=lfxSD.wwFeed(wkLfxRing+(size_t)(r%WW_LFX_RING)*WW_LFX_BLK,wkLfxResetReq,&sc,&st);
+    if(rc==FS_OK){
+      wkLfxResetReq=false; wkLfxR=r+1; wkLfxFail=0;
+      if(st!=wkLfxSteps){
+        wkLfxSteps=st;
+        if(sc>=0.0f){
+          wkLastScore=sc;
+          int si=wkSensIdx; if(si<0||si>4) si=2;
+          if(sc>=WK_LFX_THR[si]){
+            if(++wkLfxHit>=2 && millis()>wkCooldownUntil){   // 2 langkah (160 ms) berturut-turut di atas batas
+              wkCooldownUntil=millis()+2500; wkLastFireMs=millis(); wkFireCount=wkFireCount+1; wkFired=true; wkLfxHit=0;
+            }
+          } else wkLfxHit=0;
+        }
+      }
+    } else if(rc==FS_ELINK){                       // link sibuk (mis. DOOM) atau putus: coba lagi, jangan menumpuk
+      if(++wkLfxFail>60){ wkLfxFail=0; wkLfxR=wkLfxW; wkLfxResetReq=true; }
+      break;
+    } else {                                      // FS_ENOENT / FS_EBADOP: model hilang atau daemon lama -> kembali ke DTW
+      wkLfx=false; wkLfxProbeMs=now; wkLfxPref=false;
+      break;
+    }
+  }
+}
+#endif
 
 // Dipanggil pemakai mic lain SEBELUM mereka megang micI2S.
 void wakeYieldMic(uint32_t holdMs){
@@ -547,7 +661,10 @@ void wakeYieldMic(uint32_t holdMs){
 }
 
 void wakeSetEnabled(bool on){
-  if(on && wkTplCount<=0){ showToast(RPTR("Rekam kata kunci dulu")); vibWarn(); return; }
+#if WW_LFX
+  if(on && wkTplCount<=0 && !wkLfx && wkLfxRing) wwLfxProbe();   // NYXWW_LFX_V1: model hey_nyx di Luckfox cukup tanpa rekaman
+#endif
+  if(on && wkTplCount<=0 && !wkLfx){ showToast("Rekam kata kunci, atau taruh nyxww.bin di Luckfox"); vibWarn(); return; }
   if(on && !wkTplMem){ showToast(RPTR("RAM tidak cukup")); vibError(); return; }
   wkEnabled=on;
   wakePrefsSave();
@@ -583,6 +700,9 @@ static void wakeOnFired(){
 
 // Dipanggil TIAP loop() -- murah kalau gak ada kerjaan.
 void wakeLoopPoll(){
+#if WW_LFX
+  wakeLfxPump();   // NYXWW_LFX_V1
+#endif
   if(wkSavePending){
     wkSavePending=false;
     wakeSaveTemplates(); wakePrefsSave();
@@ -609,7 +729,7 @@ void drawWake(LGFX_Sprite& s){
   bool enrolling = wkEnrollStep>0;
   const char* st; uint16_t sc;
   if(enrolling){ st="Merekam kata kunci"; sc=T().accent2; }
-  else if(wkTplCount<=0){ st="Belum ada kata kunci"; sc=T().subtext; }
+  else if(wkTplCount<=0 && !wkLfx){ st="Belum ada kata kunci"; sc=T().subtext; }   // NYXWW_LFX_V1
   else if(!wkEnabled){ st="Mati"; sc=T().subtext; }
   else if(!wkHolding){ st="Dijeda"; sc=T().accent; }
   else { st="Mendengarkan"; sc=T().good; }
@@ -633,11 +753,17 @@ void drawWake(LGFX_Sprite& s){
   float score=wkLastScore;
   char sb[40];
   if(fired){ strcpy(sb,"TERDETEKSI!"); s.setTextColor(T().good); }
+  else if(wkLfx && score>=0.0f){ int si=wkSensIdx; if(si<0||si>4) si=2; snprintf(sb,sizeof(sb),"Skor %.2f  /  batas %.2f",score,WK_LFX_THR[si]); s.setTextColor(T().subtext); }   // NYXWW_LFX_V1 (tinggi = mirip)
   else if(score>=0.0f && wkTplCount>0){ snprintf(sb,sizeof(sb),"Skor %.1f  /  batas %.1f",score,thr); s.setTextColor(T().subtext); }
   else { strcpy(sb,"Skor: -"); s.setTextColor(T().subtext); }
   s.setCursor(barX,cardY+32); s.print(sb);
   nyxAaRR(s, barX,cardY+44,barW,8,4,T().surface2);
-  if(score>=0.0f && wkTplCount>0 && thr>0.0f){
+  if(wkLfx && score>=0.0f){   // NYXWW_LFX_V1: bar 0..1, penanda di batas
+    int si=wkSensIdx; if(si<0||si>4) si=2; float tl=WK_LFX_THR[si];
+    float r=score; if(r>1.0f) r=1.0f; int sw=(int)(barW*r);
+    if(sw>3) nyxAaRR(s, barX,cardY+44,sw,8,4,(score>=tl)?T().good:T().danger);
+    s.fillRect(barX+(int)(barW*tl)-1,cardY+42,2,12,T().text);
+  } else if(score>=0.0f && wkTplCount>0 && thr>0.0f){
     float r=score/(2.0f*thr); if(r>1.0f) r=1.0f;
     int sw=(int)(barW*r);
     if(sw>3) nyxAaRR(s, barX,cardY+44,sw,8,4,(score<=thr)?T().good:T().danger);
@@ -669,7 +795,9 @@ void drawWake(LGFX_Sprite& s){
     iosRR(s,110,190,100,22,8,T().surface2);
     s.setTextColor(T().subtext); { int bw=s.textWidth(RPTR("Batal")); s.setCursor(160-bw/2,197); s.print(RPTR("Batal")); }
   } else {
-    char ib[48]; snprintf(ib,sizeof(ib),"Terdeteksi %dx  |  %d sampel tersimpan",(int)wkFireCount,(int)wkTplCount);
+    char ib[48];
+    if(wkLfx) snprintf(ib,sizeof(ib),"Terdeteksi %dx  |  model hey_nyx di Luckfox",(int)wkFireCount);   // NYXWW_LFX_V1
+    else snprintf(ib,sizeof(ib),"Terdeteksi %dx  |  %d sampel tersimpan",(int)wkFireCount,(int)wkTplCount);
     s.setTextColor(T().subtext); s.setCursor(14,110); s.print(ib);
 
     iosRR(s,14,126,140,30,8, wkEnabled?T().danger:T().accent);

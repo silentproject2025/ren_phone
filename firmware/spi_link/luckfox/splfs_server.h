@@ -201,6 +201,76 @@ static inline void fs_bench(const char* root, const fs_msg_t* q, fs_msg_t* r, ui
   }
 }
 
+// NYXWW_LFX_V1: wake word openWakeWord (nyxww.c) di Luckfox. Hitungan ~20 ms/80 ms jalan di utas sendiri supaya link SPI
+// tidak tertahan: FS_WWFEED hanya menaruh 80 ms PCM ke antrean lalu langsung membalas dengan skor langkah selesai terakhir.
+// Model: <root>/nyxww.bin (dibuat tools/nyxww/export_ww.py). Hanya aktif bila dibangun dengan -DLFX_WW_V1.
+#ifdef LFX_WW_V1
+#include <pthread.h>
+#include "nyxww.h"
+#define FS_WW_BLK  1280
+#define FS_WW_RING 12
+typedef struct {
+  pthread_mutex_t mu; pthread_cond_t cv;
+  int16_t blk[FS_WW_RING][FS_WW_BLK]; int head, cnt;     // head = slot tulis berikutnya, cnt = blok menunggu
+  uint32_t score_u, steps, drops; int reset, started;
+  char model[700];
+} fs_ww_t;
+static fs_ww_t fs_ww = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, {{0}}, 0, 0, FS_SI_NONE, 0, 0, 0, 0, {0} };
+
+static void* fs_ww_thread(void* arg) {
+  (void)arg;
+  nyxww_t* w = nyxww_open(fs_ww.model);
+  if (!w) {
+    fprintf(stderr, "nyxww: gagal memuat %s\n", fs_ww.model);
+    pthread_mutex_lock(&fs_ww.mu); fs_ww.started = 0; pthread_mutex_unlock(&fs_ww.mu);
+    return NULL;
+  }
+  printf("nyxww: model dimuat (%s)\n", fs_ww.model);
+  static int16_t buf[FS_WW_BLK];
+  pthread_mutex_lock(&fs_ww.mu);
+  for (;;) {
+    while (!fs_ww.cnt) pthread_cond_wait(&fs_ww.cv, &fs_ww.mu);
+    int idx = (fs_ww.head + FS_WW_RING - fs_ww.cnt) % FS_WW_RING;          // blok terlama
+    memcpy(buf, fs_ww.blk[idx], sizeof buf); fs_ww.cnt--;
+    int rs = fs_ww.reset; fs_ww.reset = 0;
+    pthread_mutex_unlock(&fs_ww.mu);
+    if (rs) nyxww_reset(w);
+    float s = -1.0f;
+    int n = nyxww_feed(w, buf, FS_WW_BLK, &s, 1);
+    pthread_mutex_lock(&fs_ww.mu);
+    if (n == 1) { fs_ww.score_u = s < 0 ? FS_SI_NONE : (uint32_t)(s * 1000000.0f + 0.5f); fs_ww.steps++; }
+  }
+  return NULL;
+}
+#endif
+
+static inline void fs_ww_feed(const char* root, const fs_msg_t* q, fs_msg_t* r) {
+#ifdef LFX_WW_V1
+  fs_ww_t* W = &fs_ww;
+  if (q->dlen != 0 && q->dlen != FS_WW_BLK * 2) { r->status = FS_EBADOP; return; }
+  pthread_mutex_lock(&W->mu);
+  if (!W->started) {
+    char mp[700]; snprintf(mp, sizeof mp, "%s/nyxww.bin", root);
+    if (access(mp, R_OK) != 0) { pthread_mutex_unlock(&W->mu); r->status = FS_ENOENT; return; }
+    snprintf(W->model, sizeof W->model, "%s", mp);
+    pthread_t t;
+    if (pthread_create(&t, NULL, fs_ww_thread, NULL) != 0) { pthread_mutex_unlock(&W->mu); r->status = FS_EIO; return; }
+    pthread_detach(t); W->started = 1;
+  }
+  if (q->arg & 1) { W->reset = 1; W->cnt = 0; W->score_u = FS_SI_NONE; }
+  if (q->dlen) {
+    memcpy(W->blk[W->head], q->data, FS_WW_BLK * 2);
+    W->head = (W->head + 1) % FS_WW_RING;
+    if (W->cnt < FS_WW_RING) W->cnt++; else W->drops++;                    // penuh: yang terlama tergantikan
+    pthread_cond_signal(&W->cv);
+  }
+  r->off = W->score_u; r->arg = W->steps;
+  pthread_mutex_unlock(&W->mu);
+#else
+  (void)root; (void)q; r->status = FS_EBADOP;
+#endif
+}
+
 // Memproses satu permintaan, menulis balasan ke out (SL_PAYLOAD byte). Mengembalikan panjang balasan.
 static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t inlen, uint8_t* out) {
   fs_msg_t q, r; memset(&r, 0, sizeof r);
@@ -218,6 +288,10 @@ static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t in
   }
   if (q.op == FS_POWEROFF) {                 // balasan OK dulu; daemon mematikan Linux sesudah balasan terkirim
     fs_poweroff_pending = 1;
+    return fs_pack(out, &r);
+  }
+  if (q.op == FS_WWFEED) {                   // NYXWW_LFX_V1
+    fs_ww_feed(root, &q, &r);
     return fs_pack(out, &r);
   }
   if (q.op == FS_BENCH) {                    // LFX_BENCH_V1

@@ -12,6 +12,17 @@ This feature is **not a neural network**. The user **records 4 samples** of the 
 
 The consequence is that the system recognises **the owner's own voice and pronunciation**, not just anyone saying the phrase, and accuracy drops in noisy rooms.
 
+**Luckfox mode (`NYXWW_LFX_V1`, untested on a device).** If the Luckfox has `nyxww.bin` in its served folder (the SD card), the phone sends
+the microphone to the Luckfox in 80 ms blocks (`FS_WWFEED`, 2560 B) and the Luckfox runs an openWakeWord model (mel + embedding + a trained
+head such as `hey_nyx.onnx`) in its own thread (`nyxww.c`, plain C, no libraries). The reply is immediate and carries the score of the previous
+block, so the SPI link and the UI never wait for the model. The phone fires when the score stays above the *Sensitivity* limit for two blocks
+(Ketat+ 0.85, Ketat 0.70, Sedang 0.55, Longgar 0.40, Longgar+ 0.28), with the same 2.5 s cooldown and the same action as the DTW path. The mode is
+chosen automatically (the phone asks the Luckfox every 8 s while the feature is on); without `nyxww.bin` or with an old `splfsd` the DTW path
+with 4 recordings is used as before. In this mode the score is 0..1 and **higher means more similar** (the opposite of DTW).
+Make the file with `tools/nyxww/export_ww.py melspectrogram.onnx embedding_model.onnx hey_nyx.onnx nyxww.bin` (the two feature models are the
+`v0.5.1` files of openWakeWord). `nyxww_bench` on the Luckfox prints the real cost per 80 ms step. `-DWW_LFX_GAIN=<x>` (default 3) is the digital
+gain applied to the INMP441 before sending. PC test: `NYXWW_BIN=nyxww.bin tests/nyxww/run.sh [file.wav]`.
+
 ## AI Chat (Gemini)
 
 Question and answer with Gemini over HTTPS, with text input or voice dictation. Conversation memory is stored on the SD card (`ai_memory.txt`). Requires `gemini_key.txt` (see [Configuration](../configuration.md)).

@@ -1,0 +1,257 @@
+#include "nyxww.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+enum { T_CONV=1, T_ACT, T_POOL, T_GEMM, T_LNORM, T_RELU, T_SIGM, T_FLAT };
+#define CH 1280          /* sampel per langkah (80 ms) */
+#define CTX 480          /* konteks sebelumnya (3*160) */
+#define NF  8            /* frame mel per langkah */
+#define MELH 76          /* jendela embedding (frame) */
+#define NMEL 32
+#define EMBD 96
+#define NEMB 16
+
+typedef struct { int type; int a[8]; float f[2]; const float *w, *b; int n; } layer_t;
+struct nyxww {
+  int nfft, nbin, hop, nmel;
+  float *wr, *wi, *melw;           /* [nbin][nfft], [nbin][nfft], [nbin][nmel] */
+  layer_t *emb; int nemb;
+  layer_t *head; int nhead;
+  void* blob;
+  int16_t raw[CH+CTX];             /* sampel terakhir */
+  int rawn;                        /* jumlah sampel baru terkumpul dlm blok berjalan */
+  int16_t tail[CTX];               /* konteks */
+  float melbuf[MELH][NMEL];
+  float embuf[NEMB][EMBD];
+  int   nembuilt;                  /* jumlah embedding sejak reset */
+  int   nmelframes;
+  float *scrA, *scrB;              /* scratch aktivasi embedding (jalur referensi/jendela penuh) */
+  size_t scrN;
+  struct stage* st;                /* jalur streaming ber-cache */
+  float silence_emb[EMBD];
+  long macs;
+};
+struct stage { int type, ci, win, co, wout, kh, sh, cnt, nq; float* q; float* tmp; const layer_t* l; };
+
+static const uint8_t* rd; static const uint8_t* rdend; static int rdbad;
+static uint32_t ru32(void){ uint32_t v=0; if(rd+4>rdend){rdbad=1;return 0;} memcpy(&v,rd,4); rd+=4; return v; }
+static int32_t  ri32(void){ return (int32_t)ru32(); }
+static const float* rf(size_t n){ const float* p=(const float*)rd; if(rd+n*4>rdend){rdbad=1;return NULL;} rd+=n*4; return p; }
+static float rf1(void){ const float* p=rf(1); return p?*p:0; }
+
+static void load_layers(layer_t** out,int* nout){
+  int n=(int)ru32(); layer_t* L=(layer_t*)calloc((size_t)n,sizeof(layer_t));
+  for(int i=0;i<n&&!rdbad;i++){
+    layer_t* l=&L[i]; l->type=(int)ru32();
+    switch(l->type){
+      case T_CONV: for(int k=0;k<8;k++) l->a[k]=ri32();
+        l->w=rf((size_t)l->a[0]*l->a[1]*l->a[2]*l->a[3]); l->b=rf((size_t)l->a[0]); break;
+      case T_ACT: l->f[0]=rf1(); l->f[1]=rf1(); break;
+      case T_POOL: for(int k=0;k<4;k++) l->a[k]=ri32(); break;
+      case T_GEMM: l->a[0]=ri32(); l->a[1]=ri32(); l->w=rf((size_t)l->a[0]*l->a[1]); l->b=rf((size_t)l->a[0]); break;
+      case T_LNORM: l->f[0]=rf1(); l->n=(int)ru32(); l->w=rf((size_t)l->n); l->b=rf((size_t)l->n); break;
+      case T_RELU: case T_SIGM: case T_FLAT: break;
+      default: rdbad=1;
+    }
+  }
+  *out=L; *nout=n;
+}
+
+static void prefill_silence(nyxww_t* w);
+nyxww_t* nyxww_open(const char* path){
+  FILE* f=fopen(path,"rb"); if(!f) return NULL;
+  fseek(f,0,SEEK_END); long sz=ftell(f); fseek(f,0,SEEK_SET);
+  void* blob=malloc((size_t)sz); if(!blob||fread(blob,1,(size_t)sz,f)!=(size_t)sz){ fclose(f); free(blob); return NULL; }
+  fclose(f);
+  nyxww_t* w=(nyxww_t*)calloc(1,sizeof(*w)); w->blob=blob;
+  rd=(const uint8_t*)blob; rdend=rd+sz; rdbad=0;
+  if(memcmp(rd,"NYXW",4)){ free(blob); free(w); return NULL; } rd+=4;
+  if(ru32()!=1){ free(blob); free(w); return NULL; }
+  w->nbin=(int)ru32(); w->nfft=(int)ru32(); w->hop=(int)ru32(); w->nmel=(int)ru32();
+  w->wr=(float*)rf((size_t)w->nbin*w->nfft); w->wi=(float*)rf((size_t)w->nbin*w->nfft); w->melw=(float*)rf((size_t)w->nbin*w->nmel);
+  load_layers(&w->emb,&w->nemb); load_layers(&w->head,&w->nhead);
+  if(rdbad||w->nmel!=NMEL||w->nfft!=512||w->hop!=160){ free(w->emb); free(w->head); free(blob); free(w); return NULL; }
+  { /* siapkan stage streaming */
+    w->st=(struct stage*)calloc((size_t)w->nemb,sizeof(struct stage)); int C=1,W=NMEL; long mac=0;
+    for(int i=0;i<w->nemb;i++){ struct stage* s=&w->st[i]; const layer_t* l=&w->emb[i]; s->type=l->type; s->l=l; s->ci=C; s->win=W; s->kh=1; s->sh=1;
+      if(l->type==T_CONV){ s->kh=l->a[2]; s->co=l->a[0]; s->wout=W+l->a[5]+l->a[7]-l->a[3]+1; if(l->a[4]||l->a[6]){ free(w->st); free(w->emb); free(w->head); free(blob); free(w); return NULL; } /* pad waktu harus 0 */
+        mac+=(long)s->co*s->wout*C*l->a[2]*l->a[3]; C=s->co; W=s->wout; }
+      else if(l->type==T_POOL){ s->kh=l->a[0]; s->sh=l->a[2]; s->co=C; s->wout=(W-l->a[1])/l->a[3]+1; W=s->wout; }
+      else { s->co=C; s->wout=W; }
+      s->nq=0; s->q=(float*)calloc((size_t)(s->kh>0?s->kh:1)*s->ci*s->win,sizeof(float)); s->tmp=(float*)malloc(sizeof(float)*(size_t)(s->co>s->ci?s->co:s->ci)*(s->wout>s->win?s->wout:s->win));
+    }
+    w->macs=mac; if(C!=EMBD||W!=1){ free(w->emb); free(w->head); free(blob); free(w); return NULL; }
+  }
+  w->scrN=(size_t)24*MELH*NMEL;     /* aktivasi terbesar: 24 kanal x 76 x 32 */
+  w->scrA=(float*)malloc(w->scrN*sizeof(float)); w->scrB=(float*)malloc(w->scrN*sizeof(float));
+  nyxww_reset(w);
+  return w;
+}
+void nyxww_close(nyxww_t* w){ if(!w) return; for(int i=0;i<w->nemb;i++){ free(w->st[i].q); free(w->st[i].tmp); } free(w->st); free(w->scrA); free(w->scrB); free(w->emb); free(w->head); free(w->blob); free(w); }
+void nyxww_reset(nyxww_t* w){
+  w->rawn=0; memset(w->tail,0,sizeof(w->tail)); memset(w->raw,0,sizeof(w->raw));
+  w->nmelframes=0; prefill_silence(w);
+}
+
+/* ---- mel: 1760 sampel -> 8 frame x 32 ---- */
+static void mel_chunk(nyxww_t* w,const float* x,float out[NF][NMEL]){
+  float mx=-1e30f;
+  for(int fr=0;fr<NF;fr++){
+    const float* s=x+fr*160; float pw[257];
+    for(int k=0;k<w->nbin;k++){
+      const float *a=w->wr+(size_t)k*512,*b=w->wi+(size_t)k*512; float re=0,im=0;
+      for(int n=0;n<512;n++){ re+=a[n]*s[n]; im+=b[n]*s[n]; }
+      pw[k]=re*re+im*im;
+    }
+    for(int m=0;m<NMEL;m++){
+      float v=0; for(int k=0;k<w->nbin;k++) v+=pw[k]*w->melw[(size_t)k*NMEL+m];
+      if(v<1.0000000133514320e-10f) v=1.0000000133514320e-10f;
+      v=logf(v)*10.0f/2.3025851249694824f;
+      out[fr][m]=v; if(v>mx) mx=v;
+    }
+  }
+  float lo=mx-80.0f;
+  for(int fr=0;fr<NF;fr++) for(int m=0;m<NMEL;m++){ float v=out[fr][m]; if(v<lo) v=lo; out[fr][m]=v/10.0f+2.0f; }
+}
+
+/* ---- embedding: 76x32 -> 96 ---- */
+static void conv(const layer_t* l,const float* in,int ci,int H,int W,float* out,int* oH,int* oW){
+  int co=l->a[0],kh=l->a[2],kw=l->a[3],pt=l->a[4],pl=l->a[5],pb=l->a[6],pr=l->a[7];
+  int OH=H+pt+pb-kh+1, OW=W+pl+pr-kw+1;
+  for(int o=0;o<co;o++){
+    float* op=out+(size_t)o*OH*OW; float bv=l->b[o];
+    for(int i=0;i<OH*OW;i++) op[i]=bv;
+    for(int c=0;c<ci;c++){
+      const float* ip=in+(size_t)c*H*W; const float* wp=l->w+(((size_t)o*ci+c)*kh)*kw;
+      for(int dy=0;dy<kh;dy++) for(int dx=0;dx<kw;dx++){
+        float wv=wp[dy*kw+dx];
+        for(int y=0;y<OH;y++){
+          int iy=y+dy-pt; if(iy<0||iy>=H) continue;
+          int x0=pl-dx; if(x0<0) x0=0; int x1=W+pl-dx; if(x1>OW) x1=OW;   /* x di [x0,x1): ix=x+dx-pl dlm [0,W) */
+          const float* ir=ip+(size_t)iy*W+(x0+dx-pl); float* orow=op+(size_t)y*OW+x0;
+          for(int x=0;x<x1-x0;x++) orow[x]+=wv*ir[x];
+        }
+      }
+    }
+  }
+  *oH=OH; *oW=OW;
+}
+static void pool(const layer_t* l,const float* in,int C,int H,int W,float* out,int* oH,int* oW){
+  int kh=l->a[0],kw=l->a[1],sh=l->a[2],sw=l->a[3];
+  int OH=(H-kh)/sh+1, OW=(W-kw)/sw+1;
+  for(int c=0;c<C;c++) for(int y=0;y<OH;y++) for(int x=0;x<OW;x++){
+    float m=-1e30f;
+    for(int dy=0;dy<kh;dy++) for(int dx=0;dx<kw;dx++){ float v=in[((size_t)c*H+y*sh+dy)*W+x*sw+dx]; if(v>m) m=v; }
+    out[((size_t)c*OH+y)*OW+x]=m;
+  }
+  *oH=OH; *oW=OW;
+}
+static __attribute__((unused)) void embed(nyxww_t* w,float* out96){   /* jalur jendela penuh: hanya untuk verifikasi (-DNYXWW_CHECK_FULL) */
+  float *a=w->scrA,*b=w->scrB; int C=1,H=MELH,W=NMEL;
+  memcpy(a,w->melbuf,sizeof(float)*MELH*NMEL);
+  for(int i=0;i<w->nemb;i++){
+    const layer_t* l=&w->emb[i]; int oH=H,oW=W;
+    if(l->type==T_CONV){ conv(l,a,C,H,W,b,&oH,&oW); C=l->a[0]; H=oH; W=oW; float* t=a;a=b;b=t; }
+    else if(l->type==T_ACT){ size_t n=(size_t)C*H*W; float al=l->f[0],fl=l->f[1]; for(size_t k=0;k<n;k++){ float v=a[k]; if(v<0) v*=al; if(v<fl) v=fl; a[k]=v; } }
+    else if(l->type==T_POOL){ pool(l,a,C,H,W,b,&oH,&oW); H=oH; W=oW; float* t=a;a=b;b=t; }
+  }
+  /* sisa: C=96,H=1,W=1 */
+  for(int k=0;k<EMBD;k++) out96[k]=a[k];
+}
+
+/* ---- embedding streaming: tiap frame mel (32) didorong lewat stage; hanya output baru yg dihitung ---- */
+/* hasil dorong: return 1 dan isi out (C*W flat) kalau stage ini memancarkan frame ke stage berikut */
+static int stage_push(struct stage* s,const float* in,float* out){
+  const layer_t* l=s->l; int ci=s->ci,W=s->win,fs=ci*W;
+  if(l->type==T_ACT){ int n=fs; float al=l->f[0],fl=l->f[1]; for(int k=0;k<n;k++){ float v=in[k]; if(v<0) v*=al; if(v<fl) v=fl; out[k]=v; } return 1; }
+  /* simpan frame masuk di antrian (maks kh frame, terlama di depan) */
+  if(s->nq==s->kh){ memmove(s->q,s->q+fs,sizeof(float)*(size_t)fs*(s->kh-1)); s->nq--; }
+  memcpy(s->q+(size_t)s->nq*fs,in,sizeof(float)*(size_t)fs); s->nq++; s->cnt++;
+  if(s->nq<s->kh) return 0;
+  if(l->type==T_CONV){
+    int co=s->co,kh=l->a[2],kw=l->a[3],pl=l->a[5],OW=s->wout;
+    for(int o=0;o<co;o++){
+      float* op=out+(size_t)o*OW; float bv=l->b[o]; for(int x=0;x<OW;x++) op[x]=bv;
+      for(int c=0;c<ci;c++) for(int dy=0;dy<kh;dy++){
+        const float* ip=s->q+(size_t)dy*fs+(size_t)c*W; const float* wp=l->w+((((size_t)o*ci+c)*kh)+dy)*kw;
+        for(int dx=0;dx<kw;dx++){ float wv=wp[dx]; int x0=pl-dx; if(x0<0) x0=0; int x1=W+pl-dx; if(x1>OW) x1=OW;
+          const float* ir=ip+(x0+dx-pl); float* orow=op+x0; for(int x=0;x<x1-x0;x++) orow[x]+=wv*ir[x]; }
+      }
+    }
+    return 1;
+  }
+  if(l->type==T_POOL){
+    if(((s->cnt-s->kh)%s->sh)!=0) return 0;
+    int kh=l->a[0],kw=l->a[1],sw=l->a[3],OW=s->wout;
+    for(int c=0;c<ci;c++) for(int x=0;x<OW;x++){ float m=-1e30f;
+      for(int dy=0;dy<kh;dy++) for(int dx=0;dx<kw;dx++){ float v=s->q[(size_t)dy*fs+(size_t)c*W+x*sw+dx]; if(v>m) m=v; }
+      out[(size_t)c*OW+x]=m; }
+    return 1;
+  }
+  return 0;
+}
+/* dorong 1 frame mel; return 1 kalau lahir 1 embedding di out96 */
+static int embed_push(nyxww_t* w,const float* mel32,float* out96){
+  float bufA[24*NMEL>96*32?24*NMEL:96*32+1]; float bufB[24*NMEL>96*32?24*NMEL:96*32+1];
+  const float* cur=mel32; float* dst=bufA; int emitted=1;
+  for(int i=0;i<w->nemb&&emitted;i++){ emitted=stage_push(&w->st[i],cur,dst); cur=dst; dst=(dst==bufA)?bufB:bufA; }
+  if(emitted){ for(int k=0;k<EMBD;k++) out96[k]=cur[k]; }
+  return emitted;
+}
+static void prefill_silence(nyxww_t* w){
+  /* sejarah awal = hening: frame mel hening = -100dB/10+2 = -8; embeddingnya dipakai utk mengisi seluruh embuf */
+  float fr[NMEL]; for(int j=0;j<NMEL;j++) fr[j]=-8.0f;
+  for(int i=0;i<w->nemb;i++){ w->st[i].nq=0; w->st[i].cnt=0; }
+  float e[EMBD]; int got=0;
+  for(int t=0;t<MELH;t++) if(embed_push(w,fr,e)) got++;
+  (void)got; memcpy(w->silence_emb,e,sizeof(e));
+  for(int i=0;i<NEMB;i++) memcpy(w->embuf[i],e,sizeof(e));
+  for(int i=0;i<MELH;i++) for(int j=0;j<NMEL;j++) w->melbuf[i][j]=-8.0f;
+  w->nembuilt=NEMB+4;   /* skor valid sejak awal */
+}
+static float run_head(nyxww_t* w){
+  float x[NEMB*EMBD]; float t[256]; int cnt=NEMB*EMBD; float* cur=x;
+  /* embuf: [0] terlama .. [15] terbaru */
+  memcpy(x,w->embuf,sizeof(x));
+  for(int i=0;i<w->nhead;i++){
+    const layer_t* l=&w->head[i];
+    if(l->type==T_GEMM){ int o=l->a[0],in=l->a[1]; float* dst=(cur==x)?t:x; if(o>256) return -1;
+      for(int j=0;j<o;j++){ float s=l->b[j]; const float* wr=l->w+(size_t)j*in; for(int k=0;k<in;k++) s+=wr[k]*cur[k]; dst[j]=s; }
+      cur=dst; cnt=o; }
+    else if(l->type==T_LNORM){ float m=0; for(int k=0;k<cnt;k++) m+=cur[k]; m/=cnt; float v=0; for(int k=0;k<cnt;k++){ float d=cur[k]-m; v+=d*d; } v/=cnt;
+      float inv=1.0f/sqrtf(v+l->f[0]); for(int k=0;k<cnt;k++) cur[k]=(cur[k]-m)*inv*l->w[k]+l->b[k]; }
+    else if(l->type==T_RELU){ for(int k=0;k<cnt;k++) if(cur[k]<0) cur[k]=0; }
+    else if(l->type==T_SIGM){ for(int k=0;k<cnt;k++) cur[k]=1.0f/(1.0f+expf(-cur[k])); }
+  }
+  return cur[0];
+}
+
+static void step(nyxww_t* w,float* score){
+  /* w->tail (480 lama) + w->raw (1280 baru) -> 1760 sampel */
+  float x[CH+CTX]; for(int i=0;i<CTX;i++) x[i]=w->tail[i]; for(int i=0;i<CH;i++) x[CTX+i]=w->raw[i];
+  float m[NF][NMEL]; mel_chunk(w,x,m);
+  memmove(w->melbuf[0],w->melbuf[NF],sizeof(float)*NMEL*(MELH-NF)); memcpy(w->melbuf[MELH-NF],m,sizeof(m)); w->nmelframes+=NF;
+  float e[EMBD]; int got=0;
+#ifdef NYXWW_CHECK_FULL
+  embed(w,e); got=1; { float e2[EMBD]; int g2=0; for(int f=0;f<NF;f++) g2+=embed_push(w,m[f],e2); float md=0; for(int k=0;k<EMBD;k++){ float d=fabsf(e2[k]-e[k]); if(d>md) md=d; } if(g2!=1||md>1e-4f){ fprintf(stderr,"BEDA g2=%d maxdiff=%g\n",g2,md); } else fprintf(stderr,"OK %g\n",md); }
+#else
+  for(int f=0;f<NF;f++){ float t[EMBD]; if(embed_push(w,m[f],t)){ memcpy(e,t,sizeof(e)); got++; } }
+  if(got!=1){ fprintf(stderr,"nyxww: %d embedding per langkah (harusnya 1)\n",got); }
+#endif
+  memmove(w->embuf[0],w->embuf[1],sizeof(float)*EMBD*(NEMB-1)); memcpy(w->embuf[NEMB-1],e,sizeof(e)); w->nembuilt++;
+  memcpy(w->tail,w->raw+CH-CTX,sizeof(w->tail));
+  *score=(w->nembuilt<NEMB+4)?-1.0f:run_head(w);   /* butuh penyangga terisi */
+}
+
+int nyxww_feed(nyxww_t* w,const int16_t* pcm,int n,float* scores,int maxs){
+  int out=0;
+  while(n>0){
+    int take=CH-w->rawn; if(take>n) take=n;
+    memcpy(w->raw+w->rawn,pcm,(size_t)take*2); w->rawn+=take; pcm+=take; n-=take;
+    if(w->rawn==CH){ float s; step(w,&s); w->rawn=0; if(out<maxs) scores[out++]=s; }
+  }
+  return out;
+}
+long nyxww_macs_per_chunk(const nyxww_t* w){ return w->macs*(NF)/1 ; }

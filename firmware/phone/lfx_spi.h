@@ -123,6 +123,22 @@ public:
             uint8_t* out = nullptr, size_t cap = 0, uint16_t* n = nullptr) {
     return lfxCli.xfer ? lfxOp(FS_BENCH, nullptr, param, mode, data, dlen, ra, rb, out, cap, n) : (int)FS_ELINK;
   }
+  // NYXWW_LFX_V1: kirim 1280 sampel PCM 16 kHz (80 ms) ke wake word di Luckfox. Balasan = skor langkah selesai TERAKHIR
+  // (hitungan jalan di Luckfox, bukan ditunggu). pcm = nullptr -> hanya tanya/reset. Kunci hanya ditunggu 6 ms (dipanggil dari loop()).
+  // Hasil = status FS_*: FS_ENOENT = nyxww.bin tidak ada di Luckfox, FS_EBADOP = daemon lama, FS_ELINK = link sibuk/putus.
+  int wwFeed(const int16_t* pcm, bool reset, float* score, uint32_t* steps) {
+    if (!lfxCli.xfer) return FS_ELINK;
+    fs_msg_t q, r; memset(&q, 0, sizeof q); memset(&r, 0, sizeof r);
+    q.op = FS_WWFEED; q.arg = reset ? 1u : 0u; q.data = (const uint8_t*)pcm; q.dlen = pcm ? 2560 : 0;
+    if (!lfxLockMs(6)) return FS_ELINK;
+    int s = fs_call(&lfxCli, &q, &r);
+    if (s == FS_OK) {
+      if (score) *score = (r.off == FS_SI_NONE) ? -1.0f : (float)r.off * 1e-6f;
+      if (steps) *steps = r.arg;
+    }
+    lfxUnlock();
+    return s;
+  }
   uint32_t linkRetries() { return lfxCli.retries; }
   void end() {}
   uint64_t totalBytes() { uint32_t t = 0, f = 0; lfxOp(FS_PING, nullptr, 0, 0, nullptr, 0, &t, &f); return (uint64_t)t * 1024; }
