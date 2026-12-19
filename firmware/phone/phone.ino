@@ -5382,9 +5382,13 @@ static void drawFrostCardBlur(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint1
   nyxAaRR(s, x,y,w,h,r,midC);                                 // siluet bulat (tepi AA)
   static uint16_t rowBE[WPB_MAX_W] EXT_RAM_BSS_ATTR;
   int xs[NS+1]; for(int k=0;k<=NS;k++) xs[k]=x+(w*k)/NS;
+  int32_t clX=0, clY=0, clW=s.width(), clH=s.height();   // CC_SMOOTH_V2: baris di luar clip tak perlu dihitung (slider CC hanya menggambar ~45 baris dari panel penuh)
+  s.getClipRect(&clX,&clY,&clW,&clH);
+  const int clipY0=(int)clY, clipY1=(int)(clY+clH);
   for(int dy=0;dy<h;dy++){
     const int sy=y+dy;
     if(sy<0 || sy>=SCR_H) continue;
+    if(sy<clipY0 || sy>=clipY1) continue;   // CC_SMOOTH_V2
     const float t=(float)dy/(float)h;
     int inset=0;
     if(dy<r){ float d=(float)(r-dy)-0.5f; float q=(float)r*(float)r-d*d; if(q<0) q=0; inset=(int)ceilf((float)r-sqrtf(q)); }
@@ -27040,12 +27044,16 @@ static void ccWarmTick(){
 #if CC_WARM_V1 && CC_CACHE_V1
   static unsigned long quietSince=0, lastTry=0, gap=1000UL;   // CC_WARM_V2
   const unsigned long now=millis();
+  static bool ccSawOpen=false; static unsigned long ccEndAt=0;   // CC_SMOOTH_V2: cache dipakai habis tiap sesi -> siapkan lagi cepat setelah panel ditutup
+  if(controlCenterOpen || panelPullActive) ccSawOpen=true;
+  else if(ccSawOpen){ ccSawOpen=false; ccEndAt=now; lastTry=0; }
   if(curScreen()!=SCR_HOME || locked || homeAodActive || appSwitcherOpen || powerMenuOpen || callOverlayActive() || notifShadeOpen){
     ccWarmDrop(); quietSince=0; return;
   }
   if(controlCenterOpen || panelPullActive || wasTouched || hpMotionNow() || kbVisible || toastVisibleNow() || fabsf(homeScrollVel)>0.001f){ quietSince=0; return; }
   if(quietSince==0){ quietSince=now; return; }
-  if(now-quietSince<600UL || (ccWarmOk && ccCacheValid && ccWarmKey==ccWarmKeyNow()) || now-lastTry<gap) return;
+  const unsigned long quietNeed = (ccEndAt!=0 && now-ccEndAt<4000UL) ? 300UL : 600UL;   // CC_SMOOTH_V2
+  if(now-quietSince<quietNeed || (ccWarmOk && ccCacheValid && ccWarmKey==ccWarmKeyNow()) || now-lastTry<gap) return;
   lastTry=now; ccWarmOk=false; ccWarmReq=true;
   renderCurrentFrame();               // hanya ke canvas, tanpa push
   ccWarmReq=false; ccWarmKey=ccWarmKeyNow();
