@@ -345,7 +345,7 @@ static int npu_try(nyxww_t* w,const char* path){
         int rr=rknn_run(w->nctx,NULL); rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE); const int8_t* ro=(const int8_t*)w->nomem->virt_addr;
         fprintf(stderr,"nyxww: probe masukan=%d run=%d keluaran[0..5]=%d %d %d %d %d %d\n",pv[pi],rr,(int)ro[0],(int)ro[1],(int)ro[2],(int)ro[3],(int)ro[4],(int)ro[5]); } } }
   if(getenv("NYXWW_LAST")){ w->nilay=4; w->nostr=1; float en[EMBD];   /* NYXWW_LAST: dump satu inferensi lalu keluar */
-    npu_mkmel(w,0); npu_embed(w,en); fflush(stderr); exit(0); }
+    npu_mkmel(w,0); npu_embed(w,en); npu_free(w); fflush(stderr); exit(0); }
   memcpy(w->melbuf,bak,sizeof bak);
   const char* fo=getenv("NYXWW_NPU_FORCE");
   fprintf(stderr,"nyxww: uji-diri NPU vs CPU: cosine terburuk %.4f (syarat >= 0.90%s)\n",worst,(fo&&*fo=='1')?", DIPAKSA":"");
