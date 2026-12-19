@@ -170,7 +170,7 @@ jobs:
           [ -f out/rga_test ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/rga_test
           [ -f out/wpprep ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
-          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes vid:vid ffmpeg:ffmpeg; do
+          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes vid:vid ffmpeg:ffmpeg; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt

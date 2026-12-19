@@ -19,5 +19,11 @@ sleep 2; : >"$UP/WEBTEST"
 echo 2 >"$UP/MC";            waitcall "^webview -f .web/test.html -hs 54"
 sleep 2; rm -f "$UP/WEBTEST"
 echo 1 >"$UP/MC";            waitcall "^mc -scale 1 -hs 54"
+# WEB_PHONE_V1: $UP/WEB sekali pakai (tanpa WEBTEST), nama di luar .web/ ditolak
+sleep 2; echo ".web/y.html" >"$UP/WEB"; echo 2 >"$UP/MC"; waitcall "^webview -f .web/y.html -hs 54"
+[ ! -f "$UP/WEB" ] || die "WEB tidak dihapus setelah dipakai"
+sleep 2; echo "../../etc/passwd" >"$UP/WEB"; echo 2 >"$UP/MC"; waitcall "^webview -f .web/test.html -hs 54"
+sleep 2; echo 2 >"$UP/MC"; n=0; while [ $n -lt 12 ] && [ "$(grep -c "^mc -scale 2" "$T/calls")" -lt 2 ]; do sleep 1; n=$((n+1)); done
+[ "$(grep -c "^mc -scale 2" "$T/calls")" -ge 2 ] || die "mc tidak kembali setelah WEB sekali pakai"
 kill $P; kill "$(cat "$PIDF")" 2>/dev/null; wait $P 2>/dev/null
-echo "LULUS (mc <-> webview lewat WEBTEST)"; rm -rf "$T"
+echo "LULUS (mc <-> webview lewat WEBTEST dan WEB)"; rm -rf "$T"

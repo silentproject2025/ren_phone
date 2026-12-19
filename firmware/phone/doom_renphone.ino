@@ -2088,6 +2088,36 @@ static void mcStart(){
   navPush(SCR_DOOM);
 }
 
+// WEB_PHONE_V1: tombol "Web (uji)" -- menjalankan program `webview` di Luckfox lewat jalur yang sama dengan Minecraft.
+// Halaman uji lokal /.web/test.html ditulis bila belum ada; /.update/WEB (sekali pakai) memberi tahu updater.sh agar
+// menjalankan webview, bukan mc. Sisi S3 (unduh halaman internet) belum ada, jadi hanya halaman lokal.
+static const char MC_WEB_HTML[] =
+  "<html><head><title>Uji browser Accretion</title></head><body>\n"
+  "<h1>Browser Accretion</h1>\n"
+  "<p>Ini halaman uji lokal. Geser jari untuk gulir, tombol blok kiri/kanan memilih tautan.</p>\n"
+  "<h2>Daftar</h2><ul><li>Satu</li><li>Dua</li><li>Tiga</li></ul>\n"
+  "<p><a href=\"https://example.com/\">example.com</a> | <a href=\"https://id.wikipedia.org/\">Wikipedia</a></p>\n"
+  "<hr><pre>pre: spasi   dan   kolom\n  tetap</pre>\n"
+  "</body></html>\n";
+static int mcWebX(){ return 16 + (SCR_W - 32) * 3 / 5 + 4; }
+static void mcWebStart(){
+  if(!(sdReady && lfxSD.ping() && lfxSD.exists("/.update/web.ok"))){ showToast("Jalankan Update Luckfox dulu"); return; }
+  lfxSD.mkdir("/.web");
+  if(!lfxSD.exists("/.web/test.html")){
+    File h = lfxSD.open("/.web/test.html", "w");
+    if(!h){ showToast("Gagal menulis halaman uji"); return; }
+    h.print(MC_WEB_HTML); h.close();
+  }
+  lfxSD.mkdir("/.update"); lfxSD.remove("/.update/WEB.tmp");
+  File w = lfxSD.open("/.update/WEB.tmp", "w");
+  if(!w){ showToast("Gagal menghubungi Luckfox"); return; }
+  w.print(".web/test.html\n"); w.close();
+  if(!lfxSD.rename("/.update/WEB.tmp", "/.update/WEB")){ showToast("Gagal menghubungi Luckfox"); return; }
+  emuRom[0] = 0; emuSys = 4;
+  vibTap();
+  navPush(SCR_DOOM);
+}
+
 void drawMc(LGFX_Sprite& s){
   s.fillSprite(T().bg);
   drawStatusBar(s);
@@ -2122,9 +2152,12 @@ void drawMc(LGFX_Sprite& s){
   s.fillRoundRect(16, py, SCR_W - 32, MC_BTN_H, 10, mcReady ? T().accent : T().surface);
   s.setTextSize(2); s.setTextColor(mcReady ? T().bg : T().subtext);
   { const char* t = "Main"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
-  s.fillRoundRect(16, dy, SCR_W - 32, 30, 8, T().surface);
+  const int wx = mcWebX();   // WEB_PHONE_V1
+  s.fillRoundRect(16, dy, wx - 20, 30, 8, T().surface);
+  s.fillRoundRect(wx, dy, SCR_W - 16 - wx, 30, 8, T().surface);
   s.setTextSize(1); s.setTextColor(T().text);
-  { const char* t = mcDetail ? "Detail: Tajam (berat)" : "Detail: Ringan (cepat)"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, dy + 11); s.print(t); }
+  { const char* t = mcDetail ? "Detail: Tajam" : "Detail: Ringan"; s.setCursor(16 + (wx - 20 - s.textWidth(t)) / 2, dy + 11); s.print(t); }
+  { const char* t = "Web (uji)"; s.setCursor(wx + (SCR_W - 16 - wx - s.textWidth(t)) / 2, dy + 11); s.print(t); }
   drawBack(s); drawToast(s);
 }
 
@@ -2138,6 +2171,7 @@ void mcTouch(int x, int y, bool held, bool isNew){
   mcDown = false;
   if(mcDY >= mcPlayY() && mcDY < mcPlayY() + MC_BTN_H){ mcStart(); return; }
   if(mcDY >= mcDetY() - 4 && mcDY < mcDetY() + 34){
+    if(mcDX >= mcWebX() - 2){ mcWebStart(); return; }   // WEB_PHONE_V1
     mcDetail = !mcDetail;
     { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mcDetail ? 1 : 0); pr.end(); } }
     vibTap(); needRedraw = true;

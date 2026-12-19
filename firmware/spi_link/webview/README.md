@@ -14,7 +14,13 @@ frame 320x200 berpalet dikirim dengan `vtx.h`. Halaman datang dari ESP32-S3 (yan
 | Sisi S3: unduh HTTPS + jawab frame `'U'` + layar aplikasi (`emuSys = 5`) | **belum ditulis** |
 | Mode gambar (NetSurf) | belum |
 
-## Uji di perangkat sekarang (tanpa mengubah firmware HP)
+## Uji dari HP saja, tanpa adb (WEB_PHONE_V1)
+
+1. HP: *Daya/Update Luckfox*, ketuk dua kali sampai selesai. `webview` ikut terpasang bila rilis `luckfox-latest` memilikinya.
+2. Buka app Minecraft, ketuk **Web (uji)** di kanan baris Detail. HP menulis halaman uji `/.web/test.html` bila belum ada, lalu menjalankan `webview`.
+3. Keluar seperti keluar dari Minecraft (tombol Back). Sekali pakai: ketuk **Main** berikutnya kembali ke Minecraft.
+
+## Uji lewat adb (tanpa mengubah firmware HP)
 
 Tombol Minecraft di HP dipakai sebagai pintu masuk: bila ada berkas `.update/WEBTEST` dan `.bin/webview`, `updater.sh`
 menjalankan `webview` sebagai pengganti `mc`. HP tidak tahu bedanya (sama-sama menerima frame 320x200).
