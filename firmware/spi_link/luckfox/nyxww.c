@@ -528,12 +528,51 @@ static void npu_h24(nyxww_t* w){
   { double bc=0,bn[3]={0,0,0}; int m=0; for(int i=0;i<NS;i++) for(int j=i+1;j<NS;j++){ bc+=cmp_cos(ec[i],ec[j]); for(int l=0;l<3;l++) bn[l]+=cmp_cos(eh[l][i],eh[l][j]); m++; }
     fprintf(stderr,"nyxww: H24 dasar: antar-jendela CPU=%.4f NPU L0=%.4f L1=%.4f L2=%.4f\n",bc/m,bn[0]/m,bn[1]/m,bn[2]/m); }
 }
+static int cut_in=0; static const uint8_t* cut_mem=NULL; static long cut_sz=0;   /* NYXWW_CUT */
+static void cut_probe(nyxww_t* w,const char* name){
+  const size_t itot=(size_t)w->nin.size_with_stride, otot=(size_t)w->nout.size_with_stride;
+  uint8_t* d=(uint8_t*)w->nimem->virt_addr; uint8_t* o=(uint8_t*)w->nomem->virt_addr;
+  static const int pv[4]={-128,-126,0,127}; unsigned long hs[6]; int dist=0,rcbad=0;
+  for(int p=0;p<6;p++){
+    if(p<4) memset(d,(uint8_t)pv[p],itot); else { unsigned st=777u+(unsigned)(p-4)*13u; for(size_t i=0;i<itot;i++) d[i]=(uint8_t)(cmp_u(&st)*256.f); }
+    memset(o,0x55,otot); rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_TO_DEVICE); rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
+    int rc=rknn_run(w->nctx,NULL); rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE);
+    if(rc<0) rcbad++;
+    unsigned long h=2166136261UL; unsigned char seen[256]; memset(seen,0,sizeof seen); int dd=0;
+    for(size_t i=0;i<otot;i++){ h=(h^o[i])*16777619UL; if(!seen[o[i]]){ seen[o[i]]=1; dd++; } }
+    hs[p]=h&0xFFFFFFFFUL; if(dd>dist) dist=dd;
+    fprintf(stderr,"nyxww: CUTD %s p%d rc=%d hash=%08lx beda=%d\n",name,p,rc,hs[p],dd);
+  }
+  int same=1; for(int p=1;p<6;p++) if(hs[p]!=hs[0]) same=0;
+  fprintf(stderr,"nyxww: CUT %s b=%d %s%s\n",name,dist,same?"MATI":"HIDUP",rcbad?" rc-gagal":"");
+}
+static void npu_cutpack(nyxww_t* w,const char* pack){
+  FILE* f=fopen(pack,"rb"); if(!f){ fprintf(stderr,"nyxww: CUT paket tak ada: %s\n",pack); return; }
+  fseek(f,0,SEEK_END); long n=ftell(f); fseek(f,0,SEEK_SET); uint8_t* b=(uint8_t*)malloc(n>0?(size_t)n:1);
+  if(!b||n<8||fread(b,1,(size_t)n,f)!=(size_t)n||memcmp(b,"NCUT",4)){ fclose(f); free(b); fprintf(stderr,"nyxww: CUT paket rusak\n"); return; }
+  fclose(f);
+  uint32_t cnt; memcpy(&cnt,b+4,4); size_t pos=8; fprintf(stderr,"nyxww: CUT paket %u model\n",(unsigned)cnt);
+  npu_free(w); cut_in=1;
+  for(uint32_t i=0;i<cnt;i++){
+    uint32_t sz; char name[25];
+    if(pos+28>(size_t)n) break;
+    memcpy(name,b+pos,24); name[24]=0; memcpy(&sz,b+pos+24,4); pos+=28;
+    if(pos+sz>(size_t)n) break;
+    cut_mem=b+pos; cut_sz=(long)sz; pos+=sz;
+    if(npu_try(w,"")) cut_probe(w,name); else fprintf(stderr,"nyxww: CUT %s GAGAL dimuat\n",name);
+    npu_free(w);
+  }
+  cut_in=0; cut_mem=NULL; free(b);
+}
 static int npu_try(nyxww_t* w,const char* path){
+  long sz;
+  if(cut_mem){ sz=cut_sz; w->nbuf=(uint8_t*)malloc(sz>0?(size_t)sz:1); if(sz<=0||!w->nbuf){ npu_free(w); return 0; } memcpy(w->nbuf,cut_mem,(size_t)sz); }   /* NYXWW_CUT: model dari paket */
+  else {
   FILE* f=fopen(path,"rb"); if(!f) return 0;            /* tak ada model NPU: CPU, diam */
-  fseek(f,0,SEEK_END); long sz=ftell(f); fseek(f,0,SEEK_SET);
+  fseek(f,0,SEEK_END); sz=ftell(f); fseek(f,0,SEEK_SET);
   w->nbuf=(uint8_t*)malloc(sz>0?(size_t)sz:1);
   if(sz<=0||!w->nbuf||fread(w->nbuf,1,(size_t)sz,f)!=(size_t)sz){ fclose(f); fprintf(stderr,"nyxww: model NPU tak terbaca\n"); npu_free(w); return 0; }
-  fclose(f);
+  fclose(f); }
   int r=rknn_init(&w->nctx,w->nbuf,(uint32_t)sz,0,NULL);
   if(r<0){ w->nctx=0; fprintf(stderr,"nyxww: rknn_init gagal (%d) -> CPU\n",r); npu_free(w); return 0; }
   rknn_input_output_num io; memset(&io,0,sizeof io);
@@ -572,6 +611,8 @@ static int npu_try(nyxww_t* w,const char* path){
     fprintf(stderr,"nyxww: memori NPU %s\n",nc?"non-cacheable":"default"); }
   if(!w->nimem||!w->nomem||rknn_set_io_mem(w->nctx,w->nimem,&w->nin)<0||rknn_set_io_mem(w->nctx,w->nomem,&w->nout)<0){ fprintf(stderr,"nyxww: siapkan memori NPU gagal -> CPU\n"); npu_free(w); return 0; } }
   /* uji-diri NYXWW_NPU_FIX4: 3 jendela mel buatan lewat CPU dan NPU; tata letak masukan (nilay) dan langkah keluaran (nostr) dipilih yang cosine-nya terbaik */
+  if(getenv("NYXWW_CUTPACK")&&!cut_in){ npu_cutpack(w,getenv("NYXWW_CUTPACK")); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_CUT */
+  if(cut_in){ w->npu_ok=0; return 1; }   /* dipanggil dari npu_cutpack: konteks + memori sudah siap */
   float bak[MELH][NMEL]; memcpy(bak,w->melbuf,sizeof bak);
   float ec[3][EMBD]; for(int t=0;t<3;t++){ npu_mkmel(w,t); embed(w,ec[t]); }
   if(getenv("NYXWW_VARIANTS")){ npu_variants(w,ec); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_VARIANTS */

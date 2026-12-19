@@ -276,6 +276,8 @@ def main():
 
     # ---- NYXWW_H24_CI: hybrid. Layer 1 (konv 1->24) dihitung di CPU, sisa model di NPU (masukan [1,24,74,32]) -> nyxww_emb_H24.rknn ----
     h24 = []
+    open(os.path.join(a.out, "nyxww_cuts.bin"), "wb").write(b"NCUT\x00\x00\x00\x00")   # NYXWW_CUT_CI: penampung, supaya langkah unggah rilis tak gagal bila potongan tak terbuat
+    open(os.path.join(a.out, "nyxww_cuts.txt"), "w").write("potongan belum dibuat\n")
     try:
         if not stripped:
             raise RuntimeError("model tanpa Reshape tak tersedia")
@@ -328,6 +330,59 @@ def main():
         except Exception as ex:
             h24.append("H24 cek simulator dilewati: %s" % str(ex).strip().splitlines()[-1][:120])
         rh.release()
+        # ---- NYXWW_CUT_CI: bagi dua graf H24: tiap potongan = model RKNN dengan keluaran di tengah graf; semua dikemas ke nyxww_cuts.bin ----
+        try:
+            import struct
+            gb = onnx.load(pb)
+            nodes = list(gb.graph.node)
+            packs, cl = [], []
+            for idx in (0, 1, 2, 5, 6, 9, 12, 15, 18, 19, 32, 45, 58):
+                if idx >= len(nodes) - 1:
+                    continue
+                nm = ("c%02d_%s" % (idx, nodes[idx].op_type))[:23]
+                try:
+                    pk = os.path.join(a.out, "cut_%02d.onnx" % idx)
+                    onnx.utils.extract_model(pb, pk, ["mid_in"], [nodes[idx].output[0]])
+                    rk = RKNN(verbose=False)
+                    rk.config(target_platform="rv1103")
+                    if rk.load_onnx(model=pk, inputs=["mid_in"], input_size_list=[list(mids[0].shape)]) != 0:
+                        raise RuntimeError("load_onnx gagal")
+                    if rk.build(do_quantization=True, dataset=ds3) != 0:
+                        raise RuntimeError("build gagal")
+                    pr = os.path.join(a.out, "cut_%02d.rknn" % idx)
+                    if rk.export_rknn(pr) != 0:
+                        raise RuntimeError("export gagal")
+                    packs.append((nm, open(pr, "rb").read()))
+                    msg = "%s: %d byte" % (nm, os.path.getsize(pr))
+                    try:
+                        if rk.init_runtime() != 0:
+                            raise RuntimeError("init_runtime gagal")
+                        se = ort.InferenceSession(pk, providers=P)
+                        cs, dif = [], 0.0
+                        o0 = None
+                        for m in mids[len(cal):][:6] or mids[:6]:
+                            ref = se.run(None, {"mid_in": m})[0].reshape(-1)
+                            got = np.array(rk.inference(inputs=[m], data_format=["nchw"])[0]).reshape(-1)
+                            cs.append(float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got) + 1e-9)))
+                            if o0 is not None:
+                                dif = max(dif, float(np.abs(got - o0).max()))
+                            o0 = got
+                        msg += ", simulator vs FP32 rata-rata %.4f, keluaran simulator berubah antar masukan: %s" % (np.mean(cs), "ya" if dif > 0 else "TIDAK")
+                    except Exception as ex:
+                        msg += ", cek simulator dilewati: %s" % str(ex).strip().splitlines()[-1][:100]
+                    rk.release()
+                except Exception as ex:
+                    msg = "%s GAGAL: %s" % (nm, str(ex).strip().splitlines()[-1][:120] if str(ex).strip() else ex.__class__.__name__)
+                print(msg)
+                cl.append(msg)
+            with open(os.path.join(a.out, "nyxww_cuts.bin"), "wb") as fo:
+                fo.write(b"NCUT" + struct.pack("<I", len(packs)))
+                for nm, data in packs:
+                    fo.write(nm.encode().ljust(24, b"\0")[:24] + struct.pack("<I", len(data)) + data)
+            open(os.path.join(a.out, "nyxww_cuts.txt"), "w").write("\n".join(cl) + "\n")
+        except Exception as ex:
+            open(os.path.join(a.out, "nyxww_cuts.txt"), "w").write("potongan GAGAL: %s\n" % ex)
+            print("potongan GAGAL:", ex)
     except Exception as ex:
         h24.append("H24 GAGAL: %s" % (str(ex).strip().splitlines()[-1][:160] if str(ex).strip() else ex.__class__.__name__))
     print("\n".join(h24))
