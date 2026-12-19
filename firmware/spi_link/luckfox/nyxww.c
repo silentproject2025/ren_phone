@@ -246,17 +246,30 @@ static void npu_free(nyxww_t* w){
   if(w->nctx){ rknn_destroy(w->nctx); w->nctx=0; }
   free(w->nbuf); w->nbuf=NULL; w->npu_ok=0;
 }
-static void npu_fill(nyxww_t* w,const float* mel){   /* NYXWW_NPU_FIX1: tata letak dibaca dari atribut NPU */
-  const rknn_tensor_attr* a=&w->nin; const int nh=(a->fmt==RKNN_TENSOR_NHWC);
+static void npu_fill(nyxww_t* w,const float* mel){   /* NYXWW_NPU_FIX3: NHWC / NCHW / NC1HWC2 (susunan native RV1103) */
+  const rknn_tensor_attr* a=&w->nin; const float inv=1.0f/a->scale; const int zp=(int)a->zp, un=(a->type==RKNN_TENSOR_UINT8);
+  const int lo=un?0:-128, hi=un?255:127; uint8_t* d=(uint8_t*)w->nimem->virt_addr;
+  const size_t tot=a->size_with_stride?(size_t)a->size_with_stride:(size_t)a->n_elems;
+  if(a->fmt==RKNN_TENSOR_NC1HWC2){
+    const int H=(int)a->dims[2], W=(int)a->dims[3], C2=(int)a->dims[4];
+    const int tr=(H==NMEL&&W==1);                      /* tr: kanal = waktu (76), tinggi = bin mel (32) */
+    int zq=zp<lo?lo:(zp>hi?hi:zp); memset(d,(uint8_t)zq,tot);   /* kanal sisa (76..79) = nol riil */
+    for(int y=0;y<MELH;y++) for(int x=0;x<NMEL;x++){
+      int cc,hh,ww; if(tr){ cc=y; hh=x; ww=0; } else { cc=0; hh=y; ww=x; }
+      size_t off=((size_t)(cc/C2)*H*W+(size_t)hh*W+ww)*C2+(size_t)(cc%C2);
+      int q=(int)lrintf(mel[y*NMEL+x]*inv)+zp; if(q<lo) q=lo; if(q>hi) q=hi;
+      if(off<tot) d[off]=(uint8_t)q;
+    }
+    return;
+  }
+  const int nh=(a->fmt==RKNN_TENSOR_NHWC);
   const int C=nh?(int)a->dims[3]:(int)a->dims[1], H=nh?(int)a->dims[1]:(int)a->dims[2], W=nh?(int)a->dims[2]:(int)a->dims[3];
-  const int ws=a->w_stride?(int)a->w_stride:W, tr=(C==MELH);     /* tr: C=76,H=32,W=1 -> waktu = kanal, bin mel = tinggi */
-  const float inv=1.0f/a->scale; const int zp=(int)a->zp, un=(a->type==RKNN_TENSOR_UINT8); uint8_t* d=(uint8_t*)w->nimem->virt_addr;
+  const int ws=a->w_stride?(int)a->w_stride:W, tr=(C==MELH);
   for(int y=0;y<MELH;y++) for(int x=0;x<NMEL;x++){
     int cc,hh,ww; if(tr){ cc=y; hh=x; ww=0; } else { cc=0; hh=y; ww=x; }
     size_t off=nh?((size_t)hh*ws+ww)*C+cc:((size_t)cc*H+hh)*ws+ww;
-    int q=(int)lrintf(mel[y*NMEL+x]*inv)+zp;
-    if(un){ if(q<0) q=0; if(q>255) q=255; d[off]=(uint8_t)q; }
-    else { if(q<-128) q=-128; if(q>127) q=127; ((int8_t*)d)[off]=(int8_t)q; }
+    int q=(int)lrintf(mel[y*NMEL+x]*inv)+zp; if(q<lo) q=lo; if(q>hi) q=hi;
+    if(off<tot) d[off]=(uint8_t)q;
   }
 }
 static int npu_embed(nyxww_t* w,float* e){      /* 1 = ok */
@@ -286,13 +299,15 @@ static int npu_try(nyxww_t* w,const char* path){
   fprintf(stderr,"nyxww: NPU masukan tipe=%d fmt=%d elem=%u wstride=%u zp=%d skala=%g | keluaran tipe=%d fmt=%d elem=%u zp=%d skala=%g\n",
     (int)w->nin.type,(int)w->nin.fmt,(unsigned)w->nin.n_elems,(unsigned)w->nin.w_stride,(int)w->nin.zp,(double)w->nin.scale,
     (int)w->nout.type,(int)w->nout.fmt,(unsigned)w->nout.n_elems,(int)w->nout.zp,(double)w->nout.scale);
-  if((int)w->nin.n_elems!=MELH*NMEL||(int)w->nout.n_elems!=EMBD||(w->nin.type!=RKNN_TENSOR_INT8&&w->nin.type!=RKNN_TENSOR_UINT8)||w->nout.type!=RKNN_TENSOR_INT8||!(w->nin.scale>0)||!(w->nout.scale>0)){
+  if((int)w->nin.n_elems<MELH*NMEL||(int)w->nout.n_elems<EMBD||(w->nin.type!=RKNN_TENSOR_INT8&&w->nin.type!=RKNN_TENSOR_UINT8)||w->nout.type!=RKNN_TENSOR_INT8||!(w->nin.scale>0)||!(w->nout.scale>0)){
     fprintf(stderr,"nyxww: bentuk/tipe model NPU tak didukung -> CPU\n"); npu_free(w); return 0; }
-  if(w->nin.fmt!=RKNN_TENSOR_NCHW&&w->nin.fmt!=RKNN_TENSOR_NHWC) w->nin.fmt=RKNN_TENSOR_NHWC;   /* 1 kanal: tata letak NCHW = NHWC */
-  fprintf(stderr,"nyxww: NPU masukan n_dims=%u dims=[%u,%u,%u,%u]\n",(unsigned)w->nin.n_dims,(unsigned)w->nin.dims[0],(unsigned)w->nin.dims[1],(unsigned)w->nin.dims[2],(unsigned)w->nin.dims[3]);   /* NYXWW_NPU_FIX1 */
+  if(w->nin.fmt!=RKNN_TENSOR_NCHW&&w->nin.fmt!=RKNN_TENSOR_NHWC&&w->nin.fmt!=RKNN_TENSOR_NC1HWC2) w->nin.fmt=RKNN_TENSOR_NHWC;   /* 1 kanal: tata letak NCHW = NHWC */
+  fprintf(stderr,"nyxww: NPU masukan n_dims=%u dims=[%u,%u,%u,%u,%u]\n",(unsigned)w->nin.n_dims,(unsigned)w->nin.dims[0],(unsigned)w->nin.dims[1],(unsigned)w->nin.dims[2],(unsigned)w->nin.dims[3],(unsigned)w->nin.dims[4]);   /* NYXWW_NPU_FIX1 */
   { const rknn_tensor_attr* a=&w->nin; int ok=0;
     if(a->n_dims==4){ int nh=(a->fmt==RKNN_TENSOR_NHWC); int C=nh?(int)a->dims[3]:(int)a->dims[1], H=nh?(int)a->dims[1]:(int)a->dims[2], W=nh?(int)a->dims[2]:(int)a->dims[3];
       ok=(C==MELH&&H==NMEL&&W==1)||(C==1&&H==MELH&&W==NMEL); }
+    else if(a->n_dims==5&&a->fmt==RKNN_TENSOR_NC1HWC2){ int cp=(int)(a->dims[1]*a->dims[4]), c2=(int)a->dims[4];   /* NYXWW_NPU_FIX3 */
+      ok=(a->dims[2]==NMEL&&a->dims[3]==1&&cp>=MELH&&cp<MELH+c2)||(a->dims[2]==MELH&&a->dims[3]==NMEL&&cp>=1&&cp<=c2); }
     if(!ok){ fprintf(stderr,"nyxww: tata letak masukan NPU tak dikenal -> CPU\n"); npu_free(w); return 0; } }
   fprintf(stderr,"nyxww: NPU native masukan size=%u | keluaran n_dims=%u dims=[%u,%u,%u,%u] wstride=%u size=%u\n",(unsigned)w->nin.size_with_stride,
     (unsigned)w->nout.n_dims,(unsigned)w->nout.dims[0],(unsigned)w->nout.dims[1],(unsigned)w->nout.dims[2],(unsigned)w->nout.dims[3],(unsigned)w->nout.w_stride,(unsigned)w->nout.size_with_stride);   /* NYXWW_NPU_FIX2 */
