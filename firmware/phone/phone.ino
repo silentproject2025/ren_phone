@@ -8085,6 +8085,31 @@ static bool ccCacheEnsure(LGFX_Sprite& s){
 #endif
 }
 
+// RP_CC_REVEAL_V1 ---------------------------------------------------------------------------
+#ifndef RP_CC_REVEAL
+#define RP_CC_REVEAL 1   // 0 = perilaku lama (panel digeser)
+#endif
+bool toastVisibleNow();                               // definisi di bawah
+static int  rpDirtyLo=-1, rpDirtyHi=-1;               // hint utk rpPushCanvas: hanya baris [lo,hi) yg mungkin berubah (dipakai sekali)
+static int  ccRevPainted=-1;                          // baris [0,n) canvas berisi panel dari frame lalu; -1 = tak diketahui
+static int  ccRevFrom=0;                              // blit mulai dari baris ini
+static int  ccFullLeft=0;                             // sisa frame yg dipaksa restore penuh
+static bool ccSliderKeep=false;                       // snapshot ccBg dari sesi tarik masih sah selagi CC terbuka
+static inline bool ccRevealOn(){ return RP_CC_REVEAL && currentOrient==ORIENT_LANDSCAPE; }
+// Mode tirai: panel diam di tempat akhirnya; hanya baris [from, ph) yg ditambahkan.
+static void ccCacheBlitReveal(LGFX_Sprite& s, int ph){
+  const int mx=ccMarginX(), pw=ccPanelW(), PH=ccPanelH(), R=min(22, PH/2);
+  int now=ph; if(now>PH) now=PH; if(now>s.height()) now=s.height();
+  int from=(ccRevPainted<0)?0:ccRevFrom; if(from<0) from=0;
+  auto clipRows=[&](int a,int b)->bool{ if(a<from) a=from; if(b>now) b=now; if(b<=a) return false; s.setClipRect(mx,a,pw,b-a); return true; };
+  if(now>from){
+    if(clipRows(R, PH-R))  ccCache.pushSprite(&s, 0, 0);
+    if(clipRows(0, R))     ccCache.pushSprite(&s, 0, 0, (uint16_t)CC_CACHE_KEY);
+    if(clipRows(PH-R, PH)) ccCache.pushSprite(&s, 0, 0, (uint16_t)CC_CACHE_KEY);
+    s.clearClipRect();
+  }
+  ccRevPainted=now;
+}
 // Panel digeser turun: dasar panel = ph (mengikuti jari). Bagian tengah disalin lurus (cepat),
 // pita sudut atas/bawah disalin transparan supaya sudut membulat rapi di atas latar.
 static void ccCacheBlit(LGFX_Sprite& s, int ph){
@@ -8103,9 +8128,11 @@ void drawControlCenter(LGFX_Sprite& s){
   const bool motion = controlCenterOpen && (panelPullActive || ccAnimating);
   if(!motion) ccCacheValid=false;                // panel diam: isi bisa berubah (tema, toggle) -> cache basi
   else if(ccCacheEnsure(s)){                     // dibangun di frame pertama sesi (ph masih 0) -> tdk ada patah di tengah gerakan
-    if(ph>0){ ccCacheBlit(s,ph); ccNoShadow=true; drawToast(s); ccNoShadow=false; }   // CC_NO_SHADOW_V1
+    if(ph>0){ if(ccRevealOn()) ccCacheBlitReveal(s,ph); else { ccRevPainted=-1; ccCacheBlit(s,ph); } ccNoShadow=true; drawToast(s); ccNoShadow=false; }   // CC_NO_SHADOW_V1 + RP_CC_REVEAL_V1
+    else ccRevPainted = ccRevealOn() ? 0 : -1;
     return;
   }
+  ccRevPainted=-1;   // RP_CC_REVEAL_V1: jalur live menggambar penuh
   if(ph<=0) return;
   ccDrawLiveH(s, ph, true);                      // jalur live (diam / PSRAM tipis)
 }
@@ -17325,6 +17352,7 @@ static bool rpFindDirtyRows(const uint8_t* a, const uint8_t* b, size_t rowBytes,
   y0=t; y1=u;
   return true;
 }
+static bool ccMotionNow();   // RP_CC_REVEAL_V1: definisi di bawah
 #if RP_PUSH_DIFF
 static uint8_t* rpSh = nullptr;            // salinan isi panel (PSRAM), = apa yg terakhir kita kirim
 static size_t   rpShBytes = 0;
@@ -17336,6 +17364,7 @@ static uint32_t rpStSkip=0, rpStBand=0, rpStFull=0, rpStByp=0, rpStRows=0;
 static void rpPlainPush(){ rpOwnPush=true; canvas.pushSprite(0,0); rpOwnPush=false; }
 static void rpPushCanvas(){
   uint32_t now=millis();
+  const int hLo=rpDirtyLo, hHi=rpDirtyHi; rpDirtyLo=rpDirtyHi=-1;   // RP_CC_REVEAL_V1: sekali pakai, tak boleh basi
   const int W=canvas.width(), H=canvas.height();
   const uint8_t* src=(const uint8_t*)canvas.getBuffer();
   if(rpShOff || !src || canvas.getColorDepth()!=16){ rpPlainPush(); return; }
@@ -17368,7 +17397,12 @@ static void rpPushCanvas(){
     return;
   }
   int y0=0, y1=0;
-  if(!rpFindDirtyRows(src, rpSh, rowB, H, y0, y1)){ rpStSkip++; return; }   // identik: panel sudah benar
+  int sLo=0, sHi=H;   // RP_CC_REVEAL_V1
+#if RP_CC_REVEAL
+  if(hLo>=0 && hHi>hLo && hHi<=H && ccMotionNow()){ sLo=hLo; sHi=hHi; }
+#endif
+  if(!rpFindDirtyRows(src+(size_t)sLo*rowB, rpSh+(size_t)sLo*rowB, rowB, sHi-sLo, y0, y1)){ rpStSkip++; return; }   // identik: panel sudah benar
+  y0+=sLo; y1+=sLo;
   // KB_FASTPATH_V1: celah bersih terpanjang di tengah >= 24 baris -> kirim 2 pita (teks atas + tuts bawah)
   int g0=-1, g1=-1;
   if(y1-y0 >= 40){
@@ -17437,10 +17471,34 @@ static bool ccMotionNow(){
 }
 static bool ccBgRestore(){
 #if CC_CACHE_V1
-  if(!ccBgValid) return false;
-  if(!ccMotionNow() || canvas.getColorDepth()!=16 || !canvas.getBuffer()
-     || ccBg.width()!=canvas.width() || ccBg.height()!=canvas.height()){ ccBgValid=false; return false; }
-  memcpy(canvas.getBuffer(), ccBg.getBuffer(), (size_t)canvas.width()*(size_t)canvas.height()*2);
+  // RP_CC_REVEAL_V1: slider di-drag (CC diam) -> latar dari snapshot sesi tarik, bukan gambar ulang Home/app
+  const bool slOK = RP_CC_REVEAL && ccSliderKeep && controlCenterOpen && ccSliderDrag && !panelPullActive && !ccAnimating
+                    && !locked && !appSwitcherOpen && !homeAodActive && !powerMenuOpen && !callOverlayActive();
+  if(!ccBgValid && !slOK){ ccRevPainted=-1; return false; }
+  if((!ccMotionNow() && !slOK) || canvas.getColorDepth()!=16 || !canvas.getBuffer() || !ccBg.getBuffer()
+     || ccBg.width()!=canvas.width() || ccBg.height()!=canvas.height()){ ccBgValid=false; ccRevPainted=-1; return false; }
+  const int Hh=canvas.height();
+  const size_t rowB=(size_t)canvas.width()*2;
+  int cFrom=0, cTo=Hh;                         // baris yg disalin dari snapshot
+  rpDirtyLo=rpDirtyHi=-1;
+#if RP_CC_REVEAL
+  {
+    const bool ex = nyxShotThumbActive() || callBannerActive() || toastVisibleNow() || powerMenuOpen || lcOpen || diMenuOpen;
+    const bool forceFull = ex || ccFullLeft>0 || !ccCacheValid;
+    if(ccFullLeft>0) ccFullLeft--;
+    if(!slOK && controlCenterOpen && ccRevealOn() && !forceFull && ccRevPainted>=0){
+      const int PH=ccPanelH();
+      int now=(int)ccOffset; if(now<0) now=0; if(now>PH) now=PH;
+      int old=ccRevPainted; if(old>PH) old=PH;
+      ccRevFrom = now<old ? now : old;         // buka: blit dari 'old'; tutup: tak ada yg di-blit
+      cFrom=now; cTo=(now<old) ? old+4 : now;  // tutup: kembalikan latar utk baris yg tadinya panel; buka: tak perlu
+      int hi=(now>old?now:old)+4; if(hi>Hh) hi=Hh;
+      rpDirtyLo=ccRevFrom; rpDirtyHi=hi;
+    } else ccRevPainted=-1;                    // restore penuh -> canvas bersih
+  }
+#endif
+  if(cTo>Hh) cTo=Hh;
+  if(cTo>cFrom) memcpy((uint8_t*)canvas.getBuffer()+(size_t)cFrom*rowB, (const uint8_t*)ccBg.getBuffer()+(size_t)cFrom*rowB, rowB*(size_t)(cTo-cFrom));
   return true;
 #else
   return false;
@@ -17625,6 +17683,15 @@ void renderCurrentFrame(){
                    !notifShadeOpen && !homeAodActive && !diMenuOpen && curScreen()!=SCR_HOME;
   uiGlassOn=glassKeep;   // GLASS_PANEL_V1: gambar ulang sebagian milik layar tadi tetap kaca
   if(!controlCenterOpen && !notifShadeOpen && !powerMenuOpen && !ccWarmOk) ccBlurFree();   // CC_GLASS_V1/OVERLAY_GLASS_V1: tak ada overlay -> lepas snapshot blur
+#if RP_CC_REVEAL
+  {  // RP_CC_REVEAL_V1: riwayat utk frame berikutnya
+    const bool ex = nyxShotThumbActive() || callBannerActive() || toastVisibleNow() || powerMenuOpen || lcOpen || diMenuOpen;
+    if(ex){ ccFullLeft=2; rpDirtyLo=rpDirtyHi=-1; }          // ada gambar di luar panel -> restore penuh 2 frame
+    if(!ccMotionNow()){ ccRevPainted=-1; rpDirtyLo=rpDirtyHi=-1; }
+    if(ccBgValid && ccMotionNow() && controlCenterOpen) ccSliderKeep=true;
+    if(!controlCenterOpen) ccSliderKeep=false;
+  }
+#endif
 }
 
 // v106: gambar & push HANYA pita grid Home (lihat catatan homeBandMode).
