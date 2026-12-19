@@ -228,6 +228,52 @@ def main():
     open(os.path.join(a.out, "nyxww_emb_check.txt"), "w").write("\n".join(lines) + "\n")
     print("\n".join(lines))
 
+    # ---- NYXWW_VARIANTS_CI: varian lain untuk dites di board (NYXWW_CMP); gagal satu varian tidak menahan yang lain ----
+    vl = []
+    sym = [np.full((MELH, NMEL), -12.0, np.float32), np.full((MELH, NMEL), 12.0, np.float32)]
+    for tag, cfg, extra in (("O0", dict(optimization_level=0), None), ("MMSE", dict(quantized_algorithm="mmse"), None),
+                            ("SYM", {}, sym), ("O0SYM", dict(optimization_level=0), sym)):
+        try:
+            ds2 = ds
+            if extra:
+                cd2 = os.path.join(a.out, "calib_emb_" + tag)
+                os.makedirs(cd2, exist_ok=True)
+                lst2 = list(lst)
+                for i, w0 in enumerate(extra):
+                    p = os.path.abspath(os.path.join(cd2, "x%02d.npy" % i))
+                    np.save(p, w0.reshape(shape))
+                    lst2.append(p)
+                ds2 = os.path.join(cd2, "dataset.txt")
+                open(ds2, "w").write("\n".join(lst2) + "\n")
+            rv = RKNN(verbose=False)
+            rv.config(target_platform="rv1103", **cfg)
+            if rv.load_onnx(model=conv_path, inputs=[in_name], input_size_list=[shape]) != 0:
+                raise RuntimeError("load_onnx gagal")
+            if rv.build(do_quantization=True, dataset=ds2) != 0:
+                raise RuntimeError("build gagal")
+            op = os.path.join(a.out, "nyxww_emb_%s.rknn" % tag)
+            if rv.export_rknn(op) != 0:
+                raise RuntimeError("export gagal")
+            msg = "varian %s: %d byte" % (tag, os.path.getsize(op))
+            try:
+                if rv.init_runtime() != 0:
+                    raise RuntimeError("init_runtime gagal")
+                t2 = wins[len(cal):][:30] or wins[:30]
+                cs = []
+                for w in t2:
+                    ref = emb.run(None, {ei.name: w.reshape(ref_shape)})[0].reshape(-1)
+                    got = np.array(rv.inference(inputs=[w.reshape(shape)], data_format=["nchw"])[0]).reshape(-1)
+                    cs.append(float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got) + 1e-9)))
+                msg += ", simulator vs FP32: rata-rata %.4f terburuk %.4f" % (np.mean(cs), np.min(cs))
+            except Exception as ex:
+                msg += ", cek simulator dilewati: %s" % str(ex).strip().splitlines()[-1][:120]
+            rv.release()
+        except Exception as ex:
+            msg = "varian %s GAGAL: %s" % (tag, str(ex).strip().splitlines()[-1][:160] if str(ex).strip() else ex.__class__.__name__)
+        print(msg)
+        vl.append(msg)
+    open(os.path.join(a.out, "nyxww_emb_variants.txt"), "w").write("\n".join(vl) + "\n")
+
 
 if __name__ == "__main__":
     main()
