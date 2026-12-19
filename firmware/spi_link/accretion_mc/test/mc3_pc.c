@@ -62,8 +62,8 @@ int main(void) {
   { // lubang untuk uji: taruh batu di depan pemain, hancurkan
     G.p.pitch = 0; G.p.yaw = 0; const int bx = (int)floorf(G.p.x), by = (int)floorf(G.p.y) + 1, bz = (int)floorf(G.p.z) + 2;
     mc_set(&G.w, bx, by, bz, B_STONE); mc_set(&G.w, bx, by - 1, bz, B_STONE);
-    mc_input_t b = in; b.brk = 1; run(&b, 0.3f);
-    CHECK(G.w.b[MC_IDX(bx, by, bz)] == B_AIR && G.inv[B_COBBLE] == 1, "hancurkan batu -> dapat 1 batu bulat");
+    G.hot[0] = I_PICK1; G.p.sel = 0; mc_input_t b = in; b.brk = 1; run(&b, 0.7f);
+    CHECK(G.w.b[MC_IDX(bx, by, bz)] == B_AIR && G.inv[B_COBBLE] == 1, "hancurkan batu dengan beliung batu -> dapat 1 batu bulat");
     G.p.pitch = -0.5f; G.inv[B_GLASS] = 0; G.hot[0] = B_GLASS; G.p.sel = 0; mc_input_t p = in; p.place = 1; run(&p, 0.3f);
     CHECK(G.inv[B_GLASS] == 0, "tanpa stok: tidak bisa menaruh"); 
     G.inv[B_GLASS] = 3; run(&p, 0.3f); CHECK(G.inv[B_GLASS] == 2, "menaruh kaca memakai 1 stok (sisa %d)", G.inv[B_GLASS]); }
@@ -138,6 +138,121 @@ int main(void) {
     for (int dy = 0; dy < 6; dy++) mc_set(&G.w, sx, sy + dy, sz, B_WATER); mc_set(&G.w, sx, sy + 6, sz, B_AIR); G.p.y = (float)sy; G.p.hp = 20;
     for (int i = 0; i < 20; i++) G.w.b[MC_IDX(sx + 1, sy + i % 6, sz)] = B_STONE; run(&in, 14.0f); CHECK(G.p.hp < 20.0f || G.p.y > sy + 2 || !G.p.swim, "tenggelam melukai atau pemain keluar air"); }
 
+  // ---- alat, gali, drop (MC_TOOLS_V1) ----
+  mc_gfx_init(&GF);
+  CHECK(mc_tool_kind(I_PICK0) == 1 && mc_tool_kind(I_AXE3) == 2 && mc_tool_kind(I_SWORD2) == 3 && mc_tool_kind(B_STONE) == 0 && mc_tool_kind(I_INGOT) == 0 && mc_tool_tier(I_SWORD2) == 2 && mc_tool_tier(I_PICK3) == 3 && mc_tool_tier(I_AXE1) == 1, "id alat: jenis dan tingkat");
+  CHECK(MC_NID == B_COUNT + 15 && I_SWORD3 == MC_NID - 1 && B_COUNT == 29, "ruang id: %d blok + 15 item = %d", B_COUNT, MC_NID);
+  { int ok = 1; for (int tr = 0; tr < 3; tr++) if (!(mc_break_time(B_STONE, I_PICK0 + tr) > mc_break_time(B_STONE, I_PICK0 + tr + 1))) ok = 0;
+    CHECK(ok && mc_break_time(B_STONE, 0) > mc_break_time(B_STONE, I_PICK0), "beliung makin tinggi tingkatnya makin cepat memecah batu (%.2f > %.2f > .. > %.2f s)", mc_break_time(B_STONE, 0), mc_break_time(B_STONE, I_PICK0), mc_break_time(B_STONE, I_PICK3));
+    CHECK(mc_break_time(B_LOG, I_AXE1) < mc_break_time(B_LOG, I_PICK3) && mc_break_time(B_LOG, I_PICK3) == mc_break_time(B_LOG, 0) && mc_break_time(B_STONE, I_AXE3) == mc_break_time(B_STONE, 0), "kapak untuk kayu, beliung untuk batu; alat yang salah tidak membantu");
+    CHECK(mc_break_time(B_DIAMOND, I_PICK3) >= 0.12f && mc_break_time(B_LEAVES, 0) >= 0.12f, "waktu gali tidak pernah di bawah 0,12 detik"); }
+  CHECK(mc_drop_for(B_STONE, 0) == 0 && mc_drop_for(B_STONE, I_PICK0) == B_COBBLE && mc_drop_for(B_STONE, I_AXE3) == 0 && mc_drop_for(B_STONE, I_SWORD3) == 0, "batu: tanpa beliung tidak menjatuhkan apa-apa, beliung kayu cukup");
+  CHECK(mc_drop_for(B_COAL, I_PICK0) == B_COAL && mc_drop_for(B_IRON, I_PICK0) == 0 && mc_drop_for(B_IRON, I_PICK1) == B_IRON && mc_drop_for(B_GOLD, I_PICK1) == 0 && mc_drop_for(B_GOLD, I_PICK2) == B_GOLD && mc_drop_for(B_DIAMOND, I_PICK1) == 0 && mc_drop_for(B_DIAMOND, I_PICK2) == B_DIAMOND, "bijih: besi butuh beliung batu, emas dan berlian butuh beliung besi");
+  CHECK(mc_drop_for(B_DIRT, 0) == B_DIRT && mc_drop_for(B_GRASS, 0) == B_DIRT && mc_drop_for(B_LOG, 0) == B_LOG && mc_drop_for(B_BED, 0) == B_BED && mc_drop_for(B_GLASS, 0) == 0 && mc_drop_for(B_FURNACE, 0) == 0 && mc_drop_for(B_FURNACE, I_PICK0) == B_FURNACE, "tanah, kayu, kasur tanpa alat; kaca tidak menjatuhkan; tungku butuh beliung");
+  { int ok = 1; for (int tr = 0; tr < 4; tr++) if (!(mc_attack_dmg(I_SWORD0 + tr) > mc_attack_dmg(I_AXE0 + tr) && mc_attack_dmg(I_AXE0 + tr) > mc_attack_dmg(I_PICK0 + tr) && mc_attack_dmg(I_PICK0 + tr) > 3.5f)) ok = 0;
+    CHECK(ok && mc_attack_dmg(0) == 3.5f && mc_attack_dmg(B_DIRT) == 3.5f && mc_attack_dmg(I_SWORD1) > mc_attack_dmg(I_SWORD0) && mc_attack_dmg(I_SWORD3) >= 8.0f, "per tingkat: pedang > kapak > beliung > tangan (3,5); pedang berlian 8"); }
+  { int ok = 1, uniq = 1; for (int i = 0; i < MC_NITEM; i++) { const int id = mc_items[i]; if (id == 0 || id >= MC_NID || !mc_name[id][0] || strlen(mc_name[id]) > 16) ok = 0; for (int j = 0; j < i; j++) if (mc_items[j] == id) uniq = 0; }
+    CHECK(ok && uniq, "daftar inventaris: %d id valid, unik, nama <= 16 huruf", MC_NITEM); }
+  { int seen[MC_NID] = { 0 }, ok = 1; for (int i = 0; i < MC_NREC; i++) { const mc_recipe_t* r = &mc_rec[i]; if (r->out == 0 || r->out >= MC_NID || r->a == 0 || r->a >= MC_NID || r->b >= MC_NID || r->on == 0 || r->an == 0 || (r->bn && !r->b)) ok = 0; seen[r->out] = 1; }
+    int need[16] = { B_FURNACE, B_BED, I_INGOT, I_COOKED, I_PICK0, I_PICK1, I_PICK2, I_PICK3, I_AXE0, I_AXE1, I_AXE2, I_AXE3, I_SWORD0, I_SWORD1, I_SWORD2, I_SWORD3 }; int all = 1; for (int i = 0; i < 16; i++) if (!seen[need[i]]) all = 0;
+    CHECK(ok && all, "%d resep valid; tungku, kasur, batang, daging matang dan 12 alat semuanya bisa dibuat", MC_NREC); }
+  { int ok = 1; for (int id = B_COUNT; id < MC_NID; id++) { int n = 0; for (int i = 0; i < 256; i++) n += GF.tex[id][1][i] != MC_TEX_CLEAR; if (n < 25) ok = 0; }
+    for (int id = B_FURNACE; id <= B_BED; id++) for (int f = 0; f < 3; f++) { int n = 0; for (int i = 0; i < 256; i++) n += GF.tex[id][f][i] == MC_TEX_CLEAR; if (n) ok = 0; }
+    CHECK(ok, "semua ikon item punya piksel; tungku dan kasur tidak tembus pandang"); }
+  // gali di dunia: waktu nyata, tanpa alat tidak dapat apa-apa
+  { int broke[4]; int cobble[4]; const int held[4] = { 0, I_PICK0, I_PICK3, I_AXE3 }; const float secs[4] = { 1.0f, 1.3f, 1.0f, 1.0f };
+    for (int c = 0; c < 4; c++) {
+      mc_game_new(&G, 1, 0); run(&in, 1.0f); G.spawn_t = 1e9f; G.p.pitch = 0; G.p.yaw = 0;
+      const int bx = (int)floorf(G.p.x), by = (int)floorf(G.p.y) + 1, bz = (int)floorf(G.p.z) + 2;
+      for (int d = 2; d <= 6; d++) mc_set(&G.w, bx, by, (int)floorf(G.p.z) + d, B_STONE);
+      G.hot[0] = (uint8_t)held[c]; G.p.sel = 0; mc_input_t b = in; b.brk = 1; run(&b, secs[c]);
+      broke[c] = G.w.b[MC_IDX(bx, by, bz)] == B_AIR; cobble[c] = G.inv[B_COBBLE];
+    }
+    CHECK(!broke[0] && !broke[3], "1 detik: tangan kosong dan kapak belum memecah batu (2,2 s)");
+    CHECK(broke[1] && cobble[1] == 1, "1,3 detik: beliung kayu memecah 1 batu (1,1 s), dapat %d batu bulat", cobble[1]);
+    CHECK(broke[2] && cobble[2] >= 2, "1 detik: beliung berlian lebih cepat, dapat %d batu bulat berturut-turut", cobble[2]); }
+  { mc_game_new(&G, 1, 0); run(&in, 1.0f); G.spawn_t = 1e9f; G.p.pitch = 0; G.p.yaw = 0; const int bx = (int)floorf(G.p.x), by = (int)floorf(G.p.y) + 1, bz = (int)floorf(G.p.z) + 2;
+    mc_set(&G.w, bx, by, bz, B_STONE); G.hot[0] = B_DIRT; G.p.sel = 0; mc_input_t b = in; b.brk = 1; run(&b, 2.5f);
+    CHECK(G.w.b[MC_IDX(bx, by, bz)] == B_AIR && G.inv[B_COBBLE] == 0 && strstr(G.msg, "BELIUNG"), "batu dipecah dengan tangan: pecah tapi tidak dapat apa-apa, pesan \"%s\"", G.msg); }
+  { mc_game_new(&G, 1, 0); run(&in, 1.0f); G.spawn_t = 1e9f; G.p.pitch = 0; G.p.yaw = 0; const int bx = (int)floorf(G.p.x), by = (int)floorf(G.p.y) + 1, bz = (int)floorf(G.p.z) + 2;
+    mc_set(&G.w, bx, by, bz, B_IRON); G.hot[0] = I_PICK0; G.p.sel = 0; mc_input_t b = in; b.brk = 1; run(&b, 3.0f);
+    CHECK(G.w.b[MC_IDX(bx, by, bz)] == B_AIR && G.inv[B_IRON] == 0 && strstr(G.msg, "BATU"), "bijih besi dengan beliung kayu: tidak dapat apa-apa, pesan \"%s\"", G.msg); }
+  { mc_game_new(&G, 1, 0); run(&in, 1.0f); G.spawn_t = 1e9f; G.p.pitch = 0; G.p.yaw = 0; const int bx = (int)floorf(G.p.x), by = (int)floorf(G.p.y) + 1, bz = (int)floorf(G.p.z) + 2;
+    mc_set(&G.w, bx, by, bz, B_STONE); G.hot[0] = I_PICK3; G.p.sel = 0; mc_input_t b = in; b.brk = 1; run(&b, 0.2f); b.brk = 0; run(&b, 0.05f);
+    CHECK(G.w.b[MC_IDX(bx, by, bz)] == B_STONE && G.mine_t == 0, "melepas tombol menghentikan dan mengulang kemajuan gali"); }
+  mc_game_new(&G, 1, 1); run(&in, 1.0f); G.spawn_t = 1e9f;
+  { G.p.pitch = 0; G.p.yaw = 0; const int bx = (int)floorf(G.p.x), by = (int)floorf(G.p.y) + 1, bz = (int)floorf(G.p.z) + 2; mc_set(&G.w, bx, by, bz, B_DIAMOND); G.hot[0] = B_DIRT; G.p.sel = 0; mc_input_t b = in; b.brk = 1; run(&b, 0.1f);
+    CHECK(G.w.b[MC_IDX(bx, by, bz)] == B_AIR && G.inv[B_DIAMOND] == 0, "kreatif: semua blok langsung pecah, tanpa alat"); }
+
+  // ---- tungku + crafting alat ----
+  mc_game_new(&G, 1, 0); run(&in, 1.0f); G.spawn_t = 1e9f;
+  { int ri = -1, rc = -1; for (int i = 0; i < MC_NREC; i++) { if (mc_rec[i].out == I_INGOT) ri = i; if (mc_rec[i].out == I_COOKED) rc = i; }
+    G.inv[B_IRON] = 1; G.inv[B_COAL] = 2; G.menu = 1; G.mtab = 1; G.mcur = ri; mc_menu_event(&G, MC_EV_OK);
+    CHECK(G.inv[I_INGOT] == 0 && strstr(G.msg, "TUNGKU") && G.inv[B_IRON] == 1, "batang besi tanpa tungku di dekat ditolak (\"%s\")", G.msg);
+    const int fx = (int)floorf(G.p.x) + 8, fy = (int)floorf(G.p.y), fz = (int)floorf(G.p.z);
+    mc_set(&G.w, fx, fy, fz, B_FURNACE); mc_menu_event(&G, MC_EV_OK); CHECK(G.inv[I_INGOT] == 0, "tungku 8 blok jauhnya tidak dihitung");
+    mc_set(&G.w, fx, fy, fz, B_AIR); mc_set(&G.w, (int)floorf(G.p.x) + 2, fy, fz, B_FURNACE); mc_menu_event(&G, MC_EV_OK);
+    CHECK(G.inv[I_INGOT] == 1 && G.inv[B_IRON] == 0 && G.inv[B_COAL] == 1, "tungku 2 blok jauhnya: bijih besi + batu bara -> 1 batang besi");
+    G.inv[I_PORK] = 2; G.mcur = rc; mc_menu_event(&G, MC_EV_OK); CHECK(G.inv[I_COOKED] == 2 && G.inv[I_PORK] == 0 && G.inv[B_COAL] == 0, "2 daging mentah + 1 batu bara -> 2 daging matang");
+    G.inv[B_PLANKS] = 60; G.inv[B_COBBLE] = 20; G.inv[I_INGOT] = 20; G.inv[B_DIAMOND] = 12; int made = 0;
+    for (int i = 10; i < MC_NREC; i++) { G.mcur = i; const int before = G.inv[mc_rec[i].out]; mc_menu_event(&G, MC_EV_OK); made += G.inv[mc_rec[i].out] == before + 1; }
+    CHECK(made == 12, "alat: %d dari 12 resep alat berhasil dibuat dengan bahan secukupnya", made);
+    G.menu = 0; }
+  { mc_game_new(&G, 1, 0); G.inv[B_COBBLE] = 7; G.menu = 1; G.mtab = 1; for (int i = 0; i < MC_NREC; i++) { G.mcur = i; frame(1); }
+    CHECK(G.mcur == MC_NREC - 1, "daftar resep bergulir sampai resep terakhir (%d/%d) tanpa error", G.mcur + 1, MC_NREC); G.menu = 0; }
+  { mc_game_new(&G, 1, 0); G.inv[B_COBBLE] = 8; G.menu = 1; G.mtab = 1; G.mcur = 6; mc_menu_event(&G, MC_EV_OK); CHECK(G.inv[B_FURNACE] == 1 && G.inv[B_COBBLE] == 0, "tungku = 8 batu bulat"); G.menu = 0; }
+
+  // ---- kasur: tidur malam hari ----
+  mc_game_new(&G, 1, 0); run(&in, 1.0f); G.spawn_t = 1e9f;
+  { G.p.yaw = 0; G.p.pitch = 0; const int bx = (int)floorf(G.p.x), by = (int)floorf(G.p.y) + 1, bz = (int)floorf(G.p.z) + 2;
+    mc_set(&G.w, bx, by, bz, B_BED); G.p.tod = 0.25f; G.hot[0] = B_DIRT; G.inv[B_DIRT] = 5; G.p.sel = 0; mc_input_t pl = in; pl.place = 1; run(&pl, 0.2f);
+    CHECK(fabsf(G.p.tod - 0.25f) < 0.05f && G.inv[B_DIRT] == 5 && strstr(G.msg, "MALAM"), "kasur: siang tidak bisa tidur dan tidak ada blok ditaruh (\"%s\")", G.msg);
+    run(&in, 0.8f); G.p.tod = 0.75f; mc_spawn_mob(&G, MOB_ZOMBIE, G.p.x + 6.0f, G.p.y, G.p.z); run(&pl, 0.2f);
+    CHECK(G.p.tod < 0.2f && G.p.tod >= 0.0f && mobs(MOB_ZOMBIE) == 0, "kasur: malam hari -> pagi (tod %.2f), zombie hilang", G.p.tod);
+    CHECK(fabsf(G.spx - (bx + 0.5f)) < 0.01f && G.spy == (float)(by + 1) && fabsf(G.spz - (bz + 0.5f)) < 0.01f, "kasur menyimpan titik lahir di atasnya");
+    mc_hurt_player(&G, 100.0f); run(&in, 3.4f);
+    CHECK(!G.p.dead && fabsf(G.p.x - (bx + 0.5f)) < 0.6f && fabsf(G.p.z - (bz + 0.5f)) < 0.6f && !mc_box_hit(&G.w, G.p.x, G.p.y, G.p.z), "mati -> lahir kembali di kasur, bukan di dalam blok");
+    mc_set(&G.w, bx, by + 1, bz, B_STONE); mc_set(&G.w, bx, by + 2, bz, B_STONE); mc_hurt_player(&G, 100.0f); run(&in, 3.4f);
+    CHECK(!G.p.dead && !mc_box_hit(&G.w, G.p.x, G.p.y, G.p.z), "kasur tertimbun batu: pemain diangkat keluar, tidak terjebak"); }
+
+  // ---- lapar, makan, daging (MC_HUNGER_V1) ----
+  mc_game_new(&G, 1, 0); run(&in, 1.0f); CHECK(G.food == 20.0f, "mulai kenyang penuh");
+  { for (int i = 0; i < 33; i++) { run(&in, 2.0f); G.spawn_t = 1e9f; G.p.tod = 0.25f; } CHECK(G.food <= 18.5f && G.food >= 17.5f, "66 detik: kenyang turun ke %.1f (1 poin tiap 30 detik)", G.food);
+    mc_game_new(&G, 1, 0); run(&in, 1.0f); mc_input_t sw = in; sw.fwd = 1; sw.sprint = 1; G.spawn_t = 1e9f; for (int i = 0; i < 30; i++) { G.p.yaw += 0.3f; run(&sw, 2.0f); G.spawn_t = 1e9f; G.p.tod = 0.25f; }
+    CHECK(G.food <= 16.0f, "berlari lebih cepat lapar (kenyang %.1f setelah 60 detik)", G.food); }
+  { mc_game_new(&G, 1, 0); run(&in, 1.0f); G.food = 5.0f; G.p.hp = 10.0f; for (int i = 0; i < 5; i++) { run(&in, 2.0f); G.spawn_t = 1e9f; G.p.tod = 0.25f; }
+    CHECK(G.p.hp == 10.0f, "kenyang <= 6: nyawa tidak pulih sendiri (hp %.0f)", G.p.hp);
+    G.food = 20.0f; G.hunger_t = 0; G.p.hp = 10.0f; for (int i = 0; i < 5; i++) { run(&in, 2.0f); G.spawn_t = 1e9f; G.p.tod = 0.25f; }
+    CHECK(G.p.hp >= 15.0f, "kenyang penuh: nyawa pulih lebih cepat (hp %.0f setelah 10 detik)", G.p.hp); }
+  { mc_game_new(&G, 1, 0); run(&in, 1.0f); G.food = 0.0f; G.hunger_t = 0; G.p.hp = 20.0f; for (int i = 0; i < 80; i++) { run(&in, 2.0f); G.spawn_t = 1e9f; G.p.tod = 0.25f; }
+    CHECK(!G.p.dead && G.p.hp == 1.0f && G.food == 0.0f, "kelaparan menurunkan nyawa sampai 1 hati-setengah (hp %.0f) tapi tidak membunuh", G.p.hp); }
+  { mc_game_new(&G, 1, 0); run(&in, 1.0f); G.food = 10.0f; G.inv[I_COOKED] = 2; G.inv[I_PORK] = 1; G.hot[0] = I_COOKED; G.p.sel = 0; mc_input_t pl = in; pl.place = 1; run(&pl, 0.1f);
+    CHECK(G.inv[I_COOKED] == 1 && G.food >= 17.9f && G.food <= 18.1f, "makan daging matang: +8 kenyang (%.1f), sisa %d", G.food, G.inv[I_COOKED]);
+    run(&pl, 1.0f); CHECK(G.food == 20.0f && G.inv[I_COOKED] == 0, "makan lagi: kenyang dibatasi 20, stok habis");
+    run(&in, 1.0f); G.food = 10.0f; G.hot[0] = I_PORK; run(&pl, 0.1f); CHECK(G.food >= 12.9f && G.food <= 13.1f && G.inv[I_PORK] == 0, "daging mentah +3 (%.1f)", G.food);
+    G.food = 20.0f; G.inv[I_COOKED] = 3; G.hot[0] = I_COOKED; run(&pl, 1.0f); CHECK(G.inv[I_COOKED] == 3 && strstr(G.msg, "KENYANG"), "sudah kenyang: tidak makan, stok utuh");
+    G.hot[0] = I_PICK1; G.inv[I_PICK1] = 1; const int nb = count_blk(B_STONE); run(&pl, 0.5f); CHECK(count_blk(B_STONE) == nb && G.inv[I_PICK1] == 1, "alat tidak bisa 'dipasang' sebagai blok"); }
+  { mc_game_new(&G, 1, 1); run(&in, 1.0f); G.food = 3.0f; run(&in, 2.0f); CHECK(G.food == 20.0f, "kreatif: kenyang selalu penuh"); }
+  { mc_game_new(&G, 1, 0); run(&in, 1.0f); G.food = 2.0f; G.p.hp = 0.0f; mc_hurt_player(&G, 1.0f); run(&in, 3.4f); CHECK(G.food == 20.0f && G.p.hp == 20.0f, "lahir kembali: kenyang penuh lagi"); }
+  { mc_game_new(&G, 1, 0); run(&in, 1.0f); G.spawn_t = 1e9f; G.p.yaw = 0; G.p.pitch = -0.5f; G.hot[0] = I_SWORD1; G.p.sel = 0;
+    mc_spawn_mob(&G, MOB_PIG, G.p.x, G.p.y, G.p.z + 2.0f); G.mob[0].yaw = 0; mc_input_t b = in; b.brk = 1; int killed = 0, hits = 0; float hp_prev = G.mob[0].hp;
+    for (int i = 0; i < 400 && !killed; i++) { G.mob[0].x = G.p.x; G.mob[0].z = G.p.z + 2.0f; G.mob[0].y = G.p.y; mc_update(&G, &b, 0.02f); if (G.mob[0].type && G.mob[0].hp < hp_prev) { hits++; hp_prev = G.mob[0].hp; } killed = mobs(MOB_PIG) == 0; }
+    CHECK(killed && hits == 1 && G.inv[I_PORK] >= 1 && G.inv[I_PORK] <= 2, "pedang batu: 2 pukulan membunuh babi (8 nyawa), jatuh %d daging mentah", G.inv[I_PORK]); }
+  { mc_game_new(&G, 1, 1); run(&in, 1.0f); G.spawn_t = 1e9f; G.p.yaw = 0; G.p.pitch = -0.5f; mc_spawn_mob(&G, MOB_PIG, G.p.x, G.p.y, G.p.z + 2.0f); G.mob[0].yaw = 0; mc_input_t b = in; b.brk = 1; int killed = 0;
+    for (int i = 0; i < 400 && !killed; i++) { G.mob[0].x = G.p.x; G.mob[0].z = G.p.z + 2.0f; G.mob[0].y = G.p.y; mc_update(&G, &b, 0.02f); killed = mobs(MOB_PIG) == 0; }
+    CHECK(killed && G.inv[I_PORK] == 0, "kreatif: babi mati tanpa menjatuhkan daging"); }
+
+  // ---- gambar: HUD lapar, kemajuan gali, blok baru ----
+  { mc_game_new(&G, 1, 0); run(&in, 1.0f); G.spawn_t = 1e9f; G.p.yaw = 0; G.p.pitch = 0; G.p.tod = 0.25f; G.food = 13.0f; G.p.hp = 15.0f;
+    const int bx = (int)floorf(G.p.x), by = (int)floorf(G.p.y), bz = (int)floorf(G.p.z) + 3;
+    mc_set(&G.w, bx - 1, by, bz, B_FURNACE); mc_set(&G.w, bx, by, bz, B_BED); mc_set(&G.w, bx + 1, by, bz, B_FURNACE); mc_set(&G.w, bx, by + 1, bz, B_STONE);
+    G.hot[0] = I_PICK3; G.hot[1] = I_SWORD2; G.hot[2] = I_AXE1; G.hot[3] = I_COOKED; G.hot[4] = I_PORK; G.hot[5] = I_INGOT; G.hot[6] = B_FURNACE; G.hot[7] = B_BED; G.hot[8] = I_PICK0;
+    G.inv[I_COOKED] = 4; G.inv[I_PORK] = 2; G.inv[I_INGOT] = 5; G.inv[B_FURNACE] = 1; G.p.sel = 0; G.mine_need = 1.0f; G.mine_t = 0.5f;
+    frame(1); ppm("out/m3_hud_baru.ppm"); int bad = 0, orange = 0; for (int i = 0; i < MC_OUT_W * MC_OUT_H; i++) { if (fb[i] >= MC_MOB0 + 15 && fb[i] < MC_UI_GREEN) bad++; orange += fb[i] == MC_UI_ORANGE; }
+    CHECK(bad == 0 && orange > 20, "HUD baru tergambar (paha lapar %d piksel oranye), tak ada indeks palet liar", orange);
+    G.menu = 1; G.mtab = 0; G.mcur = 20; frame(1); ppm("out/m3_menu_inv.ppm"); G.mtab = 1; G.mcur = 8; frame(1); ppm("out/m3_menu_craft.ppm"); G.mcur = 21; frame(1); ppm("out/m3_menu_craft2.ppm"); G.menu = 0;
+    G.mine_need = 0; G.mine_t = 0; G.p.pitch = -0.15f; frame(1); ppm("out/m3_blok_baru.ppm"); }
+
   // ---- simpan / muat ----
   mc_game_new(&G, 7, 0); run(&in, 1.0f); G.inv[B_GOLD] = 12; G.hot[4] = B_DIAMOND; G.p.sel = 4; G.p.tod = 0.6f; G.p.hp = 14;
   mc_set(&G.w, 10, 30, 10, B_TORCH);
@@ -151,6 +266,22 @@ int main(void) {
     mc_game_t* K = &H; K->inv[B_GOLD] = 99; CHECK(mc_load("out/m3bad.sav", K) == -1 && K->inv[B_GOLD] == 99, "berkas terpotong ditolak, data tidak tersentuh");
     f = fopen("out/m2.sav", "wb"); uint32_t old[5] = { 0x3257434Du, 64, 64, 32, 1 }; fwrite(old, sizeof old, 1, f); fclose(f);
     CHECK(mc_load("out/m2.sav", K) == -1 && mc_load("out/tidakada.sav", K) == -1, "simpanan v2 / tidak ada ditolak tanpa merusak"); }
+
+  { // MC_TOOLS_V1: item, kenyang, dan berkas lama (inv[27], tanpa ekor)
+    static mc_game_t H; mc_game_new(&G, 9, 0); run(&in, 1.0f); G.inv[I_PICK2] = 1; G.inv[I_COOKED] = 7; G.inv[B_FURNACE] = 2; G.hot[3] = I_SWORD3; G.food = 13.0f; G.inv[B_GOLD] = 12;
+    CHECK(mc_save("out/m3b.sav", &G) == 0, "simpan (format baru)");
+    memset(&H, 0, sizeof H); CHECK(mc_load("out/m3b.sav", &H) == 0 && H.inv[I_PICK2] == 1 && H.inv[I_COOKED] == 7 && H.inv[B_FURNACE] == 2 && H.hot[3] == I_SWORD3 && H.food == 13.0f && H.inv[B_GOLD] == 12 && memcmp(H.w.b, G.w.b, sizeof G.w.b) == 0, "muat: item, tungku, alat di hotbar, kenyang 13 kembali");
+    // berkas lama: tulis tata letak sebelum MC_TOOLS_V1 secara manual
+    FILE* f = fopen("out/m3old.sav", "wb"); const uint32_t hdr[8] = { MC_MAGIC3, MC_W, MC_D, MC_H, G.w.seed, (uint32_t)sizeof(mc_player_t), 0u, 27u };
+    uint16_t oi[27] = { 0 }; oi[B_GOLD] = 12; oi[B_DIAMOND] = 4; uint8_t oh[MC_HOT]; memcpy(oh, mc_hot_default, sizeof oh); const float sp[3] = { G.spx, G.spy, G.spz };
+    fwrite(hdr, sizeof hdr, 1, f); fwrite(&G.p, sizeof G.p, 1, f); fwrite(oi, sizeof oi, 1, f); fwrite(oh, sizeof oh, 1, f); fwrite(sp, sizeof sp, 1, f); fwrite(G.w.b, sizeof G.w.b, 1, f); fclose(f);
+    memset(&H, 0, sizeof H); H.inv[I_PICK2] = 5;
+    CHECK(mc_load("out/m3old.sav", &H) == 0 && H.inv[B_GOLD] == 12 && H.inv[B_DIAMOND] == 4 && H.inv[I_PICK2] == 0 && H.inv[I_COOKED] == 0 && H.food == 20.0f && H.hot[0] == mc_hot_default[0] && memcmp(H.w.b, G.w.b, sizeof G.w.b) == 0, "dunia lama (tanpa alat/lapar) tetap terbaca: inventaris dipindah, kenyang penuh");
+    f = fopen("out/m3old.sav", "ab"); fputc(0, f); fclose(f); H.inv[B_GOLD] = 77; CHECK(mc_load("out/m3old.sav", &H) == -1 && H.inv[B_GOLD] == 77, "berkas lama dengan ukuran salah ditolak tanpa menyentuh data");
+    f = fopen("out/m3b.sav", "r+b"); fseek(f, (long)(sizeof hdr + sizeof(mc_player_t) + sizeof G.inv + MC_HOT + 3 * sizeof(float) + sizeof G.w.b), SEEK_SET); const float bad = 99.0f; fwrite(&bad, sizeof bad, 1, f); fclose(f);
+    memset(&H, 0, sizeof H); CHECK(mc_load("out/m3b.sav", &H) == 0 && H.food == 20.0f, "nilai kenyang rusak di berkas -> diganti 20");
+    f = fopen("out/m3b.sav", "r+b"); fseek(f, (long)(sizeof hdr + sizeof(mc_player_t) + sizeof G.inv), SEEK_SET); uint8_t ho[MC_HOT]; memset(ho, 250, sizeof ho); fwrite(ho, sizeof ho, 1, f); fclose(f);
+    memset(&H, 0, sizeof H); CHECK(mc_load("out/m3b.sav", &H) == 0 && H.hot[0] == mc_hot_default[0] && H.hot[8] == mc_hot_default[8], "id hotbar di luar jangkauan diganti default"); }
 
   // ---- render ----
   mc_game_new(&G, 1, 0); run(&in, 1.0f); mc_gfx_init(&GF);

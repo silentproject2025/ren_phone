@@ -126,3 +126,21 @@ batas frame stack 2 KB. Gambar contoh di `test/out/m3_*.ppm`.
 
 ## Belum ada
 V2 (varian ESP32-S3): suara, mob, air mengalir, obor / bayangan, kaca, inventaris. V3 (Luckfox): suara, makanan, ember air, mob disimpan ke berkas, cahaya yang terhalang dinding.
+
+
+## MC_TOOLS_V1 / MC_HUNGER_V1: alat, tungku, kasur, lapar (hanya Luckfox, `mc3_core.h`)
+Mode Survival sekarang punya kemajuan. Mode Kreatif tidak berubah: semua blok langsung pecah, tidak ada lapar.
+
+| Hal | Aturan |
+|---|---|
+| Item | Id item menyambung setelah id blok (`I_INGOT` ... `I_SWORD3`, `MC_NID` = 44). `inv[]` dan `hot[]` memakai satu ruang id. Item tidak bisa dipasang sebagai blok. |
+| Alat | Beliung (batu, bijih), kapak (kayu, kaktus, kasur), pedang (serangan), masing-masing kayu / batu / besi / berlian. Tanpa daya tahan (tidak habis dipakai). |
+| Gali | Menahan tombol *hancurkan* mengisi bilah kecil di bawah crosshair. Tangan kosong: tanah 0,35 s, batu 2,2 s, berlian 4 s. Alat yang tepat membagi waktu dengan 2 / 3,5 / 5 / 7 (minimum 0,12 s). Alat yang salah tidak membantu. |
+| Drop | Batu, batu bulat, batu pasir, bata, tungku, batu bara: butuh beliung apa saja. Bijih besi: beliung batu. Bijih emas dan berlian: beliung besi. Tanpa alat yang cukup blok tetap pecah tapi tidak menjatuhkan apa-apa (pesan di layar). |
+| Serangan | Tangan 3,5; beliung 4-5,5; kapak 4,5-6; pedang 5 / 6 / 7 / 8. Babi (8 nyawa) menjatuhkan 1-2 daging mentah. |
+| Tungku | 8 batu bulat. Resep bertanda *+ TUNGKU* (batang besi = bijih besi + batu bara, daging matang) hanya bisa dibuat kalau ada tungku dalam 3 blok. |
+| Kasur | 6 daun + 3 papan. Ketuk kasur (tombol *taruh*) malam hari: waktu lompat ke pagi, zombie hilang, titik lahir pindah ke atas kasur. Siang hari: pesan saja. Kasur adalah satu blok penuh (renderer hanya mengenal kubus). |
+| Lapar | 20 poin (10 paha di HUD). Turun 1 tiap 30 detik, 1,8x lebih cepat saat lari; tiap penyembuhan menambah 4 detik. Di atas 6: nyawa pulih (3,5 s per 1; di atas 17: 1,8 s). 0: kehilangan 1 nyawa tiap 4 detik tapi berhenti di 1. Daging mentah +3, matang +8. Makan = tombol *taruh* dengan daging di slot aktif. |
+| Berkas | Format baru: `hdr[7] = MC_FMT2`, `inv[MC_NID]`, ekor 16 byte (kenyang). Berkas lama (`hdr[7] = 27`) tetap dimuat. |
+
+Resep: 22 baris, daftar bergulir 6 baris. Tes: `bash test/run.sh` (ikon: `out/m3_hud_baru.ppm`, `out/m3_menu_*.ppm`, `out/m3_blok_baru.ppm`).

@@ -41,14 +41,23 @@
 // id blok lama TIDAK berubah; blok baru ditambah di belakang. Air mengalir = B_FLOW6..B_FLOW1 (makin besar makin tipis).
 enum { B_AIR, B_GRASS, B_DIRT, B_STONE, B_SAND, B_LOG, B_LEAVES, B_PLANKS, B_BEDROCK, B_BRICK, B_COBBLE, B_WATER, B_SANDSTONE,
        B_SNOW, B_GLASS, B_TORCH, B_CACTUS, B_COAL, B_IRON, B_GOLD, B_DIAMOND,
-       B_FLOW6, B_FLOW5, B_FLOW4, B_FLOW3, B_FLOW2, B_FLOW1, B_COUNT };
+       B_FLOW6, B_FLOW5, B_FLOW4, B_FLOW3, B_FLOW2, B_FLOW1, B_FURNACE, B_BED, B_COUNT };
+// MC_TOOLS_V1: ITEM = benda yang bukan blok (tidak bisa dipasang). Id-nya menyambung setelah blok, jadi inv[] dan hot[]
+// memakai satu ruang id (blok + item). Tingkat alat: 0 kayu, 1 batu, 2 besi, 3 berlian.
+enum { I_INGOT = B_COUNT, I_PORK, I_COOKED, I_PICK0, I_PICK1, I_PICK2, I_PICK3, I_AXE0, I_AXE1, I_AXE2, I_AXE3,
+       I_SWORD0, I_SWORD1, I_SWORD2, I_SWORD3, MC_NID };
 // blok yang bisa dimiliki / ditaruh pemain (urutan = urutan di layar inventaris)
-#define MC_NITEM 19
+#define MC_NITEM 36
 static const uint8_t mc_items[MC_NITEM] = { B_DIRT, B_COBBLE, B_STONE, B_SAND, B_LOG, B_PLANKS, B_BRICK, B_LEAVES, B_SANDSTONE,
-                                            B_SNOW, B_GLASS, B_TORCH, B_CACTUS, B_COAL, B_IRON, B_GOLD, B_DIAMOND, B_GRASS, B_WATER };
+                                            B_SNOW, B_GLASS, B_TORCH, B_CACTUS, B_COAL, B_IRON, B_GOLD, B_DIAMOND, B_GRASS, B_WATER,
+                                            B_FURNACE, B_BED, I_INGOT, I_PORK, I_COOKED, I_PICK0, I_PICK1, I_PICK2, I_PICK3,
+                                            I_AXE0, I_AXE1, I_AXE2, I_AXE3, I_SWORD0, I_SWORD1, I_SWORD2, I_SWORD3 };
 static const uint8_t mc_hot_default[MC_HOT] = { B_DIRT, B_COBBLE, B_PLANKS, B_TORCH, B_GLASS, B_LOG, B_SAND, B_BRICK, B_STONE };
-static const char* const mc_name[B_COUNT] = { "UDARA", "RUMPUT", "TANAH", "BATU", "PASIR", "KAYU", "DAUN", "PAPAN", "BEDROCK", "BATA", "BATU BULAT",
-  "AIR", "BATU PASIR", "SALJU", "KACA", "OBOR", "KAKTUS", "BATU BARA", "BIJIH BESI", "BIJIH EMAS", "BERLIAN", "AIR", "AIR", "AIR", "AIR", "AIR", "AIR" };
+static const char* const mc_name[MC_NID] = { "UDARA", "RUMPUT", "TANAH", "BATU", "PASIR", "KAYU", "DAUN", "PAPAN", "BEDROCK", "BATA", "BATU BULAT",
+  "AIR", "BATU PASIR", "SALJU", "KACA", "OBOR", "KAKTUS", "BATU BARA", "BIJIH BESI", "BIJIH EMAS", "BERLIAN", "AIR", "AIR", "AIR", "AIR", "AIR", "AIR",
+  "TUNGKU", "KASUR", "BATANG BESI", "DAGING MENTAH", "DAGING MATANG",
+  "BELIUNG KAYU", "BELIUNG BATU", "BELIUNG BESI", "BELIUNG BERLIAN", "KAPAK KAYU", "KAPAK BATU", "KAPAK BESI", "KAPAK BERLIAN",
+  "PEDANG KAYU", "PEDANG BATU", "PEDANG BESI", "PEDANG BERLIAN" };
 
 static inline int mc_isw(int b) { return b == B_WATER || (b >= B_FLOW6 && b <= B_FLOW1); }
 static inline int mc_wlev(int b) { return b == B_WATER ? 7 : ((b >= B_FLOW6 && b <= B_FLOW1) ? 27 - b : 0); }
@@ -92,7 +101,7 @@ typedef struct { uint8_t type; float x, y, z, vx, vy, vz, yaw, hp, hurt, atk, ph
 enum { MC_REQ_NONE, MC_REQ_SAVE, MC_REQ_SLOT, MC_REQ_NEW };
 typedef struct {
   mc_world_t w; mc_player_t p; mc_mob_t mob[MC_MAXMOB];
-  uint16_t inv[B_COUNT]; uint8_t hot[MC_HOT];
+  uint16_t inv[MC_NID]; uint8_t hot[MC_HOT];
   int mode;                  // 0 = Survival, 1 = Kreatif
   int menu, mtab, mcur;      // menu terbuka?, tab (0 inventaris, 1 crafting, 2 pengaturan), kursor
   float msg_t; char msg[40];
@@ -101,6 +110,8 @@ typedef struct {
   int req, req_arg;          // permintaan ke mc.c (simpan / ganti slot dunia / dunia baru)
   float spx, spy, spz;       // titik lahir
   int slot;                  // slot dunia aktif 1..3
+  float food, hunger_t, starve_t, eat_t;       // MC_HUNGER_V1: kenyang 0..20 (di luar mc_player_t supaya berkas lama tetap terbaca; disimpan di ekor berkas)
+  int mine_x, mine_y, mine_z; float mine_t, mine_need;   // MC_TOOLS_V1: kemajuan menggali blok yang dibidik (tidak disimpan)
 } mc_game_t;
 
 static inline float mc_clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
@@ -535,11 +546,13 @@ static void mc_spawn_player(mc_game_t* g) {
 static void mc_game_reset_state(mc_game_t* g) {
   memset(g->mob, 0, sizeof g->mob);
   g->menu = 0; g->mtab = 0; g->mcur = 0; g->msg[0] = 0; g->msg_t = 0; g->spawn_t = 3.0f; g->wacc = 0; g->newconf = 0; g->req = MC_REQ_NONE;
+  g->eat_t = 0; g->mine_t = 0; g->mine_need = 0; g->mine_x = g->mine_y = g->mine_z = -1;
 }
 static void mc_game_new(mc_game_t* g, uint32_t seed, int mode) {
   g->rng = seed * 2654435761u + 12345u; if (!g->rng) g->rng = 1;
   mc_world_gen(&g->w, seed);
   memset(g->inv, 0, sizeof g->inv); memcpy(g->hot, mc_hot_default, sizeof g->hot);
+  g->food = 20.0f; g->hunger_t = 0; g->starve_t = 0;
   g->mode = mode; if (g->slot < 1 || g->slot > 3) g->slot = 1;
   memset(&g->p, 0, sizeof g->p);
   mc_spawn_player(g);
@@ -552,9 +565,92 @@ static int mc_drop(int b) {
     default: return mc_isw(b) ? 0 : b;
   }
 }
+
+// ---------- MC_TOOLS_V1 / MC_HUNGER_V1: alat, kecepatan gali, drop, tungku, makan, tidur ----------
+static inline int mc_tool_kind(int id) { return (id >= I_PICK0 && id <= I_SWORD3) ? (id - I_PICK0) / 4 + 1 : 0; }   // 1 beliung, 2 kapak, 3 pedang
+static inline int mc_tool_tier(int id) { return (id - I_PICK0) & 3; }                                              // 0 kayu, 1 batu, 2 besi, 3 berlian
+static inline int mc_is_food(int id) { return id == I_PORK || id == I_COOKED; }
+// golongan blok: 1 = batu / bijih (beliung), 2 = kayu (kapak), 0 = alat tidak membantu
+static int mc_blk_class(int b) {
+  switch (b) {
+    case B_STONE: case B_COBBLE: case B_SANDSTONE: case B_BRICK: case B_FURNACE: case B_COAL: case B_IRON: case B_GOLD: case B_DIAMOND: return 1;
+    case B_LOG: case B_PLANKS: case B_BED: case B_CACTUS: return 2;
+    default: return 0;
+  }
+}
+// tingkat beliung minimum supaya blok menjatuhkan sesuatu; -1 = tidak perlu alat
+static int mc_need_tier(int b) {
+  switch (b) {
+    case B_STONE: case B_COBBLE: case B_SANDSTONE: case B_BRICK: case B_FURNACE: case B_COAL: return 0;
+    case B_IRON: return 1;
+    case B_GOLD: case B_DIAMOND: return 2;
+    default: return -1;
+  }
+}
+static float mc_hardness(int b) {      // detik dengan tangan kosong
+  switch (b) {
+    case B_LEAVES: return 0.15f; case B_TORCH: case B_GLASS: return 0.2f; case B_SNOW: return 0.25f;
+    case B_DIRT: case B_SAND: return 0.35f; case B_GRASS: case B_CACTUS: return 0.4f;
+    case B_BED: return 0.9f; case B_PLANKS: return 1.1f; case B_LOG: return 1.6f; case B_SANDSTONE: return 1.6f;
+    case B_STONE: case B_COBBLE: return 2.2f; case B_BRICK: case B_FURNACE: case B_COAL: return 2.6f;
+    case B_IRON: return 3.4f; case B_GOLD: return 3.6f; case B_DIAMOND: return 4.0f;
+    default: return 0.3f;
+  }
+}
+static float mc_break_time(int b, int held) {
+  static const float spd[4] = { 2.0f, 3.5f, 5.0f, 7.0f };
+  float sp = 1.0f; const int k = mc_tool_kind(held), c = mc_blk_class(b);
+  if (k && k == c) sp = spd[mc_tool_tier(held)];
+  const float t = mc_hardness(b) / sp;
+  return t < 0.12f ? 0.12f : t;
+}
+// apa yang dijatuhkan blok b kalau dipegang alat `held` (0 = tidak ada)
+static int mc_drop_for(int b, int held) {
+  const int need = mc_need_tier(b);
+  if (need >= 0 && !(mc_tool_kind(held) == 1 && mc_tool_tier(held) >= need)) return 0;
+  return mc_drop(b);
+}
+static float mc_attack_dmg(int held) {
+  static const float sw[4] = { 5.0f, 6.0f, 7.0f, 8.0f }, ax[4] = { 4.5f, 5.0f, 5.5f, 6.0f }, pk[4] = { 4.0f, 4.5f, 5.0f, 5.5f };
+  const int k = mc_tool_kind(held);
+  return k == 3 ? sw[mc_tool_tier(held)] : (k == 2 ? ax[mc_tool_tier(held)] : (k == 1 ? pk[mc_tool_tier(held)] : 3.5f));
+}
+static void mc_mob_died(mc_game_t* g, mc_mob_t* mo) {
+  if (mo->type == MOB_PIG && g->mode == 0) {
+    const int n = 1 + (int)(mc_rnd(g) & 1u); char t[40];
+    g->inv[I_PORK] = (uint16_t)(g->inv[I_PORK] + n > 999 ? 999 : g->inv[I_PORK] + n);
+    snprintf(t, sizeof t, "%s X%d", mc_name[I_PORK], n); mc_msg(g, t);
+  }
+  mc_mob_kill(mo);
+}
+static int mc_near_furnace(const mc_game_t* g) {       // tungku dalam 3 blok (datar) / 2 blok (tinggi) dari badan pemain
+  const int px = (int)floorf(g->p.x), py = (int)floorf(g->p.y + 0.9f), pz = (int)floorf(g->p.z);
+  for (int dy = -2; dy <= 2; dy++) for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++)
+    if (mc_getb(&g->w, px + dx, py + dy, pz + dz) == B_FURNACE) return 1;
+  return 0;
+}
+static void mc_eat(mc_game_t* g, int item) {
+  if (g->eat_t > 0) return;
+  if (g->mode == 1) { mc_msg(g, "KREATIF: TIDAK PERLU MAKAN"); g->eat_t = 1.5f; return; }
+  if (g->food >= 20.0f) { mc_msg(g, "SUDAH KENYANG"); g->eat_t = 1.0f; return; }
+  if (g->inv[item] == 0) { mc_msg(g, "HABIS"); g->eat_t = 0.6f; return; }
+  g->inv[item]--; g->food += item == I_COOKED ? 8.0f : 3.0f; if (g->food > 20.0f) g->food = 20.0f;
+  g->eat_t = 0.7f; mc_msg(g, item == I_COOKED ? "ENAK!" : "HMM... MENTAH");
+}
+static void mc_sleep(mc_game_t* g, const int* bed) {
+  float d, ss; mc_light_params(g->p.tod, &d, &ss);
+  if (d > 0.3f) { mc_msg(g, "HANYA BISA TIDUR MALAM HARI"); return; }
+  g->p.tod = 0.02f;
+  g->spx = bed[0] + 0.5f; g->spy = (float)(bed[1] + 1); g->spz = bed[2] + 0.5f;
+  for (int i = 0; i < MC_MAXMOB; i++) if (g->mob[i].type == MOB_ZOMBIE) mc_mob_kill(&g->mob[i]);
+  mc_msg(g, "SELAMAT PAGI! TITIK LAHIR DISIMPAN");
+}
 static void mc_respawn(mc_game_t* g) {
   mc_player_t* p = &g->p;
   p->x = g->spx; p->y = g->spy; p->z = g->spz; p->vx = p->vy = p->vz = 0; p->hp = 20.0f; p->dead = 0; p->hurt = 0; p->air = 10.0f; p->peak = p->y; p->camoff = 0;
+  g->food = 20.0f; g->hunger_t = 0; g->starve_t = 0;
+  for (int k = 0; k < 6 && mc_box_hit(&g->w, p->x, p->y, p->z); k++) p->y += 1.0f;     // titik lahir (kasur) tertimbun: naik ke atasnya
+  p->peak = p->y;
   memset(g->mob, 0, sizeof g->mob); g->spawn_t = 8.0f;
   mc_msg(g, "LAHIR KEMBALI");
 }
@@ -638,13 +734,25 @@ static void mc_update(mc_game_t* g, const mc_input_t* in, float dt) {
     p->air -= dt;
     if (p->air <= 0) { p->air = 0; p->dmg_t -= dt; if (p->dmg_t <= 0) { p->dmg_t = 1.0f; mc_hurt_player(g, 2.0f); } }
   } else { p->air += dt * 5.0f; if (p->air > 10.0f) p->air = 10.0f; p->dmg_t = 0; }
-  if (p->hp < 20.0f && g->mode == 0) { p->regen += dt; if (p->regen >= 3.5f) { p->regen = 0; p->hp += 1.0f; if (p->hp > 20.0f) p->hp = 20.0f; } }
-  if (g->mode == 1) p->hp = 20.0f;
+  if (g->mode == 1) { p->hp = 20.0f; g->food = 20.0f; g->hunger_t = 0; g->starve_t = 0; }
+  else if (!p->dead) {                                              // MC_HUNGER_V1
+    g->hunger_t += dt * ((in->sprint && (in->fwd != 0 || in->side != 0)) ? 1.8f : 1.0f);
+    if (g->hunger_t >= 30.0f) { g->hunger_t -= 30.0f; if (g->food > 0.0f) g->food -= 1.0f; }
+    if (g->food >= 7.0f && p->hp < 20.0f) {
+      p->regen += dt;
+      if (p->regen >= (g->food >= 18.0f ? 1.8f : 3.5f)) { p->regen = 0; p->hp += 1.0f; if (p->hp > 20.0f) p->hp = 20.0f; g->hunger_t += 4.0f; }
+    } else p->regen = 0;
+    if (g->food <= 0.0f) { g->starve_t += dt; if (g->starve_t >= 4.0f) { g->starve_t = 0; if (p->hp > 1.0f) mc_hurt_player(g, 1.0f); } }
+    else g->starve_t = 0;
+  }
 
-  // tangan: serang mob / hancurkan blok / taruh blok
+  // tangan: serang mob / gali blok / taruh blok / makan / tidur (MC_TOOLS_V1, MC_HUNGER_V1)
   if (p->cool > 0) p->cool -= dt;
+  if (g->eat_t > 0) g->eat_t -= dt;
   if (p->dead) return;
-  if ((in->brk || in->place) && p->cool <= 0) {
+  const int held = g->hot[p->sel % MC_HOT];
+  if (!in->brk) { g->mine_t = 0; g->mine_need = 0; g->mine_x = -1; }
+  if (in->brk || in->place) {
     const float sp = sinf(p->pitch), cp = cosf(p->pitch);
     const float dd[3] = { sy * cp, sp, cy * cp }, oo[3] = { p->x, p->y + MC_EYE, p->z };
     int hh[3] = { 0, 0, 0 }, pr[3] = { 0, 0, 0 }; float tb = 1e9f;
@@ -652,30 +760,48 @@ static void mc_update(mc_game_t* g, const mc_input_t* in, float dt) {
     if (in->brk) {
       float tm = 0; const int mi = mc_mob_ray(g, oo, dd, 3.8f, &tm);
       if (mi >= 0 && (!has || tm < tb)) {
-        mc_mob_t* mo = &g->mob[mi];
-        mo->hp -= 3.5f; mo->hurt = 0.4f; mo->vx += dd[0] * 6.0f; mo->vz += dd[2] * 6.0f; mo->vy = 4.5f; mo->ground = 0; mo->wt = 3.0f; mo->wyaw = atan2f(dd[0], dd[2]);
-        if (mo->hp <= 0) mc_mob_kill(mo);
-        p->cool = 0.42f;
-      } else if (has) {
+        g->mine_t = 0; g->mine_need = 0; g->mine_x = -1;
+        if (p->cool <= 0) {
+          mc_mob_t* mo = &g->mob[mi];
+          mo->hp -= mc_attack_dmg(held); mo->hurt = 0.4f; mo->vx += dd[0] * 6.0f; mo->vz += dd[2] * 6.0f; mo->vy = 4.5f; mo->ground = 0; mo->wt = 3.0f; mo->wyaw = atan2f(dd[0], dd[2]);
+          if (mo->hp <= 0) mc_mob_died(g, mo);
+          p->cool = 0.42f;
+        }
+      } else if (has && p->cool <= 0) {
         const int bb = w->b[MC_IDX(hh[0], hh[1], hh[2])];
         if (bb != B_BEDROCK) {
-          mc_set(w, hh[0], hh[1], hh[2], B_AIR); p->cool = 0.22f;
-          const int dr = mc_drop(bb); if (g->mode == 0 && dr && g->inv[dr] < 999) g->inv[dr]++;
+          if (g->mine_x != hh[0] || g->mine_y != hh[1] || g->mine_z != hh[2]) { g->mine_x = hh[0]; g->mine_y = hh[1]; g->mine_z = hh[2]; g->mine_t = 0; }
+          g->mine_need = g->mode == 1 ? 0.0f : mc_break_time(bb, held);
+          g->mine_t += dt;
+          if (g->mine_t >= g->mine_need) {
+            mc_set(w, hh[0], hh[1], hh[2], B_AIR); p->cool = g->mode == 1 ? 0.22f : 0.1f;
+            g->mine_t = 0; g->mine_need = 0; g->mine_x = -1;
+            if (g->mode == 0) {
+              const int dr = mc_drop_for(bb, held), nt = mc_need_tier(bb);
+              if (dr) { if (g->inv[dr] < 999) g->inv[dr]++; }
+              else if (mc_drop(bb) && nt >= 0) mc_msg(g, nt == 0 ? "PERLU BELIUNG" : (nt == 1 ? "PERLU BELIUNG BATU" : "PERLU BELIUNG BESI"));
+            }
+          }
         }
       }
-    } else if (has && pr[1] >= 0 && pr[1] < MC_H) {
-      const int item = g->hot[p->sel % MC_HOT], cur = w->b[MC_IDX(pr[0], pr[1], pr[2])];
-      if (g->mode == 0 && g->inv[item] == 0) { mc_msg(g, "HABIS"); p->cool = 0.35f; }
-      else if (cur == B_AIR || mc_isw(cur)) {
-        mc_set(w, pr[0], pr[1], pr[2], item);
-        if (mc_blk_solid(item) && mc_box_hit(w, p->x, p->y, p->z)) {
-          // blok jatuh tepat di bawah / di dalam kaki: pemain naik ke atasnya (menara). Ini jalan keluar dari lubang.
-          const float ny = (float)pr[1] + 1.0f;
-          if (pr[1] == (int)floorf(p->y) && ny - p->y <= 1.001f && !mc_box_hit(w, p->x, ny, p->z)) {
-            p->camoff -= ny - p->y; p->y = ny; p->vy = 0; p->ground = 1; p->peak = p->y; p->cool = 0.22f;
-            if (g->mode == 0) g->inv[item]--;
-          } else mc_set(w, pr[0], pr[1], pr[2], cur);                  // di badan / kepala sendiri: batal
-        } else { p->cool = 0.22f; if (g->mode == 0) g->inv[item]--; }
+    } else if (p->cool <= 0) {
+      const int tgt = has ? w->b[MC_IDX(hh[0], hh[1], hh[2])] : B_AIR;
+      if (tgt == B_BED) { mc_sleep(g, hh); p->cool = 0.6f; }
+      else if (held >= B_COUNT) { if (mc_is_food(held)) mc_eat(g, held); }
+      else if (has && pr[1] >= 0 && pr[1] < MC_H) {
+        const int item = held, cur = w->b[MC_IDX(pr[0], pr[1], pr[2])];
+        if (g->mode == 0 && g->inv[item] == 0) { mc_msg(g, "HABIS"); p->cool = 0.35f; }
+        else if (cur == B_AIR || mc_isw(cur)) {
+          mc_set(w, pr[0], pr[1], pr[2], item);
+          if (mc_blk_solid(item) && mc_box_hit(w, p->x, p->y, p->z)) {
+            // blok jatuh tepat di bawah / di dalam kaki: pemain naik ke atasnya (menara). Ini jalan keluar dari lubang.
+            const float ny = (float)pr[1] + 1.0f;
+            if (pr[1] == (int)floorf(p->y) && ny - p->y <= 1.001f && !mc_box_hit(w, p->x, ny, p->z)) {
+              p->camoff -= ny - p->y; p->y = ny; p->vy = 0; p->ground = 1; p->peak = p->y; p->cool = 0.22f;
+              if (g->mode == 0) g->inv[item]--;
+            } else mc_set(w, pr[0], pr[1], pr[2], cur);                  // di badan / kepala sendiri: batal
+          } else { p->cool = 0.22f; if (g->mode == 0) g->inv[item]--; }
+        }
       }
     }
   }
@@ -689,23 +815,31 @@ static void mc_update(mc_game_t* g, const mc_input_t* in, float dt) {
 }
 
 // ---------- menu: inventaris / crafting / pengaturan ----------
-#define MC_NREC 6
-typedef struct { uint8_t out, on, a, an, b, bn; } mc_recipe_t;
+#define MC_NREC 22
+typedef struct { uint8_t out, on, a, an, b, bn, st; } mc_recipe_t;      // st = 1: butuh tungku dalam 3 blok
 static const mc_recipe_t mc_rec[MC_NREC] = {
-  { B_PLANKS, 4, B_LOG, 1, 0, 0 },
-  { B_TORCH, 4, B_COAL, 1, B_PLANKS, 1 },
-  { B_GLASS, 2, B_SAND, 2, B_COAL, 1 },
-  { B_BRICK, 2, B_COBBLE, 2, B_DIRT, 2 },
-  { B_STONE, 2, B_COBBLE, 2, B_COAL, 1 },
-  { B_SANDSTONE, 2, B_SAND, 4, 0, 0 },
+  { B_PLANKS, 4, B_LOG, 1, 0, 0, 0 },
+  { B_TORCH, 4, B_COAL, 1, B_PLANKS, 1, 0 },
+  { B_GLASS, 2, B_SAND, 2, B_COAL, 1, 0 },
+  { B_BRICK, 2, B_COBBLE, 2, B_DIRT, 2, 0 },
+  { B_STONE, 2, B_COBBLE, 2, B_COAL, 1, 0 },
+  { B_SANDSTONE, 2, B_SAND, 4, 0, 0, 0 },
+  { B_FURNACE, 1, B_COBBLE, 8, 0, 0, 0 },
+  { B_BED, 1, B_LEAVES, 6, B_PLANKS, 3, 0 },
+  { I_INGOT, 1, B_IRON, 1, B_COAL, 1, 1 },
+  { I_COOKED, 2, I_PORK, 2, B_COAL, 1, 1 },
+  { I_PICK0, 1, B_PLANKS, 5, 0, 0, 0 }, { I_PICK1, 1, B_COBBLE, 3, B_PLANKS, 2, 0 }, { I_PICK2, 1, I_INGOT, 3, B_PLANKS, 2, 0 }, { I_PICK3, 1, B_DIAMOND, 3, B_PLANKS, 2, 0 },
+  { I_AXE0, 1, B_PLANKS, 5, 0, 0, 0 }, { I_AXE1, 1, B_COBBLE, 3, B_PLANKS, 2, 0 }, { I_AXE2, 1, I_INGOT, 3, B_PLANKS, 2, 0 }, { I_AXE3, 1, B_DIAMOND, 3, B_PLANKS, 2, 0 },
+  { I_SWORD0, 1, B_PLANKS, 3, 0, 0, 0 }, { I_SWORD1, 1, B_COBBLE, 2, B_PLANKS, 1, 0 }, { I_SWORD2, 1, I_INGOT, 2, B_PLANKS, 1, 0 }, { I_SWORD3, 1, B_DIAMOND, 2, B_PLANKS, 1, 0 },
 };
 #define MC_NSET 6          // baris pengaturan: mode, dunia 1..3, dunia baru, simpan
 enum { MC_EV_UP, MC_EV_DOWN, MC_EV_LEFT, MC_EV_RIGHT, MC_EV_OK, MC_EV_TAB, MC_EV_CLOSE, MC_EV_TOGGLE };
 
-static int mc_can_craft(const mc_game_t* g, int i) {
+static int mc_have_mats(const mc_game_t* g, int i) {
   const mc_recipe_t* r = &mc_rec[i];
   return g->inv[r->a] >= r->an && (!r->bn || g->inv[r->b] >= r->bn);
 }
+static int mc_can_craft(const mc_game_t* g, int i) { return mc_have_mats(g, i) && (!mc_rec[i].st || mc_near_furnace(g)); }
 static void mc_msg_item(mc_game_t* g, int b, int n) {
   char t[40]; snprintf(t, sizeof t, "%s X%d", mc_name[b], n); mc_msg(g, t);
 }
@@ -726,7 +860,8 @@ static void mc_menu_event(mc_game_t* g, int ev) {
         mc_msg(g, mc_name[mc_items[g->mcur]]);
       } else if (g->mtab == 1) {
         if (g->mode == 1) { mc_msg(g, "KREATIF: SEMUA SUDAH ADA"); return; }
-        if (!mc_can_craft(g, g->mcur)) { mc_msg(g, "BAHAN KURANG"); return; }
+        if (!mc_have_mats(g, g->mcur)) { mc_msg(g, "BAHAN KURANG"); return; }
+        if (!mc_can_craft(g, g->mcur)) { mc_msg(g, "BUTUH TUNGKU DI DEKAT"); return; }
         const mc_recipe_t* r = &mc_rec[g->mcur];
         g->inv[r->a] -= r->an; if (r->bn) g->inv[r->b] -= r->bn;
         int v = g->inv[r->out] + r->on; g->inv[r->out] = (uint16_t)(v > 999 ? 999 : v);
@@ -775,7 +910,7 @@ static void mc_menu_event(mc_game_t* g, int ev) {
 #define MC_TEX_CLEAR 0xFF
 
 typedef struct {
-  uint8_t tex[B_COUNT][3][256]; uint16_t pal565[256]; uint8_t pal_rgb[256][3];
+  uint8_t tex[MC_NID][3][256]; uint16_t pal565[256]; uint8_t pal_rgb[256][3];
   int pal_key;       // kunci terkuantisasi palet saat ini (supaya palet baru dikirim ulang hanya kalau benar-benar berubah)
   int stars;         // 0..3 kepadatan bintang
 } mc_gfx_t;
@@ -850,9 +985,61 @@ static uint8_t mc_texel(int b, int f, int x, int y) {      // f: 0 atas, 1 sisi,
       if (!spot) return base;
       return b == B_COAL ? 15 : (b == B_IRON ? 24 : (b == B_GOLD ? 25 : 26));
     }
+    case B_FURNACE: {
+      if (f == 2) return n < 128 ? 4 : 5;
+      if (f == 0) { if (x >= 3 && x <= 12 && y >= 3 && y <= 12) return (x == 3 || x == 12 || y == 3 || y == 12) ? 14 : 15; return n < 128 ? 4 : 5; }
+      if (x >= 3 && x <= 12 && y >= 6 && y <= 13) {             // mulut tungku
+        if (x == 3 || x == 12 || y == 6) return 14;
+        if (y >= 11) return (x >= 5 && x <= 10) ? (y == 11 ? MC_TEX_FLAME2 : MC_TEX_FLAME) : 15;
+        return 15;
+      }
+      const int cx = x + (y / 4) * 3;
+      if (cx % 4 == 3 || y % 4 == 3) return 5;
+      return (mc_hash(cx / 4, y / 4, 63) & 1u) ? 4 : 5; }
+    case B_BED: {
+      if (f == 2) return n < 128 ? 10 : 11;
+      if (f == 0) {
+        if (x < 2 || x > 13 || y < 1 || y > 14) return 17;
+        if (y < 6) return (y == 1 || x == 2 || x == 13) ? 22 : 21;                // bantal
+        return n < 40 ? 17 : 16; }                                               // selimut
+      if (y < 6) return n < 128 ? 16 : 17;
+      return (y % 4 == 3) ? 11 : 10; }
     case B_WATER: return n < 128 ? 19 : 20;
   }
   return mc_isw(b) ? (n < 128 ? 19 : 20) : 14;
+}
+
+static const char* const mc_spr_pick[16] = {
+  "................", "................", "................", "....hhhhh.......", "..hhHHHHHhh.....", "...HH...HHHhs...", "..........HHh...", ".........ssHh...",
+  "........Ss.HHh..", ".......ss...Hh..", "......Ss....Hh..", ".....ss.....Hh..", "....Ss.....HHh..", "...ss......Hh...", "..Ss........h...", "................" };
+static const char* const mc_spr_axe[16] = {
+  "................", "................", "........HHhh....", ".......HHHhhh...", "......HHHHhhh...", "......HHHHh.h...", ".......HH.Ss....", ".........ss.....",
+  "........Ss......", ".......ss.......", "......Ss........", ".....ss.........", "....Ss..........", "...ss...........", "..Ss............", "................" };
+static const char* const mc_spr_sword[16] = {
+  "................", "..............Hh", ".............Hh.", "............Hh..", "...........Hh...", "..........Hh....", ".........Hh.....", "........Hh......",
+  "...S...Hh.......", "....S.Hh........", ".....S..........", "....S.S.........", "...S...S........", ".sS.............", ".Ss.............", "................" };
+static const char* const mc_spr_ingot[16] = {
+  "................", "................", "................", "................", "................", "................", "....HHHHHHHHH...", "...HHHHHHHHHHh..",
+  "..HHHHHHHHHHhh..", "..hhhhhhhhhhh...", "................", "................", "................", "................", "................", "................" };
+static const char* const mc_spr_pork[16] = {
+  "................", "................", "...ppppp........", "..pPPPPPp.......", ".pPPPPPPPp......", ".pPPPPPPPp......", ".pPPPPPPPp......", ".pPPPPPPPp......",
+  "..pPPPPWw.......", "...pppppWw......", ".........Ww.....", "..........Ww....", "...........Ww...", "............WWw.", "...........WWWw.", "................" };
+static const char* const mc_spr_cooked[16] = {
+  "................", "................", "...ccccc........", "..cCCCCCc.......", ".cCCCCCCCc......", ".cCCCCCCCc......", ".cCCCCCCCc......", ".cCCCCCCCc......",
+  "..cCCCCWw.......", "...cccccWw......", ".........Ww.....", "..........Ww....", "...........Ww...", "............WWw.", "...........WWWw.", "................" };
+// huruf sprite -> bahan palet: S/s gagang, H/h kepala (menurut tingkat), P/p daging mentah, C/c daging matang, W/w tulang
+static uint8_t mc_item_texel(int id, int x, int y) {
+  static const uint8_t headH[4] = { 10, 4, 18, 26 }, headh[4] = { 11, 5, 5, 20 };
+  const char* const* spr; int tier = 0;
+  if (id == I_INGOT) { spr = mc_spr_ingot; tier = 2; }
+  else if (id == I_PORK) spr = mc_spr_pork;
+  else if (id == I_COOKED) spr = mc_spr_cooked;
+  else { const int k = mc_tool_kind(id); if (!k) return MC_TEX_CLEAR; spr = k == 1 ? mc_spr_pick : (k == 2 ? mc_spr_axe : mc_spr_sword); tier = mc_tool_tier(id); }
+  switch (spr[y][x]) {
+    case 'H': return headH[tier]; case 'h': return headh[tier]; case 'S': return 8; case 's': return 9;
+    case 'P': return 24; case 'p': return 16; case 'C': return 11; case 'c': return 9; case 'W': return 21; case 'w': return 22;
+    default: return MC_TEX_CLEAR;
+  }
 }
 
 static void mc_pal_build(mc_gfx_t* g, float d, float ss) {
@@ -915,6 +1102,8 @@ static void mc_gfx_init(mc_gfx_t* g) {
   memset(g->tex, 14, sizeof g->tex);
   for (int b = 1; b < B_COUNT; b++) for (int f = 0; f < 3; f++) for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++)
     g->tex[b][f][y * 16 + x] = mc_texel(b, f, x, y);
+  for (int b = B_COUNT; b < MC_NID; b++) for (int f = 0; f < 3; f++) for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++)
+    g->tex[b][f][y * 16 + x] = mc_item_texel(b, x, y);
   g->pal_key = -1; mc_gfx_light(g, 0.2f);
 }
 
@@ -1250,6 +1439,20 @@ static void mc_draw_hud(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
       for (int r = 0; r < 6; r++) for (int c = 0; c < 7; c++) if (heart[r][c]) mc_px(out, hx + c, hy + r, full ? MC_UI_RED : (half && c < 4 ? MC_UI_RED : MC_UI_DKRED));
     }
   }
+  if (g->mode == 0) {                                               // lapar: 10 paha (MC_HUNGER_V1), habis dari kanan
+    static const char* const drum[6] = { ".XXX...", "XXXXX..", "XXXXX..", ".XXXb..", "...bb..", "....bb." };
+    for (int i = 0; i < 10; i++) {
+      const int j = 9 - i, hx = x0 + MC_HOT * 20 - 80 + i * 8, hy = y0 - 9, full = g->food >= (j + 1) * 2, half = !full && g->food >= j * 2 + 1;
+      for (int r = 0; r < 6; r++) for (int c = 0; c < 7; c++) {
+        const char ch = drum[r][c]; if (ch == '.') continue;
+        mc_px(out, hx + c, hy + r, ch == 'b' ? (full || half ? MC_UI_WHITE : MC_UI_GRAY) : (full || (half && c < 3) ? MC_UI_ORANGE : MC_UI_SLOT));
+      }
+    }
+  }
+  if (g->mine_need > 0.3f && g->mine_t > 0.0f) {                      // kemajuan gali
+    const int bw = 24, bx = MC_OUT_W / 2 - bw / 2, by = MC_OUT_H / 2 + 12, fw = (int)(bw * mc_clampf(g->mine_t / g->mine_need, 0.0f, 1.0f));
+    mc_rect(out, bx - 1, by - 1, bx + bw + 1, by + 4, MC_UI_BLACK); mc_rect(out, bx, by, bx + fw, by + 3, MC_UI_YELLOW);
+  }
   if (p->air < 9.95f) {                                             // gelembung napas
     const int nb = (int)ceilf(p->air);
     for (int i = 0; i < nb; i++) { const int bx = x0 + MC_HOT * 20 - 6 - i * 8; mc_rect(out, bx, y0 - 17, bx + 5, y0 - 12, MC_UI_BLUE); mc_px(out, bx + 1, y0 - 16, MC_UI_WHITE); }
@@ -1275,33 +1478,39 @@ static void mc_draw_menu(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
   char t[64];
   if (g->mtab == 0) {
     for (int i = 0; i < MC_NITEM; i++) {
-      const int cx = 14 + (i % 9) * 32, cy = 28 + (i / 9) * 30, item = mc_items[i];
-      mc_rect(out, cx, cy, cx + 30, cy + 28, MC_UI_SLOT);
-      mc_icon(out, gf, item, cx + 7, cy + 2, g->mode == 0 && g->inv[item] == 0);
-      if (g->mode == 0) { snprintf(t, sizeof t, "%d", g->inv[item]); mc_text(out, cx + 15 - mc_text_w(t, 1) / 2, cy + 20, t, g->inv[item] ? MC_UI_WHITE : MC_UI_GRAY, 1, 0); }
-      else mc_text(out, cx + 11, cy + 20, "~", MC_UI_GRAY, 1, 0);
-      if (i == g->mcur) for (int k = 0; k < 30; k++) { mc_px(out, cx + k, cy, MC_UI_SEL); mc_px(out, cx + k, cy + 27, MC_UI_SEL); }
-      if (i == g->mcur) for (int k = 0; k < 28; k++) { mc_px(out, cx, cy + k, MC_UI_SEL); mc_px(out, cx + 29, cy + k, MC_UI_SEL); }
+      const int cx = 14 + (i % 9) * 32, cy = 27 + (i / 9) * 24, item = mc_items[i];
+      mc_rect(out, cx, cy, cx + 30, cy + 23, MC_UI_SLOT);
+      mc_icon(out, gf, item, cx + 7, cy + 1, g->mode == 0 && g->inv[item] == 0);
+      if (g->mode == 0) { snprintf(t, sizeof t, "%d", g->inv[item]); mc_text(out, cx + 15 - mc_text_w(t, 1) / 2, cy + 17, t, g->inv[item] ? MC_UI_WHITE : MC_UI_GRAY, 1, 0); }
+      else mc_text(out, cx + 11, cy + 17, "~", MC_UI_GRAY, 1, 0);
+      if (i == g->mcur) {
+        for (int k = 0; k < 30; k++) { mc_px(out, cx + k, cy, MC_UI_SEL); mc_px(out, cx + k, cy + 22, MC_UI_SEL); }
+        for (int k = 0; k < 23; k++) { mc_px(out, cx, cy + k, MC_UI_SEL); mc_px(out, cx + 29, cy + k, MC_UI_SEL); }
+      }
     }
     snprintf(t, sizeof t, "%s", mc_name[mc_items[g->mcur]]);
-    mc_text(out, 14, 122, t, MC_UI_SEL, 1, 0);
+    mc_text(out, 14, 125, t, MC_UI_SEL, 1, 0);
     snprintf(t, sizeof t, "SLOT %d: %s", g->p.sel % MC_HOT + 1, mc_name[g->hot[g->p.sel % MC_HOT]]);
-    mc_text(out, 14, 131, t, MC_UI_LGRAY, 1, 0);
-    mc_text(out, 14, 142, "JOYSTICK: PILIH   KETUK: PASANG DI SLOT", MC_UI_GRAY, 1, 0);
-    mc_text(out, 14, 150, "KETUK SLOT DI BAWAH = GANTI SLOT TUJUAN", MC_UI_GRAY, 1, 0);
+    mc_text(out, 14, 134, t, MC_UI_LGRAY, 1, 0);
+    mc_text(out, 14, 144, "JOYSTICK: PILIH   KETUK: PASANG DI SLOT", MC_UI_GRAY, 1, 0);
+    mc_text(out, 14, 151, "KETUK SLOT DI BAWAH = GANTI SLOT TUJUAN", MC_UI_GRAY, 1, 0);
     mc_text(out, 14, 158, "LOM: TAB BERIKUT   TAHAN LAYAR: TUTUP", MC_UI_GRAY, 1, 0);
   } else if (g->mtab == 1) {
-    for (int i = 0; i < MC_NREC; i++) {
-      const mc_recipe_t* rc = &mc_rec[i]; const int cy = 28 + i * 21, can = g->mode == 0 && mc_can_craft(g, i);
+    const int top = g->mcur >= 6 ? g->mcur - 5 : 0;                   // daftar resep bergulir, 6 baris
+    for (int n = 0; n < 6 && top + n < MC_NREC; n++) {
+      const int i = top + n;
+      const mc_recipe_t* rc = &mc_rec[i]; const int cy = 28 + n * 21, can = g->mode == 0 && mc_can_craft(g, i);
       if (i == g->mcur) mc_rect(out, 12, cy - 2, 308, cy + 18, MC_UI_SLOT);
       mc_icon(out, gf, rc->out, 16, cy, !can);
       snprintf(t, sizeof t, "%s X%d", mc_name[rc->out], rc->on);
       mc_text(out, 38, cy + 5, t, can ? MC_UI_WHITE : MC_UI_GRAY, 1, 0);
-      if (rc->bn) snprintf(t, sizeof t, "%s X%d + %s X%d", mc_name[rc->a], rc->an, mc_name[rc->b], rc->bn); else snprintf(t, sizeof t, "%s X%d", mc_name[rc->a], rc->an);
+      if (rc->bn) snprintf(t, sizeof t, "%s X%d + %s X%d%s", mc_name[rc->a], rc->an, mc_name[rc->b], rc->bn, rc->st ? " + TUNGKU" : "");
+      else snprintf(t, sizeof t, "%s X%d%s", mc_name[rc->a], rc->an, rc->st ? " + TUNGKU" : "");
       mc_text(out, 130, cy + 5, t, can ? MC_UI_GREEN : MC_UI_GRAY, 1, 0);
       if (i == g->mcur) for (int k = 12; k < 308; k++) { mc_px(out, k, cy - 2, MC_UI_SEL); mc_px(out, k, cy + 17, MC_UI_SEL); }
     }
-    mc_text(out, 14, 158, g->mode ? "MODE KREATIF: SEMUA BLOK SUDAH ADA" : "KETUK: BUAT   JOYSTICK ATAS/BAWAH: PILIH", MC_UI_GRAY, 1, 0);
+    snprintf(t, sizeof t, "%d/%d", g->mcur + 1, MC_NREC); mc_text(out, 308 - mc_text_w(t, 1) - 2, 158, t, MC_UI_GRAY, 1, 0);
+    mc_text(out, 14, 158, g->mode ? "MODE KREATIF: SEMUA BLOK SUDAH ADA" : (mc_rec[g->mcur].st && !mc_near_furnace(g) ? "BUTUH TUNGKU DI DEKAT (3 BLOK)" : "KETUK: BUAT   JOYSTICK ATAS/BAWAH: PILIH"), MC_UI_GRAY, 1, 0);
   } else {
     for (int i = 0; i < MC_NSET; i++) {
       const int cy = 30 + i * 18;
@@ -1319,13 +1528,17 @@ static void mc_draw_menu(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
 // ---------- simpan / muat ----------
 // MCW3: header, pemain, inventaris, hotbar, titik lahir, blok. Berkas lama (MCW1/MCW2, dunia 64x32x64) tidak dimuat dan tidak disentuh.
 #define MC_MAGIC3 0x3357434Du   /* "MCW3" */
+// Format berkas: hdr[7] = 27 -> berkas lama (inv[27], tanpa ekor); hdr[7] = MC_FMT2 -> inv[MC_NID] + ekor 16 byte {lapar, 0, 0, 0}.
+#define MC_OLD_NBLK 27
+#define MC_FMT2 (0x80000000u | ((uint32_t)MC_NID << 8) | (uint32_t)B_COUNT)
 static int mc_save(const char* path, const mc_game_t* g) {
   char tmp[300]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
   FILE* f = fopen(tmp, "wb"); if (!f) return -1;
-  const uint32_t hdr[8] = { MC_MAGIC3, MC_W, MC_D, MC_H, g->w.seed, (uint32_t)sizeof(mc_player_t), (uint32_t)g->mode, (uint32_t)B_COUNT };
-  const float sp[3] = { g->spx, g->spy, g->spz };
+  const uint32_t hdr[8] = { MC_MAGIC3, MC_W, MC_D, MC_H, g->w.seed, (uint32_t)sizeof(mc_player_t), (uint32_t)g->mode, MC_FMT2 };
+  const float sp[3] = { g->spx, g->spy, g->spz }, tail[4] = { g->food, 0, 0, 0 };
   int ok = fwrite(hdr, sizeof hdr, 1, f) == 1 && fwrite(&g->p, sizeof g->p, 1, f) == 1 && fwrite(g->inv, sizeof g->inv, 1, f) == 1 &&
-           fwrite(g->hot, sizeof g->hot, 1, f) == 1 && fwrite(sp, sizeof sp, 1, f) == 1 && fwrite(g->w.b, sizeof g->w.b, 1, f) == 1;
+           fwrite(g->hot, sizeof g->hot, 1, f) == 1 && fwrite(sp, sizeof sp, 1, f) == 1 && fwrite(g->w.b, sizeof g->w.b, 1, f) == 1 &&
+           fwrite(tail, sizeof tail, 1, f) == 1;
   ok = (fclose(f) == 0) && ok;
   if (!ok) { remove(tmp); return -1; }
   return rename(tmp, path) == 0 ? 0 : -1;
@@ -1334,22 +1547,29 @@ static int mc_save(const char* path, const mc_game_t* g) {
 static int mc_load(const char* path, mc_game_t* g) {
   FILE* f = fopen(path, "rb"); if (!f) return -1;
   uint32_t hdr[8];
-  const long expect = (long)(sizeof hdr + sizeof(mc_player_t) + sizeof g->inv + sizeof g->hot + 3 * sizeof(float) + sizeof g->w.b);
   int ok = fread(hdr, sizeof hdr, 1, f) == 1 && hdr[0] == MC_MAGIC3 && hdr[1] == MC_W && hdr[2] == MC_D && hdr[3] == MC_H &&
-           hdr[5] == sizeof(mc_player_t) && hdr[7] == B_COUNT && hdr[6] <= 1;
-  if (ok) { fseek(f, 0, SEEK_END); ok = ftell(f) == expect; fseek(f, (long)sizeof hdr, SEEK_SET); }
+           hdr[5] == sizeof(mc_player_t) && hdr[6] <= 1 && (hdr[7] == MC_OLD_NBLK || hdr[7] == MC_FMT2);
+  const int cur = ok && hdr[7] == MC_FMT2, ninv = cur ? MC_NID : MC_OLD_NBLK;
+  if (ok) {
+    const long expect = (long)(sizeof hdr + sizeof(mc_player_t) + (size_t)ninv * sizeof(uint16_t) + sizeof g->hot + 3 * sizeof(float) + sizeof g->w.b + (cur ? 4 * sizeof(float) : 0));
+    fseek(f, 0, SEEK_END); ok = ftell(f) == expect; fseek(f, (long)sizeof hdr, SEEK_SET);
+  }
   if (!ok) { fclose(f); return -1; }
-  mc_player_t pp; float sp[3];
-  ok = fread(&pp, sizeof pp, 1, f) == 1 && fread(g->inv, sizeof g->inv, 1, f) == 1 && fread(g->hot, sizeof g->hot, 1, f) == 1 &&
-       fread(sp, sizeof sp, 1, f) == 1 && fread(g->w.b, sizeof g->w.b, 1, f) == 1;
+  mc_player_t pp; float sp[3], tail[4] = { 20.0f, 0, 0, 0 }; uint16_t inv[MC_NID]; uint8_t hot[MC_HOT];
+  memset(inv, 0, sizeof inv);
+  ok = fread(&pp, sizeof pp, 1, f) == 1 && fread(inv, sizeof(uint16_t), (size_t)ninv, f) == (size_t)ninv && fread(hot, sizeof hot, 1, f) == 1 &&
+       fread(sp, sizeof sp, 1, f) == 1 && fread(g->w.b, sizeof g->w.b, 1, f) == 1 && (!cur || fread(tail, sizeof tail, 1, f) == 1);
   fclose(f);
   if (!ok) return -1;
   if (!(pp.tod >= 0.0f && pp.tod < 1.0f)) pp.tod = 0.2f;          // tahan terhadap file rusak
   if (!(pp.hp > 0.0f && pp.hp <= 20.0f)) pp.hp = 20.0f;
+  if (!(tail[0] >= 0.0f && tail[0] <= 20.0f)) tail[0] = 20.0f;
   pp.dead = 0; pp.hurt = 0; pp.dead_t = 0;
-  for (int i = 0; i < MC_HOT; i++) if (g->hot[i] == 0 || g->hot[i] >= B_COUNT) g->hot[i] = mc_hot_default[i];
-  for (int i = 0; i < B_COUNT; i++) if (g->inv[i] > 999) g->inv[i] = 999;
+  for (int i = 0; i < MC_HOT; i++) if (hot[i] == 0 || hot[i] >= MC_NID) hot[i] = mc_hot_default[i];
+  for (int i = 0; i < MC_NID; i++) if (inv[i] > 999) inv[i] = 999;
+  memcpy(g->inv, inv, sizeof inv); memcpy(g->hot, hot, sizeof hot);
   g->w.seed = hdr[4]; g->p = pp; g->mode = (int)hdr[6]; g->spx = sp[0]; g->spy = sp[1]; g->spz = sp[2];
+  g->food = tail[0]; g->hunger_t = 0; g->starve_t = 0;
   mc_rebuild_aux(&g->w);
   mc_game_reset_state(g);
   if (pp.sel < 0 || pp.sel >= MC_HOT) g->p.sel = 0;
