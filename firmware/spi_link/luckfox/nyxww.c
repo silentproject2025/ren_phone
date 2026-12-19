@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>   // NYXWW_FFT_V1
 
 enum { T_CONV=1, T_ACT, T_POOL, T_GEMM, T_LNORM, T_RELU, T_SIGM, T_FLAT };
 #define CH 1280          /* sampel per langkah (80 ms) */
@@ -32,6 +33,9 @@ struct nyxww {
   struct stage* st;                /* jalur streaming ber-cache */
   float silence_emb[EMBD];
   long macs;
+  /* NYXWW_FFT_V1 */
+  int use_fft; float win[512]; float tcos[256], tsin[256]; uint16_t brev[512];
+  double pm, pe, ph; long psteps;      /* total ms per tahap (mel, embedding, head) */
 };
 struct stage { int type, ci, win, co, wout, kh, sh, cnt, nq; float* q; float* tmp; const layer_t* l; };
 
@@ -58,6 +62,38 @@ static void load_layers(layer_t** out,int* nout){
   }
   *out=L; *nout=n;
 }
+
+/* NYXWW_FFT_V1: jendela diambil dari bobot STFT baris k=0 (wr[0][n] = window[n]); FFT dipakai HANYA bila bobot lain
+ * terbukti = window*cos / window*sin (tanda wi bebas, daya tak terpengaruh). Kalau tidak cocok -> DFT lama. */
+static double nyx_ms(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec*1e3+t.tv_nsec/1e6; }
+static void fft_init(nyxww_t* w){
+  w->use_fft=0;
+  if(w->nfft!=512||w->nbin!=257) return;
+  float amax=0; for(int n=0;n<512;n++){ w->win[n]=w->wr[n]; float a=fabsf(w->wr[n]); if(a>amax) amax=a; }
+  if(!(amax>0)) return;
+  float tol=1e-3f*amax;
+  for(int n=0;n<512;n++) if(fabsf(w->wi[n])>tol) return;           /* wi[0] harus 0 */
+  static const int ks[6]={1,2,37,128,255,256};
+  double dot=0; { const float* b=w->wi+512; for(int n=0;n<512;n++) dot+=(double)b[n]*w->win[n]*sin(2.0*M_PI*n/512.0); }
+  float sg=(dot>=0)?1.0f:-1.0f;
+  for(int q=0;q<6;q++){ int k=ks[q]; const float *a=w->wr+(size_t)k*512,*b=w->wi+(size_t)k*512;
+    for(int n=0;n<512;n++){ double ph=2.0*M_PI*(double)((k*n)&511)/512.0;
+      if(fabs(a[n]-w->win[n]*cos(ph))>tol) return;
+      if(fabs(b[n]-sg*w->win[n]*sin(ph))>tol) return; } }
+  for(int i=0;i<256;i++){ w->tcos[i]=(float)cos(2.0*M_PI*i/512.0); w->tsin[i]=(float)(-sin(2.0*M_PI*i/512.0)); }
+  for(int i=0;i<512;i++){ int r=0; for(int b=0;b<9;b++) if(i&(1<<b)) r|=1<<(8-b); w->brev[i]=(uint16_t)r; }
+  w->use_fft=1;
+}
+static void fft512(const nyxww_t* w,float* re,float* im){
+  for(int i=0;i<512;i++){ int j=w->brev[i]; if(j>i){ float t=re[i];re[i]=re[j];re[j]=t; t=im[i];im[i]=im[j];im[j]=t; } }
+  for(int len=2;len<=512;len<<=1){ int h=len>>1, st=512/len;
+    for(int i=0;i<512;i+=len) for(int j=0;j<h;j++){
+      float cr=w->tcos[j*st], ci=w->tsin[j*st]; int p=i+j,q=p+h;
+      float tr=re[q]*cr-im[q]*ci, ti=re[q]*ci+im[q]*cr;
+      re[q]=re[p]-tr; im[q]=im[p]-ti; re[p]+=tr; im[p]+=ti; } }
+}
+void nyxww_prof(const nyxww_t* w,double* mel,double* emb,double* head,long* steps){ *mel=w->pm; *emb=w->pe; *head=w->ph; *steps=w->psteps; }
+int  nyxww_uses_fft(const nyxww_t* w){ return w->use_fft; }
 
 static void prefill_silence(nyxww_t* w);
 nyxww_t* nyxww_open(const char* path){
@@ -86,6 +122,7 @@ nyxww_t* nyxww_open(const char* path){
   }
   w->scrN=(size_t)24*MELH*NMEL;     /* aktivasi terbesar: 24 kanal x 76 x 32 */
   w->scrA=(float*)malloc(w->scrN*sizeof(float)); w->scrB=(float*)malloc(w->scrN*sizeof(float));
+  fft_init(w);   /* NYXWW_FFT_V1 */
   nyxww_reset(w);
   return w;
 }
@@ -97,14 +134,29 @@ void nyxww_reset(nyxww_t* w){
 
 /* ---- mel: 1760 sampel -> 8 frame x 32 ---- */
 static void mel_chunk(nyxww_t* w,const float* x,float out[NF][NMEL]){
-  float mx=-1e30f;
-  for(int fr=0;fr<NF;fr++){
-    const float* s=x+fr*160; float pw[257];
-    for(int k=0;k<w->nbin;k++){
-      const float *a=w->wr+(size_t)k*512,*b=w->wi+(size_t)k*512; float re=0,im=0;
-      for(int n=0;n<512;n++){ re+=a[n]*s[n]; im+=b[n]*s[n]; }
-      pw[k]=re*re+im*im;
+  float mx=-1e30f; float pwa[NF][257];
+  if(w->use_fft){   /* NYXWW_FFT_V1: dua frame nyata dalam satu FFT kompleks (z = x1 + j*x2) */
+    for(int fr=0;fr<NF;fr+=2){
+      const float *s1=x+fr*160,*s2=x+(fr+1)*160; float zr[512],zi[512];
+      for(int n=0;n<512;n++){ zr[n]=s1[n]*w->win[n]; zi[n]=s2[n]*w->win[n]; }
+      fft512(w,zr,zi);
+      for(int k=0;k<257;k++){ int nk=(512-k)&511;
+        float ar=0.5f*(zr[k]+zr[nk]), ai=0.5f*(zi[k]-zi[nk]);
+        float br=0.5f*(zi[k]+zi[nk]), bi=-0.5f*(zr[k]-zr[nk]);
+        pwa[fr][k]=ar*ar+ai*ai; pwa[fr+1][k]=br*br+bi*bi; }
     }
+  } else {
+    for(int fr=0;fr<NF;fr++){
+      const float* s=x+fr*160;
+      for(int k=0;k<w->nbin;k++){
+        const float *a=w->wr+(size_t)k*512,*b=w->wi+(size_t)k*512; float re=0,im=0;
+        for(int n=0;n<512;n++){ re+=a[n]*s[n]; im+=b[n]*s[n]; }
+        pwa[fr][k]=re*re+im*im;
+      }
+    }
+  }
+  for(int fr=0;fr<NF;fr++){
+    const float* pw=pwa[fr];
     for(int m=0;m<NMEL;m++){
       float v=0; for(int k=0;k<w->nbin;k++) v+=pw[k]*w->melw[(size_t)k*NMEL+m];
       if(v<1.0000000133514320e-10f) v=1.0000000133514320e-10f;
@@ -231,7 +283,7 @@ static float run_head(nyxww_t* w){
 static void step(nyxww_t* w,float* score){
   /* w->tail (480 lama) + w->raw (1280 baru) -> 1760 sampel */
   float x[CH+CTX]; for(int i=0;i<CTX;i++) x[i]=w->tail[i]; for(int i=0;i<CH;i++) x[CTX+i]=w->raw[i];
-  float m[NF][NMEL]; mel_chunk(w,x,m);
+  double t0=nyx_ms(); float m[NF][NMEL]; mel_chunk(w,x,m); double t1=nyx_ms();
   memmove(w->melbuf[0],w->melbuf[NF],sizeof(float)*NMEL*(MELH-NF)); memcpy(w->melbuf[MELH-NF],m,sizeof(m)); w->nmelframes+=NF;
   float e[EMBD]; int got=0;
 #ifdef NYXWW_CHECK_FULL
@@ -240,9 +292,11 @@ static void step(nyxww_t* w,float* score){
   for(int f=0;f<NF;f++){ float t[EMBD]; if(embed_push(w,m[f],t)){ memcpy(e,t,sizeof(e)); got++; } }
   if(got!=1){ fprintf(stderr,"nyxww: %d embedding per langkah (harusnya 1)\n",got); }
 #endif
+  double t2=nyx_ms();
   memmove(w->embuf[0],w->embuf[1],sizeof(float)*EMBD*(NEMB-1)); memcpy(w->embuf[NEMB-1],e,sizeof(e)); w->nembuilt++;
   memcpy(w->tail,w->raw+CH-CTX,sizeof(w->tail));
   *score=(w->nembuilt<NEMB+4)?-1.0f:run_head(w);   /* butuh penyangga terisi */
+  { double t3=nyx_ms(); w->pm+=t1-t0; w->pe+=t2-t1; w->ph+=t3-t2; w->psteps++; }   /* NYXWW_FFT_V1 */
 }
 
 int nyxww_feed(nyxww_t* w,const int16_t* pcm,int n,float* scores,int maxs){

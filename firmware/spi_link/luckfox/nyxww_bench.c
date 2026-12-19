@@ -15,5 +15,7 @@ int main(int argc,char**argv){
     double t0=now_ms(); nyxww_feed(w,blk,1280,&s,1); double d=now_ms()-t0; sum+=d; if(d>mx) mx=d;
   }
   printf("%d langkah: rata-rata %.1f ms, terburuk %.1f ms  (anggaran 80 ms)  ~ %.0f%% satu core\n",steps,sum/steps,mx,100.0*sum/steps/80.0);
+  { double pm,pe,ph; long ps; nyxww_prof(w,&pm,&pe,&ph,&ps); if(ps<1) ps=1;   /* NYXWW_FFT_V1 */
+    printf("mel %s: %.1f ms | embedding %.1f ms | head %.1f ms (rata-rata per langkah)\n", nyxww_uses_fft(w)?"FFT":"DFT", pm/ps, pe/ps, ph/ps); }
   nyxww_close(w); return 0;
 }

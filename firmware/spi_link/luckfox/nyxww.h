@@ -14,6 +14,8 @@ void     nyxww_reset(nyxww_t* w);                /* kosongkan penyangga (mis. se
  * Return jumlah skor baru. Skor baru valid (>=0) setelah penyangga terisi (~1,5 dtk pertama dikembalikan -1). */
 int      nyxww_feed(nyxww_t* w, const int16_t* pcm, int n, float* scores, int maxs);
 long     nyxww_macs_per_chunk(const nyxww_t* w); /* info: perkiraan MAC per 80 ms */
+void     nyxww_prof(const nyxww_t* w,double* mel_ms,double* emb_ms,double* head_ms,long* steps); /* NYXWW_FFT_V1: total ms per tahap */
+int      nyxww_uses_fft(const nyxww_t* w);
 #ifdef __cplusplus
 }
 #endif
