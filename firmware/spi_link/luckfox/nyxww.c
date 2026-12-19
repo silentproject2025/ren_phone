@@ -293,6 +293,45 @@ static int npu_embed(nyxww_t* w,float* e){      /* 1 = ok */
   for(int k=0;k<EMBD;k++){ size_t i=(size_t)k*st; int v=(i<osz)?(int)o[i]:zp; e[k]=(float)(v-zp)*sc; }
   return 1;
 }
+#pragma weak rknn_create_mem2
+static void npu_decode(nyxww_t* w,float* e){      /* NYXWW_VARIANTS */
+  const int8_t* o=(const int8_t*)w->nomem->virt_addr; const float sc=w->nout.scale; const int zp=(int)w->nout.zp;
+  const size_t osz=w->nout.size_with_stride?(size_t)w->nout.size_with_stride:(size_t)EMBD; const size_t st=w->nostr>0?(size_t)w->nostr:1;
+  for(int k=0;k<EMBD;k++){ size_t i=(size_t)k*st; int v=(i<osz)?(int)o[i]:zp; e[k]=(float)(v-zp)*sc; }
+}
+static int npu_embed_v(nyxww_t* w,float* e,int v,rknn_tensor_mem* ni2,rknn_tensor_mem* no2){
+  rknn_tensor_mem* ni=w->nimem; rknn_tensor_mem* no=w->nomem; static uint8_t stage[1<<16];
+  if(v==5){ w->nimem=ni2; w->nomem=no2; }
+  const size_t tot=w->nin.size_with_stride?(size_t)w->nin.size_with_stride:(size_t)w->nin.n_elems;
+  if(v==4){ void* p=w->nimem->virt_addr; w->nimem->virt_addr=stage; npu_fill(w,&w->melbuf[0][0]); w->nimem->virt_addr=p; memcpy(p,stage,tot); }
+  else npu_fill(w,&w->melbuf[0][0]);
+  if(v!=2) rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
+  if(v==3) rknn_set_io_mem(w->nctx,w->nimem,&w->nin);
+  if(v==6) usleep(20000);
+  int rc=rknn_run(w->nctx,NULL);
+  if(v==1&&rc>=0) rc=rknn_run(w->nctx,NULL);
+  if(rc>=0){ if(v!=2) rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE); npu_decode(w,e); }
+  w->nimem=ni; w->nomem=no; return rc>=0;
+}
+static void npu_variants(nyxww_t* w,float ec[3][EMBD]){
+  static const char* nm[7]={"baseline","run dua kali","tanpa sync","set_io_mem tiap run","salin sekali (memcpy)","memori non-cacheable","tunda 20ms"};
+  w->nilay=4; w->nostr=1;
+  rknn_tensor_mem* ni2=NULL; rknn_tensor_mem* no2=NULL;
+  if(rknn_create_mem2){ ni2=rknn_create_mem2(w->nctx,w->nin.size_with_stride,RKNN_FLAG_MEMORY_NON_CACHEABLE); no2=rknn_create_mem2(w->nctx,w->nout.size_with_stride,RKNN_FLAG_MEMORY_NON_CACHEABLE); }
+  for(int v=0;v<7;v++){
+    if(v==5){ if(!ni2||!no2){ fprintf(stderr,"nyxww: varian %d %s: create_mem2 tak tersedia\n",v,nm[v]); continue; }
+      rknn_set_io_mem(w->nctx,ni2,&w->nin); rknn_set_io_mem(w->nctx,no2,&w->nout); }
+    else { rknn_set_io_mem(w->nctx,w->nimem,&w->nin); rknn_set_io_mem(w->nctx,w->nomem,&w->nout); }
+    double cs[3];
+    for(int t=0;t<3;t++){
+      float en[EMBD]; npu_mkmel(w,t);
+      if(!npu_embed_v(w,en,v,ni2,no2)){ cs[t]=-1.0; continue; }
+      double dt=0,na=0,nb=0; for(int k=0;k<EMBD;k++){ dt+=(double)ec[t][k]*en[k]; na+=(double)ec[t][k]*ec[t][k]; nb+=(double)en[k]*en[k]; }
+      cs[t]=dt/(sqrt(na*nb)+1e-12);
+    }
+    fprintf(stderr,"nyxww: varian %d %-22s cosine t0=%.4f t1=%.4f t2=%.4f\n",v,nm[v],cs[0],cs[1],cs[2]);
+  }
+}
 static int npu_try(nyxww_t* w,const char* path){
   FILE* f=fopen(path,"rb"); if(!f) return 0;            /* tak ada model NPU: CPU, diam */
   fseek(f,0,SEEK_END); long sz=ftell(f); fseek(f,0,SEEK_SET);
@@ -336,6 +375,7 @@ static int npu_try(nyxww_t* w,const char* path){
   /* uji-diri NYXWW_NPU_FIX4: 3 jendela mel buatan lewat CPU dan NPU; tata letak masukan (nilay) dan langkah keluaran (nostr) dipilih yang cosine-nya terbaik */
   float bak[MELH][NMEL]; memcpy(bak,w->melbuf,sizeof bak);
   float ec[3][EMBD]; for(int t=0;t<3;t++){ npu_mkmel(w,t); embed(w,ec[t]); }
+  if(getenv("NYXWW_VARIANTS")){ npu_variants(w,ec); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_VARIANTS */
   static const int ils[5]={4,3,0,1,2}, oss[5]={1,16,2,4,8};
   double worst=-2.0; int bi=0,bo=1;
   for(int ii=0;ii<5;ii++) for(int oo=0;oo<5;oo++){
