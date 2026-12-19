@@ -282,7 +282,7 @@ void nsRetarget(){
   if(nsScrollY>(float)nsMaxScroll()) nsScrollY=(float)nsMaxScroll();
   if((int)nsAnimToH==target) return;   // sudah menuju / sudah di tinggi ini (JANGAN restart animasi tiap frame)
   nsAnimFromH=nsOffset; nsAnimToH=(float)target;
-  nsAnimStartMs=millis(); nsAnimating=true;
+  nsAnimStartMs=uiAnimNow(); nsAnimating=true;
   needRedraw=true;
 }
 // NYX_AI_ACT_V1: salin judul notifikasi terbaru (maks 5) ke teks datar utk STATUS HP milik AI Chat
@@ -309,7 +309,7 @@ void nsClearAll(){
 void openNotifShade(){
   notifShadeOpen=true;
   nsAnimFromH=nsOffset; nsAnimToH=(float)nsPanelH();
-  nsAnimStartMs=millis(); nsAnimating=true;
+  nsAnimStartMs=uiAnimNow(); nsAnimating=true;
   nsScrollY=0; nsPressedRow=-1; nsIsSwiping=false; // v91: tiap dibuka, mulai dari atas & bersih dari sisa state sentuhan sblmnya
   nsSwipeRow=-1; nsSwipeH=false; nsSwipeDx=0; nsOutRow=-1; nsActRow=-1; nsLongFired=false; // v133
   nsGlide=false; nsVel=0; nsStopTap=false; nsAgeT=millis(); // NOTIF_UX_V2
@@ -318,7 +318,7 @@ void openNotifShade(){
 }
 void closeNotifShade(){
   nsAnimFromH=nsOffset; nsAnimToH=0.0f;
-  nsAnimStartMs=millis(); nsAnimating=true;
+  nsAnimStartMs=uiAnimNow(); nsAnimating=true;
   nsActRow=-1; // v133: bar aksi tidak dibawa ke pembukaan berikutnya
   nsGlide=false; // NOTIF_UX_V2
   needRedraw=true;
@@ -363,7 +363,7 @@ void nsRowsTick(){
 void notifShadeAnimTick(){
   if(notifShadeOpen) nsRowsTick();
   if(!nsAnimating) return;
-  float t=(millis()-nsAnimStartMs)/NS_ANIM_MS;
+  float t=(uiAnimNow()-nsAnimStartMs)/NS_ANIM_MS;
   if(t>=1.0f){
     t=1.0f; nsAnimating=false;
     if(nsAnimToH<=0.0f) notifShadeOpen=false;

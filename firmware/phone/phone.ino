@@ -7227,6 +7227,17 @@ float ccOffset = 0;
 // Sekarang dibuat berbasis WAKTU (millis) + fungsi easing yg sama dgn
 // transisi antar-layar (navEase), jadi kecepatan animasinya SELALU mulus
 // & konsisten independen dari framerate.
+// UI_ANIM_CLOCK_V1: jam animasi UI. Maju sesuai waktu nyata, tapi paling banyak UI_ANIM_MAXDT ms per pembacaan,
+// supaya satu frame berat (bangun cache/blur ~250 ms) tidak membuat animasi 200 ms terlompati (panel hilang tiba-tiba).
+#ifndef UI_ANIM_MAXDT
+#define UI_ANIM_MAXDT 50UL
+#endif
+static unsigned long uiAnimAcc=0, uiAnimLastMs=0;
+unsigned long uiAnimNow(){
+  const unsigned long m=millis(); unsigned long d=m-uiAnimLastMs; uiAnimLastMs=m;
+  if(d>UI_ANIM_MAXDT) d=UI_ANIM_MAXDT;
+  uiAnimAcc+=d; return uiAnimAcc;
+}
 bool  ccAnimating=false;
 // CC_CACHE_V1 (apply_cc_cache.py): panel CC digambar sekali ke ccCache, tarik/animasi = salin.
 #ifndef CC_CACHE_V1
@@ -7268,12 +7279,12 @@ void openControlCenter(){
   ccSnapBtnAnim();
   controlCenterOpen=true;
   ccAnimFromH=ccOffset; ccAnimToH=(float)ccPanelH();
-  ccAnimStartMs=millis(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
+  ccAnimStartMs=uiAnimNow(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
   needRedraw=true;
 }
 void closeControlCenter(){
   ccAnimFromH=ccOffset; ccAnimToH=0.0f;
-  ccAnimStartMs=millis(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
+  ccAnimStartMs=uiAnimNow(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
   needRedraw=true;
 }
 
@@ -9737,7 +9748,7 @@ void openAppSwitcher(){
   appSwitcherOpen=true; switcherDragIdx=-1; switcherDragDY=0; swGhostOn=false;
   switcherSuppressUntilRelease=true; // v97 FIX: lihat catatan di deklarasi var-nya
   switcherHasRealTouch=false; // v103 FIX: lihat catatan di deklarasi var-nya
-  swClosing=false; swAnimating=true; swProg=0.0f; swFrom=0.0f; swAnimStartMs=millis();
+  swClosing=false; swAnimating=true; swProg=0.0f; swFrom=0.0f; swAnimStartMs=uiAnimNow();
   for(int i=0;i<SWITCHER_MAX;i++){ swCardOff[i]=0.0f; swCardOffY[i]=0.0f; } // v125
   swCardCacheFree(); swVel=0.0f; swPos=0.0f; swTarget=0; swHDrag=false; swMode=0; swDragPos0=0.0f;   // SW_UX_V3: mulai dari app terbaru
   swBgDimGet();   // SW_BGCACHE_V2: siapkan latar ber-dim SEKARANG (jari masih ditahan diam), bukan di tengah animasi
@@ -9750,7 +9761,7 @@ void closeAppSwitcherNow(){
 }
 void closeAppSwitcher(){
   if(!appSwitcherOpen || swClosing) return;
-  swClosing=true; swAnimating=true; swFrom=swProg; swAnimStartMs=millis();
+  swClosing=true; swAnimating=true; swFrom=swProg; swAnimStartMs=uiAnimNow();
   needRedraw=true;
 }
 // SW_UX_V2: buang kartu ke-idx dari daftar (RAM cache app dilepas, preview dibuang) + mulai animasi "hantu" terbang.
@@ -9825,7 +9836,7 @@ void switcherAnimTick(){
   }
   if(!swAnimating) return;
   uiBoostKick(); // v108
-  float t=(millis()-swAnimStartMs)/(swClosing ? SW_CLOSE_MS : SW_ANIM_MS);   // SW_CLOSE_V1
+  float t=(uiAnimNow()-swAnimStartMs)/(swClosing ? SW_CLOSE_MS : SW_ANIM_MS);   // SW_CLOSE_V1
   if(t>1.0f) t=1.0f;
   float e=navSpringEase(t, swClosing ? NAV_SPRING_W+2.0f : NAV_SPRING_W); // SW_UX_V2: pegas critically-damped, konsisten dgn zoom buka/tutup app (dulu ease-out cubic)
   float target = swClosing ? 0.0f : 1.0f;
@@ -23033,11 +23044,11 @@ int searchBarHit(SearchBarState& sb, int rightX, int topY, int x, int y){
   return 2;
 }
 void searchBarOpen(SearchBarState& sb){
-  sb.animFromW=sb.curW; sb.open=true; sb.animating=true; sb.animStartMs=millis();
+  sb.animFromW=sb.curW; sb.open=true; sb.animating=true; sb.animStartMs=uiAnimNow();
   needRedraw=true;
 }
 void searchBarCollapse(SearchBarState& sb){
-  sb.animFromW=sb.curW; sb.open=false; sb.animating=true; sb.animStartMs=millis();
+  sb.animFromW=sb.curW; sb.open=false; sb.animating=true; sb.animStartMs=uiAnimNow();
   if(kbVisible){ kbVisible=false; kbTarget=nullptr; }
   needRedraw=true;
 }
@@ -23045,7 +23056,7 @@ void searchBarCollapse(SearchBarState& sb){
 // perlu needRedraw=true (animasi berjalan).
 bool searchBarStep(SearchBarState& sb, int rightX){
   if(!sb.animating) return false;
-  float t=(millis()-sb.animStartMs)/SB_ANIM_MS;
+  float t=(uiAnimNow()-sb.animStartMs)/SB_ANIM_MS;
   float targetW = sb.open? (float)(rightX-8) : 0.0f;
   if(t>=1.0f){ t=1.0f; sb.animating=false; }
   sb.curW = sb.animFromW + (targetW-sb.animFromW)*navEase(t);
@@ -27253,7 +27264,7 @@ void loop(){
     // FIX v11: animasi berbasis waktu (bukan formula per-frame ad-hoc) +
     // easing yg dipakai transisi antar layar -> gerakannya mulus &
     // konsisten kecepatannya berapa pun framerate loop() saat ini.
-    float t = (millis()-ccAnimStartMs)/CC_ANIM_MS;
+    float t = (uiAnimNow()-ccAnimStartMs)/CC_ANIM_MS;   // UI_ANIM_CLOCK_V1
     if(t>=1.0f){
       t=1.0f;
       ccAnimating=false;
@@ -27359,7 +27370,7 @@ void loop(){
     ccHoldTick(touched,tx,ty); // CC-LONGPRESS: tahan tile = buka pengaturannya; ketuk = aksi saat jari lepas
     if(!touched){ if(ccSliderDrag && ccSliderWhich==1) ccVolCommit(); if(ccSliderDrag && ccSlFast){ ccSlFast=false; needRedraw=true; } ccSliderDrag=false; }   // CC_VOL_V1: simpan volume saat jari lepas; CC_SLIDER_FAST_V1: satu frame penuh
     if(needRedraw){ if(!ccSliderFast()) renderCurrentFrame(); push(); needRedraw=false; }   // CC_SLIDER_FAST_V1
-    if(ccAnimFirst){ ccAnimFirst=false; if(ccAnimating) ccAnimStartMs=millis(); }   // CC_CLOSE_SMOOTH_V1: frame pertama (bangun cache) sudah lewat -> animasi mulai dari sini
+    if(ccAnimFirst){ ccAnimFirst=false; if(ccAnimating) ccAnimStartMs=uiAnimNow(); }   // CC_CLOSE_SMOOTH_V1: frame pertama (bangun cache) sudah lewat -> animasi mulai dari sini
     wasTouched=touched; delay(1); return;
   }
 
