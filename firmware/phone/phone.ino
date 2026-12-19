@@ -681,6 +681,8 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               SCR_GEMPA,
               // Langit Malam -- lihat langit_renphone.ino  // LANGIT_V1
               SCR_LANGIT, SCR_TERM,
+              // Browser teks: buka halaman web sebagai teks + daftar tautan -- lihat browser_renphone.ino  // BROWSER_APP_V1
+              SCR_BROWSER,
               SCR_MC };   // MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
@@ -8763,6 +8765,17 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       }
       break;
     }
+    case '^': { // BROWSER_APP_V1: Browser: bola dunia (lingkaran + meridian + garis lintang)
+      int rr=max(8,r-6);
+      nyxAaCircle(s, cx, cy, rr, ic);
+      nyxAaCircle(s, cx, cy, rr-2, bgCircle);
+      s.drawEllipse(cx, cy, max(2,rr/2), rr-1, ic);
+      s.drawFastVLine(cx, cy-rr+1, 2*rr-1, ic);
+      s.drawFastHLine(cx-rr+1, cy, 2*rr-1, ic);
+      s.drawFastHLine(cx-rr*5/6, cy-rr/2, rr*5/3, ic);
+      s.drawFastHLine(cx-rr*5/6, cy+rr/2, rr*5/3, ic);
+      break;
+    }
     case 'b': { // Buku: dua halaman terbuka + garis teks
       int rr=max(8,r-6);
       int bw=rr*2, bh=rr*3/2+2, x0=cx-bw/2, y0=cy-bh/2;
@@ -9049,6 +9062,7 @@ int icpInstall(const char* id, const uint8_t* data, size_t len, const char* shaH
 void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,int,bool,bool);   // WEATHER_APP_V1
 void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,int,bool,bool); void fltPoll();   // FLIGHT_APP_V1
 void gmpEnter(); void gmpExit(); void drawGmp(LGFX_Sprite&); void gmpTouch(int,int,bool,bool); void gmpPoll();   // GEMPA_APP_V1
+void brwEnter(); void brwExit(); void drawBrowser(LGFX_Sprite&); void browserTouch(int,int,bool,bool); void brwPoll();   // BROWSER_APP_V1
 void lngEnter(); void lngExit(); void drawLng(LGFX_Sprite&); void lngTouch(int,int,bool,bool); void lngTouch2(int,int,bool,bool); void lngPoll();   // LANGIT_V1
 void termEnter(); void termExit(); void drawTerm(LGFX_Sprite&); void termTouch(int,int,bool,bool); void termPoll();   // LFX_TERM_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
@@ -9161,6 +9175,8 @@ AppDef apps[] = {  // ukuran otomatis
   { "Langit Malam", '%', 0, lngEnter, lngExit, drawLng, lngTouch, SCR_LANGIT },
   // MAPS_V1: Peta di akhir (sebelum Terminal) supaya indeks apps[N].color di bawah tidak bergeser
   { "Peta", '~', 0, mapsEnter, mapsExit, drawMaps, mapsTouch, SCR_MAPS },   // MAPS_V1
+  // ---- Browser: halaman web sebagai teks (HTTP/HTTPS), tautan bernomor, riwayat ----  // BROWSER_APP_V1
+  { "Browser", '^', 0, brwEnter, brwExit, drawBrowser, browserTouch, SCR_BROWSER },
 #if RP_LFX_LINK
   { "Terminal", '$', 0, termEnter, termExit, drawTerm, termTouch, SCR_TERM },   // LFX_TERM_V1
   { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_APP_V1: paling akhir, indeks apps[] lain tidak bergeser
@@ -9169,9 +9185,9 @@ AppDef apps[] = {  // ukuran otomatis
 #endif
 };
 #if RP_LFX_LINK
-#define APP_COUNT (57 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1
+#define APP_COUNT (58 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
 #else
-#define APP_COUNT (56 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1
+#define APP_COUNT (57 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
 #endif
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
@@ -9347,6 +9363,7 @@ void initAppColors(){
   apps[41 - RP_NASA_N].color=0xE68A; // Buku - krem kecokelatan (kertas)
   apps[43 - RP_NASA_N].color=0xFE60; // Catur - emas
   apps[45 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
+  for(int i=0;i<APP_COUNT;i++) if(apps[i].screen==SCR_BROWSER) apps[i].color=0x2D7F; // BROWSER_APP_V1: biru langit
   apps[APP_COUNT-1].color=0x5DC9; // MC_APP_V1 + MC_LOCAL_V1: Minecraft - hijau rumput (app terakhir di kedua varian)
   for(int i=0;i<APP_COUNT;i++) apps[i].color=modernTone(apps[i].color); // UI-MODERN: lembutkan warna neon
 }

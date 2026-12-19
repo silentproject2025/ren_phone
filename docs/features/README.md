@@ -15,6 +15,7 @@ Status markers: `OK` tested on a device, `PARTIAL` partly tested, `BETA` not yet
 | [Books](./books.md) | `.txt`/`.md`/`.epub` reader and Project Gutenberg downloads |
 | [Voice and AI](./voice-and-ai.md) | Wake word, Gemini AI Chat, Voice Memo |
 | [System tools](./system-tools.md) | Battery, OTA, Backup & Restore, crash log, HWmonitor, WiFi Sensing |
+| [Browser](./browser.md) | Text web browser: addresses, search, numbered links, history `BETA` |
 | [Games](./games.md) | Inferno, NES, DOOM, Maze, classics |
 | [Nyx Apps](./native-apps.md) | Native ELF apps from SD or internal flash `PARTIAL` |
 | [Experimental](./experimental.md) | SPI overclock, NyxPPU |

@@ -414,6 +414,8 @@ jobs:
           cp firmware/phone/langit_core.h build_sketch/   # LANGIT_V1: inti Langit Malam
           cp firmware/phone/term_renphone.ino build_sketch/     # LFX_TERM_V1: app Terminal
           cp firmware/phone/langit_renphone.ino build_sketch/   # LANGIT_V1: app Langit Malam
+          cp firmware/phone/browser_core.h build_sketch/        # BROWSER_APP_V1: URL + HTML -> teks app Browser
+          cp firmware/phone/browser_renphone.ino build_sketch/   # BROWSER_APP_V1: app Browser
           cp firmware/phone/wificsi_core.h build_sketch/        # WCSI_V1: pemrosesan sinyal app WiFi CSI
           cp firmware/phone/wificsi_renphone.ino build_sketch/   # WCSI_V1: app WiFi CSI
           cp firmware/phone/voiceai_renphone.ino build_sketch/   # VOICEAI_V1: app Suara AI (percakapan suara)

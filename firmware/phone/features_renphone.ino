@@ -1152,6 +1152,7 @@ void featuresLoopPoll() {
   satPoll();        // SAT_APP_V1: app Satelit (sat_renphone.ino)
   gmpPoll();        // GEMPA_APP_V1: app Gempa (gempa_renphone.ino)
   lngPoll();        // LANGIT_V1: app Langit Malam (langit_renphone.ino)
+  brwPoll();        // BROWSER_APP_V1: app Browser (browser_renphone.ino)
   wcsiPoll();       // WCSI_V1: app WiFi CSI (wificsi_renphone.ino)
   sysMusDiPoll();   // SYSUI_DI_MUSIC_V1: pil Dynamic Island saat lagu ganti (musicbt_renphone.ino)
 }
