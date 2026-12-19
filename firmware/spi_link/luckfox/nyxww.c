@@ -341,6 +341,37 @@ static void npu_sweep_one(nyxww_t* w,const char* nm,size_t tot){      /* NYXWW_S
   }
   (void)tot;
 }
+/* NYXWW_RAMP: pola unik per piksel; kalau checksum keluaran sama untuk semua pola = NPU mengabaikan masukan */
+static long npu_ramp_run(nyxww_t* w,const char* nm){
+  rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
+  int rr=rknn_run(w->nctx,NULL); rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE);
+  const int8_t* o=(const int8_t*)w->nomem->virt_addr; long cs=0;
+  for(int k=0;k<EMBD;k++) cs+=(long)o[k]*(k+1);
+  fprintf(stderr,"nyxww: RAMP %-10s rr=%d cs=%ld o=",nm,rr,cs); for(int k=0;k<8;k++) fprintf(stderr,"%d ",(int)o[k]); fprintf(stderr,"\n");
+  return cs;
+}
+static void npu_ramp(nyxww_t* w){
+  const size_t tot=w->nin.size_with_stride?(size_t)w->nin.size_with_stride:(size_t)w->nin.n_elems;
+  const int wsn=(w->nin.w_stride>NMEL)?(int)w->nin.w_stride:NMEL; uint8_t* d=(uint8_t*)w->nimem->virt_addr; long cs[7]; int n=0;
+  fprintf(stderr,"nyxww: RAMP mulai tot=%u wsn=%d in: virt=%p fd=%d size=%u flags=%u | out: virt=%p fd=%d size=%u flags=%u\n",(unsigned)tot,wsn,
+    (void*)w->nimem->virt_addr,(int)w->nimem->fd,(unsigned)w->nimem->size,(unsigned)w->nimem->flags,
+    (void*)w->nomem->virt_addr,(int)w->nomem->fd,(unsigned)w->nomem->size,(unsigned)w->nomem->flags);
+  for(int p=0;p<7;p++){
+    static const char* nm[7]={"rampA","rampB(+1)","rampC(1px)","nol","px(0,0)","px(75,31)","acak"}; unsigned lcg=12345u;
+    memset(d,0,tot);
+    for(int y=0;y<MELH;y++) for(int x=0;x<NMEL;x++){ int v=0; size_t off=(size_t)y*wsn+(size_t)x;
+      switch(p){ case 0: v=(y*7+x*3)&0x7F; break; case 1: v=((y*7+x*3)+1)&0x7F; break;
+        case 2: v=(y*7+x*3)&0x7F; if(y==38&&x==16) v=120; break; case 3: v=0; break;
+        case 4: v=(y==0&&x==0)?100:0; break; case 5: v=(y==75&&x==31)?100:0; break;
+        default: lcg=lcg*1664525u+1013904223u; v=(int)((lcg>>16)&0xFF)-128; break; }
+      d[off]=(uint8_t)v; }
+    if(p==0) fprintf(stderr,"nyxww: RAMP baca-balik masukan[0..7]=%d %d %d %d %d %d %d %d\n",(int)(int8_t)d[0],(int)(int8_t)d[1],(int)(int8_t)d[2],(int)(int8_t)d[3],(int)(int8_t)d[4],(int)(int8_t)d[5],(int)(int8_t)d[6],(int)(int8_t)d[7]);
+    cs[n++]=npu_ramp_run(w,nm[p]);
+  }
+  { int same=0; for(int i=1;i<7;i++) if(i!=3&&i!=4&&i!=5&&cs[i]==cs[0]) same++;
+    int dist=0; for(int i=0;i<7;i++){ int dup=0; for(int j=0;j<i;j++) if(cs[j]==cs[i]) dup=1; if(!dup) dist++; }
+    fprintf(stderr,"nyxww: RAMP ringkas: %d checksum berbeda dari 7 pola%s\n",dist,(dist<=2)?" -> MASUKAN DIABAIKAN NPU":" -> masukan terbaca"); (void)same; }
+}
 static void npu_sweep(nyxww_t* w){
   const size_t tot=w->nin.size_with_stride?(size_t)w->nin.size_with_stride:(size_t)w->nin.n_elems;
   const int wsn=(w->nin.w_stride>NMEL)?(int)w->nin.w_stride:NMEL; uint8_t* d=(uint8_t*)w->nimem->virt_addr; char nm[48];
@@ -405,6 +436,7 @@ static int npu_try(nyxww_t* w,const char* path){
   float ec[3][EMBD]; for(int t=0;t<3;t++){ npu_mkmel(w,t); embed(w,ec[t]); }
   if(getenv("NYXWW_VARIANTS")){ npu_variants(w,ec); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_VARIANTS */
   if(getenv("NYXWW_SWEEP")){ npu_sweep(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_SWEEP */
+  if(getenv("NYXWW_RAMP")){ npu_ramp(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_RAMP */
   static const int ils[5]={4,3,0,1,2}, oss[5]={1,16,2,4,8};
   double worst=-2.0; int bi=0,bo=1;
   for(int ii=0;ii<5;ii++) for(int oo=0;oo<5;oo++){
