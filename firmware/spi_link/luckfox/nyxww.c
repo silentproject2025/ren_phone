@@ -473,12 +473,16 @@ static void h24_fill(nyxww_t* w,const float* a24,int lay){   /* lay 0=NCHW plana
   }
 }
 static int h24_rc=0, h24_nz=0; static int h24_raw[8];   /* NYXWW_H24D */
+static long h24_us=0; static int h24_sent=0;   /* NYXWW_H24E */
 static int h24_run(nyxww_t* w,float* e){
   rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
-  h24_rc=rknn_run(w->nctx,NULL); h24_nz=-1; for(int k=0;k<8;k++) h24_raw[k]=0;
+  { size_t osz=w->nout.size_with_stride?(size_t)w->nout.size_with_stride:(size_t)EMBD; memset(w->nomem->virt_addr,0x55,osz); rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_TO_DEVICE); }   /* NYXWW_H24E: sentinel */
+  struct timespec t0,t1; clock_gettime(CLOCK_MONOTONIC,&t0);
+  h24_rc=rknn_run(w->nctx,NULL); clock_gettime(CLOCK_MONOTONIC,&t1); h24_us=(long)((t1.tv_sec-t0.tv_sec)*1000000L+(t1.tv_nsec-t0.tv_nsec)/1000L);
+  h24_nz=-1; h24_sent=-1; for(int k=0;k<8;k++) h24_raw[k]=0;
   if(h24_rc<0) return 0;
   rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE);
-  { const int8_t* o=(const int8_t*)w->nomem->virt_addr; h24_nz=0; for(int k=0;k<EMBD;k++) if((int)o[k]!=(int)w->nout.zp) h24_nz++; for(int k=0;k<8;k++) h24_raw[k]=(int)o[k]; }
+  { const int8_t* o=(const int8_t*)w->nomem->virt_addr; h24_nz=0; h24_sent=0; for(int k=0;k<EMBD;k++){ if((int)o[k]!=(int)w->nout.zp) h24_nz++; if((int)o[k]==0x55) h24_sent++; } for(int k=0;k<8;k++) h24_raw[k]=(int)o[k]; }
   npu_decode(w,e); return 1;
 }
 /* NYXWW_H24D: probe masukan konstan/acak; keluaran harus berubah kalau NPU memakai masukan */
@@ -488,7 +492,7 @@ static void h24_probe(nyxww_t* w){
   for(int p=0;p<6;p++){
     if(p<5) memset(d,(uint8_t)pv[p],tot); else { unsigned st=4242u; for(size_t i=0;i<tot;i++) d[i]=(uint8_t)(cmp_u(&st)*256.f); }
     int ok=h24_run(w,tmp);
-    fprintf(stderr,"nyxww: H24 probe masukan=%s%d rc=%d ok=%d bukan-zp=%d/96 mentah=%d %d %d %d %d %d %d %d\n",p<5?"":"acak",p<5?pv[p]:0,h24_rc,ok,h24_nz,
+    fprintf(stderr,"nyxww: H24 probe masukan=%s%d rc=%d ok=%d us=%ld sentinel=%d/96 bukan-zp=%d/96 mentah=%d %d %d %d %d %d %d %d\n",p<5?"":"acak",p<5?pv[p]:0,h24_rc,ok,h24_us,h24_sent,h24_nz,
       h24_raw[0],h24_raw[1],h24_raw[2],h24_raw[3],h24_raw[4],h24_raw[5],h24_raw[6],h24_raw[7]); }
 }
 static void npu_h24(nyxww_t* w){
