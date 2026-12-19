@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""NYXWW_NPU_V1 -- embedding_model.onnx (openWakeWord) -> nyxww_emb.rknn (NPU RV1103, INT8).
+"""NYXWW_NPU_V1 / FIX5 -- embedding_model.onnx (openWakeWord) -> nyxww_emb.rknn (NPU RV1103, INT8).
 
 Tidak ada training. Kuantisasi INT8 butuh contoh masukan (jendela mel 76x32): dibuat dari file wav yang ada di folder
 --audio (contoh rknn-toolkit2 / rknn_model_zoo) + audio sintetis, lewat melspectrogram.onnx yang sama dengan jalur CPU.
+FIX5: dua Reshape (awal [N,76,32,1]->[N,1,76,32], akhir [N,96]->[N,1,1,96]) dibuang dulu, supaya masukan NPU 1 kanal [1,1,76,32] dan
+keluaran [1,96,1,1] (reshape penukar kanal/tinggi tak cocok dengan tata letak NC1HWC2 NPU RV1103). Diverifikasi identik lewat onnxruntime.
 Setelah build, hasil NPU (simulator) dibandingkan dengan onnxruntime FP32 -> out/nyxww_emb_check.txt.
 
 Pemakaian (dijalankan .github/workflows/build-nyxww-npu.yml):
-    python tools/nyxww/convert_emb_rknn.py --audio /tmp/rk2 /tmp/zoo --out out
+    python tools/nyxww/convert_emb_rknn.py --audio /tmp/rk2 /tmp/zoo --out out      (--keep-reshape = model asli apa adanya)
 Model ONNX dicari di --models (default tools/nyxww/models), kalau tak ada diunduh dari rilis openWakeWord."""
 import argparse, glob, os, random, sys, urllib.request, wave
 import numpy as np
@@ -24,6 +26,40 @@ def get_model(name, models, out):
     print("unduh", REL + name)
     urllib.request.urlretrieve(REL + name, p)
     return p
+
+
+def strip_reshapes(src, dst):
+    """Buang Reshape pertama (masukan) dan terakhir (keluaran). True bila model baru ditulis ke dst."""
+    import onnx
+    m = onnx.load(src)
+    g = m.graph
+    n0, nl = g.node[0], g.node[-1]
+    if n0.op_type != "Reshape" or n0.input[0] != g.input[0].name or nl.op_type != "Reshape" or nl.output[0] != g.output[0].name:
+        print("strip_reshapes: bentuk model tak dikenal, dilewati")
+        return False
+    inname, r0, last_in = g.input[0].name, n0.output[0], nl.input[0]
+    for n in g.node:
+        for i, x in enumerate(n.input):
+            if x == r0:
+                n.input[i] = inname
+    g.node.remove(n0)
+    g.node.remove(nl)
+    g.output[0].name = last_in
+
+    def setdims(vi, dims):
+        sh = vi.type.tensor_type.shape
+        while len(sh.dim):
+            sh.dim.pop()
+        for v in dims:
+            sh.dim.add().dim_value = v
+    setdims(g.input[0], [1, 1, MELH, NMEL])
+    setdims(g.output[0], [1, 96, 1, 1])
+    while len(g.value_info):
+        g.value_info.pop()
+    onnx.checker.check_model(m)
+    m = onnx.shape_inference.infer_shapes(m)
+    onnx.save(m, dst)
+    return True
 
 
 def load_wav(p):
@@ -63,6 +99,7 @@ def main():
     ap.add_argument("--models", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
     ap.add_argument("--out", default="out")
     ap.add_argument("--maxwin", type=int, default=160)
+    ap.add_argument("--keep-reshape", action="store_true")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     import onnxruntime as ort
@@ -72,10 +109,32 @@ def main():
     emb = ort.InferenceSession(emb_path, providers=P)
     mel = ort.InferenceSession(mel_path, providers=P)
     ei = emb.get_inputs()[0]
-    shape = [1 if (not isinstance(d, int) or d <= 0) else d for d in ei.shape]
-    print("embedding input:", ei.name, ei.shape, "->", shape)
-    if int(np.prod(shape)) != MELH * NMEL:
-        sys.exit("bentuk masukan embedding tak terduga: %s" % shape)
+    ref_shape = [1 if (not isinstance(d, int) or d <= 0) else d for d in ei.shape]
+    print("embedding input:", ei.name, ei.shape, "->", ref_shape)
+    if int(np.prod(ref_shape)) != MELH * NMEL:
+        sys.exit("bentuk masukan embedding tak terduga: %s" % ref_shape)
+
+    # ---- FIX5: model tanpa Reshape (masukan 1 kanal) bila terbukti identik ----
+    conv_path, shape, in_name, stripped = emb_path, ref_shape, ei.name, False
+    if not a.keep_reshape:
+        sp = os.path.join(a.out, "embedding_nchw.onnx")
+        try:
+            if strip_reshapes(emb_path, sp):
+                s2 = ort.InferenceSession(sp, providers=P)
+                rs, worst = np.random.RandomState(11), 0.0
+                for _ in range(6):
+                    x = (rs.rand(MELH, NMEL) * 14 - 2).astype(np.float32)
+                    y1 = emb.run(None, {ei.name: x.reshape(ref_shape)})[0].reshape(-1)
+                    y2 = s2.run(None, {s2.get_inputs()[0].name: x.reshape(1, 1, MELH, NMEL)})[0].reshape(-1)
+                    worst = max(worst, float(np.abs(y1 - y2).max()))
+                print("model tanpa Reshape: selisih maks vs asli = %.3g" % worst)
+                if worst < 1e-3 and s2.get_outputs()[0].shape == [1, 96, 1, 1]:
+                    conv_path, shape, in_name, stripped = sp, [1, 1, MELH, NMEL], s2.get_inputs()[0].name, True
+                else:
+                    print("PERINGATAN: model tanpa Reshape tak identik / bentuk keluaran tak terduga -> pakai model asli")
+        except Exception as ex:
+            print("strip_reshapes gagal (%s) -> pakai model asli" % ex)
+    print("model untuk NPU:", "TANPA Reshape" if stripped else "asli", shape)
 
     clips = []
     wavs = []
@@ -127,7 +186,7 @@ def main():
     from rknn.api import RKNN
     r = RKNN(verbose=False)
     r.config(target_platform="rv1103")
-    if r.load_onnx(model=emb_path, inputs=[ei.name], input_size_list=[shape]) != 0:
+    if r.load_onnx(model=conv_path, inputs=[in_name], input_size_list=[shape]) != 0:
         sys.exit("load_onnx gagal")
     if r.build(do_quantization=True, dataset=ds) != 0:
         sys.exit("build gagal")
@@ -137,7 +196,7 @@ def main():
     print("nyxww_emb.rknn:", os.path.getsize(outp), "byte")
 
     # ---- cek: simulator RKNN vs onnxruntime FP32 pada jendela yang TIDAK dipakai kalibrasi ----
-    lines = ["jendela kalibrasi: %d" % len(cal)]
+    lines = ["model untuk NPU: %s %s" % ("TANPA Reshape" if stripped else "asli", shape), "jendela kalibrasi: %d" % len(cal)]
     try:
         if r.init_runtime() != 0:
             raise RuntimeError("init_runtime gagal")
@@ -147,7 +206,7 @@ def main():
             try:
                 cs = []
                 for w in test:
-                    ref = emb.run(None, {ei.name: w.reshape(shape)})[0].reshape(-1)
+                    ref = emb.run(None, {ei.name: w.reshape(ref_shape)})[0].reshape(-1)
                     kw = {} if fmt is None else {"data_format": fmt}
                     got = np.array(r.inference(inputs=[w.reshape(shape)], **kw)[0]).reshape(-1)
                     cs.append(float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got) + 1e-9)))

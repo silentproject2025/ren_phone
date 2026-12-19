@@ -255,6 +255,7 @@ static void npu_fill(nyxww_t* w,const float* mel){   /* NYXWW_NPU_FIX4: tata let
   const int lo=un?0:-128, hi=un?255:127; uint8_t* d=(uint8_t*)w->nimem->virt_addr;
   const size_t tot=a->size_with_stride?(size_t)a->size_with_stride:(size_t)a->n_elems;
   int C2=(a->n_dims==5&&a->dims[4]>0)?(int)a->dims[4]:16, Cp=(int)(tot/NMEL); if(Cp<MELH) Cp=MELH;
+  const int wsn=(a->w_stride>NMEL)?(int)a->w_stride:NMEL;   /* NYXWW_NPU_FIX5 */
   int zq=zp<lo?lo:(zp>hi?hi:zp); memset(d,(uint8_t)zq,tot);          /* kanal sisa = nol riil */
   for(int y=0;y<MELH;y++) for(int x=0;x<NMEL;x++){
     size_t off;
@@ -262,6 +263,7 @@ static void npu_fill(nyxww_t* w,const float* mel){   /* NYXWW_NPU_FIX4: tata let
       case 0:  off=((size_t)(y/C2)*NMEL+(size_t)x)*C2+(size_t)(y%C2); break;   /* NC1HWC2: C1=ceil(76/C2), H=32, W=1 */
       case 1:  off=(size_t)x*Cp+(size_t)y; break;                              /* NHWC, kanal dipadatkan (80) */
       case 2:  off=(size_t)x*MELH+(size_t)y; break;                            /* NHWC polos 76 */
+      case 4:  off=(size_t)y*wsn+(size_t)x; break;                             /* 1 kanal, H=76, W=32, w_stride native (model tanpa Reshape) */
       default: off=(size_t)y*NMEL+(size_t)x; break;                            /* 1 kanal, H=76, W=32 */
     }
     int q=(int)lrintf(mel[y*NMEL+x]*inv)+zp; if(q<lo) q=lo; if(q>hi) q=hi;
@@ -315,9 +317,9 @@ static int npu_try(nyxww_t* w,const char* path){
   /* uji-diri NYXWW_NPU_FIX4: 3 jendela mel buatan lewat CPU dan NPU; tata letak masukan (nilay) dan langkah keluaran (nostr) dipilih yang cosine-nya terbaik */
   float bak[MELH][NMEL]; memcpy(bak,w->melbuf,sizeof bak);
   float ec[3][EMBD]; for(int t=0;t<3;t++){ npu_mkmel(w,t); embed(w,ec[t]); }
-  static const int ils[4]={0,1,2,3}, oss[5]={16,1,2,4,8};
+  static const int ils[5]={4,3,0,1,2}, oss[5]={1,16,2,4,8};
   double worst=-2.0; int bi=0,bo=1;
-  for(int ii=0;ii<4;ii++) for(int oo=0;oo<5;oo++){
+  for(int ii=0;ii<5;ii++) for(int oo=0;oo<5;oo++){
     w->nilay=ils[ii]; w->nostr=oss[oo]; double wc=1.0;
     for(int t=0;t<3;t++){
       float en[EMBD]; npu_mkmel(w,t);
@@ -333,6 +335,15 @@ static int npu_try(nyxww_t* w,const char* path){
     for(size_t i=0;i<osz;i++) if((int)ro[i]!=(int)w->nout.zp){ if(nz<6) bl+=snprintf(buf+bl,sizeof buf-(size_t)bl," %u:%d",(unsigned)i,(int)ro[i]); nz++; }
     fprintf(stderr,"nyxww: NPU tata letak masukan=%d langkah keluaran=%d cosine=%.4f | keluaran mentah bukan-zp: %d dari %u (idx:nilai)%s\n",bi,bo,worst,nz,(unsigned)osz,buf);
     if(okr) fprintf(stderr,"nyxww: contoh CPU=[%.2f %.2f %.2f %.2f] NPU=[%.2f %.2f %.2f %.2f]\n",ec[0][0],ec[0][1],ec[0][2],ec[0][3],en[0],en[1],en[2],en[3]); }
+  { rknn_sdk_version sv; memset(&sv,0,sizeof sv);   /* NYXWW_NPU_FIX5: diagnosa */
+    if(rknn_query(w->nctx,RKNN_QUERY_SDK_VERSION,&sv,sizeof sv)==0) fprintf(stderr,"nyxww: RKNN api=%s driver=%s\n",sv.api_version,sv.drv_version);
+    float en[EMBD]; struct timespec t0,t1; npu_mkmel(w,0); npu_embed(w,en);
+    clock_gettime(CLOCK_MONOTONIC,&t0); for(int i=0;i<20;i++) npu_embed(w,en); clock_gettime(CLOCK_MONOTONIC,&t1);
+    fprintf(stderr,"nyxww: NPU embedding rata-rata %.2f ms (isi+run+baca)\n",((t1.tv_sec-t0.tv_sec)*1e3+(t1.tv_nsec-t0.tv_nsec)/1e6)/20.0);
+    if(worst<0.90){ static const int pv[3]={-128,0,127};      /* probe: apakah keluaran bereaksi pada masukan ekstrem? */
+      for(int pi=0;pi<3;pi++){ memset(w->nimem->virt_addr,pv[pi],(size_t)w->nin.size_with_stride); rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
+        int rr=rknn_run(w->nctx,NULL); rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE); const int8_t* ro=(const int8_t*)w->nomem->virt_addr;
+        fprintf(stderr,"nyxww: probe masukan=%d run=%d keluaran[0..5]=%d %d %d %d %d %d\n",pv[pi],rr,(int)ro[0],(int)ro[1],(int)ro[2],(int)ro[3],(int)ro[4],(int)ro[5]); } } }
   memcpy(w->melbuf,bak,sizeof bak);
   const char* fo=getenv("NYXWW_NPU_FORCE");
   fprintf(stderr,"nyxww: uji-diri NPU vs CPU: cosine terburuk %.4f (syarat >= 0.90%s)\n",worst,(fo&&*fo=='1')?", DIPAKSA":"");
