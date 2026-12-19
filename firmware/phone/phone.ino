@@ -6046,7 +6046,7 @@ int diTargetW(){
 // gak perlu ruang ekstra lagi utk baris subtitle ke-2.
 int diTargetH(){ return diTargetState==DI_IDLE ? 0 : (diTargetState==DI_EXPANDED ? 26 : 16); }
 
-void diBeginAnim(){ diAnimFromW=diCurW; diAnimFromH=diCurH; diAnimStartMs=millis(); }
+void diBeginAnim(){ diAnimFromW=diCurW; diAnimFromH=diCurH; diAnimStartMs=uiAnimNow(); }   // UI_ANIM_CLOCK_DI_V1
 
 // v17: potong (truncate + "..") title SEBELUM disimpan kalau lebih panjang
 // dari muat maksimum pil -- rumus lebar di sini SENGAJA disamakan persis
@@ -6210,7 +6210,7 @@ void diUpdate(){
       diShowNow(qIcon, qTitle, qColor, qExpandMs, qPulse, qBadge);
     }
   }
-  bool midAnim = (diState!=diTargetState) || (millis()-diAnimStartMs < (unsigned long)DI_ANIM_MS);
+  bool midAnim = (diState!=diTargetState) || (uiAnimNow()-diAnimStartMs < (unsigned long)DI_ANIM_MS);
   if(midAnim) uiBoostKick(); // v108
   {   // DI_SWIPE_DEFER_V1: selagi halaman Home digeser, jangan paksa redraw pil; gambar sekali setelah gerakan selesai
     static bool diDeferred = false;
@@ -6235,7 +6235,7 @@ void diUpdate(){
 }
 
 void drawDynamicIsland(LGFX_Sprite& s){
-  float t=(millis()-diAnimStartMs)/DI_ANIM_MS; if(t>1.0f)t=1.0f;
+  float t=(uiAnimNow()-diAnimStartMs)/DI_ANIM_MS; if(t>1.0f)t=1.0f;
   // UI-POLISH-V2: membesar = pegas lembut (tinggi sedikit mendahului lebar); mengecil = ease-in-out tanpa mantul.
   const bool growing = (diTargetW()+diTargetH()) >= (int)(diAnimFromW+diAnimFromH);
   float tH=t*1.15f; if(tH>1.0f) tH=1.0f;
