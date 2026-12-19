@@ -372,6 +372,33 @@ static void npu_ramp(nyxww_t* w){
     int dist=0; for(int i=0;i<7;i++){ int dup=0; for(int j=0;j<i;j++) if(cs[j]==cs[i]) dup=1; if(!dup) dist++; }
     fprintf(stderr,"nyxww: RAMP ringkas: %d checksum berbeda dari 7 pola%s\n",dist,(dist<=2)?" -> MASUKAN DIABAIKAN NPU":" -> masukan terbaca"); (void)same; }
 }
+/* NYXWW_CMP: CPU vs NPU pada jendela mel dari audio sintetis (mirip kalibrasi) lewat mel_chunk yang dipakai aliran nyata */
+static float cmp_u(unsigned* s){ *s=*s*1664525u+1013904223u; return (float)((*s>>8)&0xFFFFFF)/16777216.0f; }
+static double cmp_cos(const float* a,const float* b){ double d=0,na=0,nb=0; for(int k=0;k<EMBD;k++){ d+=(double)a[k]*b[k]; na+=(double)a[k]*a[k]; nb+=(double)b[k]*b[k]; } return d/(sqrt(na*nb)+1e-12); }
+static void npu_cmp(nyxww_t* w){
+  enum { NS=6, NA=1280*10+480+512 };
+  static float aud[NA]; static float win[80][NMEL]; static float ec[NS][EMBD], en[2][NS][EMBD];
+  static const int lay[2]={4,1};
+  for(int s=0;s<NS;s++){
+    unsigned st=1000u+(unsigned)s*77u;
+    float f0b=90.f+120.f*cmp_u(&st), fm=2.f+3.f*cmp_u(&st), amp=powf(10.f,2.5f+1.8f*cmp_u(&st))*0.3f, nz=powf(10.f,1.f+2.5f*cmp_u(&st));
+    double ph=0;
+    for(int i=0;i<NA;i++){ double t=i/16000.0; ph+=6.283185307*(f0b+20.0*sin(6.283185307*0.7*t))/16000.0;
+      double sg=0; for(int k=1;k<20;k++) sg+=sin(k*ph)/k;
+      double e=sin(6.283185307*fm*t); if(e<0) e=0; e*=e;
+      float u1=cmp_u(&st)+1e-7f,u2=cmp_u(&st); float g=sqrtf(-2.f*logf(u1))*cosf(6.2831853f*u2);
+      aud[i]=(float)(amp*sg*e)+nz*g; }
+    for(int c=0;c<10;c++) mel_chunk(w,aud+(size_t)c*1280,&win[c*8]);
+    memcpy(w->melbuf,&win[4][0],sizeof(float)*MELH*NMEL);
+    float mn=1e9f,mx=-1e9f; for(int y=0;y<MELH;y++) for(int x=0;x<NMEL;x++){ float v=w->melbuf[y][x]; if(v<mn) mn=v; if(v>mx) mx=v; }
+    embed(w,ec[s]);
+    for(int l=0;l<2;l++){ w->nilay=lay[l]; w->nostr=1; if(!npu_embed(w,en[l][s])) memset(en[l][s],0,sizeof en[l][s]); }
+    fprintf(stderr,"nyxww: CMP s%d mel[%.1f..%.1f] cosCPU-NPU lay4=%.4f lay1=%.4f\n",s,mn,mx,cmp_cos(ec[s],en[0][s]),cmp_cos(ec[s],en[1][s]));
+    if(s==0) fprintf(stderr,"nyxww: CMP s0 CPU=[%.1f %.1f %.1f %.1f] NPU4=[%.1f %.1f %.1f %.1f]\n",ec[0][0],ec[0][1],ec[0][2],ec[0][3],en[0][0][0],en[0][0][1],en[0][0][2],en[0][0][3]);
+  }
+  { double bc=0,bn=0; int m=0; for(int i=0;i<NS;i++) for(int j=i+1;j<NS;j++){ bc+=cmp_cos(ec[i],ec[j]); bn+=cmp_cos(en[0][i],en[0][j]); m++; }
+    fprintf(stderr,"nyxww: CMP dasar: rata2 cos antar-jendela CPU=%.4f NPU(lay4)=%.4f\n",bc/m,bn/m); }
+}
 static void npu_sweep(nyxww_t* w){
   const size_t tot=w->nin.size_with_stride?(size_t)w->nin.size_with_stride:(size_t)w->nin.n_elems;
   const int wsn=(w->nin.w_stride>NMEL)?(int)w->nin.w_stride:NMEL; uint8_t* d=(uint8_t*)w->nimem->virt_addr; char nm[48];
@@ -437,6 +464,7 @@ static int npu_try(nyxww_t* w,const char* path){
   if(getenv("NYXWW_VARIANTS")){ npu_variants(w,ec); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_VARIANTS */
   if(getenv("NYXWW_SWEEP")){ npu_sweep(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_SWEEP */
   if(getenv("NYXWW_RAMP")){ npu_ramp(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_RAMP */
+  if(getenv("NYXWW_CMP")){ npu_cmp(w); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_CMP */
   static const int ils[5]={4,3,0,1,2}, oss[5]={1,16,2,4,8};
   double worst=-2.0; int bi=0,bo=1;
   for(int ii=0;ii<5;ii++) for(int oo=0;oo<5;oo++){
