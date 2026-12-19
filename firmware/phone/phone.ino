@@ -7239,6 +7239,7 @@ int  ccCacheW=0, ccCacheH=0;
 void ccCacheFree(){ if(ccCache.getBuffer()) ccCache.deleteSprite(); ccCacheValid=false; ccCacheW=ccCacheH=0; }
 float ccAnimFromH=0, ccAnimToH=0;
 unsigned long ccAnimStartMs=0;
+bool ccAnimFirst=false;   // CC_CLOSE_SMOOTH_V1: true = jam animasi dimulai ulang setelah frame pertama (yang bisa berat) selesai
 const float CC_ANIM_MS = 200.0f;
 #define CC_ITEMS 12 // +Bluetooth (index 9), +Tangkap layar (index 10), +Hemat baterai (index 11, SYSUI_SAVER_V1)
 int ccCols(){ return currentOrient==ORIENT_LANDSCAPE ? 6 : 3; } // landscape 6x2, portrait 3x4 -> 11 tombol muat
@@ -7267,12 +7268,12 @@ void openControlCenter(){
   ccSnapBtnAnim();
   controlCenterOpen=true;
   ccAnimFromH=ccOffset; ccAnimToH=(float)ccPanelH();
-  ccAnimStartMs=millis(); ccAnimating=true;
+  ccAnimStartMs=millis(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
   needRedraw=true;
 }
 void closeControlCenter(){
   ccAnimFromH=ccOffset; ccAnimToH=0.0f;
-  ccAnimStartMs=millis(); ccAnimating=true;
+  ccAnimStartMs=millis(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
   needRedraw=true;
 }
 
@@ -27358,6 +27359,7 @@ void loop(){
     ccHoldTick(touched,tx,ty); // CC-LONGPRESS: tahan tile = buka pengaturannya; ketuk = aksi saat jari lepas
     if(!touched){ if(ccSliderDrag && ccSliderWhich==1) ccVolCommit(); if(ccSliderDrag && ccSlFast){ ccSlFast=false; needRedraw=true; } ccSliderDrag=false; }   // CC_VOL_V1: simpan volume saat jari lepas; CC_SLIDER_FAST_V1: satu frame penuh
     if(needRedraw){ if(!ccSliderFast()) renderCurrentFrame(); push(); needRedraw=false; }   // CC_SLIDER_FAST_V1
+    if(ccAnimFirst){ ccAnimFirst=false; if(ccAnimating) ccAnimStartMs=millis(); }   // CC_CLOSE_SMOOTH_V1: frame pertama (bangun cache) sudah lewat -> animasi mulai dari sini
     wasTouched=touched; delay(1); return;
   }
 
