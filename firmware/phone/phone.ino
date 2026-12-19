@@ -17325,11 +17325,6 @@ static bool rpFindDirtyRows(const uint8_t* a, const uint8_t* b, size_t rowBytes,
   y0=t; y1=u;
   return true;
 }
-#ifndef RP_CC_PARTIAL
-#define RP_CC_PARTIAL 1   // CC_PARTIAL_V1: 0 = perilaku lama
-#endif
-static int rpDirtyHint = -1;   // CC_PARTIAL_V1: >0 = hanya baris 0..hint-1 yang mungkin berubah (dipakai sekali oleh rpPushCanvas)
-static bool ccMotionNow();     // CC_PARTIAL_V1: definisi di bawah
 #if RP_PUSH_DIFF
 static uint8_t* rpSh = nullptr;            // salinan isi panel (PSRAM), = apa yg terakhir kita kirim
 static size_t   rpShBytes = 0;
@@ -17341,7 +17336,6 @@ static uint32_t rpStSkip=0, rpStBand=0, rpStFull=0, rpStByp=0, rpStRows=0;
 static void rpPlainPush(){ rpOwnPush=true; canvas.pushSprite(0,0); rpOwnPush=false; }
 static void rpPushCanvas(){
   uint32_t now=millis();
-  const int hintRows=rpDirtyHint; rpDirtyHint=-1;   // CC_PARTIAL_V1: dipakai sekali, tak boleh basi
   const int W=canvas.width(), H=canvas.height();
   const uint8_t* src=(const uint8_t*)canvas.getBuffer();
   if(rpShOff || !src || canvas.getColorDepth()!=16){ rpPlainPush(); return; }
@@ -17374,11 +17368,7 @@ static void rpPushCanvas(){
     return;
   }
   int y0=0, y1=0;
-  int scanRows=H;   // CC_PARTIAL_V1
-#if RP_CC_PARTIAL
-  if(hintRows>0 && hintRows<H && ccMotionNow()) scanRows=hintRows;
-#endif
-  if(!rpFindDirtyRows(src, rpSh, rowB, scanRows, y0, y1)){ rpStSkip++; return; }   // identik: panel sudah benar
+  if(!rpFindDirtyRows(src, rpSh, rowB, H, y0, y1)){ rpStSkip++; return; }   // identik: panel sudah benar
   // KB_FASTPATH_V1: celah bersih terpanjang di tengah >= 24 baris -> kirim 2 pita (teks atas + tuts bawah)
   int g0=-1, g1=-1;
   if(y1-y0 >= 40){
@@ -17441,40 +17431,16 @@ void rpPushForceFull(){
 static LGFX_Sprite EXT_RAM_BSS_ATTR ccBg(&display);
 static void ccBgFree(){ if(ccBg.getBuffer()) ccBg.deleteSprite(); ccBgValid=false; }
 extern bool nsAnimating;   // phone_notif_center.ino
-extern float nsOffset;     // CC_PARTIAL_V1 (phone_notif_center.ino)
 static bool ccMotionNow(){
   return ((controlCenterOpen && (panelPullActive || ccAnimating)) || (notifShadeOpen && (panelPullActive || nsAnimating))) && !locked && !appSwitcherOpen   // SMOOTH_FX_V1: shade ikut
       && !homeAodActive && !powerMenuOpen && !callOverlayActive();
-}
-// CC_PARTIAL_V1: bawah panel pada frame sebelumnya / sekarang. -1 = tak ada riwayat (restore penuh).
-#define CC_PARTIAL_MARGIN 32   // bayangan, pegangan (ph-9..ph+4), pembulatan
-bool toastVisibleNow();        // definisi di bawah (CC_PARTIAL_V1 memakainya lebih awal)
-static int ccCovPrev=-1;
-static int ccFullLeft=0;       // sisa frame yg dipaksa restore penuh (setelah ada overlay ekstra)
-static int ccCovNow(){
-  float o = controlCenterOpen ? ccOffset : (notifShadeOpen ? nsOffset : 0.0f);
-  if(o<0) o=0; if(o>4000.0f) o=4000.0f;
-  return (int)o;
 }
 static bool ccBgRestore(){
 #if CC_CACHE_V1
   if(!ccBgValid) return false;
   if(!ccMotionNow() || canvas.getColorDepth()!=16 || !canvas.getBuffer()
      || ccBg.width()!=canvas.width() || ccBg.height()!=canvas.height()){ ccBgValid=false; return false; }
-  {  // CC_PARTIAL_V1: hanya baris yg pernah tertutup panel (+margin) yang perlu dikembalikan dari snapshot
-    const int Hh=canvas.height();
-    int rows=Hh;
-#if RP_CC_PARTIAL
-    const bool exNow = nyxShotThumbActive() || callBannerActive() || toastVisibleNow() || powerMenuOpen || lcOpen || diMenuOpen;
-    if(ccFullLeft>0){ ccFullLeft--; }
-    else if(!exNow && ccCovPrev>=0){
-      int cov=ccCovNow(); if(ccCovPrev>cov) cov=ccCovPrev;
-      rows=cov+CC_PARTIAL_MARGIN; if(rows>Hh) rows=Hh; if(rows<1) rows=1;
-      if(rows<Hh) rpDirtyHint=rows;
-    }
-#endif
-    memcpy(canvas.getBuffer(), ccBg.getBuffer(), (size_t)canvas.width()*(size_t)rows*2);
-  }
+  memcpy(canvas.getBuffer(), ccBg.getBuffer(), (size_t)canvas.width()*(size_t)canvas.height()*2);
   return true;
 #else
   return false;
@@ -17659,14 +17625,6 @@ void renderCurrentFrame(){
                    !notifShadeOpen && !homeAodActive && !diMenuOpen && curScreen()!=SCR_HOME;
   uiGlassOn=glassKeep;   // GLASS_PANEL_V1: gambar ulang sebagian milik layar tadi tetap kaca
   if(!controlCenterOpen && !notifShadeOpen && !powerMenuOpen && !ccWarmOk) ccBlurFree();   // CC_GLASS_V1/OVERLAY_GLASS_V1: tak ada overlay -> lepas snapshot blur
-#if RP_CC_PARTIAL
-  {  // CC_PARTIAL_V1: catat riwayat utk frame berikutnya
-    const bool ex = nyxShotThumbActive() || callBannerActive() || toastVisibleNow() || powerMenuOpen || lcOpen || diMenuOpen;
-    if(ex){ ccFullLeft=2; rpDirtyHint=-1; }                 // ada gambar di luar area panel -> 2 frame berikut restore penuh
-    ccCovPrev = ccMotionNow() ? ccCovNow() : -1;            // sesi baru / diam -> restore penuh
-    if(!ccMotionNow()) rpDirtyHint=-1;
-  }
-#endif
 }
 
 // v106: gambar & push HANYA pita grid Home (lihat catatan homeBandMode).
