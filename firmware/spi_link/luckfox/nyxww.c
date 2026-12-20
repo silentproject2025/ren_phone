@@ -27,6 +27,7 @@ typedef struct { int type; int a[8]; float f[2]; const float *w, *b; int n; } la
 struct nyxww {
   int nfft, nbin, hop, nmel;
   float *wr, *wi, *melw;           /* [nbin][nfft], [nbin][nfft], [nbin][nmel] */
+  int mlo[32], mhi[32];            /* NYXWW_OPT: rentang bin tak-nol tiap mel: [mlo,mhi) */
   layer_t *emb; int nemb;
   layer_t *head; int nhead;
   void* blob;
@@ -78,6 +79,7 @@ static void load_layers(layer_t** out,int* nout){
 /* NYXWW_FFT_V1: jendela diambil dari bobot STFT baris k=0 (wr[0][n] = window[n]); FFT dipakai HANYA bila bobot lain
  * terbukti = window*cos / window*sin (tanda wi bebas, daya tak terpengaruh). Kalau tidak cocok -> DFT lama. */
 static double nyx_ms(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec*1e3+t.tv_nsec/1e6; }
+static double pf_fft=0, pf_mfb=0; static long pf_n=0;   /* NYXWW_OPT: profil rinci mel */
 static void fft_init(nyxww_t* w){
   w->use_fft=0;
   if(w->nfft!=512||w->nbin!=257) return;
@@ -139,6 +141,11 @@ nyxww_t* nyxww_open(const char* path){
   w->scrN=(size_t)24*MELH*NMEL;     /* aktivasi terbesar: 24 kanal x 76 x 32 */
   w->scrA=(float*)malloc(w->scrN*sizeof(float)); w->scrB=(float*)malloc(w->scrN*sizeof(float));
   fft_init(w);   /* NYXWW_FFT_V1 */
+  { /* NYXWW_OPT: rentang bin tak-nol tiap mel; nol di luar rentang dilewati (jumlah sama, urutan k tetap naik) */
+    long nzc=0; for(int m=0;m<NMEL;m++){ int lo=w->nbin,hi=0;
+      for(int k=0;k<w->nbin;k++) if(w->melw[(size_t)k*NMEL+m]!=0.0f){ if(k<lo) lo=k; hi=k+1; }
+      if(hi<=lo){ lo=0; hi=0; } w->mlo[m]=lo; w->mhi[m]=hi; nzc+=hi-lo; }
+    fprintf(stderr,"nyxww: filterbank mel: %ld dari %d bin dihitung per frame\n",nzc,w->nbin*NMEL); }
   nyxww_reset(w);
 #ifdef NYXWW_RKNN   /* NYXWW_NPU_V1: model NPU = <folder nyxww.bin>/nyxww_emb.rknn (tak ada -> CPU) */
   { char np[1024]; const char* sl=strrchr(path,'/'); size_t dl=sl?(size_t)(sl-path)+1:0;
@@ -148,6 +155,7 @@ nyxww_t* nyxww_open(const char* path){
   return w;
 }
 void nyxww_close(nyxww_t* w){ if(!w) return;
+  if(pf_n>0&&w->psteps>0) fprintf(stderr,"nyxww: profil mel per langkah: FFT+daya %.2f ms | filterbank+log %.2f ms\n",pf_fft/(double)pf_n,pf_mfb/(double)pf_n);   /* NYXWW_OPT */
 #ifdef NYXWW_RKNN
   npu_free(w);
 #endif
@@ -159,7 +167,7 @@ void nyxww_reset(nyxww_t* w){
 
 /* ---- mel: 1760 sampel -> 8 frame x 32 ---- */
 static void mel_chunk(nyxww_t* w,const float* x,float out[NF][NMEL]){
-  float mx=-1e30f; float pwa[NF][257];
+  float mx=-1e30f; float pwa[NF][257]; double pf0=nyx_ms();
   if(w->use_fft){   /* NYXWW_FFT_V1: dua frame nyata dalam satu FFT kompleks (z = x1 + j*x2) */
     for(int fr=0;fr<NF;fr+=2){
       const float *s1=x+fr*160,*s2=x+(fr+1)*160; float zr[512],zi[512];
@@ -180,15 +188,17 @@ static void mel_chunk(nyxww_t* w,const float* x,float out[NF][NMEL]){
       }
     }
   }
+  double pf1=nyx_ms();
   for(int fr=0;fr<NF;fr++){
     const float* pw=pwa[fr];
     for(int m=0;m<NMEL;m++){
-      float v=0; for(int k=0;k<w->nbin;k++) v+=pw[k]*w->melw[(size_t)k*NMEL+m];
+      float v=0; for(int k=w->mlo[m];k<w->mhi[m];k++) v+=pw[k]*w->melw[(size_t)k*NMEL+m];   /* NYXWW_OPT */
       if(v<1.0000000133514320e-10f) v=1.0000000133514320e-10f;
       v=logf(v)*10.0f/2.3025851249694824f;
       out[fr][m]=v; if(v>mx) mx=v;
     }
   }
+  pf_fft+=pf1-pf0; pf_mfb+=nyx_ms()-pf1; pf_n++;
   float lo=mx-80.0f;
   for(int fr=0;fr<NF;fr++) for(int m=0;m<NMEL;m++){ float v=out[fr][m]; if(v<lo) v=lo; out[fr][m]=v/10.0f+2.0f; }
 }
@@ -487,15 +497,16 @@ static void h24_fill(nyxww_t* w,const float* a24,int lay){   /* lay 0=NCHW plana
 }
 static int h24_rc=0, h24_nz=0; static int h24_raw[8];   /* NYXWW_H24D */
 static long h24_us=0; static int h24_sent=0;   /* NYXWW_H24E */
+static int h24_dbg=1;   /* NYXWW_OPT: 1 = sentinel + diagnostik keluaran tiap run (uji-diri/probe, atau NYXWW_DEBUG=1); 0 = jalur produksi */
 static int h24_run(nyxww_t* w,float* e){
   rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
-  { size_t osz=w->nout.size_with_stride?(size_t)w->nout.size_with_stride:(size_t)EMBD; memset(w->nomem->virt_addr,0x55,osz); rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_TO_DEVICE); }   /* NYXWW_H24E: sentinel */
+  if(h24_dbg){ size_t osz=w->nout.size_with_stride?(size_t)w->nout.size_with_stride:(size_t)EMBD; memset(w->nomem->virt_addr,0x55,osz); rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_TO_DEVICE); }   /* NYXWW_H24E: sentinel */
   struct timespec t0,t1; clock_gettime(CLOCK_MONOTONIC,&t0);
   h24_rc=rknn_run(w->nctx,NULL); clock_gettime(CLOCK_MONOTONIC,&t1); h24_us=(long)((t1.tv_sec-t0.tv_sec)*1000000L+(t1.tv_nsec-t0.tv_nsec)/1000L);
   h24_nz=-1; h24_sent=-1; for(int k=0;k<8;k++) h24_raw[k]=0;
   if(h24_rc<0) return 0;
   rknn_mem_sync(w->nctx,w->nomem,RKNN_MEMORY_SYNC_FROM_DEVICE);
-  { const int8_t* o=(const int8_t*)w->nomem->virt_addr; h24_nz=0; h24_sent=0; for(int k=0;k<EMBD;k++){ if((int)o[k]!=(int)w->nout.zp) h24_nz++; if((int)o[k]==0x55) h24_sent++; } for(int k=0;k<8;k++) h24_raw[k]=(int)o[k]; }
+  if(h24_dbg){ const int8_t* o=(const int8_t*)w->nomem->virt_addr; h24_nz=0; h24_sent=0; for(int k=0;k<EMBD;k++){ if((int)o[k]!=(int)w->nout.zp) h24_nz++; if((int)o[k]==0x55) h24_sent++; } for(int k=0;k<8;k++) h24_raw[k]=(int)o[k]; }
   npu_decode(w,e); return 1;
 }
 /* NYXWW_H24D: probe masukan konstan/acak; keluaran harus berubah kalau NPU memakai masukan */
@@ -607,7 +618,7 @@ static int h24_accept(nyxww_t* w){
   enum { NS=4, NA=1280*10+480+512 };
   static float aud[NA]; static float win[80][NMEL]; static float ec[NS][EMBD], en[NS][EMBD];
   float bak[MELH][NMEL]; memcpy(bak,w->melbuf,sizeof bak);
-  w->nostr=1; double worst=2.0,sum=0;
+  w->nostr=1; double worst=2.0,sum=0; h24_dbg=1;   /* NYXWW_OPT: uji-diri selalu dengan diagnostik penuh */
   for(int s=0;s<NS;s++){      /* suara sintetis (harmonik + modulasi + derau) lewat mel_chunk asli = mel realistis */
     unsigned st=1000u+(unsigned)s*77u;
     float f0b=90.f+120.f*cmp_u(&st), fm=2.f+3.f*cmp_u(&st), amp=powf(10.f,2.5f+1.8f*cmp_u(&st))*0.3f, nz=powf(10.f,1.f+2.5f*cmp_u(&st));
@@ -624,6 +635,7 @@ static int h24_accept(nyxww_t* w){
     if(c<worst) worst=c;
     sum+=c;
   }
+  { const char* dg=getenv("NYXWW_DEBUG"); h24_dbg=(dg&&*dg=='1'); }   /* NYXWW_OPT: waktu & aliran = jalur produksi */
   double us=-1.0;
   if(worst>-0.5){ struct timespec t0,t1; float e[EMBD]; clock_gettime(CLOCK_MONOTONIC,&t0); (void)e; h24_tloop(w,30,1,1); clock_gettime(CLOCK_MONOTONIC,&t1);
     us=((t1.tv_sec-t0.tv_sec)*1e6+(t1.tv_nsec-t0.tv_nsec)/1e3)/30.0; }
