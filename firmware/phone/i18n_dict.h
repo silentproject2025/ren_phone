@@ -1330,5 +1330,9 @@ static const I18nPair I18N_DICT[] = {
   { "Tengah", "Center" },
   { "Kanan", "Right" },
   { "Seret jam untuk memindahkan", "Drag the clock to move it" },
+  { "Mendengarkan...", "Listening..." },
+  { "Memikirkan...", "Thinking..." },
+  { "Berbicara...", "Speaking..." },
+  { "Ketuk untuk bicara lagi", "Tap to speak again" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

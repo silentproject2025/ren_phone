@@ -660,6 +660,9 @@ void wakeYieldMic(uint32_t holdMs){
   while(wkHolding && millis()-t0<450) delay(4);
 }
 
+// WW_LIVE_OVERLAY_V1: pemakai mic lain SUDAH melepas micI2S -> wake word boleh mengambilnya lagi sekarang (tanpa menunggu holdMs habis).
+void wakeResumeMic(){ wkYieldUntil=0; }
+
 void wakeSetEnabled(bool on){
 #if WW_LFX
   if(on && wkTplCount<=0 && !wkLfx && wkLfxRing) wwLfxProbe();   // NYXWW_LFX_V1: model hey_nyx di Luckfox cukup tanpa rekaman
@@ -688,12 +691,19 @@ void wakeCancelEnroll(){
   }
 }
 
+// WW_LIVE_OVERLAY_V1: kata kunci terdengar -> panel overlay + Gemini Live (tanpa membuka app AI Chat). Gagal (tanpa API key / WiFi) = jalur lama.
+#ifndef WW_LIVE_OVERLAY
+#define WW_LIVE_OVERLAY 1
+#endif
 static void wakeOnFired(){
   vibSuccess();
   if(curScreen()==SCR_WAKE){ return; } // mode uji: cukup kedip di layar app
   if(locked){ showToast(RPTR("Terdeteksi! Buka kunci dulu ya")); return; }
   if(appSwitcherOpen||controlCenterOpen||notifShadeOpen||diMenuOpen){ showToast(RPTR("Terdeteksi!")); return; }
   homeAodWake();
+#if WW_LIVE_OVERLAY
+  if(vaOvWake()) return;   // WW_LIVE_OVERLAY_V1
+#endif
   if(curScreen()!=SCR_AICHAT) navPush(SCR_AICHAT);
   micStartRecording();
 }
@@ -703,6 +713,7 @@ void wakeLoopPoll(){
 #if WW_LFX
   wakeLfxPump();   // NYXWW_LFX_V1
 #endif
+  vaOvLoopPoll();   // WW_LIVE_OVERLAY_V1: siklus overlay + sambungan Live siaga (voiceai_renphone.ino)
   if(wkSavePending){
     wkSavePending=false;
     wakeSaveTemplates(); wakePrefsSave();

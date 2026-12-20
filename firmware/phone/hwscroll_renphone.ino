@@ -365,6 +365,7 @@ static const char* hwsWhyNot(){
   if(homeAodActive) return "AOD";
   if(diMenuOpen) return "menu Dynamic Island";
   if(powerMenuOpen) return "menu Daya";
+  if(vaOvActive()) return "overlay AI";   // WW_LIVE_OVERLAY_V1
   if(callOverlayActive()) return "layar panggilan";
   if(wallpaperReady) return "wallpaper aktif";
   if(gameModeActive) return "mode game";
@@ -497,6 +498,7 @@ static const char* hwsGenWhyNot(){
   if(homeAodActive) return "AOD";
   if(diMenuOpen) return "menu Dynamic Island";
   if(powerMenuOpen) return "menu Daya";
+  if(vaOvActive()) return "overlay AI";   // WW_LIVE_OVERLAY_V1
   if(callOverlayActive()) return "layar panggilan";
   if(rcViewerIsActive()) return "Remote Control aktif (butuh canvas)";   // HW_RC_VIEWER_V1
   if(SCR_W != RP_DISP_NATIVE_W || SCR_H != RP_DISP_NATIVE_H) return "geometri layar tak cocok";

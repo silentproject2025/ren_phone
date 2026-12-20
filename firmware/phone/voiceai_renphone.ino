@@ -563,6 +563,52 @@ static bool vaSpeak(const String& full) {
   "Kamu adalah asisten suara di HP kecil. Jawab dalam bahasa yang sama dengan pengguna, " \
   "santai, MAKSIMAL 2 kalimat pendek. Tanpa markdown, tanpa emoji, tanpa daftar."
 
+// =====================================================================
+//  WW_LIVE_OVERLAY_V1 -- wake word "Hei Nyx" membuka PANEL OVERLAY (bukan app) dan bicara lewat Gemini Live.
+//  * Sambungan WebSocket dijaga siaga selama wake word aktif (vaOvWarmWanted), jadi saat kata kunci terdengar
+//    tinggal membuka mik: tanpa handshake TLS, tanpa rekam-lalu-kirim.
+//  * Function calling: setup Live memuat fungsi phone_action. Gemini memanggilnya, HP mengantrekan perintah ke
+//    nyxVoiceExtract() (eksekusi di loop utama, sama dengan jalur AI Chat), lalu toolResponse dibalas SEGERA,
+//    jadi aksi jalan sebelum jawaban suara selesai.
+//  * Matikan: -DWW_LIVE_OVERLAY=0 (perilaku lama) atau -DVA_LIVE_TOOLS=0 (Live tanpa kontrol HP).
+//  BELUM DICOMPILE / DITES DI BOARD.
+// =====================================================================
+#ifndef WW_LIVE_OVERLAY
+#define WW_LIVE_OVERLAY 1
+#endif
+#ifndef VA_LIVE_TOOLS
+#define VA_LIVE_TOOLS 1
+#endif
+#ifndef VA_OV_WARM_MS
+#define VA_OV_WARM_MS 480000            // sambungan siaga utk wake word ditutup & disambung ulang otomatis setelah ini (8 menit)
+#endif
+#define VA_OV_LINGER_MS 2600            // panel tetap tampil segini lama setelah giliran selesai
+#define VA_LIVE_PROMPT2 VA_LIVE_PROMPT \
+  " Kamu terhubung langsung ke HP DIY ini dan bisa mengontrolnya lewat fungsi phone_action." \
+  " Kalau pengguna meminta aksi di HP, PANGGIL fungsi itu dulu (boleh beberapa kali), lalu konfirmasi dalam satu kalimat pendek." \
+  " Untuk permintaan relatif seperti naikin atau turunin pakai delta. Jangan panggil fungsi untuk pertanyaan biasa."
+
+extern volatile bool wkEnabled;         // wakeword_renphone.ino
+static volatile bool vaOv = false;      // panel overlay tampil
+static bool     vaOvGrab = false;       // sentuhan yang dimulai di panel ditelan sampai jari lepas
+static uint32_t vaOvT0 = 0, vaOvIdleT0 = 0, vaOvDrawMs = 0, vaOvGoneMs = 0;
+static int      vaOvFail = 0;
+static bool     vaOvPrevTask = false, vaOvEverWarm = false;
+
+// true = sambungan Live sebaiknya dijaga siaga (wake word aktif, WiFi + API key ada, HP terbuka)
+static bool vaOvWarmWanted() {
+#if WW_LIVE_OVERLAY
+  if (!wkEnabled || locked || gameModeActive) return false;
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") return false;
+  Screen sc = curScreen();
+  if (sc == SCR_CAMERA || sc == SCR_MJPEG || sc == SCR_NES || sc == SCR_DOOM || sc == SCR_PPU || sc == SCR_CALL) return false;
+  return true;
+#else
+  return false;
+#endif
+}
+
 static WiFiClientSecure* vaWc = nullptr;
 static char*    vaWsRx  = nullptr;  static size_t vaWsRxLen = 0;  static bool vaWsOver = false;
 static uint8_t* vaWsTx  = nullptr;
@@ -860,10 +906,129 @@ static void vaWsTurnEnd() {
   vaBtStream = false; vaBtPlaying = false; vaBtStarted = false; vaBtFirst = true; vaBtTotal = 0; vaBtLen = 0;
 }
 
+// =====================================================================
+//  WW_LIVE_OVERLAY_V1 -- function calling Gemini Live: toolCall -> antrean perintah HP -> toolResponse
+//  Pemindai JSON kecil (sadar string & tingkat kurung) supaya "id"/"name" milik args tidak tertukar.
+// =====================================================================
+// WW_PARSER_BEGIN
+static const char* vaJSkipWs(const char* p) { while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t') p++; return p; }
+
+// p menunjuk '"': kembalikan pointer SESUDAH tanda kutip penutup (nullptr kalau rusak)
+static const char* vaJSkipStr(const char* p) {
+  if (*p != '"') return nullptr;
+  p++;
+  while (*p && *p != '"') { if (*p == '\\' && p[1]) p++; p++; }
+  return *p == '"' ? p + 1 : nullptr;
+}
+
+// p menunjuk '{' atau '[': kembalikan pointer SESUDAH penutupnya (nullptr kalau rusak)
+static const char* vaJSkipBlock(const char* p) {
+  int depth = 0;
+  while (*p) {
+    if (*p == '"') { p = vaJSkipStr(p); if (!p) return nullptr; continue; }
+    if (*p == '{' || *p == '[') depth++;
+    else if (*p == '}' || *p == ']') { depth--; if (depth == 0) return p + 1; }
+    p++;
+  }
+  return nullptr;
+}
+
+// nilai milik kunci `key` di TINGKAT-1 objek yang dimulai di o ('{'); pointer ke awal nilai, atau nullptr
+static const char* vaJTop(const char* o, const char* key) {
+  size_t kl = strlen(key);
+  o = vaJSkipWs(o);
+  if (*o != '{') return nullptr;
+  o++;
+  for (;;) {
+    o = vaJSkipWs(o);
+    if (*o == ',') o = vaJSkipWs(o + 1);
+    if (*o != '"') return nullptr;                      // '}' atau rusak
+    const char* ks = o + 1;
+    const char* ke = vaJSkipStr(o);
+    if (!ke) return nullptr;
+    size_t len = (size_t)(ke - 1 - ks);
+    o = vaJSkipWs(ke);
+    if (*o != ':') return nullptr;
+    o = vaJSkipWs(o + 1);
+    if (len == kl && strncmp(ks, key, kl) == 0) return o;
+    if (*o == '"') o = vaJSkipStr(o);
+    else if (*o == '{' || *o == '[') o = vaJSkipBlock(o);
+    else { while (*o && *o != ',' && *o != '}') o++; }
+    if (!o) return nullptr;
+  }
+}
+
+static bool vaJCopyStr(const char* v, char* out, size_t cap) {      // v menunjuk '"'
+  out[0] = 0;
+  if (!v || *v != '"') return false;
+  v++;
+  size_t n = 0;
+  while (*v && *v != '"' && n + 1 < cap) { if (*v == '\\' && v[1]) v++; out[n++] = *v++; }
+  out[n] = 0;
+  return n > 0;
+}
+
+static bool vaJCopyBlock(const char* v, char* out, size_t cap) {    // v menunjuk '{'
+  out[0] = 0;
+  if (!v || *v != '{') return false;
+  const char* e = vaJSkipBlock(v);
+  if (!e) return false;
+  size_t n = (size_t)(e - v);
+  if (n + 1 > cap) return false;
+  memcpy(out, v, n); out[n] = 0;
+  return true;
+}
+// WW_PARSER_END
+
+// terima toolCall dari server: setiap panggilan phone_action -> antrean perintah (dijalankan loop utama),
+// lalu SATU toolResponse berisi semua hasilnya dikirim segera (model lanjut bicara tanpa menunggu aksi selesai).
+static void vaWsToolCall() {
+  const char* tc = strstr(vaWsRx, "\"toolCall\"");
+  if (!tc) return;
+  const char* fc = strstr(tc, "\"functionCalls\"");
+  if (!fc) return;
+  const char* p = vaJSkipWs(fc + 15);
+  if (*p != ':') return;
+  p = vaJSkipWs(p + 1);
+  if (*p != '[') return;
+  p++;
+  int n = snprintf(vaWsJs, VA_WS_JS_MAX, "{\"toolResponse\":{\"functionResponses\":[");
+  int cnt = 0;
+  char id[64], nm[32], args[340];
+  for (int guard = 0; guard < 6; guard++) {
+    p = vaJSkipWs(p);
+    if (*p == ',') p = vaJSkipWs(p + 1);
+    if (*p != '{') break;
+    const char* oe = vaJSkipBlock(p);
+    if (!oe) break;
+    vaJCopyStr(vaJTop(p, "id"), id, sizeof(id));
+    vaJCopyStr(vaJTop(p, "name"), nm, sizeof(nm));
+    bool hasArgs = vaJCopyBlock(vaJTop(p, "args"), args, sizeof(args));
+    p = oe;
+    for (char* q = id; *q; q++) if (!(isalnum((unsigned char)*q) || *q == '-' || *q == '_' || *q == '.' || *q == ':')) *q = '_';
+    for (char* q = nm; *q; q++) if (!(isalnum((unsigned char)*q) || *q == '_')) *q = '_';
+    bool ok = false;
+    if (strcmp(nm, "phone_action") == 0 && hasArgs) {
+      uint32_t w0 = millis();
+      while (nyxCmdReady && millis() - w0 < 400) vTaskDelay(pdMS_TO_TICKS(10));   // antrean masih dipakai panggilan sebelumnya
+      String cmd = String("@@CMD ") + args;
+      ok = nyxVoiceExtract(cmd);
+    }
+    n += snprintf(vaWsJs + n, VA_WS_JS_MAX - n, "%s{\"id\":\"%s\",\"name\":\"%s\",\"response\":{\"result\":\"%s\"}}",
+                  cnt ? "," : "", id, nm[0] ? nm : "phone_action", ok ? "ok" : "gagal");
+    cnt++;
+    if (n > VA_WS_JS_MAX - 220) break;
+  }
+  if (!cnt) return;
+  n += snprintf(vaWsJs + n, VA_WS_JS_MAX - n, "]}}");
+  vaWsSend(1, (const uint8_t*)vaWsJs, (size_t)n);
+}
+
 static void vaWsHandleMsg() {
   const char* m = vaWsRx;
   if (strstr(m, "\"setupComplete\"")) vaWsReady = true;
   if (strstr(m, "\"goAway\"")) vaSetErr("Sesi hampir habis, mulai lagi");
+  if (strstr(m, "\"toolCall\"")) vaWsToolCall();   // WW_LIVE_OVERLAY_V1
   vaWsTranscript("inputTranscription",  vaUserBuf,  sizeof(vaUserBuf));
   vaWsTranscript("outputTranscription", vaReplyBuf, sizeof(vaReplyBuf));
   const char* k = m;
@@ -894,6 +1059,61 @@ static const char* vaWsPath() {
   if (strncmp(vaLiveModelId, "gemini-3.8", 10) == 0)
     return "/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent";
   return VA_WS_PATH;
+}
+
+// WW_LIVE_OVERLAY_V1: bagian akhir pesan setup = tools (phone_action [+ googleSearch]) lalu penutup "}}".
+// Ditambahkan ke vaWsJs yang sudah berisi awal setup. Nama app diambil dari apps[] supaya Gemini memakai nama yang PERSIS.
+static int vaSApp(int n, const char* s) {
+  int l = (int)strlen(s);
+  if (n < 0 || n + l + 1 >= VA_WS_JS_MAX - 8) return n;
+  memcpy(vaWsJs + n, s, (size_t)l); n += l; vaWsJs[n] = 0;
+  return n;
+}
+static int vaSAppEsc(int n, const char* s, int reserve) {
+  for (; *s && n + 8 < VA_WS_JS_MAX - reserve; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (c < 0x20) continue;
+    if (c == '"' || c == '\\') vaWsJs[n++] = '\\';
+    vaWsJs[n++] = (char)c;
+  }
+  vaWsJs[n] = 0;
+  return n;
+}
+static int vaWsSetupTail(int n) {
+  bool tools = false;
+#if VA_LIVE_TOOLS
+  n = vaSApp(n,
+    ",\"tools\":[{\"functionDeclarations\":[{\"name\":\"phone_action\","
+    "\"description\":\"Jalankan SATU aksi di HP. Panggil setiap pengguna meminta aksi (buka app, timer, musik, volume, kecerahan, wifi, dll). "
+    "Jangan dipanggil untuk pertanyaan biasa.\","
+    "\"parameters\":{\"type\":\"OBJECT\",\"properties\":{"
+    "\"a\":{\"type\":\"STRING\",\"description\":\"Jenis aksi: open, timer, stopwatch, music, volume, brightness, wifi, bluetooth, airplane, dnd, "
+    "silent, theme, rotate, led, note, pomodoro, notif, screenshot, lock, home, back\"},"
+    "\"app\":{\"type\":\"STRING\",\"description\":\"a=open: nama app PERSIS dari daftar: ");
+  for (int i = 0; i < APP_COUNT; i++) {
+    if (strcmp(apps[i].name, "Atur Home") == 0) continue;
+    n = vaSAppEsc(n, apps[i].name, 1800);
+    n = vaSApp(n, ", ");
+  }
+  n = vaSApp(n,
+    "\"},"
+    "\"op\":{\"type\":\"STRING\",\"description\":\"timer: cancel. stopwatch: start|stop|reset. music: play|pause|next|prev|shuffle. "
+    "wifi/bluetooth/airplane/dnd/silent/led: on|off (led juga rainbow). theme: next. rotate: portrait|landscape. "
+    "note: add|replace|clear|open. pomodoro: start|pause|reset|skip. notif: clear\"},"
+    "\"sec\":{\"type\":\"INTEGER\",\"description\":\"timer: durasi detik 1-86400\"},"
+    "\"val\":{\"type\":\"INTEGER\",\"description\":\"volume 0-100, brightness 10-100, led terang 1-100 (nilai pasti)\"},"
+    "\"delta\":{\"type\":\"INTEGER\",\"description\":\"volume -100..100, brightness -90..90 (naik/turun relatif)\"},"
+    "\"name\":{\"type\":\"STRING\",\"description\":\"music play: judul lagu; theme: nama tema\"},"
+    "\"color\":{\"type\":\"STRING\",\"description\":\"led: merah|hijau|biru|kuning|ungu|putih|oranye|pink|cyan\"},"
+    "\"text\":{\"type\":\"STRING\",\"description\":\"note: isi catatan, maks 250 huruf\"},"
+    "\"focus\":{\"type\":\"INTEGER\",\"description\":\"pomodoro: 15, 25, 45 atau 50 menit\"}"
+    "},\"required\":[\"a\"]}}]}");
+  tools = true;
+#endif
+  if (vaSearchOn) n = vaSApp(n, tools ? ",{\"googleSearch\":{}}" : ",\"tools\":[{\"googleSearch\":{}}");   // VA_SEARCH_V1
+  if (tools || vaSearchOn) n = vaSApp(n, "]");
+  n = vaSApp(n, "}}");
+  return n;
 }
 
 // ---- koneksi: TLS + handshake HTTP Upgrade + pesan setup ----
@@ -937,9 +1157,9 @@ static bool vaWsConnect() {
     "{\"setup\":{\"model\":\"models/%s\","
     "\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":"
     "{\"prebuiltVoiceConfig\":{\"voiceName\":\"%s\"}}}},"
-    "\"systemInstruction\":{\"parts\":[{\"text\":\"" VA_LIVE_PROMPT "\"}]},"
-    "\"inputAudioTranscription\":{},\"outputAudioTranscription\":{}%s}}", vaLiveModelId, vaVoiceName,
-    vaSearchOn ? ",\"tools\":[{\"googleSearch\":{}}]" : "");   // VA_SEARCH_V1
+    "\"systemInstruction\":{\"parts\":[{\"text\":\"" VA_LIVE_PROMPT2 "\"}]},"
+    "\"inputAudioTranscription\":{},\"outputAudioTranscription\":{}", vaLiveModelId, vaVoiceName);
+  n = vaWsSetupTail(n);   // WW_LIVE_OVERLAY_V1: tools phone_action (+ VA_SEARCH_V1 googleSearch) lalu penutup
   if (!vaWsSend(1, (const uint8_t*)vaWsJs, (size_t)n)) { vaSetErr("Gagal kirim setup"); return false; }
 
   vaWsReady = false;
@@ -1030,6 +1250,7 @@ static bool vaLiveTurns() {
     }
   }
   vaWsMicStop();
+  wakeResumeMic();   // WW_LIVE_OVERLAY_V1: mic sudah lepas, wake word jalan lagi tanpa menunggu 8 dtk
   return keep;
 }
 
@@ -1057,7 +1278,7 @@ static void vaLiveSession() {
       int r = vaWsPoll();
       if (r < 0) { lost = true; break; }
       if (r == 1 && strstr(vaWsRx, "\"goAway\"")) { lost = true; break; }
-      if (millis() - t0 > (uint32_t)VA_WS_WARM_MS) { lost = true; break; }
+      if (millis() - t0 > (uint32_t)(vaOvWarmWanted() ? VA_OV_WARM_MS : VA_WS_WARM_MS)) { lost = true; break; }   // WW_LIVE_OVERLAY_V1
       vTaskDelay(pdMS_TO_TICKS(20));
     }
     vaWarm = false;
@@ -1080,6 +1301,7 @@ static void vaTaskFn(void* p) {
 #if VA_USE_WS
   (void)p;
   vaLiveSession();
+  wakeResumeMic();   // WW_LIVE_OVERLAY_V1
   vaWarm = false; vaGo = false;
   vaState = VA_IDLE; vaLevel = 0.f; needRedraw = true;
   vaTaskH = NULL;
@@ -1510,6 +1732,160 @@ void vaiExit() {
   vaPick = false;                                        // VA_VOICE_PICK_V1
   vaStop = true; vaFinishRec = true;                    // task berhenti sendiri di titik cek berikutnya
   if (vaTimer) xTimerStop(vaTimer, 0);
+}
+
+// =====================================================================
+//  WW_LIVE_OVERLAY_V1 -- panel overlay Gemini Live (digambar di atas layar mana pun, lihat renderCurrentFrame())
+//  Siklus: wake word -> vaOvWake() -> panel naik -> mendengarkan -> (aksi HP via function calling) -> jawaban
+//  suara -> panel menutup sendiri VA_OV_LINGER_MS setelah selesai. Ketuk panel = selesai bicara / batalkan /
+//  tanya lagi. Ketuk x = tutup. Ketukan di luar panel diteruskan ke layar di bawahnya.
+// =====================================================================
+bool vaOvActive() { return vaOv; }
+
+static void vaOvRect(int* x, int* y, int* w, int* h) {
+  *x = 8; *w = SCR_W - 16; *h = 84;
+  *y = SCR_H - *h - 40;                                  // sisakan strip home bar di dasar layar
+}
+
+static void vaOvClose(bool stopTask) {
+  vaOv = false; vaOvIdleT0 = 0; vaOvGrab = false; needRedraw = true;
+  if (stopTask && vaTaskH && vaState != VA_IDLE) vaStop = true;   // giliran masih jalan: hentikan (penjaga menyambung ulang nanti)
+}
+
+// dipanggil wakeOnFired() (loop utama). true = ditangani overlay; false = pemanggil memakai jalur lama (AI Chat).
+bool vaOvWake() {
+#if WW_LIVE_OVERLAY
+  geminiApiKey.trim();
+  if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") return false;
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (curScreen() == SCR_VOICEAI && !vaPick) {           // app Suara AI sedang terbuka: pakai layarnya sendiri
+    if (vaState == VA_IDLE) vaMicTap();
+    return true;
+  }
+  if (vaTaskH && vaStop) { showToast(RPTR("Tunggu sebentar...")); return true; }   // sesi sebelumnya masih menutup
+  if (vaTaskH) {
+    if (vaState == VA_IDLE) {                            // siaga / masih menyambung: langsung mulai mendengarkan
+      vaUserBuf[0] = vaReplyBuf[0] = vaErrBuf[0] = 0;
+      vaGo = true; vaState = vaWarm ? VA_LISTEN : VA_THINK;
+    }
+  } else {
+    vaUserBuf[0] = vaReplyBuf[0] = vaErrBuf[0] = 0;
+    if (!vaStartTask(true)) return false;                // menyambung dulu (lebih lambat); sesudah ini penjaga menjaganya siaga
+  }
+  vaOv = true; vaOvT0 = millis(); vaOvIdleT0 = 0; vaOvGrab = false; needRedraw = true;
+  return true;
+#else
+  return false;
+#endif
+}
+
+void drawVaOverlay(LGFX_Sprite& s) {
+  if (!vaOv || curScreen() == SCR_VOICEAI) return;
+  int x, y, w, h; vaOvRect(&x, &y, &w, &h);
+  uint32_t now = millis();
+  float p = (float)(now - vaOvT0) / 200.f; if (p > 1.f) p = 1.f;
+  y += (int)((1.f - p * (2.f - p)) * (float)(h + 40));   // naik dari bawah layar
+  uint8_t st = vaState;
+  uint16_t acc = T().accent;
+
+  nyxAaRR(s, x + 1, y + 4, w, h, 20, blend565(T().bg, 0x0000, 150));          // bayangan
+  drawFrostCard(s, x, y, w, h, 20, T().surface2, 224);
+  nyxAaRRRing(s, x, y, w, h, 20, blend565(T().surface2, T().text, 46));
+  s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
+  s.setTextWrap(false, false);
+
+  // bola status
+  int cx = x + 34, cy = y + h / 2, r = 20;
+  uint16_t fillc = (st == VA_LISTEN) ? (uint16_t)T().danger : (st == VA_THINK ? (uint16_t)T().surface : acc);
+  if (st == VA_LISTEN) nyxAaCircle(s, cx, cy, r + 3 + (int)(vaLevel * 10.f), blend565(T().surface2, T().danger, 90));
+  nyxAaCircle(s, cx, cy, r + 2, blend565(T().surface2, fillc, 90));
+  nyxAaCircle(s, cx, cy, r, fillc);
+  uint16_t ic = (st == VA_THINK) ? (uint16_t)T().text : (uint16_t)T().bg;
+  if (st == VA_THINK) {
+    int a = (int)((now / 4) % 360);
+    nyxAaArc(s, cx, cy, r + 4, r + 6, (float)a, (float)(a + 100), acc);
+    for (int i = 0; i < 3; i++) nyxAaCircle(s, cx - 8 + i * 8, cy, ((now / 200 + i) % 3 == 0) ? 3 : 2, ic);
+  } else if (st == VA_SPEAK) {
+    for (int i = 0; i < 5; i++) {
+      float f = 0.35f + 0.65f * fabsf(sinf((float)now * 0.008f * (1.f + 0.35f * i) + i * 1.7f));
+      int bh = 4 + (int)(f * 16.f);
+      nyxAaRR(s, cx - 12 + i * 6, cy - bh / 2, 3, bh, 1, ic);
+    }
+  } else {
+    vaDrawMicIcon(s, cx, cy, ic);
+  }
+
+  // teks: status, ucapan pengguna (1 baris), jawaban AI (3 baris)
+  int tx = x + 64, maxCh = (w - 64 - 30) / 6; if (maxCh < 8) maxCh = 8;
+  const char* status; uint16_t sc = acc;
+  if (vaErrBuf[0] && st == VA_IDLE) { status = vaErrBuf; sc = T().danger; }
+  else if (st == VA_LISTEN) status = RPTR("Mendengarkan...");
+  else if (st == VA_THINK)  status = RPTR("Memikirkan...");
+  else if (st == VA_SPEAK)  status = RPTR("Berbicara...");
+  else                      status = RPTR("Ketuk untuk bicara lagi");
+  vaWrap(s, status, tx, y + 12, maxCh, 1, sc);
+  if (vaUserBuf[0])  vaWrap(s, vaUserBuf,  tx, y + 28, maxCh, 1, T().subtext);
+  if (vaReplyBuf[0]) vaWrap(s, vaReplyBuf, tx, y + 42, maxCh, 3, T().text);
+
+  // tombol tutup
+  int ccx = x + w - 18, ccy = y + 18;
+  nyxAaCircle(s, ccx, ccy, 9, blend565(T().surface2, T().text, 40));
+  s.drawLine(ccx - 3, ccy - 3, ccx + 3, ccy + 3, T().text);
+  s.drawLine(ccx - 3, ccy + 3, ccx + 3, ccy - 3, T().text);
+}
+
+// true = sentuhan ditelan panel (jangan diteruskan ke layar di bawahnya)
+bool vaOvTouch(bool touched, bool newT, int tx, int ty) {
+  if (!vaOv) { vaOvGrab = false; return false; }
+  if (vaOvGrab) { if (!touched) vaOvGrab = false; return touched; }
+  if (!touched || !newT) return false;
+  int x, y, w, h; vaOvRect(&x, &y, &w, &h);
+  if (tx < x || tx >= x + w || ty < y - 4 || ty >= y + h + 4) return false;
+  vaOvGrab = true;
+  int ccx = x + w - 18, ccy = y + 18;
+  if ((tx - ccx) * (tx - ccx) + (ty - ccy) * (ty - ccy) <= 16 * 16) { vaOvClose(true); vibTap(); return true; }
+  uint8_t st = vaState;
+  if (st == VA_LISTEN) { vaFinishRec = true; vibTap(); }                       // selesai bicara
+  else if (st == VA_THINK || st == VA_SPEAK) { vaStop = true; vaState = VA_IDLE; vaLevel = 0.f; vibTap(); vaOvClose(false); }   // batalkan
+  else if (vaTaskH && vaWarm && !vaStop) { vaGo = true; vaState = VA_LISTEN; vaOvIdleT0 = 0; vibTap(); }   // tanya lagi
+  else { vaOvWake(); }                                                         // sesi sudah mati: sambung lagi
+  needRedraw = true;
+  return true;
+}
+
+// tiap loop() (dari wakeLoopPoll): siklus panel + penjaga sambungan Live siaga
+void vaOvLoopPoll() {
+#if WW_LIVE_OVERLAY
+  uint32_t now = millis();
+  if (vaOv) {
+    if (locked) vaOvClose(true);
+    else {
+      uint8_t st = vaState;
+      if (st != VA_IDLE || vaOvIdleT0 == 0) vaOvIdleT0 = now;
+      uint32_t linger = vaErrBuf[0] ? 3200UL : (uint32_t)VA_OV_LINGER_MS;
+      if (st == VA_IDLE && now - vaOvIdleT0 > linger) vaOvClose(false);
+      else if (now - vaOvT0 > 120000UL) vaOvClose(true);                       // pengaman: panel tidak boleh menggantung
+      else if (now - vaOvT0 < 240UL || now - vaOvDrawMs > (st == VA_IDLE ? 250UL : 70UL)) { vaOvDrawMs = now; needRedraw = true; }
+    }
+  }
+
+  // penjaga: sambungan Live siaga selama wake word aktif; gagal berulang = jeda makin panjang (maks 4 menit)
+  if (vaTaskH) { if (vaWarm) vaOvEverWarm = true; }
+  if (vaOvPrevTask && !vaTaskH) {
+    if (vaOvEverWarm) vaOvFail = 0; else if (vaOvFail < 8) vaOvFail++;
+    vaOvEverWarm = false; vaOvGoneMs = now;
+  }
+  vaOvPrevTask = (vaTaskH != NULL);
+  if (!vaTaskH && vaOvWarmWanted()) {
+    if (vaOvGoneMs == 0) vaOvGoneMs = now;
+    uint32_t bo = 800UL;
+    if (vaOvFail) { bo = 15000UL; for (int i = 1; i < vaOvFail && bo < 240000UL; i++) bo *= 2; }
+    if (now - vaOvGoneMs > bo && heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) > (size_t)(1024 * 1024)) {
+      vaOvGoneMs = now;
+      if (vaStartTask(false)) vaOvEverWarm = false; else if (vaOvFail < 8) vaOvFail++;
+    }
+  }
+#endif
 }
 
 // =====================================================================

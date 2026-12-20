@@ -1,0 +1,91 @@
+--- a/firmware/spi_link/luckfox/updater.sh
++++ b/firmware/spi_link/luckfox/updater.sh
+@@ -242,6 +242,20 @@
+   state play-ended mc
+   start_d
+ }
++# NYXWW_MODEL_V1: model NPU wake word permanen (H24, hasil build-nyxww-npu) = $ROOT/nyxww_emb_h24c.rknn. nyxww.c mencari model di sebelah
++# nyxww.bin dengan nama nyxww_emb.rknn, jadi saat boot file itu dipasang sebagai nyxww_emb.rknn. Hanya bila nyxww.bin ada, dan hanya bila
++# isinya beda (SDWRITE_V1: tidak menulis ulang kartu FAT tiap boot). Model lama disimpan sekali di nyxww_emb_asli.rknn. Salin ke .tmp lalu
++# mv supaya listrik mati tidak meninggalkan model setengah. Kalau NPU atau uji-dirinya gagal, nyxww.c otomatis memakai CPU.
++wwmodel() {
++  s=$ROOT/nyxww_emb_h24c.rknn; d=$ROOT/nyxww_emb.rknn
++  [ -f "$s" ] && [ -f "$ROOT/nyxww.bin" ] || return 0
++  [ "$(sha "$s")" = "$(sha "$d" 2>/dev/null)" ] && return 0
++  [ -f "$d" ] && [ ! -f "$ROOT/nyxww_emb_asli.rknn" ] && cp "$d" "$ROOT/nyxww_emb_asli.rknn"
++  if cp "$s" "$d.tmp" 2>/dev/null && [ "$(sha "$s")" = "$(sha "$d.tmp")" ] && mv -f "$d.tmp" "$d"; then
++    sync; echo "model NPU wake word dipasang: $d" >>"$LOG"
++  else rm -f "$d.tmp"; echo "gagal memasang model NPU wake word" >>"$LOG"; fi
++  return 0
++}
+ restore() { [ -f "$1.old" ] && mv -f "$1.old" "$1"; rm -f "$1.trial"; sync; }
+ state()   { echo "$*" >"$UP/state"; }
+ confirm() {
+@@ -340,6 +354,7 @@
+   ) &
+ }
+ trap 'kdoom; halt_d; exit 0' TERM INT
++wwmodel   # NYXWW_MODEL_V1: sebelum daemon jalan (model dibaca saat FS_WWFEED pertama)
+ start_d; vers
+ swapup
+ if [ -f "$SELF.trial" ]; then            # kita versi baru yang sedang diuji
+--- a/.github/workflows/release-luckfox.yml
++++ b/.github/workflows/release-luckfox.yml
+@@ -28,6 +28,8 @@
+           "$TC/arm-rockchip830-linux-uclibcgnueabihf-gcc" --version | head -1
+       - name: Tes launcher + updater
+         run: sh tests/splink/test_updater.sh
++      - name: Tes pemasangan model NPU wake word   # NYXWW_MODEL_V1
++        run: sh tests/splink/test_wwmodel.sh
+       - name: Tes mapsrender (PC)   # MAPS_LFX_V1
+         run: sh tests/mapsrender/run.sh
+       - name: Tes smart crop Galeri (PC)   # SMARTCROP_V1
+--- a/docs/features/voice-and-ai.md
++++ b/docs/features/voice-and-ai.md
+@@ -20,7 +20,7 @@
+ chosen automatically (the phone asks the Luckfox every 8 s while the feature is on); without `nyxww.bin` or with an old `splfsd` the DTW path
+ with 4 recordings is used as before. In this mode the score is 0..1 and **higher means more similar** (the opposite of DTW).
+ Make the file with `tools/nyxww/export_ww.py melspectrogram.onnx embedding_model.onnx hey_nyx.onnx nyxww.bin` (the two feature models are the
+-`v0.5.1` files of openWakeWord). `nyxww_bench` on the Luckfox prints the real cost per 80 ms step. `-DWW_LFX_GAIN=<x>` (default 3) is the digital
++`v0.5.1` files of openWakeWord). NPU model (`NYXWW_MODEL_V1`): put `nyxww_emb_h24c.rknn` (from the *Build model NPU wake word* workflow) in the same folder as `nyxww.bin`; at boot the updater installs it as `nyxww_emb.rknn` (the old one is kept once as `nyxww_emb_asli.rknn`). If the NPU or its self-test fails, `nyxww.c` falls back to the CPU on its own. `nyxww_bench` on the Luckfox prints the real cost per 80 ms step. `-DWW_LFX_GAIN=<x>` (default 3) is the digital
+ gain applied to the INMP441 before sending. PC test: `NYXWW_BIN=nyxww.bin tests/nyxww/run.sh [file.wav]`.
+ 
+ ## AI Chat (Gemini)
+--- /dev/null
++++ b/tests/splink/test_wwmodel.sh
+@@ -0,0 +1,35 @@
++#!/bin/sh
++# NYXWW_MODEL_V1: updater memasang nyxww_emb_h24c.rknn sebagai nyxww_emb.rknn (di sebelah nyxww.bin) hanya bila perlu. Pakai: sh tests/splink/test_wwmodel.sh
++L=$(cd "$(dirname "$0")/../.." && pwd)/firmware/spi_link/luckfox
++T=$(mktemp -d)
++export BASE=$T ROOT=$T/accretion LOG=$T/log PIDF=$T/pid TICK=1 TRIES=5 WAIT=10
++fake() { printf '#!/bin/sh\n# %s\nexec sleep 60\n' "$2" >"$1"; chmod +x "$1"; }
++die() { echo "GAGAL: $*"; stop; rm -rf "$T"; exit 1; }
++boot() { sh "$L/S99splfsd" run & P=$!; sleep 3; }
++stop() { kill $P 2>/dev/null; kill "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; wait $P 2>/dev/null; }
++cp "$L/updater.sh" "$T/updater.sh"; fake "$T/splfsd" v1; echo "-g 54" >"$T/splfsd.conf"
++mkdir -p "$ROOT"; printf 'H24C-MODEL' >"$ROOT/nyxww_emb_h24c.rknn"; printf 'MODEL-LAMA' >"$ROOT/nyxww_emb.rknn"
++# 1. tanpa nyxww.bin: tidak ada yang dipasang
++boot; stop
++[ "$(cat "$ROOT/nyxww_emb.rknn")" = MODEL-LAMA ] || die "model dipasang padahal nyxww.bin tidak ada"
++[ ! -f "$ROOT/nyxww_emb_asli.rknn" ] || die "cadangan dibuat padahal tidak ada yang dipasang"
++# 2. ada nyxww.bin: terpasang, model lama dicadangkan, tidak ada sisa .tmp
++: >"$ROOT/nyxww.bin"; boot; stop
++[ "$(cat "$ROOT/nyxww_emb.rknn")" = H24C-MODEL ] || die "model h24c tidak terpasang"
++[ "$(cat "$ROOT/nyxww_emb_asli.rknn")" = MODEL-LAMA ] || die "model lama tidak dicadangkan"
++[ ! -f "$ROOT/nyxww_emb.rknn.tmp" ] || die "sisa .tmp"
++grep -q "model NPU wake word dipasang" "$LOG" || die "tidak ada catatan di log"
++# 3. boot kedua: file tidak disentuh (inode dan waktu sama), cadangan tidak ditimpa
++A="$(stat -c '%i %Y' "$ROOT/nyxww_emb.rknn") $(stat -c '%i %Y' "$ROOT/nyxww_emb_asli.rknn")"
++sleep 2; boot; stop
++B="$(stat -c '%i %Y' "$ROOT/nyxww_emb.rknn") $(stat -c '%i %Y' "$ROOT/nyxww_emb_asli.rknn")"
++[ "$A" = "$B" ] || die "boot kedua menulis ulang model: $A -> $B"
++# 4. model h24c diganti versi baru: terpasang lagi, cadangan asli tetap yang pertama
++printf 'H24C-BARU' >"$ROOT/nyxww_emb_h24c.rknn"; boot; stop
++[ "$(cat "$ROOT/nyxww_emb.rknn")" = H24C-BARU ] || die "model baru tidak terpasang"
++[ "$(cat "$ROOT/nyxww_emb_asli.rknn")" = MODEL-LAMA ] || die "cadangan asli tertimpa"
++# 5. tanpa model lama sama sekali: terpasang, tanpa cadangan
++rm -f "$ROOT/nyxww_emb.rknn" "$ROOT/nyxww_emb_asli.rknn"; boot; stop
++[ "$(cat "$ROOT/nyxww_emb.rknn")" = H24C-BARU ] || die "tidak terpasang saat model lama tidak ada"
++[ ! -f "$ROOT/nyxww_emb_asli.rknn" ] || die "cadangan dari file yang tidak ada"
++rm -rf "$T"; echo LULUS

@@ -1232,7 +1232,7 @@ void drawShotThumb(LGFX_Sprite& s) {
 static bool nyxThFastOk() {
   if (!nyxThBgValid || !nyxThSprOk || !nyxThCard) return false;
   if (SCR_W != nyxThScrW || SCR_H != nyxThScrH) return false;
-  if (locked || powerMenuOpen || callBannerActive() || gameModeActive) return false;
+  if (locked || powerMenuOpen || callBannerActive() || vaOvActive() || gameModeActive) return false;   // WW_LIVE_OVERLAY_V1
   Screen sc = curScreen();
   if (sc == SCR_CAMERA || sc == SCR_MJPEG || sc == SCR_NES || sc == SCR_DOOM || sc == SCR_PPU || sc == SCR_CALL) return false;
   if (nyxThScreenSig() != nyxThSig) return false;

@@ -1994,6 +1994,9 @@ bool callBannerActive(); void drawCallBanner(LGFX_Sprite&); bool callBannerTouch
 void nyxExtrasLoopPoll(); void nyxAboutRows(); void nyxAppEnergyAdd(float);
 void nyxDrawAppEnergy(LGFX_Sprite&,int,int); void nyxAppEnergyTouch(int,int,int,int);
 String nyxVoiceInstruction(); String nyxVoiceStatus(); bool nyxVoiceExtract(String&);
+// WW_LIVE_OVERLAY_V1: overlay Gemini Live (voiceai_renphone.ino) + wake word (wakeword_renphone.ino)
+bool vaOvActive(); void drawVaOverlay(LGFX_Sprite&); bool vaOvTouch(bool,bool,int,int);
+bool vaOvWake(); void vaOvLoopPoll(); void wakeResumeMic();
 void nyxShotThumbCapture(const char*); void nyxShotThumbHide(); bool nyxShotThumbActive();
 // HW_SCROLL_V1 (apply_hw_scroll.py, hwscroll_renphone.ino): hardware vertical scroll ST7796, portrait saja
 bool hwsIsActive(); bool hwsFrame(); bool hwsBandPush(); bool hwsPushHook(); void hwsLoopGuard(); void hwsLeave(const char*,int);
@@ -17504,7 +17507,7 @@ static bool ccBgRestore(){
   rpDirtyLo=rpDirtyHi=-1;
 #if RP_CC_REVEAL
   {
-    const bool ex = nyxShotThumbActive() || callBannerActive() || toastVisibleNow() || powerMenuOpen || lcOpen || diMenuOpen;
+    const bool ex = nyxShotThumbActive() || callBannerActive() || vaOvActive() || toastVisibleNow() || powerMenuOpen || lcOpen || diMenuOpen;
     const bool forceFull = ex || ccFullLeft>0 || !ccCacheValid;
     if(ccFullLeft>0) ccFullLeft--;
     if(!slOK && controlCenterOpen && ccRevealOn() && !forceFull && ccRevPainted>=0){
@@ -17593,7 +17596,7 @@ static bool ccSlFast=false;   // true = ada frame cepat sejak jari menyentuh -> 
 static bool ccSliderFast(){
   if(!ccSliderDrag || !controlCenterOpen || ccAnimating || panelPullActive) return false;
   if(!ccSliderKeep || locked || appSwitcherOpen || homeAodActive || powerMenuOpen || notifShadeOpen) return false;
-  if(callOverlayActive() || lcOpen || diMenuOpen || nyxShotThumbActive() || callBannerActive() || toastVisibleNow()) return false;
+  if(callOverlayActive() || lcOpen || diMenuOpen || nyxShotThumbActive() || callBannerActive() || vaOvActive() || toastVisibleNow()) return false;
   if(!ccBlurValid || canvas.getColorDepth()!=16 || !canvas.getBuffer() || !ccBg.getBuffer()) return false;
   if(ccBg.width()!=canvas.width() || ccBg.height()!=canvas.height()) return false;
   const int PH=ccPanelH();
@@ -17647,7 +17650,7 @@ bool diStripPossible(){
   if(!homeBandReady && !diStripOk){ diStripWhy=2; return false; }   // DI_STRIP_READY_V1
   if(curScreen()!=SCR_HOME){ diStripWhy=3; return false; }
   if(locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || panelPullActive || ccAnimating){ diStripWhy=4; return false; }
-  if(homeAodActive || diMenuOpen || powerMenuOpen || lcOpen || callOverlayActive() || callBannerActive() || nyxShotThumbActive()){ diStripWhy=5; return false; }
+  if(homeAodActive || diMenuOpen || powerMenuOpen || lcOpen || callOverlayActive() || callBannerActive() || vaOvActive() || nyxShotThumbActive()){ diStripWhy=5; return false; }
   if(kbVisible || homeSearchActive() || homeSearchBar.open || homeSearchBar.animating || homeJiggle || homeGoneIdx>=0){ diStripWhy=6; return false; }
   if(toastVisibleNow() || hpMotionNow()){ diStripWhy=7; return false; }
   if(!diSnap.getBuffer() || !canvas.getBuffer() || canvas.getColorDepth()!=16 || diSnap.width()!=canvas.width()){ diStripWhy=8; return false; }
@@ -17725,6 +17728,7 @@ void renderCurrentFrame(){
     if(diMenuOpen) drawDiMenu(canvas); // v90: context menu ketuk-lama, ditumpuk di atas pil DI
   }
   if(!locked){ if(nyxShotThumbActive()) drawShotThumb(canvas); if(callBannerActive()) drawCallBanner(canvas); } // NYX-EXTRAS-V1
+  if(!locked && vaOvActive()) drawVaOverlay(canvas);   // WW_LIVE_OVERLAY_V1: panel Gemini Live di atas layar mana pun
   if(powerMenuOpen && !callOverlayActive()) drawPowerMenu(canvas); // menu Daya: modal di atas semuanya
   if(lcOpen && !callOverlayActive()) drawLockCred(canvas);          // LOCKCRED_V1: papan PIN/pola / menu Kunci Layar
   // v133: canvas sekarang = layar app polos? (syarat capture preview App Switcher)
@@ -17734,7 +17738,7 @@ void renderCurrentFrame(){
   if(!controlCenterOpen && !notifShadeOpen && !powerMenuOpen && !ccWarmOk) ccBlurFree();   // CC_GLASS_V1/OVERLAY_GLASS_V1: tak ada overlay -> lepas snapshot blur
 #if RP_CC_REVEAL
   {  // RP_CC_REVEAL_V1: riwayat utk frame berikutnya
-    const bool ex = nyxShotThumbActive() || callBannerActive() || toastVisibleNow() || powerMenuOpen || lcOpen || diMenuOpen;
+    const bool ex = nyxShotThumbActive() || callBannerActive() || vaOvActive() || toastVisibleNow() || powerMenuOpen || lcOpen || diMenuOpen;
     if(ex){ ccFullLeft=2; rpDirtyLo=rpDirtyHi=-1; }          // ada gambar di luar panel -> restore penuh 2 frame
     if(!ccMotionNow()){ ccRevPainted=-1; rpDirtyLo=rpDirtyHi=-1; }
     if(ccBgValid && ccMotionNow() && controlCenterOpen) ccSliderKeep=true;
@@ -17753,7 +17757,7 @@ static bool homeCacheUsable(){
 #if RP_HOME_CACHE
   if(wallpaperReady || homeSearchActive() || homeJiggle || homeGoneIdx>=0 || homePressAnimIdx>=0 || homePressedIdx>=0) return false;
   bool dockOnly=false; if(appBounceAny(dockOnly)) return false;
-  if(callOverlayActive() || callBannerActive() || nyxShotThumbActive() || powerMenuOpen || diMenuOpen) return false;
+  if(callOverlayActive() || callBannerActive() || vaOvActive() || nyxShotThumbActive() || powerMenuOpen || diMenuOpen) return false;
   return true;
 #else
   return false;
@@ -27117,7 +27121,7 @@ static bool kbQueueDrain(bool newT,int tx,int ty){
 }
 static bool kbFastRelOk(){
   return kbFastOverlaysIdle() && curScreen()!=SCR_HOME && swLastFrameApp && !wasTouched
-      && !toastVisibleNow() && !nyxShotThumbActive() && !callBannerActive() && !nyxThFreezeFrame();
+      && !toastVisibleNow() && !nyxShotThumbActive() && !callBannerActive() && !vaOvActive() && !nyxThFreezeFrame();
 }
 // Efek tekan dilepas: gambar ulang HANYA area keyboard di canvas (clip) lalu push-diff (pita kecil).
 static void kbFastRelease(){
@@ -27174,7 +27178,7 @@ static bool homeTouchMovedAtRelease(int& lx,int& ly){
 void homeWarmMarkReady(){
   if(curScreen()!=SCR_HOME) return;
   const bool plain = !locked && !appSwitcherOpen && !controlCenterOpen && !notifShadeOpen && !homeAodActive && !diMenuOpen
-                     && !kbVisible && !homeSearchActive() && !toastVisibleNow() && !homeSearchBar.open && !homeSearchBar.animating
+                     && !kbVisible && !homeSearchActive() && !toastVisibleNow() && !vaOvActive() && !homeSearchBar.open && !homeSearchBar.animating
                      && ((int)(diCurY+diCurH) < homeGridClipTop());
   if(plain) homeBandReady = true;
 }
@@ -27295,7 +27299,7 @@ void loop(){
   // urutan prioritas (praktiknya gak akan pernah true bareng locked, krn
   // gesture pembukanya cuma nyala selagi !locked -- lihat di bawah).
   // NYX-EXTRAS-V1: banner telepon masuk & thumbnail screenshot menelan sentuhan yg mengenai dirinya
-  if(callBannerTouch(touched,newT,tx,ty) || nyxShotThumbTouch(touched,newT,tx,ty)){
+  if(callBannerTouch(touched,newT,tx,ty) || nyxShotThumbTouch(touched,newT,tx,ty) || vaOvTouch(touched,newT,tx,ty)){
     if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
     nyxShotThumbFastFrame();
     wasTouched=touched; delay(1); return;
@@ -27758,7 +27762,7 @@ void loop(){
       // (lihat renderHomeBandFrame). Selain itu (jam berubah, baterai, DI
       // bergerak, toast, kolom cari/keyboard, dll) tetap frame PENUH spt biasa.
       bool plainNow = !locked && !appSwitcherOpen && !controlCenterOpen && !notifShadeOpen && !homeAodActive && !diMenuOpen
-                      && !kbVisible && !searching && !toastVisibleNow() && !homeSearchBar.open && !homeSearchBar.animating
+                      && !kbVisible && !searching && !toastVisibleNow() && !vaOvActive() && !homeSearchBar.open && !homeSearchBar.animating
                       && ((int)(diCurY+diCurH) < homeGridClipTop());
       if(bandCand && !redrawBefore && !sbChanged && homeBandReady && plainNow && !nyxShotThumbAnimating()){
         diSnapValid=false;   // DI_STRIP_V1: pita menimpa baris di bawah status bar -> snapshot strip basi
@@ -27769,7 +27773,7 @@ void loop(){
         homeCacheValid=false;   // HOME_CACHE_V1: frame penuh = ada yg berubah -> cache dibangun ulang saat scroll berikutnya
         homeBandReady = plainNow; // frame penuh Home polos barusan = dasar sah utk pita berikutnya
         diStripOk = !locked && !appSwitcherOpen && !controlCenterOpen && !notifShadeOpen && !homeAodActive && !diMenuOpen
-                    && !kbVisible && !searching && !toastVisibleNow() && !homeSearchBar.open && !homeSearchBar.animating
+                    && !kbVisible && !searching && !toastVisibleNow() && !vaOvActive() && !homeSearchBar.open && !homeSearchBar.animating
                     && curScreen()==SCR_HOME && ((int)(diCurY+diCurH) <= DI_STRIP_H);   // DI_STRIP_READY_V1
       }
       needRedraw=false;

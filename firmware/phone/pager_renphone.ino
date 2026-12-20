@@ -174,7 +174,7 @@ static bool hpAllowed(){
   if(!hpGeomOk()) return false;
   if(curScreen() != SCR_HOME) return false;
   if(locked || appSwitcherOpen || controlCenterOpen || panelPullActive || ccAnimating || notifShadeOpen) return false;
-  if(homeAodActive || diMenuOpen || powerMenuOpen || callOverlayActive()) return false;
+  if(homeAodActive || diMenuOpen || powerMenuOpen || callOverlayActive() || vaOvActive()) return false;   // WW_LIVE_OVERLAY_V1
   if(homeSearchActive() || homeJiggle || homeGoneIdx >= 0 || kbVisible) return false;
   if(homeSearchBar.open || homeSearchBar.animating) return false;
   return true;
@@ -194,6 +194,7 @@ static const char* hpWhyNot(){
   if(homeAodActive) return "AOD";
   if(diMenuOpen) return "menu Dynamic Island";
   if(powerMenuOpen) return "menu Daya";
+  if(vaOvActive()) return "overlay AI";
   if(callOverlayActive()) return "layar panggilan";
   if(homeSearchActive() || homeSearchBar.open || homeSearchBar.animating) return "pencarian";
   if(homeJiggle || homeGoneIdx >= 0) return "mode atur Home";
