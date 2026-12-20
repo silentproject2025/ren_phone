@@ -546,21 +546,32 @@ static void npu_h24(nyxww_t* w){
 }
 /* NYXWW_PERM: jalur NPU permanen = H24. Lapisan 1 (konv 1->24 + LeakyRelu) di CPU; sisanya di NPU (model v_clip: Max diganti Clip).
  * Terbukti di board (tv7): cos 0.99 pada tata letak L2. Model dikenali dari masukan 24 x 74 x 32; model lain -> jalur lama. */
-static void h24_prep(nyxww_t* w){   /* NYXWW_FUSE: konv1 + LeakyRelu/Max + kuantisasi + tata letak L2 sekali jalan */
-  static float pm[MELH][NMEL+2]; static uint8_t rb[4096]; static float a24[24*H24H*NMEL];
+static int h24_pc_ok=0;   /* NYXWW_INC: cache baris keluaran konv1 (INT8, tata letak L2) berlaku */
+static void h24_prep(nyxww_t* w){   /* NYXWW_FUSE + NYXWW_INC: konv1 + LeakyRelu/Max + kuantisasi + tata letak L2; baris lama dari cache */
+  static float pm[MELH][NMEL+2]; static float pmel[MELH][NMEL]; static uint8_t rb[4096]; static float a24[24*H24H*NMEL];
+  static uint8_t* qc=NULL; static size_t qcn=0; static size_t k_rbn=0,k_c1=0; static int k_zp=0; static float k_sc=0.f;
   const rknn_tensor_attr* a=&w->nin; const float inv=1.0f/a->scale; const int zp=(int)a->zp, un=(a->type==RKNN_TENSOR_UINT8);
   const int lo=un?0:-128, hi=un?255:127; uint8_t* d=(uint8_t*)w->nimem->virt_addr;
   const size_t tot=a->size_with_stride?(size_t)a->size_with_stride:(size_t)a->n_elems;
   const int Ws=(a->w_stride>NMEL)?(int)a->w_stride:NMEL;
   const int C2=(a->n_dims==5&&a->dims[4]>0)?(int)a->dims[4]:8;
   const size_t rbn=(size_t)Ws*(size_t)C2; const size_t C1p=(rbn>0&&rbn<=sizeof rb)?tot/((size_t)H24H*rbn):0;
-  if(C1p*(size_t)C2<24){ h24_conv1(&w->melbuf[0][0],a24); h24_fill(w,a24,2); return; }   /* bentuk tak terduga: jalur lama */
+  const size_t need=C1p*(size_t)H24H*rbn;
+  if(C1p*(size_t)C2<24){ h24_conv1(&w->melbuf[0][0],a24); h24_fill(w,a24,2); h24_pc_ok=0; return; }   /* bentuk tak terduga: jalur lama */
+  if(qcn!=need){ free(qc); qc=(uint8_t*)malloc(need); qcn=qc?need:0; h24_pc_ok=0; }
+  if(!qc){ h24_conv1(&w->melbuf[0][0],a24); h24_fill(w,a24,2); return; }
+  if(k_rbn!=rbn||k_c1!=C1p||k_zp!=zp||k_sc!=a->scale){ k_rbn=rbn; k_c1=C1p; k_zp=zp; k_sc=a->scale; h24_pc_ok=0; }
   const int zq=zp<lo?lo:(zp>hi?hi:zp);
+  int y0=0;
+  if(h24_pc_ok&&memcmp(&pmel[NF][0],&w->melbuf[0][0],sizeof(float)*NMEL*(MELH-NF))==0){   /* jendela bergeser NF frame */
+    for(size_t c1=0;c1<C1p;c1++) memmove(qc+(c1*(size_t)H24H)*rbn,qc+(c1*(size_t)H24H+(size_t)NF)*rbn,(size_t)(H24H-NF)*rbn);
+    y0=H24H-NF; }
   for(int y=0;y<MELH;y++){ pm[y][0]=0.f; memcpy(&pm[y][1],&w->melbuf[y][0],sizeof(float)*NMEL); pm[y][NMEL+1]=0.f; }
-  for(size_t c1=0;c1<C1p;c1++) for(int y=0;y<H24H;y++){
+  for(size_t c1=0;c1<C1p;c1++) for(int y=y0;y<H24H;y++){
     memset(rb,(uint8_t)zq,rbn);
     for(int cc=0;cc<C2;cc++){ const int c=(int)c1*C2+cc; if(c>=24) break;
       const float* w9=h24_w[c]; const float b=h24_b[c]; const float* r0=pm[y]; const float* r1=pm[y+1]; const float* r2=pm[y+2];
+      float sv[NMEL];
       for(int x=0;x<NMEL;x++){
         float s=b;
         s+=w9[0]*r0[x]; s+=w9[1]*r0[x+1]; s+=w9[2]*r0[x+2];
@@ -568,17 +579,29 @@ static void h24_prep(nyxww_t* w){   /* NYXWW_FUSE: konv1 + LeakyRelu/Max + kuant
         s+=w9[6]*r2[x]; s+=w9[7]*r2[x+1]; s+=w9[8]*r2[x+2];
         if(s<0.f) s*=0.2f;
         if(s<-0.4f) s=-0.4f;
-        int q=(int)lrintf(s*inv)+zp; if(q<lo) q=lo; if(q>hi) q=hi;
-        rb[(size_t)x*(size_t)C2+(size_t)cc]=(uint8_t)q;
+        sv[x]=s;
       }
+      for(int x=0;x<NMEL;x++){ int q=(int)lrintf(sv[x]*inv)+zp; if(q<lo) q=lo; if(q>hi) q=hi; rb[(size_t)x*(size_t)C2+(size_t)cc]=(uint8_t)q; }
     }
-    memcpy(d+((c1*(size_t)H24H)+(size_t)y)*rbn,rb,rbn);
+    memcpy(qc+((c1*(size_t)H24H)+(size_t)y)*rbn,rb,rbn);
   }
-  { size_t used=C1p*(size_t)H24H*rbn; if(used<tot) memset(d+used,(uint8_t)zq,tot-used); }
+  memcpy(d,qc,need);
+  if(need<tot) memset(d+need,(uint8_t)zq,tot-need);
+  memcpy(pmel,&w->melbuf[0][0],sizeof pmel); h24_pc_ok=1;
 }
 static int h24_embed(nyxww_t* w,float* e){
   h24_prep(w);
   return h24_run(w,e);
+}
+/* NYXWW_INC: waktu rata-rata (us) n kali h24_prep (emb=0) atau h24_embed (emb=1); stream=1 meniru aliran asli (mel bergeser NF frame), 0 = hitung penuh */
+static double h24_tloop(nyxww_t* w,int n,int stream,int emb){
+  float sv[MELH][NMEL]; float e[EMBD]; struct timespec t0,t1; double tot=0; memcpy(sv,w->melbuf,sizeof sv); h24_pc_ok=0;
+  for(int i=0;i<n;i++){
+    if(stream){ memmove(w->melbuf[0],w->melbuf[NF],sizeof(float)*NMEL*(MELH-NF)); for(int r=0;r<NF;r++) for(int x=0;x<NMEL;x++) w->melbuf[MELH-NF+r][x]=sv[(r*7+i)%MELH][x]+0.01f*(float)i; }
+    else h24_pc_ok=0;
+    clock_gettime(CLOCK_MONOTONIC,&t0); if(emb) h24_embed(w,e); else h24_prep(w); clock_gettime(CLOCK_MONOTONIC,&t1);
+    tot+=(t1.tv_sec-t0.tv_sec)*1e6+(t1.tv_nsec-t0.tv_nsec)/1e3; }
+  memcpy(w->melbuf,sv,sizeof sv); h24_pc_ok=0; return tot/n;
 }
 static int h24_accept(nyxww_t* w){
   enum { NS=4, NA=1280*10+480+512 };
@@ -602,15 +625,14 @@ static int h24_accept(nyxww_t* w){
     sum+=c;
   }
   double us=-1.0;
-  if(worst>-0.5){ struct timespec t0,t1; float e[EMBD]; clock_gettime(CLOCK_MONOTONIC,&t0); for(int i=0;i<30;i++) h24_embed(w,e); clock_gettime(CLOCK_MONOTONIC,&t1);
+  if(worst>-0.5){ struct timespec t0,t1; float e[EMBD]; clock_gettime(CLOCK_MONOTONIC,&t0); (void)e; h24_tloop(w,30,1,1); clock_gettime(CLOCK_MONOTONIC,&t1);
     us=((t1.tv_sec-t0.tv_sec)*1e6+(t1.tv_nsec-t0.tv_nsec)/1e3)/30.0; }
   double uc=-1.0;   /* NYXWW_CONV: waktu konv1 saja */
-  if(worst>-0.5){ struct timespec t0,t1; clock_gettime(CLOCK_MONOTONIC,&t0); for(int i=0;i<30;i++) h24_prep(w); clock_gettime(CLOCK_MONOTONIC,&t1);
-    uc=((t1.tv_sec-t0.tv_sec)*1e6+(t1.tv_nsec-t0.tv_nsec)/1e3)/30.0; }
+  double ufull=-1.0; if(worst>-0.5){ uc=h24_tloop(w,30,1,0); ufull=h24_tloop(w,15,0,0); }
   memcpy(w->melbuf,bak,sizeof bak);
   const char* fo=getenv("NYXWW_NPU_FORCE");
   fprintf(stderr,"nyxww: uji-diri NPU H24 vs CPU: cosine rata2 %.4f terburuk %.4f (syarat terburuk >= 0.90%s)\n",sum/NS,worst,(fo&&*fo=='1')?", DIPAKSA":"");
-  fprintf(stderr,"nyxww: waktu per langkah: total %.2f ms = siapkan(konv1+kuantisasi) %.2f + NPU(sync+run+baca) %.2f | rknn_run murni %.2f\n",us/1000.0,uc/1000.0,(us-uc)/1000.0,h24_us/1000.0);
+  fprintf(stderr,"nyxww: waktu/langkah (aliran): total %.2f ms = siapkan %.2f (penuh %.2f) + NPU %.2f | rknn_run murni %.2f\n",us/1000.0,uc/1000.0,ufull/1000.0,(us-uc)/1000.0,h24_us/1000.0);
   if(worst>=0.90||(fo&&*fo=='1')) w->npu_ok=1; else { fprintf(stderr,"nyxww: NPU H24 menyimpang -> CPU\n"); npu_free(w); }
   return w->npu_ok;
 }
