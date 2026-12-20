@@ -62,6 +62,66 @@ def strip_reshapes(src, dst):
     return True
 
 
+def rewrite_max(src, dst, mode):
+    """NYXWW_MAXFIX_CI: ganti tiap node Max(x, konstanta) dengan padanan lain. Kembali (jumlah node, nama keluaran Max pertama)."""
+    import onnx
+    from onnx import helper, numpy_helper
+    m = onnx.load(src)
+    g = m.graph
+    ini = {i.name: i for i in g.initializer}
+    prod = {o: n for n in g.node for o in n.output}
+    nodes, inits, cnt, first = [], [], 0, None
+    fa = numpy_helper.from_array
+    for n in g.node:
+        if n.op_type == "Max" and len(n.input) == 2 and (n.input[0] in ini or n.input[1] in ini):
+            ci = 0 if n.input[0] in ini else 1
+            cname, x, out = n.input[ci], n.input[1 - ci], n.output[0]
+            c = float(numpy_helper.to_array(ini[cname]).reshape(-1)[0])
+            tg = "mf%d" % cnt
+            if mode in ("CLIP", "CLIPM"):
+                ins = [x, tg + "_min"]
+                inits.append(fa(np.array(c, np.float32), tg + "_min"))
+                if mode == "CLIPM":
+                    ins.append(tg + "_max")
+                    inits.append(fa(np.array(1e4, np.float32), tg + "_max"))
+                nodes.append(helper.make_node("Clip", ins, [out], name=tg))
+            elif mode == "RELU":    # max(x,c) = relu(x-c)+c
+                inits += [fa(np.full((1, 1, 1, 1), -c, np.float32), tg + "_n"), fa(np.full((1, 1, 1, 1), c, np.float32), tg + "_p")]
+                nodes += [helper.make_node("Add", [x, tg + "_n"], [tg + "_a"], name=tg + "_a1"),
+                          helper.make_node("Relu", [tg + "_a"], [tg + "_r"], name=tg + "_r"),
+                          helper.make_node("Add", [tg + "_r", tg + "_p"], [out], name=tg + "_a2")]
+            elif mode == "PERCH":   # konstanta per kanal [1,C,1,1]
+                q = prod.get(x)
+                while q is not None and q.op_type != "Conv":
+                    q = prod.get(q.input[0])
+                if q is None:
+                    raise RuntimeError("PERCH: Conv hulu tak ketemu")
+                co = int(numpy_helper.to_array(ini[q.input[1]]).shape[0])
+                inits.append(fa(np.full((1, co, 1, 1), c, np.float32), tg + "_c"))
+                nodes.append(helper.make_node("Max", [x, tg + "_c"], [out], name=tg))
+            elif mode == "NOMAX":
+                nodes.append(helper.make_node("Identity", [x], [out], name=tg))
+            else:
+                raise RuntimeError("mode tak dikenal " + mode)
+            if first is None:
+                first = out
+            cnt += 1
+        else:
+            nodes.append(n)
+    del g.node[:]
+    g.node.extend(nodes)
+    used = set(i for n in g.node for i in n.input)
+    keep = [i for i in g.initializer if i.name in used]
+    del g.initializer[:]
+    g.initializer.extend(keep + inits)
+    while len(g.value_info):
+        g.value_info.pop()
+    onnx.checker.check_model(m)
+    m = onnx.shape_inference.infer_shapes(m)
+    onnx.save(m, dst)
+    return cnt, first
+
+
 def load_wav(p):
     try:
         w = wave.open(p)
@@ -278,6 +338,8 @@ def main():
     h24 = []
     open(os.path.join(a.out, "nyxww_cuts.bin"), "wb").write(b"NCUT\x00\x00\x00\x00")   # NYXWW_CUT_CI: penampung, supaya langkah unggah rilis tak gagal bila potongan tak terbuat
     open(os.path.join(a.out, "nyxww_cuts.txt"), "w").write("potongan belum dibuat\n")
+    open(os.path.join(a.out, "nyxww_fix.bin"), "wb").write(b"NCUT\x00\x00\x00\x00")   # NYXWW_MAXFIX_CI: penampung (supaya langkah unggah rilis tak gagal)
+    open(os.path.join(a.out, "nyxww_fix.txt"), "w").write("varian Max belum dibuat\n")
     try:
         if not stripped:
             raise RuntimeError("model tanpa Reshape tak tersedia")
@@ -383,6 +445,88 @@ def main():
         except Exception as ex:
             open(os.path.join(a.out, "nyxww_cuts.txt"), "w").write("potongan GAGAL: %s\n" % ex)
             print("potongan GAGAL:", ex)
+        # ---- NYXWW_MAXFIX_CI: node Max (konstanta -0.4) mati di NPU -> ganti dengan padanan lain; 3 model per varian (k_ potongan, v_ H24, f_ penuh 1 kanal) ----
+        try:
+            import struct
+            fl, fpacks = [], []
+            rs_t = [m for m in (mids[len(cal):][:8] or mids[:8])]
+            ws_t = [x for x in (wins[len(cal):][:8] or wins[:8])]
+
+            def bld(pth, inname, shp, dset, tag):
+                rk = RKNN(verbose=False)
+                rk.config(target_platform="rv1103")
+                if rk.load_onnx(model=pth, inputs=[inname], input_size_list=[shp]) != 0:
+                    raise RuntimeError("load_onnx gagal")
+                if rk.build(do_quantization=True, dataset=dset) != 0:
+                    raise RuntimeError("build gagal")
+                pr = os.path.join(a.out, "fx_%s.rknn" % tag)
+                if rk.export_rknn(pr) != 0:
+                    raise RuntimeError("export gagal")
+                return rk, open(pr, "rb").read()
+
+            def sim(rk, ins, refs):
+                if rk.init_runtime() != 0:
+                    raise RuntimeError("init_runtime gagal")
+                cs = []
+                for x0, rf in zip(ins, refs):
+                    got = np.array(rk.inference(inputs=[x0], data_format=["nchw"])[0]).reshape(-1)
+                    cs.append(float(np.dot(rf, got) / (np.linalg.norm(rf) * np.linalg.norm(got) + 1e-9)))
+                return float(np.mean(cs))
+
+            refs_full = [emb.run(None, {ei.name: x0.reshape(ref_shape)})[0].reshape(-1) for x0 in ws_t]
+            for mode in ("CLIP", "CLIPM", "RELU", "PERCH", "NOMAX"):
+                tg = mode.lower()
+                # f_: model penuh 1 kanal, semua di NPU
+                try:
+                    pf = os.path.join(a.out, "fx_%s.onnx" % tg)
+                    n_, _ = rewrite_max(conv_path, pf, mode)
+                    sf = ort.InferenceSession(pf, providers=P)
+                    dif = max(float(np.abs(emb.run(None, {ei.name: x0.reshape(ref_shape)})[0].reshape(-1) - sf.run(None, {sf.get_inputs()[0].name: x0.reshape(shape)})[0].reshape(-1)).max()) for x0 in ws_t[:4])
+                    rk, data = bld(pf, in_name, shape, ds, "f_" + tg)
+                    fpacks.append(("f_" + tg, data))
+                    msg = "f_%s: %d node Max diganti, selisih ONNX vs asli %.3g, %d byte" % (tg, n_, dif, len(data))
+                    try:
+                        msg += ", simulator vs FP32 %.4f" % sim(rk, [x0.reshape(shape) for x0 in ws_t], refs_full)
+                    except Exception as ex:
+                        msg += ", cek simulator dilewati: %s" % str(ex).strip().splitlines()[-1][:80]
+                    rk.release()
+                except Exception as ex:
+                    msg = "f_%s GAGAL: %s" % (tg, str(ex).strip().splitlines()[-1][:120] if str(ex).strip() else ex.__class__.__name__)
+                print(msg)
+                fl.append(msg)
+                # v_ + k_: H24 (layer 1 di CPU) dan potongan sampai Max pertama
+                try:
+                    ph = os.path.join(a.out, "hx_%s.onnx" % tg)
+                    n_, first = rewrite_max(pb, ph, mode)
+                    sh = ort.InferenceSession(ph, providers=P)
+                    s0 = ort.InferenceSession(pb, providers=P)
+                    dif = max(float(np.abs(s0.run(None, {"mid_in": m0})[0].reshape(-1) - sh.run(None, {"mid_in": m0})[0].reshape(-1)).max()) for m0 in rs_t[:4])
+                    rk, data = bld(ph, "mid_in", list(mids[0].shape), ds3, "v_" + tg)
+                    fpacks.append(("v_" + tg, data))
+                    msg = "v_%s: %d node Max diganti, selisih ONNX vs H24 asli %.3g, %d byte" % (tg, n_, dif, len(data))
+                    try:
+                        msg += ", simulator vs FP32 %.4f" % sim(rk, rs_t, refs_full)
+                    except Exception as ex:
+                        msg += ", cek simulator dilewati: %s" % str(ex).strip().splitlines()[-1][:80]
+                    rk.release()
+                    pk = os.path.join(a.out, "hxk_%s.onnx" % tg)
+                    onnx.utils.extract_model(ph, pk, ["mid_in"], [first])
+                    rk, data = bld(pk, "mid_in", list(mids[0].shape), ds3, "k_" + tg)
+                    fpacks.append(("k_" + tg, data))
+                    msg += " | k_%s: %d byte" % (tg, len(data))
+                    rk.release()
+                except Exception as ex:
+                    msg = "v_/k_%s GAGAL: %s" % (tg, str(ex).strip().splitlines()[-1][:120] if str(ex).strip() else ex.__class__.__name__)
+                print(msg)
+                fl.append(msg)
+            with open(os.path.join(a.out, "nyxww_fix.bin"), "wb") as fo:
+                fo.write(b"NCUT" + struct.pack("<I", len(fpacks)))
+                for nm, data in fpacks:
+                    fo.write(nm.encode().ljust(24, b"\0")[:24] + struct.pack("<I", len(data)) + data)
+            open(os.path.join(a.out, "nyxww_fix.txt"), "w").write("\n".join(fl) + "\n")
+        except Exception as ex:
+            open(os.path.join(a.out, "nyxww_fix.txt"), "w").write("varian Max GAGAL: %s\n" % ex)
+            print("varian Max GAGAL:", ex)
     except Exception as ex:
         h24.append("H24 GAGAL: %s" % (str(ex).strip().splitlines()[-1][:160] if str(ex).strip() else ex.__class__.__name__))
     print("\n".join(h24))
