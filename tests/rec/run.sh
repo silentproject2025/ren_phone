@@ -138,4 +138,19 @@ ffprobe -v error -select_streams a -show_entries stream=codec_name -of csv=p=0 $
 T8=$(mktemp -d); mkdir -p $T8/.bin $T8/.update; cp $T/recmux $T8/.bin/recmux; ln -s "$(command -v ffmpeg)" $T8/.bin/ffmpeg; cp $T/rechw $T8/.bin/rechw; : > $T8/.update/recnow_off
 REC_ROOT=$T8 $T/gen_exit 1 >/dev/null; sleep 2
 [ ! -f $T8/videos/gen_exit_0001.mp4 ] && [ -f $T8/.rec/gen_exit_0001.nyxrec ] || { echo "GAGAL: recnow_off harus mematikan pengemasan langsung"; exit 1; }
+# ---- ffmpeg KECIL tanpa demuxer s16le (seperti di perangkat: "Unknown input format: 's16le'"): MP4 tetap harus jadi, tanpa suara, di jalur live / hardware / software
+REAL=$(command -v ffmpeg); T9=$(mktemp -d); mkdir -p $T9/.bin $T9/.update; cp $T/rechw $T9/.bin/rechw
+cat > $T9/ffmpeg_nopcm <<EOS
+#!/bin/sh
+prev=""; for a in "\$@"; do [ "\$prev" = "-f" ] && [ "\$a" = s16le ] && { echo "Unknown input format: 's16le'" >&2; exit 1; }; prev=\$a; done
+exec $REAL "\$@"
+EOS
+chmod +x $T9/ffmpeg_nopcm
+REC_ROOT=$T9 $T/gen >/dev/null; cp $T9/.rec/gen_0001.nyxrec $T9/copy_hw.nyxrec; cp $T9/.rec/gen_0001.nyxrec $T9/copy_sw.nyxrec
+$T/recmux -r $T9 -ff $T9/ffmpeg_nopcm -hw $T9/.bin/rechw $T9/.rec/gen_0001.nyxrec | tee $T9/a.log
+grep -q "TANPA suara" $T9/a.log && [ -f $T9/videos/gen_0001.mp4 ] || { echo "GAGAL: jalur live harus menghasilkan MP4 tanpa suara"; exit 1; }
+$T/recmux -r $T9 -ff $T9/ffmpeg_nopcm -hw $T9/.bin/rechw -nolive $T9/copy_hw.nyxrec | tee $T9/b.log
+[ -f $T9/videos/copy_hw.mp4 ] || { echo "GAGAL: jalur hardware harus menghasilkan MP4 tanpa suara"; exit 1; }
+$T/recmux -r $T9 -ff $T9/ffmpeg_nopcm -sw $T9/copy_sw.nyxrec | tee $T9/c.log
+grep -q "TANPA suara" $T9/c.log && [ -f $T9/videos/copy_sw.mp4 ] || { echo "GAGAL: jalur software harus menghasilkan MP4 tanpa suara"; exit 1; }
 echo "SEMUA LOLOS (hasil di $T)"

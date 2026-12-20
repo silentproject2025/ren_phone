@@ -212,6 +212,7 @@ static int convert(const char* path) {
     if (lf) { char tag[32] = ""; if (fscanf(lf, "%31s %ld %d %d %d", tag, &lfr, &lfps, &lw, &lh) != 5 || strcmp(tag, "REC_LIVE_V1")) lfr = 0; fclose(lf); }
     if (lfr == nout && lfps == opt_fps && lw == W * 2 && lh == H * 2 && stat(h264, &sb) == 0 && sb.st_size > 0) {
       if (mux_hw(h264, pcmp, s.rate, dur, tmpout) == 0) { done = 1; printf("recmux: video sudah di-encode live (VENC H.264), hanya mengemas\n"); }
+      else if (pcmp && mux_hw(h264, NULL, s.rate, dur, tmpout) == 0) { done = 1; printf("recmux: video sudah di-encode live (VENC H.264), dikemas TANPA suara (ffmpeg tidak bisa membaca PCM: perlu ffmpeg baru dengan demuxer pcm_s16le)\n"); }
       else printf("recmux: kemas hasil live gagal, encode ulang dari .nyxrec\n");
     } else if (lf) printf("recmux: hasil live tidak cocok, encode ulang dari .nyxrec\n");
     if (!done) unlink(h264);
@@ -229,7 +230,7 @@ static int convert(const char* path) {
     if (p > 0) {
       const int er = emit_frames(path, s.t_end, 2, nv, fd); close(fd);
       const int rc = waitp(p);
-      if (er == 0 && rc == 0 && mux_hw(h264, pcmp, s.rate, dur, tmpout) == 0) { done = 1; printf("recmux: encoder hardware Luckfox (VENC H.264, %s)\n", nv ? "NV12" : "RGB888"); }
+      if (er == 0 && rc == 0 && (mux_hw(h264, pcmp, s.rate, dur, tmpout) == 0 || (pcmp && mux_hw(h264, NULL, s.rate, dur, tmpout) == 0))) { done = 1; printf("recmux: encoder hardware Luckfox (VENC H.264, %s)\n", nv ? "NV12" : "RGB888"); }
       else { printf("recmux: encoder hardware tidak berhasil (rechw=%d), pakai encode software\n", rc); }
     }
     unlink(h264);
@@ -237,18 +238,19 @@ static int convert(const char* path) {
   if (hwtmp[0]) unlink(hwtmp);
   fflush(stdout);
 
-  if (!done) {                                                         // 2. CADANGAN: ffmpeg mpeg4 (software)
+  for (int pass = 0; pass < 2 && !done; pass++) {                      // 2. CADANGAN: ffmpeg mpeg4 (software); putaran 2 = tanpa suara bila PCM tidak terbaca
+    const char* pc = pass ? NULL : pcmp; if (pass && !pcmp) break;
     char sz[16], sc[48], fp[16], ar[16], dd[32]; snprintf(sz, sizeof sz, "%dx%d", W, H); snprintf(sc, sizeof sc, "scale=%d:%d:flags=neighbor,format=yuv420p", W * opt_x, H * opt_x);
     snprintf(fp, sizeof fp, "%d", opt_fps); snprintf(ar, sizeof ar, "%d", s.rate); snprintf(dd, sizeof dd, "%.3f", dur);
     char* a[48]; int n = 0;
     a[n++] = (char*)ffmpeg; a[n++] = "-y"; a[n++] = "-loglevel"; a[n++] = "error";
     a[n++] = "-f"; a[n++] = "rawvideo"; a[n++] = "-pixel_format"; a[n++] = "rgb24"; a[n++] = "-video_size"; a[n++] = sz; a[n++] = "-framerate"; a[n++] = fp; a[n++] = "-i"; a[n++] = "pipe:0";
-    if (pcmp) { a[n++] = "-f"; a[n++] = "s16le"; a[n++] = "-ar"; a[n++] = ar; a[n++] = "-ac"; a[n++] = "1"; a[n++] = "-i"; a[n++] = pcm; }
+    if (pc) { a[n++] = "-f"; a[n++] = "s16le"; a[n++] = "-ar"; a[n++] = ar; a[n++] = "-ac"; a[n++] = "1"; a[n++] = "-i"; a[n++] = pcm; }
     a[n++] = "-vf"; a[n++] = sc; a[n++] = "-c:v"; a[n++] = "mpeg4"; a[n++] = "-q:v"; a[n++] = "4"; a[n++] = "-g"; a[n++] = "60";
-    if (pcmp) { a[n++] = "-c:a"; a[n++] = "aac"; a[n++] = "-b:a"; a[n++] = "96k"; }
+    if (pc) { a[n++] = "-c:a"; a[n++] = "aac"; a[n++] = "-b:a"; a[n++] = "96k"; }
     a[n++] = "-t"; a[n++] = dd; a[n++] = "-f"; a[n++] = "mp4"; a[n++] = "-movflags"; a[n++] = "+faststart"; a[n++] = tmpout; a[n] = NULL;
     int fd = -1; pid_t p = spawn(a, -1, &fd);
-    if (p > 0) { const int er = emit_frames(path, s.t_end, 1, 0, fd); close(fd); const int rc = waitp(p); done = (er == 0 && rc == 0); if (done) printf("recmux: encode software (ffmpeg mpeg4)\n"); }
+    if (p > 0) { const int er = emit_frames(path, s.t_end, 1, 0, fd); close(fd); const int rc = waitp(p); done = (er == 0 && rc == 0); if (done) printf("recmux: encode software (ffmpeg mpeg4)%s\n", pc ? "" : ", TANPA suara (ffmpeg tidak bisa membaca PCM: perlu ffmpeg baru dengan demuxer pcm_s16le)"); }
   }
   unlink(pcm);
   { char mk[360]; snprintf(mk, sizeof mk, "%s/.rec/%s.live", root, base); unlink(mk); unlink(h264); }

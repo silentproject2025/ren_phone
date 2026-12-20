@@ -39,7 +39,7 @@ pickroot() {
   [ -n "$new" ] || new=$ROOT
   if [ "$new" != "$old" ]; then
     mkdir -p "$new/.update"
-    rm -f "$new/.update/READY" "$new/.update/ok" "$new/.update/PLAY" "$new/.update/EMU" "$new/.update/MP4" "$new/.update/MC" "$new/.update/state"
+    rm -f "$new/.update/READY" "$new/.update/ok" "$new/.update/PLAY" "$new/.update/state"
     migrate "$old" "$new"; sync
   fi
   echo "$new" >"$SAVED"; ROOT=$new; UP=$ROOT/.update
@@ -48,20 +48,13 @@ pickroot() {
 
 path_of() {
   case "$1" in
-    updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;; mapsrender) echo "$BASE/mapsrender" ;;
-    emugba|emunes|vid|ffmpeg|mc|webview|recmux|rechw) echo "$ROOT/.bin/$1" ;;   # REC_LFX_V1   # WEB_PHONE_V1   # MC_LFX_V1:   # EMU_LFX_V1: di kartu SD, /userdata sempit
+    updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;;
     *) return 1 ;;
   esac
 }
 sha()     { sha256sum "$1" | cut -d' ' -f1; }
-# SDWRITE_V1: tulis file status HANYA bila isinya berubah. Menimpa file kecil yang sama di kartu FAT tiap boot (potong + alokasi cluster)
-# merusak tabel FAT bila daya putus di tengah (chkdsk: "first allocation unit is not valid"), lalu kartu jadi read-only di boot berikutnya.
-put()     { [ "$(cat "$1" 2>/dev/null)" = "$2" ] || printf '%s\n' "$2" >"$1"; }
-galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/gal.ok" 1; else rm -f "$UP/gal.ok"; fi; }
-editcap() { if [ -x "$BASE/wpprep" ] && grep -q GALEDIT_V2 "$BASE/wpprep" 2>/dev/null; then put "$UP/edit.ok" 2; else rm -f "$UP/edit.ok"; fi; }
-palcap()  { if [ -x "$BASE/wpprep" ] && grep -q WPPAL_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/pal.ok" 1; else rm -f "$UP/pal.ok"; fi; }   # WPPAL_V1: wpprep membuat .wpx (palet + blur kuat)
-vidcap()  { if [ -x "$BASE/wpprep" ] && grep -q VIDTH_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/vid.ok" 1; else rm -f "$UP/vid.ok"; fi; }
-vers()    { palcap; vidcap; galcap; editcap; for n in updater splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes vid ffmpeg recmux rechw; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
+galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/null; then echo 1 >"$UP/gal.ok"; else rm -f "$UP/gal.ok"; fi; }
+vers()    { galcap; for n in updater splfsd conf doom rgatest wpprep; do f=$(path_of $n); if [ -f "$f" ]; then sha "$f" >"$UP/ver.$n"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }
@@ -105,17 +98,6 @@ galzoom() {
   [ -f "$UP/gal.ok" ] || return
   ( "$BASE/wpprep" -z "$zp" -r "$ROOT" -w "$tw" -h "$th" >>"$LOG" 2>&1 & )
 }
-# GALEDIT_V1: $UP/GALEDIT = permintaan edit foto (format: galedit_core.h). Hasil ditulis ke $UP/gedit.res.
-galedit() {
-  [ -f "$UP/gedit.run" ] && return
-  [ -f "$UP/edit.ok" ] || { rm -f "$UP/GALEDIT"; return; }
-  mv -f "$UP/GALEDIT" "$UP/gedit.job" || return
-  touch "$UP/gedit.run"
-  ( ( "$BASE/wpprep" -E "$UP/gedit.job" -r "$ROOT"
-      read -r id rest <"$UP/gedit.job"
-      grep -q "^$id " "$UP/gedit.res" 2>/dev/null || echo "$id ERR proses" >"$UP/gedit.res"   # wpprep crash / dibunuh OOM
-      rm -f "$UP/gedit.run" ) >>"$LOG" 2>&1 & )
-}
 # ESP32 menulis $UP/PLAY (isi: nama file WAD di $ROOT). Daemon file berhenti, doom memakai SPI yang sama,
 # lalu daemon file hidup lagi begitu doom selesai (HP keluar dari app, tombol keluar, atau link putus).
 play() {
@@ -133,140 +115,6 @@ play() {
   wait $DP; DP=
   state play-ended "$wad"
   start_d
-  recpost   # REC_LFX_V1
-}
-# NOEXEC_SD_V1: kartu SD (FAT) sering di-mount tanpa izin eksekusi (-rw-r--r--, chmod tak berefek), jadi [ -x ] salah dan
-# program di $ROOT/.bin tak pernah jalan. xbin mencetak path yang BISA dijalankan: aslinya kalau sudah executable, kalau tidak
-# disalin ke /tmp (RAM) lalu chmod +x. Kembali 1 kalau file tidak ada / tak bisa disiapkan.
-xbin() {
-  [ -x "$1" ] && { echo "$1"; return 0; }
-  [ -f "$1" ] || return 1
-  t=${TMPX:-/tmp}/x.${1##*/}
-  rm -f "$t"; cp "$1" "$t" 2>/dev/null && chmod +x "$t" 2>/dev/null && [ -x "$t" ] || { rm -f "$t"; return 1; }
-  echo "$t"
-}
-# EMU_LFX_V1: ESP32 menulis $UP/EMU (baris 1 "gba"/"nes", baris 2 path ROM relatif). Polanya sama dgn play().
-emucap() {
-  if [ -f "$ROOT/.bin/emugba" ] || [ -f "$ROOT/.bin/emunes" ]; then [ -f "$UP/emu.ok" ] || echo 1 >"$UP/emu.ok"; else rm -f "$UP/emu.ok"; fi
-}
-emurun() {
-  { IFS= read -r sys; IFS= read -r rom; } <"$UP/EMU"; rm -f "$UP/EMU"
-  case "$sys" in gba|nes) ;; *) state playerr badname; return ;; esac
-  case "$rom" in ''|/*|*..*) state playerr badname; return ;; esac
-  d=$ROOT/.bin/emu$sys
-  if [ ! -f "$d" ] || [ ! -f "$ROOT/$rom" ]; then state playerr nofile "$rom"; return; fi
-  x=$(xbin "$d") || { state playerr noexec "$rom"; return; }
-  cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
-  hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
-  sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
-  halt_d
-  "$x" -rom "$ROOT/$rom" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
-  DP=$!
-  state playing "$rom"
-  wait $DP; DP=
-  [ "$x" = "$d" ] || rm -f "$x"
-  state play-ended "$rom"
-  start_d
-  recpost   # REC_LFX_V1
-}
-# VID_LFX_V1: ESP32 menulis $UP/MP4 (baris 1 path video relatif ke $ROOT, baris 2 detik mulai, opsional). Butuh $ROOT/.bin/vid + ffmpeg.
-mp4cap() {
-  if [ -f "$ROOT/.bin/vid" ] && [ -f "$ROOT/.bin/ffmpeg" ]; then [ -f "$UP/mp4.ok" ] || echo 1 >"$UP/mp4.ok"; else rm -f "$UP/mp4.ok"; fi
-}
-# VID_FREERAM_V1: RAM Luckfox cuma ~33 MB; Samba dan telnet tidak dipakai Accretion tapi memakan beberapa MB.
-freeram() { killall smbd smbd-notifyd smbd-cleanupd nmbd telnetd >/dev/null 2>&1; echo "freeram: layanan tak terpakai dimatikan, tersedia $(awk '/MemAvailable/{print $2}' /proc/meminfo) kB" >>"$LOG"; }
-mp4run() {
-  { IFS= read -r vf; IFS= read -r ss; } <"$UP/MP4"; rm -f "$UP/MP4"
-  vf=$(printf %s "$vf" | tr -d '\r'); ss=$(printf %s "$ss" | tr -d '\r')
-  case "$vf" in ''|/*|*..*|*[!A-Za-z0-9._/-]*) state playerr badname; return ;; esac
-  case "$ss" in ''|*[!0-9]*) ss=0 ;; esac
-  if [ ! -f "$ROOT/.bin/vid" ] || [ ! -f "$ROOT/.bin/ffmpeg" ] || [ ! -f "$ROOT/$vf" ]; then state playerr nofile "$vf"; return; fi
-  xv=$(xbin "$ROOT/.bin/vid") && xf=$(xbin "$ROOT/.bin/ffmpeg") || { state playerr noexec "$vf"; return; }
-  cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
-  hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
-  sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
-  halt_d
-  freeram
-  "$xv" -f "$ROOT/$vf" -ff "$xf" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
-  DP=$!
-  state playing "$vf"
-  wait $DP; DP=
-  [ "$xv" = "$ROOT/.bin/vid" ] || rm -f "$xv"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || rm -f "$xf"
-  state play-ended "$vf"
-  start_d
-}
-# MC_APP_V1: ESP32 menulis $UP/MC (baris 1: skala render 1 = tajam, 2 = ringan). Program $ROOT/.bin/mc, dunia disimpan di
-# $ROOT/.savegame/mcworld.dat (mc dijalankan dari $ROOT).
-mccap() {
-  if [ -f "$ROOT/.bin/mc" ]; then [ -f "$UP/mc.ok" ] || echo 1 >"$UP/mc.ok"; else rm -f "$UP/mc.ok"; fi
-}
-# WEB_PHONE_V1: $UP/web.ok ada bila $ROOT/.bin/webview terpasang (HP memeriksanya sebelum tombol "Web (uji)" jalan).
-webcap() {
-  if [ -f "$ROOT/.bin/webview" ]; then [ -f "$UP/web.ok" ] || echo 1 >"$UP/web.ok"; else rm -f "$UP/web.ok"; fi
-}
-mcrun() {
-  { IFS= read -r sc; } <"$UP/MC"; rm -f "$UP/MC"
-  sc=$(printf %s "$sc" | tr -d '\r')
-  case "$sc" in 1|2) ;; *) sc=2 ;; esac
-  d=$ROOT/.bin/mc; wt=; wu=   # WEB_S3_V1
-  # WEB_LFX_V1 (uji): ada $UP/WEBTEST dan $ROOT/.bin/webview -> tombol Minecraft menjalankan webview. Baris 1 WEBTEST = berkas HTML
-  # (relatif ke $ROOT, bawaan .web/test.html). WEBTEST dibuat/dihapus manual (adb), updater tidak pernah menulisnya.
-  if [ -f "$UP/WEBTEST" ] && [ -f "$ROOT/.bin/webview" ]; then
-    d=$ROOT/.bin/webview; { IFS= read -r wt; } <"$UP/WEBTEST"; wt=$(printf %s "$wt" | tr -d '\r'); [ -n "$wt" ] || wt=.web/test.html
-  fi
-  # WEB_PHONE_V1: HP menulis $UP/WEB (baris 1 = .web/<nama>.html) lalu $UP/MC. Sekali pakai: langsung dihapus. Nama di luar .web/ ditolak.
-  if [ -f "$UP/WEB" ]; then
-    { IFS= read -r ww; } <"$UP/WEB"; rm -f "$UP/WEB"; ww=$(printf %s "$ww" | tr -d '\r')
-    # WEB_S3_V1: baris 1 boleh berupa alamat http(s):// (dari app Browser di HP): webview dijalankan dengan -u dan S3 yang mengunduh.
-    # Hanya karakter URL aman yang diterima; alamat selalu dipakai sebagai SATU argumen berkutip (tidak pernah lewat eval).
-    case "$ww" in http://*|https://*) if [ "${#ww}" -le 1000 ] && printf %s "$ww" | grep -Eq '^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'; then wu=$ww; fi; ww= ;; esac
-    case "$ww" in .web/*..*|.web/*/*) ww= ;; .web/*.html|.web/*.htm) ;; *) ww= ;; esac
-    [ -n "$ww" ] || [ -n "$wu" ] || ww=.web/test.html
-    if [ -f "$ROOT/.bin/webview" ]; then d=$ROOT/.bin/webview; wt=$ww; else wu=; fi
-  fi
-  if [ ! -f "$d" ]; then state playerr nofile mc; return; fi
-  x=$(xbin "$d") || { state playerr noexec mc; return; }
-  cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
-  hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
-  sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
-  halt_d
-  if [ -n "$wu" ]; then   # WEB_S3_V1
-    ( cd "$ROOT" && exec "$x" -u "$wu" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
-  elif [ -n "$wt" ]; then
-    ( cd "$ROOT" && exec "$x" -f "$wt" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
-  else
-    ( cd "$ROOT" && exec "$x" -scale "$sc" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
-  fi
-  DP=$!
-  state playing mc
-  wait $DP; DP=
-  [ "$x" = "$d" ] || rm -f "$x"
-  state play-ended mc
-  start_d
-  recpost   # REC_LFX_V1
-}
-# REC_LFX_V1: rekaman layar (.nyxrec; dibuat doom/emu/mc saat tombol REC di HP ditekan) diubah jadi MP4 di latar belakang SESUDAH game keluar.
-# recmux memakai ENCODER VIDEO HARDWARE Luckfox (rechw = RK_MPI_VENC H.264) bila terpasang, kalau tidak ffmpeg software; ffmpeg hanya mengemas ke MP4.
-# Prioritas terendah, satu proses (flock di recmux), daemon file tetap hidup. Hasil: $ROOT/videos/<app>_NNNN.mp4. REC_ROOT (diekspor di bawah) = folder data.
-recpost() {
-  ls "$ROOT"/.rec/*.nyxrec >/dev/null 2>&1 || return 0
-  [ -f "$ROOT/.bin/recmux" ] && [ -f "$ROOT/.bin/ffmpeg" ] || return 0
-  xr=$(xbin "$ROOT/.bin/recmux") && xf=$(xbin "$ROOT/.bin/ffmpeg") || return 0
-  ( ( "$xr" -r "$ROOT" -ff "$xf" -hw "$ROOT/.bin/rechw"; [ "$xr" = "$ROOT/.bin/recmux" ] || rm -f "$xr"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || rm -f "$xf" ) >>"$LOG" 2>&1 & )
-}
-# NYXWW_MODEL_V1: model NPU wake word permanen (H24, hasil build-nyxww-npu) = $ROOT/nyxww_emb_h24c.rknn. nyxww.c mencari model di sebelah
-# nyxww.bin dengan nama nyxww_emb.rknn, jadi saat boot file itu dipasang sebagai nyxww_emb.rknn. Hanya bila nyxww.bin ada, dan hanya bila
-# isinya beda (SDWRITE_V1: tidak menulis ulang kartu FAT tiap boot). Model lama disimpan sekali di nyxww_emb_asli.rknn. Salin ke .tmp lalu
-# mv supaya listrik mati tidak meninggalkan model setengah. Kalau NPU atau uji-dirinya gagal, nyxww.c otomatis memakai CPU.
-wwmodel() {
-  s=$ROOT/nyxww_emb_h24c.rknn; d=$ROOT/nyxww_emb.rknn
-  [ -f "$s" ] && [ -f "$ROOT/nyxww.bin" ] || return 0
-  [ "$(sha "$s")" = "$(sha "$d" 2>/dev/null)" ] && return 0
-  [ -f "$d" ] && [ ! -f "$ROOT/nyxww_emb_asli.rknn" ] && cp "$d" "$ROOT/nyxww_emb_asli.rknn"
-  if cp "$s" "$d.tmp" 2>/dev/null && [ "$(sha "$s")" = "$(sha "$d.tmp")" ] && mv -f "$d.tmp" "$d"; then
-    sync; echo "model NPU wake word dipasang: $d" >>"$LOG"
-  else rm -f "$d.tmp"; echo "gagal memasang model NPU wake word" >>"$LOG"; fi
-  return 0
 }
 restore() { [ -f "$1.old" ] && mv -f "$1.old" "$1"; rm -f "$1.trial"; sync; }
 state()   { echo "$*" >"$UP/state"; }
@@ -279,25 +127,6 @@ confirm() {
   return 1
 }
 
-# AUTOFREE_V1: ESP32 menulis $UP/FREE ("<nama> <byte>") sebelum mengunggah. Bila ruang kurang, program LAMA bernama itu dihapus.
-# Hanya program tanpa rollback (doom, wpprep, rgatest, mapsrender); splfsd, conf, dan updater tidak pernah dihapus.
-mkroom() {
-  read -r n sz <"$UP/FREE"
-  case "$n" in
-    doom|mc|webview|wpprep|rgatest|mapsrender|emugba|emunes|vid|ffmpeg|recmux|rechw)   # MC_LFX_V1 + REC_LFX_V1
-      case "$sz" in ''|*[!0-9]*) ;; *)
-        need=$((sz / 1024 + 64))
-        for d in "$UP" "$BASE"; do
-          k=$(freekb "$d")
-          if [ -n "$k" ] && [ "$k" -lt "$need" ]; then
-            rm -f "$(path_of "$n")"; sync; vers; echo "ruang kurang: $n lama dihapus" >>"$LOG"; break
-          fi
-        done ;;
-      esac ;;
-  esac
-  rm -f "$UP/FREE"
-}
-
 apply() {
   read -r name want <"$UP/READY"; rm -f "$UP/READY" "$UP/ok"
   new=$UP/$name.new
@@ -307,9 +136,8 @@ apply() {
   fi
   # SPACE_V1: partisi /userdata cuma ~4.5 MB. <nama>.new DIPINDAH (rename, tanpa salinan kedua) jadi <nama>.next,
   # cadangan <nama>.old cuma untuk yang punya uji coba+rollback (splfsd, conf, updater) dan dibuang setelah terbukti sehat.
-  mkdir -p "${dst%/*}"
   rm -f "$dst.next" "$dst.old"
-  if ! { mv -f "$new" "$dst.next" 2>/dev/null || cp "$new" "$dst.next"; } || { ! chmod +x "$dst.next" && [ ! -x "$dst.next" ]; }; then
+  if ! { mv -f "$new" "$dst.next" 2>/dev/null || cp "$new" "$dst.next"; } || ! chmod +x "$dst.next"; then
     rm -f "$dst.next" "$new"; state nospace "$name" "$want"; return
   fi
   rm -f "$new"
@@ -319,7 +147,7 @@ apply() {
         rm -f "$dst.next" "$dst.old"; state nospace "$name" "$want"; return
       fi ;;
   esac
-  if [ "$name" = doom ] || [ "$name" = mc ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = vid ] || [ "$name" = ffmpeg ] || [ "$name" = webview ] || [ "$name" = recmux ] || [ "$name" = rechw ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
+  if [ "$name" = doom ] || [ "$name" = wpprep ]; then   # program manual: tidak ada uji coba dan tidak ada cadangan
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
   if [ "$name" = rgatest ]; then         # RGA_OTA_V1: pasang, jalankan sekali, hasil terbaca di HP
@@ -340,9 +168,8 @@ apply() {
 }
 
 { [ "$BASE" = /userdata ] || [ -n "${PICK:-}" ]; } && pickroot
-REC_ROOT=$ROOT; export REC_ROOT   # REC_LFX_V1: folder data untuk rekaman/screenshot (doom/emu/mc mewarisinya)
 mkdir -p "$UP"
-rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
+rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
 [ -f "$CONF" ] || echo "-g 54 -a 55" >"$CONF"
 [ -f "$BIN.trial" ] && restore "$BIN"    # listrik mati di tengah uji coba
 [ -f "$CONF.trial" ] && restore "$CONF"
@@ -350,26 +177,11 @@ rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # 
 # dan cadangan *.old yang sudah tidak dipakai rollback (hanya bila tidak sedang uji coba).
 for f in "$BASE"/*.next; do [ -e "$f" ] && rm -f "$f"; done
 [ -f "$UP/READY" ] || rm -f "$UP"/*.new
-for f in "$SELF" "$BIN" "$CONF" "$BASE/doom" "$BASE/rga_test" "$BASE/wpprep" "$BASE/mapsrender"; do
+for f in "$SELF" "$BIN" "$CONF" "$BASE/doom" "$BASE/rga_test" "$BASE/wpprep"; do
   [ -f "$f.trial" ] || rm -f "$f.old"
 done
-# VID_SWAP_V1: swap 128 MB di SD, diaktifkan di latar belakang (pembuatan pertama ~1 menit; berikutnya langsung).
-swapup() {
-  grep -q " $SDDIR " "$MOUNTS" 2>/dev/null || return
-  sf=$SDDIR/swapfile
-  (
-    grep -q "$sf" /proc/swaps 2>/dev/null && exit 0
-    if [ ! -f "$sf" ]; then
-      [ "$(freekb "$SDDIR")" -ge 262144 ] 2>/dev/null || exit 0
-      { dd if=/dev/zero of="$sf.tmp" bs=1M count=128 && mkswap "$sf.tmp" && mv "$sf.tmp" "$sf"; } >/dev/null 2>&1 || { rm -f "$sf.tmp"; exit 0; }
-    fi
-    swapon "$sf" >/dev/null 2>&1 && echo "swap: aktif 128 MB di $sf" >>"$LOG"
-  ) &
-}
 trap 'kdoom; halt_d; exit 0' TERM INT
-wwmodel   # NYXWW_MODEL_V1: sebelum daemon jalan (model dibaca saat FS_WWFEED pertama)
 start_d; vers
-swapup
 if [ -f "$SELF.trial" ]; then            # kita versi baru yang sedang diuji
   want=$(cat "$SELF.trial")
   state trial updater "$want"
@@ -380,19 +192,10 @@ while true; do
   sleep $TICK
   alive || start_d
   playcap
-  emucap
-  mp4cap
-  mccap
-  webcap
   wppcap
   [ -f "$UP/PLAY" ] && play
-  [ -f "$UP/EMU" ] && emurun
-  [ -f "$UP/MP4" ] && mp4run
-  [ -f "$UP/MC" ] && mcrun
-  [ -f "$UP/FREE" ] && mkroom
   [ -f "$UP/READY" ] && apply
   [ -f "$UP/WPPREP" ] && wppre
   [ -f "$UP/GALZOOM" ] && galzoom
   [ -f "$UP/GALPREP" ] && galre
-  [ -f "$UP/GALEDIT" ] && galedit
 done
