@@ -902,7 +902,46 @@ static bool lfxuWait(const char* word, const String& tail, uint32_t ms) {
   return false;
 }
 
-static const char* lfxuDownload(const String& url, uint8_t* buf, int size) {
+// LFXU_SEG_V1: berkas unduhan disimpan dalam POTONGAN 128 KB, bukan satu blok ps_malloc(ukuran penuh). ffmpeg/doom/emulator 2-6 MB butuh blok PSRAM
+// BERURUTAN sebesar itu, dan PSRAM yang terfragmentasi (cache Home, Galeri, wallpaper, dll) sering tidak punya satu blok sebesar itu walau total sisanya
+// cukup -> toast "Not enough PSRAM". Sekarang yang dibutuhkan hanya total sisa, bukan satu blok besar.
+#define LFXU_SEG (128 * 1024)
+#define LFXU_NSEG ((LFXU_MAX + LFXU_SEG - 1) / LFXU_SEG)
+struct LfxuBuf { uint8_t* seg[LFXU_NSEG]; int n; size_t size; };
+static LfxuBuf lfxuB;   // global (bukan parameter): prototipe otomatis Arduino muncul sebelum struct, lihat catatan di lfxuInstall
+static void lfxuBufFree() { for (int i = 0; i < lfxuB.n; i++) { free(lfxuB.seg[i]); lfxuB.seg[i] = nullptr; } lfxuB.n = 0; }
+static bool lfxuBufAlloc(size_t size) {
+  lfxuB.n = 0; lfxuB.size = size;
+  const int need = (int)((size + LFXU_SEG - 1) / LFXU_SEG);
+  if (need > LFXU_NSEG) return false;
+  for (int i = 0; i < need; i++) {
+    const size_t c = (i == need - 1) ? size - (size_t)i * LFXU_SEG : (size_t)LFXU_SEG;
+    lfxuB.seg[i] = (uint8_t*)ps_malloc(c);
+    if (!lfxuB.seg[i]) { lfxuBufFree(); return false; }
+    lfxuB.n = i + 1;
+  }
+  return true;
+}
+static size_t lfxuSegLen(int i) { return (i == lfxuB.n - 1) ? lfxuB.size - (size_t)i * LFXU_SEG : (size_t)LFXU_SEG; }
+static void lfxuBufSha(uint8_t* out) { BkSha sh; bkShaInit(sh); for (int i = 0; i < lfxuB.n; i++) bkShaUpdate(sh, lfxuB.seg[i], lfxuSegLen(i)); bkShaFinal(sh, out); }
+static bool lfxuWriteBuf(const char* path) {
+  File f = lfxSD.open(path, "w");
+  if (!f) return false;
+  bool ok = true; size_t done = 0;
+  for (int i = 0; ok && i < lfxuB.n; i++) {
+    const size_t len = lfxuSegLen(i);
+    for (size_t o = 0; ok && o < len; ) {
+      const size_t c = min(len - o, (size_t)16384);
+      ok = f.write(lfxuB.seg[i] + o, c) == c;
+      o += c; done += c;
+      if (ok && lfxuB.size > 16384) lfxuShow("Kirim ke Luckfox", (int)(done * 10 / lfxuB.size) * 10, "%");
+    }
+  }
+  f.close();
+  return ok;
+}
+
+static const char* lfxuDownload(const String& url, int size) {
   nasaWaitForHeap();
   WiFiClientSecure client; client.setInsecure(); client.setTimeout(15000);
   HTTPClient http;
@@ -918,7 +957,8 @@ static const char* lfxuDownload(const String& url, uint8_t* buf, int size) {
     while (got < size && millis() - last < 15000) {
       int a = s->available();
       if (a <= 0) { updRingDraw((int)((int64_t)got * 100 / size)); delay(5); continue; }
-      int r = s->read(buf + got, min(a, size - got));
+      const int so = got % LFXU_SEG;                                    // LFXU_SEG_V1: baca ke potongan yang sedang terisi
+      int r = s->read(lfxuB.seg[got / LFXU_SEG] + so, min(min(a, size - got), LFXU_SEG - so));
       if (r > 0) { got += r; last = millis(); lfxuShow("Unduh", (int)((int64_t)got * 10 / size) * 10, "%"); }
     }
     if (got != size) err = "Unduhan terputus";
@@ -942,22 +982,25 @@ static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "vid",     "vid",         "", 0 },   // VID_LFX_V1: pemutar video (mp4 H.264)
   { "ffmpeg",  "ffmpeg",      "", 0 },
   { "recmux",  "recmux",      "", 0 },   // REC_LFX_V1: ubah rekaman layar jadi MP4
-  { "rechw",   "rechw",       "", 0 },   // REC_HW_V1: encoder video hardware Luckfox (VENC)
+  { "rechw",   "rechw",       "", 0 },   // REC_HW_V2: encoder video hardware Luckfox (VENC)
   { "rgatest", "rga_test",    "", 0 },   // RGA_OTA_V1; terakhir: kalau ruang kurang tidak menahan yg lain
 };
 
 static int lfxuNum = 0, lfxuTotal = 0;   // LFXU_PROGRESS_V1: "Update x (n/total)..." di layar tunggu
 static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: prototipe otomatis Arduino muncul sebelum struct
   const LfxuItem& it = lfxuItems[idx];
-  uint8_t* buf = (uint8_t*)ps_malloc(it.size);
-  if (!buf) return "PSRAM tidak cukup";
+  if (!lfxuBufAlloc((size_t)it.size)) {
+    Serial.printf("[lfxu] %s %d byte: PSRAM bebas %u, blok terbesar %u (potongan %d KB)\n", it.name, it.size,
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), LFXU_SEG / 1024);
+    return "PSRAM tidak cukup";
+  }
   char title[40];
   if (lfxuTotal > 1) snprintf(title, sizeof title, "Update %s (%d/%d)...", it.name, lfxuNum, lfxuTotal);
   else               snprintf(title, sizeof title, "Update %s...", it.name);
   updDrawBusy(title);
-  const char* err = lfxuDownload(String(LFXU_BASE) + it.asset, buf, it.size);
+  const char* err = lfxuDownload(String(LFXU_BASE) + it.asset, it.size);
   if (!err) {
-    uint8_t h[32]; { UpdSpin sp; bkSha256(buf, it.size, h); }   // LFXU_SPIN_V1
+    uint8_t h[32]; { UpdSpin sp; lfxuBufSha(h); }   // LFXU_SPIN_V1
     char hex[65];
     for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", h[i]);
     if (it.sha != hex) err = "SHA-256 tidak cocok";
@@ -975,11 +1018,11 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
         lfxSD.remove("/.update/FREE");
       }
     }
-    if (!lfxuWrite((String("/.update/") + it.name + ".new").c_str(), buf, it.size) ||
+    if (!lfxuWriteBuf((String("/.update/") + it.name + ".new").c_str()) ||
         !lfxuWrite("/.update/READY.tmp", (const uint8_t*)ready.c_str(), ready.length()) ||
         !lfxSD.rename("/.update/READY.tmp", "/.update/READY")) err = "Gagal kirim ke Luckfox";
   }
-  free(buf);
+  lfxuBufFree();
   if (err) return err;
   const String tail = String(it.name) + " " + it.sha;
   if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "mc") == 0 || strcmp(it.name, "webview") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0 || strcmp(it.name, "vid") == 0 || strcmp(it.name, "ffmpeg") == 0 || strcmp(it.name, "recmux") == 0 || strcmp(it.name, "rechw") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
