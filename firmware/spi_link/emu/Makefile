@@ -23,7 +23,7 @@ qn.a: | qn
 	cp qn/quicknes_libretro.so $@
 
 D = ../accretion_doom/luckfox
-emu.o: emu.c $(D)/vtx.h $(D)/vframe.h $(D)/splink.h | gpsp
+emu.o: emu.c $(D)/vtx.h $(D)/rec.h $(D)/recfmt.h $(D)/vframe.h $(D)/splink.h | gpsp
 	$(CC) $(ARCH) -O2 -Wall -Wno-unused-function -I$(D) -Igpsp/libretro/libretro-common/include -c -o $@ emu.c
 emugba: emu.o gpsp.a
 	$(CXX) $(ARCH) -o $@ emu.o gpsp.a $(LDFLAGS) -lm -lpthread

@@ -26,6 +26,7 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
     f = {};
     f.sx = f.x = f.lx = x; f.sy = f.y = f.ly = y; f.t0 = millis();
     if(x < 56 && y < 44){ if(doomExitGuard()) navBack(); return; }            // keluar (ketuk 2x)
+    if(y < 42 && x >= SCR_W - 90){ if(x < SCR_W - 48) doomRecUntil = millis() + DOOM_EXT_LATCH_MS; else doomShotUntil = millis() + DOOM_EXT_LATCH_MS; return; }   // REC_LFX_V1: REC / FOTO
     const int hx = (SCR_W - 270) / 2;                                          // hotbar 9 slot x 30 px (= 9 x 20 px di frame 320x200)
     if(y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; mcSlotUntil = millis() + 180; return; }
     if(doomInCirc(x,y,MC_JX,MC_JY,MC_JR + 24)) f.role = 1;
@@ -103,6 +104,16 @@ static void mcBlit(const uint8_t* fb, const uint16_t* palx, int y, int n, uint16
       if(dy >= 6 && dy < 36) for(int x = 8; x < 44; x++){
         const bool ar = abs(x - (20 + abs(dy - 21))) < 3 && abs(dy - 21) <= 9;
         if(armed && !ar) o[x] = __builtin_bswap16((uint16_t)0xF800); else mcShade(o[x], ar);
+      }
+      // REC_LFX_V1: REC (titik putih = siap, kotak putih = sedang merekam) dan FOTO (cincin; hijau sebentar setelah tersimpan) di pojok kanan atas
+      if(dy >= 10 && dy < 38) for(int i = 0; i < 2; i++){
+        const int cx = i ? W - 26 : W - 70, cy = 24, b = dy - cy; if(abs(b) > 14) continue;
+        const bool ok = i && (int32_t)(doomShotOkUntil - millis()) > 0;
+        for(int x = cx - 14; x <= cx + 14; x++){
+          const int a = x - cx, d = a*a + b*b; if(d > 14*14) continue;
+          if(!i){ o[x] = __builtin_bswap16((uint16_t)(doomLfxRecOn ? 0xF800 : 0x7800)); if(doomLfxRecOn ? (abs(a) <= 4 && abs(b) <= 4) : d <= 25) o[x] = 0xFFFF; }
+          else { if(ok) o[x] = __builtin_bswap16((uint16_t)0x07E0); else mcShade(o[x], false); if(d >= 25 && d <= 49) o[x] = 0xFFFF; }
+        }
       }
     }
     display.waitDMA();

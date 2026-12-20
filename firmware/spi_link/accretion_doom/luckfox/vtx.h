@@ -12,6 +12,7 @@
 #include <sys/ioctl.h>
 #include <linux/spi/spidev.h>
 #include "vframe.h"
+#include "rec.h"   // REC_LFX_V1: rekam layar + screenshot untuk semua program yang memakai vtx.h
 
 static double now_s(void) {
   struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
@@ -131,7 +132,7 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
 
     const double tp0 = now_s();                                   // LFX_PROF_V1
     uint16_t len = vf_pack(tx + SL_HDR, vtx_no, i, pix, pal);
-    sl_seal(tx, SL_T_VIDEO, VTX_FLAG_MOUSE, ++vtx_seq, 0, len);
+    sl_seal(tx, SL_T_VIDEO, VTX_FLAG_MOUSE | rec_flags(), ++vtx_seq, 0, len);   // REC_LFX_V1: bit1/bit2 = status rekam/foto
     const double tp1 = now_s();
     if (hs_wait(500) != 0) return -1;
     const double tp2 = now_s();
@@ -156,7 +157,7 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
         vtx_caps = sl_get16(rx + SL_HDR + 10);
       } else vtx_caps = 0;                                         // S3 lama: selalu frame penuh, tanpa mouse
       if (h.len >= 22) { vtx_slot = rx[SL_HDR + 19]; __atomic_fetch_add(&vtx_mouse_y_acc, (int32_t)(int16_t)sl_get16(rx + SL_HDR + 20), __ATOMIC_RELAXED); }
-      if (h.len >= 20) { vtx_aud_clock = sl_get32(rx + SL_HDR + 12); vtx_aud_gen = rx[SL_HDR + 16]; vtx_aud_out = rx[SL_HDR + 17]; vtx_wpn = rx[SL_HDR + 18]; }
+      if (h.len >= 20) { vtx_aud_clock = sl_get32(rx + SL_HDR + 12); vtx_aud_gen = rx[SL_HDR + 16]; vtx_aud_out = rx[SL_HDR + 17]; vtx_wpn = rx[SL_HDR + 18]; rec_ctl(vtx_wpn); }   // REC_LFX_V1
 #ifdef VTX_RX_HOOK                                               // WEB_LFX_V1: webview.c membaca potongan halaman di ekor frame INPUT. Program lain tidak mendefinisikannya.
       VTX_RX_HOOK(rx + SL_HDR, h.len);
 #endif
@@ -172,6 +173,7 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
     }
   }
   vtx_frames++;
+  rec_frame(pix, pal);                                             // REC_LFX_V1: frame lengkap terakhir (hanya bekerja saat merekam / minta foto)
   return 0;
 }
 
@@ -192,8 +194,9 @@ static int vtx_send_pcm_fmt(const int16_t* pcm, int n, uint8_t fmt) {
   if (sl_open(rx, &h) == SL_OK && h.type == SL_T_INPUT && h.len >= 20) {
     vtx_buttons = sl_get16(rx + SL_HDR); vtx_s3_fps = sl_get16(rx + SL_HDR + 2);
     __atomic_fetch_add(&vtx_mouse_acc, (int32_t)(int16_t)sl_get16(rx + SL_HDR + 8), __ATOMIC_RELAXED);
-    vtx_aud_out = rx[SL_HDR + 17]; vtx_wpn = rx[SL_HDR + 18];
+    vtx_aud_out = rx[SL_HDR + 17]; vtx_wpn = rx[SL_HDR + 18]; rec_ctl(vtx_wpn);   // REC_LFX_V1
   }
+  rec_audio(pcm, n, fmt);                                          // REC_LFX_V1
   return 0;
 }
 static int vtx_send_pcm(const int16_t* pcm, int n) { return vtx_send_pcm_fmt(pcm, n, 1); }   // Doom: 11025 Hz

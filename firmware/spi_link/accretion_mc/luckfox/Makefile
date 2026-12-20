@@ -3,7 +3,7 @@
 CC ?= gcc
 CFLAGS = -O3 -ffast-math -fno-math-errno -Wall -Wno-unused-function -Wno-misleading-indentation -fno-strict-aliasing -I../../accretion_doom/luckfox -I..
 
-mc: mc.c ../mc3_core.h
+mc: mc.c ../mc3_core.h ../../accretion_doom/luckfox/vtx.h ../../accretion_doom/luckfox/rec.h ../../accretion_doom/luckfox/recfmt.h
 	$(CC) $(CFLAGS) -o $@ mc.c $(LDFLAGS) -lm -lpthread
 clean:
 	rm -f mc

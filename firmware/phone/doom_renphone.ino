@@ -942,6 +942,13 @@ static int doomQsCx(){ return 24; }
 static int doomQlCx(){ return 58; }
 static int doomQCy(){ return 44; }
 static volatile uint32_t doomQsUntil = 0, doomQlUntil = 0;   // tahan ~120 ms supaya tidak hilang antar transaksi SPI
+// REC_LFX_V1: rekam layar (REC) + screenshot (FOTO) di Luckfox, margin kanan antara RUN dan OK. Denyut ~120 ms lewat byte [18] paket INPUT
+// (bit2 rekam/berhenti, bit3 foto, bit4 = R/B ditukar, supaya warna video sama dgn layar). Luckfox membalas lewat flags paket VIDEO (bit1 merekam, bit2 foto tersimpan).
+static int doomRecCx(){ return SCR_W-58; }
+static int doomShotCx(){ return SCR_W-22; }
+static int doomRecCy(){ return 163; }
+static volatile uint32_t doomRecUntil = 0, doomShotUntil = 0, doomShotOkUntil = 0;
+static volatile bool doomLfxRecOn = false;
 // Bit tombol EXTRA: urutan HARUS sama dgn EXTMAP[] di esp_doom_core/DoomGlue.cpp
 #define DEXT_STRAFE_L (1u<<0)
 #define DEXT_STRAFE_R (1u<<1)
@@ -1127,6 +1134,18 @@ void doomDrawOverlay(){
       display.print(t);
     }
   }
+  if(doomLfxMode && doomWide()){    // REC_LFX_V1: tombol REC (merah, jadi STOP saat merekam) dan FOTO (hijau sebentar setelah tersimpan)
+    for(int i=0;i<2;i++){
+      const int bx = i ? doomShotCx() : doomRecCx();
+      const uint16_t col = i ? (((int32_t)(doomShotOkUntil - millis()) > 0) ? 0x07E0 : 0x4208) : (doomLfxRecOn ? 0xF800 : 0x8000);
+      display.fillCircle(bx, doomRecCy(), 13, col);
+      display.drawCircle(bx, doomRecCy(), 13, TFT_BLACK);
+      display.setTextSize(1); display.setTextColor(TFT_WHITE);
+      const char* t = i ? "FOTO" : (doomLfxRecOn ? "STOP" : "REC");
+      display.setCursor(bx - display.textWidth(t) / 2, doomRecCy() - 3);
+      display.print(t);
+    }
+  }
   display.endWrite();
 }
 
@@ -1229,6 +1248,8 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
       if(doomLfxMode && doomInCirc(x,y,doomRbCx(),doomRbCy(),16)){ doomRbHold[s] = millis()|1; doomSlotBtn[s]=true; }   // DOOM_LFX_RB_TOGGLE_V1 + DOOM_RB_HOLD_V1
       else if(doomLfxMode && doomInCirc(x,y,doomQsCx(),doomQCy(),16)){ doomQsUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }   // DOOM_QSAVE_V1
       else if(doomLfxMode && doomInCirc(x,y,doomQlCx(),doomQCy(),16)){ doomQlUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }   // DOOM_QSAVE_V1
+      else if(doomLfxMode && doomInCirc(x,y,doomRecCx(),doomRecCy(),15)){ doomRecUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }    // REC_LFX_V1
+      else if(doomLfxMode && doomInCirc(x,y,doomShotCx(),doomRecCy(),15)){ doomShotUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }  // REC_LFX_V1
       else if(doomInCirc(x,y,doomStickCx(),doomStickCy(),46))   doomSlotStick[s]=true;
       else if(EMU_PAD && doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_L; doomSlotBtn[s]=true; }   // EMU: L (ditahan)
       else if(EMU_PAD && doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_R; doomSlotBtn[s]=true; }   // EMU: R (ditahan)
@@ -1647,7 +1668,8 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
     sl_put32(lfxDtx + SL_HDR + 12, vidAudOut ? vidAudClock(vidAudOut) : 0);
     lfxDtx[SL_HDR + 16] = vidAudGen; lfxDtx[SL_HDR + 17] = (uint8_t)(vidAudOut ? vidAudOut : (doomPcmOn ? 3 : 0));   // 3 = PCM Doom (LFX_SND_V1)
     { const uint32_t xe = doomExtKeys();   // WPN_BTN_V1: tombol senjata dulu tidak pernah sampai ke Luckfox
-      lfxDtx[SL_HDR + 18] = (uint8_t)(((xe & DEXT_WPN_PREV) ? 1 : 0) | ((xe & DEXT_WPN_NEXT) ? 2 : 0)); }
+      lfxDtx[SL_HDR + 18] = (uint8_t)(((xe & DEXT_WPN_PREV) ? 1 : 0) | ((xe & DEXT_WPN_NEXT) ? 2 : 0)
+        | (((int32_t)(doomRecUntil - millis()) > 0) ? 4 : 0) | (((int32_t)(doomShotUntil - millis()) > 0) ? 8 : 0) | (doomLfxSwapRB ? 16 : 0)); }   // REC_LFX_V1
     lfxDtx[SL_HDR + 19] = ((int32_t)(mcSlotUntil - millis()) > 0) ? mcSlotPick : 0;   // MC3_V1: pulsa, bukan nilai tetap
     { int32_t dy = __atomic_exchange_n(&mcLookY, 0, __ATOMIC_RELAXED); sl_put16(lfxDtx + SL_HDR + 20, (uint16_t)(int16_t)constrain(dy, -32768, 32767)); }
     uint16_t wl = 0;   // WEB_S3_V1: satu potongan halaman web di ekor frame INPUT (Luckfox lama hanya membaca 22 byte pertama)
@@ -1747,6 +1769,7 @@ static bool doomLfxRun(String& err){
   static uint16_t palx[256];   // DOOM_LFX_COLOR_V1: palet siap tampil (R/B sudah ditukar)
   bool played = false;
   doomLfxSwapRB = (DOOM_LFX_SWAP_RB != 0);                 // DOOM_LFX_RB_TOGGLE_V1: bawaan build, lalu timpa dgn pilihan tersimpan
+  doomLfxRecOn = false; doomShotOkUntil = 0; doomRecUntil = doomShotUntil = 0;   // REC_LFX_V1
   { Preferences pr; if(pr.begin("ui", true)){ int v = pr.getInt("doomrb", -1); pr.end(); if(v >= 0) doomLfxSwapRB = (v != 0); } }
   doomRbDirty = false; doomLfxMode = true;
   // LFX_PIPE_V1: pipeline hanya bila file .update/pipe ada (dibaca SEBELUM perintah main ditulis, splfsd masih hidup).
@@ -1900,6 +1923,7 @@ static bool doomLfxRun(String& err){
       }
       if(ropen != SL_OK || h.type != SL_T_VIDEO || h.len < VF_HDR) continue;   // NOP / sisa frame RPC / rusak
       doomLfxMouseOK = (!emuSys || emuSys == 4) && (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;   // DOOM_LFX_SPARSE_MOUSE_V1 (+ MC_APP_V1)
+      doomLfxRecOn = (h.flags & 2) != 0; if(h.flags & 4) doomShotOkUntil = millis() + 1500;   // REC_LFX_V1
       const uint8_t* p = rxf + SL_HDR;
       const int idx = p[2], y = sl_get16(p + 4), n = sl_get16(p + 6);
       const bool last = (idx == VF_PKTS - 1);

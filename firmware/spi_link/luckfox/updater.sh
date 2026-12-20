@@ -49,7 +49,7 @@ pickroot() {
 path_of() {
   case "$1" in
     updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;; mapsrender) echo "$BASE/mapsrender" ;;
-    emugba|emunes|vid|ffmpeg|mc|webview) echo "$ROOT/.bin/$1" ;;   # WEB_PHONE_V1   # MC_LFX_V1:   # EMU_LFX_V1: di kartu SD, /userdata sempit
+    emugba|emunes|vid|ffmpeg|mc|webview|recmux|rechw) echo "$ROOT/.bin/$1" ;;   # REC_LFX_V1   # WEB_PHONE_V1   # MC_LFX_V1:   # EMU_LFX_V1: di kartu SD, /userdata sempit
     *) return 1 ;;
   esac
 }
@@ -61,7 +61,7 @@ galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/
 editcap() { if [ -x "$BASE/wpprep" ] && grep -q GALEDIT_V2 "$BASE/wpprep" 2>/dev/null; then put "$UP/edit.ok" 2; else rm -f "$UP/edit.ok"; fi; }
 palcap()  { if [ -x "$BASE/wpprep" ] && grep -q WPPAL_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/pal.ok" 1; else rm -f "$UP/pal.ok"; fi; }   # WPPAL_V1: wpprep membuat .wpx (palet + blur kuat)
 vidcap()  { if [ -x "$BASE/wpprep" ] && grep -q VIDTH_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/vid.ok" 1; else rm -f "$UP/vid.ok"; fi; }
-vers()    { palcap; vidcap; galcap; editcap; for n in updater splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes vid ffmpeg; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
+vers()    { palcap; vidcap; galcap; editcap; for n in updater splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes vid ffmpeg recmux rechw; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }
@@ -133,6 +133,7 @@ play() {
   wait $DP; DP=
   state play-ended "$wad"
   start_d
+  recpost   # REC_LFX_V1
 }
 # NOEXEC_SD_V1: kartu SD (FAT) sering di-mount tanpa izin eksekusi (-rw-r--r--, chmod tak berefek), jadi [ -x ] salah dan
 # program di $ROOT/.bin tak pernah jalan. xbin mencetak path yang BISA dijalankan: aslinya kalau sudah executable, kalau tidak
@@ -166,6 +167,7 @@ emurun() {
   [ "$x" = "$d" ] || rm -f "$x"
   state play-ended "$rom"
   start_d
+  recpost   # REC_LFX_V1
 }
 # VID_LFX_V1: ESP32 menulis $UP/MP4 (baris 1 path video relatif ke $ROOT, baris 2 detik mulai, opsional). Butuh $ROOT/.bin/vid + ffmpeg.
 mp4cap() {
@@ -241,6 +243,16 @@ mcrun() {
   [ "$x" = "$d" ] || rm -f "$x"
   state play-ended mc
   start_d
+  recpost   # REC_LFX_V1
+}
+# REC_LFX_V1: rekaman layar (.nyxrec; dibuat doom/emu/mc saat tombol REC di HP ditekan) diubah jadi MP4 di latar belakang SESUDAH game keluar.
+# recmux memakai ENCODER VIDEO HARDWARE Luckfox (rechw = RK_MPI_VENC H.264) bila terpasang, kalau tidak ffmpeg software; ffmpeg hanya mengemas ke MP4.
+# Prioritas terendah, satu proses (flock di recmux), daemon file tetap hidup. Hasil: $ROOT/videos/<app>_NNNN.mp4. REC_ROOT (diekspor di bawah) = folder data.
+recpost() {
+  ls "$ROOT"/.rec/*.nyxrec >/dev/null 2>&1 || return 0
+  [ -f "$ROOT/.bin/recmux" ] && [ -f "$ROOT/.bin/ffmpeg" ] || return 0
+  xr=$(xbin "$ROOT/.bin/recmux") && xf=$(xbin "$ROOT/.bin/ffmpeg") || return 0
+  ( ( "$xr" -r "$ROOT" -ff "$xf" -hw "$ROOT/.bin/rechw"; [ "$xr" = "$ROOT/.bin/recmux" ] || rm -f "$xr"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || rm -f "$xf" ) >>"$LOG" 2>&1 & )
 }
 # NYXWW_MODEL_V1: model NPU wake word permanen (H24, hasil build-nyxww-npu) = $ROOT/nyxww_emb_h24c.rknn. nyxww.c mencari model di sebelah
 # nyxww.bin dengan nama nyxww_emb.rknn, jadi saat boot file itu dipasang sebagai nyxww_emb.rknn. Hanya bila nyxww.bin ada, dan hanya bila
@@ -272,7 +284,7 @@ confirm() {
 mkroom() {
   read -r n sz <"$UP/FREE"
   case "$n" in
-    doom|mc|webview|wpprep|rgatest|mapsrender|emugba|emunes|vid|ffmpeg)   # MC_LFX_V1
+    doom|mc|webview|wpprep|rgatest|mapsrender|emugba|emunes|vid|ffmpeg|recmux|rechw)   # MC_LFX_V1 + REC_LFX_V1
       case "$sz" in ''|*[!0-9]*) ;; *)
         need=$((sz / 1024 + 64))
         for d in "$UP" "$BASE"; do
@@ -307,7 +319,7 @@ apply() {
         rm -f "$dst.next" "$dst.old"; state nospace "$name" "$want"; return
       fi ;;
   esac
-  if [ "$name" = doom ] || [ "$name" = mc ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = vid ] || [ "$name" = ffmpeg ] || [ "$name" = webview ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
+  if [ "$name" = doom ] || [ "$name" = mc ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = vid ] || [ "$name" = ffmpeg ] || [ "$name" = webview ] || [ "$name" = recmux ] || [ "$name" = rechw ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
   if [ "$name" = rgatest ]; then         # RGA_OTA_V1: pasang, jalankan sekali, hasil terbaca di HP
@@ -328,6 +340,7 @@ apply() {
 }
 
 { [ "$BASE" = /userdata ] || [ -n "${PICK:-}" ]; } && pickroot
+REC_ROOT=$ROOT; export REC_ROOT   # REC_LFX_V1: folder data untuk rekaman/screenshot (doom/emu/mc mewarisinya)
 mkdir -p "$UP"
 rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
 [ -f "$CONF" ] || echo "-g 54 -a 55" >"$CONF"
