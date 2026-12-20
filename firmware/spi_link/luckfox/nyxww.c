@@ -46,7 +46,7 @@ struct nyxww {
   int use_fft; float win[512]; float tcos[256], tsin[256]; uint16_t brev[512];
   double pm, pe, ph; long psteps;      /* total ms per tahap (mel, embedding, head) */
 #ifdef NYXWW_RKNN   /* NYXWW_NPU_V1 */
-  int npu_ok; int nilay, nostr, nzc; rknn_context nctx; rknn_tensor_attr nin, nout; rknn_tensor_mem *nimem, *nomem; uint8_t* nbuf;
+  int npu_ok; int h24; int nilay, nostr, nzc;   /* NYXWW_PERM: h24=1 -> model H24 */ rknn_context nctx; rknn_tensor_attr nin, nout; rknn_tensor_mem *nimem, *nomem; uint8_t* nbuf;
 #endif
 };
 struct stage { int type, ci, win, co, wout, kh, sh, cnt, nq; float* q; float* tmp; const layer_t* l; };
@@ -282,7 +282,9 @@ static int npu_embed_api(nyxww_t* w,float* e){   /* NYXWW_API: API umum, runtime
   rknn_outputs_release(w->nctx,1,&out);
   return ok;
 }
+static int h24_embed(nyxww_t* w,float* e);   /* NYXWW_PERM */
 static int npu_embed(nyxww_t* w,float* e){      /* 1 = ok */
+  if(w->h24) return h24_embed(w,e);   /* NYXWW_PERM */
   if(!w->nzc) return npu_embed_api(w,e);
   npu_fill(w,&w->melbuf[0][0]);
   rknn_mem_sync(w->nctx,w->nimem,RKNN_MEMORY_SYNC_TO_DEVICE);
@@ -532,6 +534,44 @@ static void npu_h24(nyxww_t* w){
   { double bc=0,bn[3]={0,0,0}; int m=0; for(int i=0;i<NS;i++) for(int j=i+1;j<NS;j++){ bc+=cmp_cos(ec[i],ec[j]); for(int l=0;l<3;l++) bn[l]+=cmp_cos(eh[l][i],eh[l][j]); m++; }
     fprintf(stderr,"nyxww: H24 dasar: antar-jendela CPU=%.4f NPU L0=%.4f L1=%.4f L2=%.4f\n",bc/m,bn[0]/m,bn[1]/m,bn[2]/m); }
 }
+/* NYXWW_PERM: jalur NPU permanen = H24. Lapisan 1 (konv 1->24 + LeakyRelu) di CPU; sisanya di NPU (model v_clip: Max diganti Clip).
+ * Terbukti di board (tv7): cos 0.99 pada tata letak L2. Model dikenali dari masukan 24 x 74 x 32; model lain -> jalur lama. */
+static int h24_embed(nyxww_t* w,float* e){
+  static float a24[24*H24H*NMEL];
+  h24_conv1(&w->melbuf[0][0],a24);
+  h24_fill(w,a24,2);
+  return h24_run(w,e);
+}
+static int h24_accept(nyxww_t* w){
+  enum { NS=4, NA=1280*10+480+512 };
+  static float aud[NA]; static float win[80][NMEL]; static float ec[NS][EMBD], en[NS][EMBD];
+  float bak[MELH][NMEL]; memcpy(bak,w->melbuf,sizeof bak);
+  w->nostr=1; double worst=2.0,sum=0;
+  for(int s=0;s<NS;s++){      /* suara sintetis (harmonik + modulasi + derau) lewat mel_chunk asli = mel realistis */
+    unsigned st=1000u+(unsigned)s*77u;
+    float f0b=90.f+120.f*cmp_u(&st), fm=2.f+3.f*cmp_u(&st), amp=powf(10.f,2.5f+1.8f*cmp_u(&st))*0.3f, nz=powf(10.f,1.f+2.5f*cmp_u(&st));
+    double ph=0;
+    for(int i=0;i<NA;i++){ double t=i/16000.0; ph+=6.283185307*(f0b+20.0*sin(6.283185307*0.7*t))/16000.0;
+      double sg=0; for(int k=1;k<20;k++) sg+=sin(k*ph)/k;
+      double e=sin(6.283185307*fm*t); if(e<0) e=0; e*=e;
+      float u1=cmp_u(&st)+1e-7f,u2=cmp_u(&st); float g=sqrtf(-2.f*logf(u1))*cosf(6.2831853f*u2);
+      aud[i]=(float)(amp*sg*e)+nz*g; }
+    for(int c=0;c<10;c++) mel_chunk(w,aud+(size_t)c*1280,&win[c*8]);
+    memcpy(w->melbuf,&win[4][0],sizeof(float)*MELH*NMEL);
+    embed(w,ec[s]);
+    double c=-1.0; if(h24_embed(w,en[s])) c=cmp_cos(ec[s],en[s]);
+    if(c<worst) worst=c;
+    sum+=c;
+  }
+  double us=-1.0;
+  if(worst>-0.5){ struct timespec t0,t1; float e[EMBD]; clock_gettime(CLOCK_MONOTONIC,&t0); for(int i=0;i<30;i++) h24_embed(w,e); clock_gettime(CLOCK_MONOTONIC,&t1);
+    us=((t1.tv_sec-t0.tv_sec)*1e6+(t1.tv_nsec-t0.tv_nsec)/1e3)/30.0; }
+  memcpy(w->melbuf,bak,sizeof bak);
+  const char* fo=getenv("NYXWW_NPU_FORCE");
+  fprintf(stderr,"nyxww: uji-diri NPU H24 vs CPU: cosine rata2 %.4f terburuk %.4f (syarat terburuk >= 0.90%s) | %.2f ms per langkah (konv1 CPU + NPU)\n",sum/NS,worst,(fo&&*fo=='1')?", DIPAKSA":"",us/1000.0);
+  if(worst>=0.90||(fo&&*fo=='1')) w->npu_ok=1; else { fprintf(stderr,"nyxww: NPU H24 menyimpang -> CPU\n"); npu_free(w); }
+  return w->npu_ok;
+}
 static void cut_probe(nyxww_t* w,const char* name){
   const size_t itot=(size_t)w->nin.size_with_stride, otot=(size_t)w->nout.size_with_stride;
   uint8_t* d=(uint8_t*)w->nimem->virt_addr; uint8_t* o=(uint8_t*)w->nomem->virt_addr;
@@ -586,7 +626,7 @@ static int npu_try(nyxww_t* w,const char* path){
   if(r<0){ w->nctx=0; fprintf(stderr,"nyxww: rknn_init gagal (%d) -> CPU\n",r); npu_free(w); return 0; }
   rknn_input_output_num io; memset(&io,0,sizeof io);
   if(rknn_query(w->nctx,RKNN_QUERY_IN_OUT_NUM,&io,sizeof io)<0||io.n_input!=1||io.n_output!=1){ fprintf(stderr,"nyxww: model NPU harus 1 masukan 1 keluaran -> CPU\n"); npu_free(w); return 0; }
-  memset(&w->nin,0,sizeof w->nin); memset(&w->nout,0,sizeof w->nout);
+  memset(&w->nin,0,sizeof w->nin); memset(&w->nout,0,sizeof w->nout); w->h24=0;   /* NYXWW_PERM */
   w->nin.index=0; w->nout.index=0;   /* NYXWW_NPU_FIX2: atribut NATIVE seperti demo resmi RV1103/RV1106 */
   int qi=rknn_query(w->nctx,RKNN_QUERY_NATIVE_INPUT_ATTR,&w->nin,sizeof w->nin);
   if(qi<0){ memset(&w->nin,0,sizeof w->nin); qi=rknn_query(w->nctx,RKNN_QUERY_INPUT_ATTR,&w->nin,sizeof w->nin); }
@@ -605,10 +645,14 @@ static int npu_try(nyxww_t* w,const char* path){
       ok=(C==MELH&&H==NMEL&&W==1)||(C==1&&H==MELH&&W==NMEL); }
     else if(a->n_dims==5&&a->fmt==RKNN_TENSOR_NC1HWC2){ int cp=(int)(a->dims[1]*a->dims[4]), c2=(int)a->dims[4];   /* NYXWW_NPU_FIX3 */
       ok=(a->dims[2]==NMEL&&a->dims[3]==1&&cp>=MELH&&cp<MELH+c2)||(a->dims[2]==MELH&&a->dims[3]==NMEL&&cp>=1&&cp<=c2); }
+    if(!ok){   /* NYXWW_PERM: model H24 = masukan 24 kanal x 74 x 32 (lapisan 1 di CPU) */
+      int n74=0,n32=0; for(int i=0;i<(int)a->n_dims&&i<5;i++){ if((int)a->dims[i]==H24H) n74++; if((int)a->dims[i]==NMEL) n32++; }
+      size_t sz=a->size_with_stride?(size_t)a->size_with_stride:(size_t)a->n_elems;
+      if(n74>=1&&n32>=1&&sz>=(size_t)24*H24H*NMEL){ w->h24=1; w->nostr=1; ok=1; fprintf(stderr,"nyxww: model H24 dikenali\n"); } }
     if(!ok&&!getenv("NYXWW_H24")){ fprintf(stderr,"nyxww: tata letak masukan NPU tak dikenal -> CPU\n"); npu_free(w); return 0; } }
   fprintf(stderr,"nyxww: NPU native masukan size=%u | keluaran n_dims=%u dims=[%u,%u,%u,%u] wstride=%u size=%u\n",(unsigned)w->nin.size_with_stride,
     (unsigned)w->nout.n_dims,(unsigned)w->nout.dims[0],(unsigned)w->nout.dims[1],(unsigned)w->nout.dims[2],(unsigned)w->nout.dims[3],(unsigned)w->nout.w_stride,(unsigned)w->nout.size_with_stride);   /* NYXWW_NPU_FIX2 */
-  { const char* zc=getenv("NYXWW_NPU_ZC"); w->nzc=(zc&&*zc=='1');   /* NYXWW_API: coba API umum dulu */
+  { const char* zc=getenv("NYXWW_NPU_ZC"); w->nzc=(zc&&*zc=='1')||w->h24;   /* NYXWW_PERM: H24 wajib zero-copy */   /* NYXWW_API: coba API umum dulu */
     if(!w->nzc){ static float sv[MELH][NMEL]; float tmp[EMBD]; memcpy(sv,w->melbuf,sizeof sv); npu_mkmel(w,0);
       int okapi=npu_embed_api(w,tmp); memcpy(w->melbuf,sv,sizeof sv);
       if(!okapi){ fprintf(stderr,"nyxww: API umum NPU gagal -> zero-copy\n"); w->nzc=1; } }
@@ -621,6 +665,7 @@ static int npu_try(nyxww_t* w,const char* path){
   if(!w->nimem||!w->nomem||rknn_set_io_mem(w->nctx,w->nimem,&w->nin)<0||rknn_set_io_mem(w->nctx,w->nomem,&w->nout)<0){ fprintf(stderr,"nyxww: siapkan memori NPU gagal -> CPU\n"); npu_free(w); return 0; } }
   /* uji-diri NYXWW_NPU_FIX4: 3 jendela mel buatan lewat CPU dan NPU; tata letak masukan (nilay) dan langkah keluaran (nostr) dipilih yang cosine-nya terbaik */
   if(getenv("NYXWW_CUTPACK")&&!cut_in){ npu_cutpack(w,getenv("NYXWW_CUTPACK")); npu_free(w); fflush(stderr); exit(0); }   /* NYXWW_CUT */
+  if(w->h24&&!cut_in&&!getenv("NYXWW_H24")) return h24_accept(w);   /* NYXWW_PERM */
   if(cut_in&&!cut_full){ w->npu_ok=0; return 1; }   /* dipanggil dari npu_cutpack: konteks + memori sudah siap */
   float bak[MELH][NMEL]; memcpy(bak,w->melbuf,sizeof bak);
   float ec[3][EMBD]; for(int t=0;t<3;t++){ npu_mkmel(w,t); embed(w,ec[t]); }

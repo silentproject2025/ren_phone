@@ -524,6 +524,10 @@ def main():
                 for nm, data in fpacks:
                     fo.write(nm.encode().ljust(24, b"\0")[:24] + struct.pack("<I", len(data)) + data)
             open(os.path.join(a.out, "nyxww_fix.txt"), "w").write("\n".join(fl) + "\n")
+            # NYXWW_PERM_CI: model permanen = H24 + Max->Clip (terbukti di board: cos 0.99, tata letak L2); di perangkat dipasang sebagai nyxww_emb.rknn
+            hc = dict(fpacks).get("v_clip")
+            if hc:
+                open(os.path.join(a.out, "nyxww_emb_h24c.rknn"), "wb").write(hc)
         except Exception as ex:
             open(os.path.join(a.out, "nyxww_fix.txt"), "w").write("varian Max GAGAL: %s\n" % ex)
             print("varian Max GAGAL:", ex)
