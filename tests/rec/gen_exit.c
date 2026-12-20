@@ -18,6 +18,7 @@ int main(int argc, char** argv) {
     if (k % 3 == 0) { for (int i = 0; i < 1000; i++) { pcm[i] = (int16_t)(8000 * sin(ph)); ph += 2 * M_PI * 440 / 22050; } rec_audio(pcm, 1000, 2); }
     usleep(16000);
   }
-  if (mode == 1) { rec_ctl(4 | 16); usleep(30000); rec_ctl(16); }   // STOP lalu game langsung keluar
+  if (mode == 1 || mode == 4) { rec_ctl(4 | 16); usleep(30000); rec_ctl(16); }   // STOP lalu game langsung keluar
+  if (mode == 4) sleep(6);                                            // game MASIH berjalan: MP4 harus sudah ada sebelum ini habis
   return 0;                                                          // keluar: tidak menunggu thread rec
 }

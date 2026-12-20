@@ -122,4 +122,20 @@ for m in 1 2 3; do
   grep -q "sudah di-encode live" $T6/x$m.log || { echo "GAGAL: keluar game mode $m: recmux tidak memakai hasil live"; exit 1; }
   ffprobe -v error -select_streams v -show_entries stream=codec_name -of csv=p=0 $T6/videos/gen_exit_0001.mp4 | grep -q h264 || { echo "GAGAL: keluar game mode $m: bukan h264"; exit 1; }
 done
+# ---- REC_NOW_V1: STOP ditekan, game MASIH berjalan -> MP4 (H.264 + AAC) harus sudah ada di videos/ SEBELUM game keluar
+gcc -O1 -g -I$D tests/rec/gen_exit.c -o $T/gen_exit -lpthread -lm
+T7=$(mktemp -d); mkdir -p $T7/.bin $T7/.update; cp $T/recmux $T7/.bin/recmux; ln -s "$(command -v ffmpeg)" $T7/.bin/ffmpeg; cp $T/rechw $T7/.bin/rechw
+( REC_ROOT=$T7 $T/gen_exit 4 >$T7/game.log 2>&1 & echo $! >$T7/pid; wait )&
+sleep 1; GP=$(cat $T7/pid); OKN=0
+for i in $(seq 1 60); do [ -f $T7/videos/gen_exit_0001.mp4 ] && { OKN=1; break; }; sleep 0.2; done
+kill -0 $GP 2>/dev/null || { echo "GAGAL: REC_NOW: game sudah keluar sebelum MP4 ada"; exit 1; }
+[ $OKN = 1 ] || { echo "GAGAL: REC_NOW: MP4 tidak muncul selagi game masih jalan"; cat $T7/game.log; exit 1; }
+echo "REC_NOW: MP4 sudah ada selagi game masih jalan"; wait
+ffprobe -v error -select_streams v -show_entries stream=codec_name -of csv=p=0 $T7/videos/gen_exit_0001.mp4 | grep -q h264 || { echo "GAGAL: REC_NOW bukan h264"; exit 1; }
+ffprobe -v error -select_streams a -show_entries stream=codec_name -of csv=p=0 $T7/videos/gen_exit_0001.mp4 | grep -q aac || { echo "GAGAL: REC_NOW tanpa audio"; exit 1; }
+[ ! -f $T7/.rec/gen_exit_0001.nyxrec ] || { echo "GAGAL: REC_NOW: .nyxrec harus dibuang"; exit 1; }
+# recnow_off: alur lama (tidak mengemas sendiri)
+T8=$(mktemp -d); mkdir -p $T8/.bin $T8/.update; cp $T/recmux $T8/.bin/recmux; ln -s "$(command -v ffmpeg)" $T8/.bin/ffmpeg; cp $T/rechw $T8/.bin/rechw; : > $T8/.update/recnow_off
+REC_ROOT=$T8 $T/gen_exit 1 >/dev/null; sleep 2
+[ ! -f $T8/videos/gen_exit_0001.mp4 ] && [ -f $T8/.rec/gen_exit_0001.nyxrec ] || { echo "GAGAL: recnow_off harus mematikan pengemasan langsung"; exit 1; }
 echo "SEMUA LOLOS (hasil di $T)"

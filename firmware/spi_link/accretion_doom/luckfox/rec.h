@@ -183,6 +183,34 @@ static const char* rec_lv_exec(char* tmp, size_t n) {     // kartu SD (FAT) tanp
   fclose(a); fclose(b); chmod(tmp, 0755);
   return access(tmp, X_OK) == 0 ? tmp : NULL;
 }
+// ---------------------------------------------------------------- REC_NOW_V1: begitu STOP dan encode live selesai, MP4 langsung dikemas (tidak menunggu game keluar)
+// Sebelumnya recmux baru jalan lewat recpost di updater.sh SESUDAH game keluar. Sekarang rec.h menjalankan recmux sendiri (lepas dari game, prioritas terendah)
+// untuk berkas ini saja; hasilnya <folder data>/videos/<app>_NNNN.mp4 langsung muncul di aplikasi video. Hanya mengemas (H.264 sudah jadi), beberapa detik.
+// Mati: berkas kosong <folder data>/.update/recnow_off (atau REC_NOW=0) -> alur lama (recpost sesudah game keluar). Bila ini gagal, .nyxrec tetap ada dan recpost memprosesnya nanti.
+static int rec_now_enabled(void) {
+  const char* e = getenv("REC_NOW"); if (e && *e == '0') return 0;
+  char p[320]; snprintf(p, sizeof p, "%s/.update/recnow_off", rec_root()); return access(p, F_OK) != 0;
+}
+static void rec_post_now(const char* nyx) {
+  if (!rec_now_enabled()) return;
+  char a[340], b[340]; snprintf(a, sizeof a, "%s/.bin/recmux", rec_root()); snprintf(b, sizeof b, "%s/.bin/ffmpeg", rec_root());
+  if (access(a, F_OK) != 0 || access(b, F_OK) != 0) return;
+  static const char sc[] =   // kartu SD (FAT) tanpa izin eksekusi: salin ke /tmp seperti xbin di updater.sh, bersihkan sesudahnya
+    "R=\"$1\"; x() { [ -x \"$1\" ] && { echo \"$1\"; return 0; }; t=/tmp/x.${1##*/}; rm -f \"$t\"; cp \"$1\" \"$t\" && chmod +x \"$t\" && echo \"$t\"; }; "
+    "xr=$(x \"$R/.bin/recmux\") && xf=$(x \"$R/.bin/ffmpeg\") || exit 1; "
+    "\"$xr\" -r \"$R\" -ff \"$xf\" -hw \"$R/.bin/rechw\" \"$2\"; "
+    "[ \"$xr\" = \"$R/.bin/recmux\" ] || rm -f \"$xr\"; [ \"$xf\" = \"$R/.bin/ffmpeg\" ] || rm -f \"$xf\"";
+  const pid_t c1 = fork();                      // fork ganda: cucu lepas dari game, tidak jadi zombie, tetap hidup walau game keluar
+  if (c1 < 0) return;
+  if (c1 == 0) {
+    setsid();
+    const pid_t c2 = fork();
+    if (c2 == 0) { execl("/bin/sh", "sh", "-c", sc, "sh", rec_root(), nyx, (char*)NULL); _exit(127); }
+    _exit(0);
+  }
+  while (waitpid(c1, NULL, 0) < 0 && errno == EINTR) {}
+  rec_log("rekam: MP4 dikemas sekarang (recmux), tidak menunggu game keluar\n", "", 0, 0);
+}
 static void* rec_lv_thread(void* arg) {
   (void)arg;
   sigset_t ss; sigemptyset(&ss); sigaddset(&ss, SIGPIPE); sigaddset(&ss, SIGTERM); sigaddset(&ss, SIGINT); pthread_sigmask(SIG_BLOCK, &ss, NULL);   // TERM/INT hanya ditangani thread game (rec_on_term); rechw mati -> write gagal (EPIPE), game tidak ikut mati
@@ -220,7 +248,7 @@ static void* rec_lv_thread(void* arg) {
   char h264[360], mk[360]; snprintf(h264, sizeof h264, "%s.h264", rec_lv_base); snprintf(mk, sizeof mk, "%s.live", rec_lv_base);
   if (good && k > 0) {
     char tmp[370]; snprintf(tmp, sizeof tmp, "%s.tmp", mk); FILE* f = fopen(tmp, "w");
-    if (f) { fprintf(f, "REC_LIVE_V1 %ld %d %d %d\n", k, REC_FPS, REC_LV_W, REC_LV_H); const int e = fclose(f); if (e == 0 && rename(tmp, mk) == 0) rec_log("rekam live: %s (%ld frame, VENC hardware)\n", mk, k, 0); else unlink(tmp); }
+    if (f) { fprintf(f, "REC_LIVE_V1 %ld %d %d %d\n", k, REC_FPS, REC_LV_W, REC_LV_H); const int e = fclose(f); if (e == 0 && rename(tmp, mk) == 0) { rec_log("rekam live: %s (%ld frame, VENC hardware)\n", mk, k, 0); { char nyx[370]; snprintf(nyx, sizeof nyx, "%s.nyxrec", rec_lv_base); rec_post_now(nyx); } } else unlink(tmp); }
   } else { unlink(h264); rec_log("rekam live: gagal, recmux memakai jalur biasa\n", "", 0, 0); }
   free(st); free(nv);
   __atomic_store_n(&rec_lv_run, 0, __ATOMIC_RELEASE);

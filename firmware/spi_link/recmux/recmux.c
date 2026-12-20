@@ -277,7 +277,7 @@ int main(int argc, char** argv) {
   nice(19);
   char dir[300], lk[320]; snprintf(dir, sizeof dir, "%s/.rec", root); mkdir(dir, 0777); snprintf(lk, sizeof lk, "%s/.lock", dir);
   int lfd = open(lk, O_RDWR | O_CREAT, 0666);
-  if (lfd >= 0 && flock(lfd, LOCK_EX | LOCK_NB) != 0) { printf("recmux: sudah ada proses lain\n"); return 0; }
+  if (lfd >= 0 && flock(lfd, first < argc ? LOCK_EX : (LOCK_EX | LOCK_NB)) != 0) { printf("recmux: sudah ada proses lain\n"); return 0; }   // REC_NOW_V1: berkas disebut eksplisit = antre di belakang yang sedang jalan
   cur = (uint8_t*)malloc((size_t)W * H); tmpb = (uint8_t*)malloc((size_t)W * H); encb = (uint8_t*)malloc((size_t)ENC_CAP);
   if (!cur || !tmpb || !encb) { die_msg("RAM kurang"); return 1; }
 
