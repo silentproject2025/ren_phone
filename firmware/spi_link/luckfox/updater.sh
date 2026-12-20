@@ -368,6 +368,20 @@ swapup() {
   ) &
 }
 trap 'kdoom; halt_d; exit 0' TERM INT
+# CODEC_KO_V1: modul kernel encoder hardware (VENC) dimuat tiap boot. Tanpa ini /dev/mpi tidak ada dan rechw gagal.
+# Urutan penting. rga3/rve/rknpu sudah ter-load sistem ("File exists" tidak apa-apa). KO bisa diganti: KO=/lokasi/ko
+codecmods() {
+  ko=${KO:-/oem/usr/ko}
+  [ -e /dev/mpi/venc ] && return 0
+  [ -d "$ko" ] || { echo "codec: folder $ko tidak ada" >>"$LOG"; return 0; }
+  for m in rk_dvbm mpp_vcodec video_rkcif video_rkisp rockit; do
+    [ -f "$ko/$m.ko" ] || { echo "codec: $m.ko tidak ada" >>"$LOG"; continue; }
+    insmod "$ko/$m.ko" >>"$LOG" 2>&1 || echo "codec: insmod $m gagal (kode $?)" >>"$LOG"
+  done
+  n=0; while [ ! -e /dev/mpi/venc ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done   # node muncul sesaat sesudah rockit
+  if [ -e /dev/mpi/venc ]; then echo "codec: /dev/mpi/venc siap" >>"$LOG"; else echo "codec: /dev/mpi/venc TIDAK muncul (cek dmesg | tail)" >>"$LOG"; fi
+}
+codecmods   # CODEC_KO_V1: sebelum daemon/recmux jalan
 wwmodel   # NYXWW_MODEL_V1: sebelum daemon jalan (model dibaca saat FS_WWFEED pertama)
 start_d; vers
 swapup

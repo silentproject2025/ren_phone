@@ -230,8 +230,10 @@ static int convert(const char* path) {
     if (p > 0) {
       const int er = emit_frames(path, s.t_end, 2, nv, fd); close(fd);
       const int rc = waitp(p);
-      if (er == 0 && rc == 0 && (mux_hw(h264, pcmp, s.rate, dur, tmpout) == 0 || (pcmp && mux_hw(h264, NULL, s.rate, dur, tmpout) == 0))) { done = 1; printf("recmux: encoder hardware Luckfox (VENC H.264, %s)\n", nv ? "NV12" : "RGB888"); }
-      else { printf("recmux: encoder hardware tidak berhasil (rechw=%d), pakai encode software\n", rc); }
+      int mx = -99;   // REC_DIAG_V1: -99 = mux tidak dicoba
+      if (er == 0 && rc == 0) { mx = mux_hw(h264, pcmp, s.rate, dur, tmpout); if (mx != 0 && pcmp) mx = mux_hw(h264, NULL, s.rate, dur, tmpout); }
+      if (er == 0 && rc == 0 && mx == 0) { done = 1; printf("recmux: encoder hardware Luckfox (VENC H.264, %s)\n", nv ? "NV12" : "RGB888"); }
+      else { printf("recmux: encoder hardware tidak berhasil (emit=%d rechw=%d mux=%d; 127=ffmpeg tak bisa jalan), pakai encode software\n", er, rc, mx); }
     }
     unlink(h264);
   } else if (!opt_sw && !done) printf("recmux: rechw tidak ada, pakai encode software\n");
@@ -250,11 +252,12 @@ static int convert(const char* path) {
     if (pc) { a[n++] = "-c:a"; a[n++] = "aac"; a[n++] = "-b:a"; a[n++] = "96k"; }
     a[n++] = "-t"; a[n++] = dd; a[n++] = "-f"; a[n++] = "mp4"; a[n++] = "-movflags"; a[n++] = "+faststart"; a[n++] = tmpout; a[n] = NULL;
     int fd = -1; pid_t p = spawn(a, -1, &fd);
-    if (p > 0) { const int er = emit_frames(path, s.t_end, 1, 0, fd); close(fd); const int rc = waitp(p); done = (er == 0 && rc == 0); if (done) printf("recmux: encode software (ffmpeg mpeg4)%s\n", pc ? "" : ", TANPA suara (ffmpeg tidak bisa membaca PCM: perlu ffmpeg baru dengan demuxer pcm_s16le)"); }
+    if (p > 0) { const int er = emit_frames(path, s.t_end, 1, 0, fd); close(fd); const int rc = waitp(p); done = (er == 0 && rc == 0); if (!done) printf("recmux: encode software gagal (emit=%d ffmpeg=%d)\n", er, rc); if (done) printf("recmux: encode software (ffmpeg mpeg4)%s\n", pc ? "" : ", TANPA suara (ffmpeg tidak bisa membaca PCM: perlu ffmpeg baru dengan demuxer pcm_s16le)"); }
   }
   unlink(pcm);
   { char mk[360]; snprintf(mk, sizeof mk, "%s/.rec/%s.live", root, base); unlink(mk); unlink(h264); }
   if (done && rename(tmpout, out) == 0) { if (!opt_keep) unlink(path); printf("recmux: selesai %s\n", out); fflush(stdout); return 0; }
+  if (done) printf("recmux: rename gagal: %s\n", strerror(errno));   // REC_DIAG_V1
   unlink(tmpout);
   die_msg("konversi gagal, berkas .nyxrec disimpan (coba lagi nanti)");
   return -1;
