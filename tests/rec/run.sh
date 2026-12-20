@@ -110,4 +110,16 @@ REC_ROOT=$T5 $T/gen | tee $T5/gen.log
 grep -q "rekam live" $T5/gen.log && { echo "GAGAL: reclive_off harus mematikan live"; exit 1; }
 rm -f $T5/.update/reclive_off; REC_LIVE=0 REC_ROOT=$T5 $T/gen | tee $T5/gen2.log
 grep -q "rekam live" $T5/gen2.log && { echo "GAGAL: REC_LIVE=0 harus mematikan live"; exit 1; }
+# ---- REC_EXIT_V1: game KELUAR tepat setelah STOP (1) / saat masih merekam (2) / dibunuh SIGTERM (3) dengan encoder LAMBAT: rec.h harus menunggu encode live selesai, lalu recmux hanya mengemas
+gcc -O1 -g -I$D tests/rec/gen_exit.c -o $T/gen_exit -lpthread -lm
+T6=$(mktemp -d); mkdir -p $T6/.bin $T6/.update
+sed 's|^exec ffmpeg \(.*\)$|ffmpeg \1; sleep 2|' $T/rechw > $T6/.bin/rechw; chmod +x $T6/.bin/rechw
+for m in 1 2 3; do
+  rm -rf $T6/.rec $T6/videos
+  if [ $m = 3 ]; then ( REC_ROOT=$T6 $T/gen_exit 2 >/dev/null & P=$!; sleep 1; kill -TERM $P; wait $P || true ) 2>/dev/null; else REC_ROOT=$T6 $T/gen_exit $m >/dev/null; fi
+  ls $T6/.rec/*.live >/dev/null 2>&1 || { echo "GAGAL: keluar game mode $m: .live tidak ditulis"; exit 1; }
+  $T/recmux -r $T6 -ff ffmpeg -hw $T6/.bin/rechw $T6/.rec/gen_exit_0001.nyxrec | tee $T6/x$m.log
+  grep -q "sudah di-encode live" $T6/x$m.log || { echo "GAGAL: keluar game mode $m: recmux tidak memakai hasil live"; exit 1; }
+  ffprobe -v error -select_streams v -show_entries stream=codec_name -of csv=p=0 $T6/videos/gen_exit_0001.mp4 | grep -q h264 || { echo "GAGAL: keluar game mode $m: bukan h264"; exit 1; }
+done
 echo "SEMUA LOLOS (hasil di $T)"

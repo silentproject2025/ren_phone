@@ -45,6 +45,7 @@ static rec_fs_t* rec_fq;  static rec_as_t* rec_aq;  static rec_fs_t* rec_shotbuf
 static volatile unsigned rec_fh, rec_ah;             // kepala (produsen = thread pengirim)
 static volatile unsigned rec_ft, rec_at;             // ekor (konsumen = thread penulis)
 static volatile int      rec_on, rec_shot_need, rec_th_up;   // rec_shot_need: 1 = minta, 2 = frame sudah disalin
+static volatile int      rec_busy;                           // 1 = berkas .nyxrec terbuka (dari dibuka sampai ditutup thread penulis)
 static volatile unsigned rec_req_tog, rec_req_shot, rec_dropped;
 static volatile double   rec_t0, rec_shot_t;
 static volatile uint8_t  rec_swap;
@@ -184,7 +185,7 @@ static const char* rec_lv_exec(char* tmp, size_t n) {     // kartu SD (FAT) tanp
 }
 static void* rec_lv_thread(void* arg) {
   (void)arg;
-  sigset_t ss; sigemptyset(&ss); sigaddset(&ss, SIGPIPE); pthread_sigmask(SIG_BLOCK, &ss, NULL);   // rechw mati -> write gagal (EPIPE), game tidak ikut mati
+  sigset_t ss; sigemptyset(&ss); sigaddset(&ss, SIGPIPE); sigaddset(&ss, SIGTERM); sigaddset(&ss, SIGINT); pthread_sigmask(SIG_BLOCK, &ss, NULL);   // TERM/INT hanya ditangani thread game (rec_on_term); rechw mati -> write gagal (EPIPE), game tidak ikut mati
   setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);                                        // di bawah thread game
   const long N = (long)VF_W * VF_H;
   rec_fs_t* st = (rec_fs_t*)calloc(1, sizeof(rec_fs_t)); uint8_t* nv = (uint8_t*)malloc(REC_LV_SZ);
@@ -268,6 +269,7 @@ static void rec_lv_end(int good, uint32_t t_end) {        // rekaman ditutup: go
 
 static void* rec_thread(void* arg) {
   (void)arg;
+  { sigset_t ss; sigemptyset(&ss); sigaddset(&ss, SIGTERM); sigaddset(&ss, SIGINT); pthread_sigmask(SIG_BLOCK, &ss, NULL); }   // supaya rec_on_term tidak berjalan di thread ini lalu menunggu dirinya sendiri
   const long N = VF_W * VF_H, CAP = N + N / 64 + 64;
   uint8_t* prev = (uint8_t*)malloc(N); uint8_t* dl = (uint8_t*)malloc(N); uint8_t* enc = (uint8_t*)malloc(CAP);
   uint16_t prev_pal[256]; rec_wb = (uint8_t*)malloc(65536);
@@ -284,7 +286,7 @@ static void* rec_thread(void* arg) {
         uint8_t h[REC_HDR]; memset(h, 0, sizeof h); memcpy(h, REC_MAGIC, 8); rec_p16(h + 8, VF_W); rec_p16(h + 10, VF_H);
         rec_wn = 0; rec_put(fd, h, sizeof h);
         rec_ft = rec_fh; rec_at = rec_ah; have_prev = 0; nfr = 0; bytes = 0; rec_due = 0; rec_dropped = 0; t_chk = rec_now();
-        rec_t0 = rec_now(); __atomic_store_n(&rec_on, 1, __ATOMIC_RELEASE);
+        rec_t0 = rec_now(); __atomic_store_n(&rec_busy, 1, __ATOMIC_RELEASE); __atomic_store_n(&rec_on, 1, __ATOMIC_RELEASE);
         rec_log("rekam: mulai %s\n", path, 0, 0);
         rec_lv_begin(path); last_t = 0;                                  // REC_LIVE_V1 (opsional)
       } else { __atomic_store_n(&rec_on, 0, __ATOMIC_RELEASE); seen_t--; break; }     // berhenti: keluar dari loop ini, kuras di bawah
@@ -325,6 +327,7 @@ static void* rec_thread(void* arg) {
         __atomic_store_n(&rec_on, 0, __ATOMIC_RELEASE);
         rec_flush(fd); close(fd); fd = -1;
         rec_lv_end(!bad && nfr > 0, last_t);                                // REC_LIVE_V1
+        __atomic_store_n(&rec_busy, 0, __ATOMIC_RELEASE);
         rec_log("rekam: selesai %s (%ld frame, %ld KB", path, nfr, bytes / 1024);
         printf(", dibuang %u)\n", rec_dropped); fflush(stdout);
       }
@@ -342,12 +345,30 @@ static void* rec_thread(void* arg) {
   return NULL;
 }
 
+// ---------------------------------------------------------------- REC_EXIT_V1: game keluar (exit/return/SIGTERM) = rekaman DITUTUP dan encode live DISELESAIKAN dulu
+// Tanpa ini thread penulis/live ikut mati bersama proses: .nyxrec terpotong, penanda .live tidak pernah ditulis, dan recmux harus meng-encode ulang SEMUANYA.
+// Batas tunggu 15 dtk (GetStream rechw berbatas 5 dtk); lewat itu proses tetap keluar dan recmux memakai jalur biasa.
+static void rec_wrapup(void) {
+  if (!__atomic_load_n(&rec_th_up, __ATOMIC_ACQUIRE)) return;
+  if (__atomic_load_n(&rec_busy, __ATOMIC_ACQUIRE) && __atomic_load_n(&rec_on, __ATOMIC_ACQUIRE)) __atomic_fetch_add(&rec_req_tog, 1, __ATOMIC_RELEASE);   // masih merekam: STOP
+  for (int i = 0; i < 1500; i++) {
+    if (!__atomic_load_n(&rec_busy, __ATOMIC_ACQUIRE) && !__atomic_load_n(&rec_lv_run, __ATOMIC_ACQUIRE)) break;
+    struct timespec d = { 0, 10 * 1000 * 1000 }; nanosleep(&d, NULL);
+  }
+}
+static void rec_on_term(int sig) {
+  rec_wrapup();
+  signal(sig, SIG_DFL); raise(sig);
+}
 static void rec_ensure(void) {
   if (rec_th_up) return;
   rec_fq = (rec_fs_t*)calloc(REC_NQ, sizeof(rec_fs_t)); rec_aq = (rec_as_t*)calloc(REC_NA, sizeof(rec_as_t)); rec_shotbuf = (rec_fs_t*)calloc(1, sizeof(rec_fs_t));
   pthread_t th;
   if (!rec_fq || !rec_aq || !rec_shotbuf || pthread_create(&th, NULL, rec_thread, NULL) != 0) { rec_log("rekam: tidak bisa memulai\n", "", 0, 0); return; }
   pthread_detach(th); __atomic_store_n(&rec_th_up, 1, __ATOMIC_RELEASE);
+  atexit(rec_wrapup);                                              // REC_EXIT_V1
+  { struct sigaction sa; static const int sg[2] = { SIGTERM, SIGINT };
+    for (int i = 0; i < 2; i++) { if (sigaction(sg[i], NULL, &sa) == 0 && sa.sa_handler == SIG_DFL) { memset(&sa, 0, sizeof sa); sa.sa_handler = rec_on_term; sigaction(sg[i], &sa, NULL); } } }   // handler milik game dibiarkan
 }
 
 // ---------------------------------------------------------------- dipanggil vtx.h (thread pengirim)
