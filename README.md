@@ -20,8 +20,8 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 | | |
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
-| **Built-in apps** | 52 entries in the app table, 53 on Accretion v3 (adds *Terminal*); 3 more when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0` (the count is checked at compile time by a `static_assert` on `apps[]` in `phone.ino`). Home Layout and Developer options are hidden from the Home grid and opened from Settings, so the default Home grid shows 50 icons (51 on Accretion v3) |
-| **Code size** | 98,051 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware (counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code such as `stb_image.h` and `MjpegClass.h`, and generated data tables such as `emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h` and `boot_logo.h`, excluded) |
+| **Built-in apps** | 54 entries in the app table, 55 on Accretion v3 (adds *Terminal*); 3 more when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0` (the count is checked at compile time by a `static_assert` on `apps[]` in `phone.ino`). Home Layout and Developer options are hidden from the Home grid and opened from Settings, so the default Home grid shows 52 icons (53 on Accretion v3) |
+| **Code size** | 101,543 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware. The whole repository holds **187,441 lines of hand-written code** (134,320 without the historical patch scripts); the [Code size](#code-size) table gives the breakdown. Counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code (`stb_image.h`, `MjpegClass.h`, `third_party/`, the vendored DOOM core copy in the Luckfox sources) and generated data tables (`emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h`, `boot_logo.h`) are excluded |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
 | **Version** | 1.0.7 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
@@ -48,8 +48,12 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 >
 > - **Accretion v3** (Accretion v2 plus a Luckfox Pico Mini B linked over SPI) is the newest platform and is still labelled `EXP` as a whole (one unit). These parts are `OK`: tested on a device by the maintainer: the Luckfox as the phone's storage; **DOOM on the Luckfox** (above 35 fps, FPS counter, smooth drag-to-look, quick save / quick load / autosave, the WAD picker, sound effects through the speaker and through the TWS earbuds); the **GBA and NES emulators** with sound; the **video player** (MP4 with sound, cache, RAM buffer, adaptive speed, 1:1 view); Terminal, the HWmonitor Luckfox tab, shared shutdown and updating the Luckfox from the phone; *Luckfox Score*, the boot loader animation, automatic freeing of space before an upload, the storage warning, the wallpaper and Gallery thumbnail pipeline (`wpprep`, RGA) and the wallpaper cache. Doom sound on the other board variants (local engine, `DOOM_AUDIO_V1`) was tested by an outside tester in another city. The Maps (*Peta*) screen rendered by the Luckfox is not confirmed yet (`BETA`). See [Accretion v3 at a glance](#accretion-v3-luckfox-at-a-glance), the [Accretion v3 changelog](./CHANGELOG-accretion-v3.md) and [Hardware](./docs/hardware.md#accretion-v3-variant).
 >
+> - **Wake word on the Luckfox NPU** (the *Hei Nyx* wake word as an openWakeWord model, `nyxww`, with its embedding model on the RV1103 NPU) is `OK`: tested on a device by the maintainer. While it is on, the Luckfox core load went from about 100% to about 5%, and it feels more responsive in daily use. Detection quality has been judged by ear only; there is no systematic test with real voices yet. The full story, including everything that failed first, is in [Wake word on the NPU](#wake-word-on-the-npu-from-100-cpu-to-5).
+>
 > - **Newest additions** (see the *1.0.5* section of the [changelog](./CHANGELOG.md)) are `OK`: tested on a device by the maintainer: the Weather app, Satellites, the **Earthquake (Gempa)** app (BMKG data through a Supabase function, because BMKG rejects the ESP32 TLS handshake), **Icon Packs** and the *Icon style* setting, the Control Center restyle (volume slider, music card, Battery saver tile), the Dynamic Island music pill, the App Switcher, the PIN pad and glass look, the landscape page swipe feel, every Music addition (liquid glass cover, sleeve with a spinning record, real audio spectrum, synced lyrics, online playlist), Chat standby and the profile photo (both tested with a friend in another city), *Suara AI* with its voice and model picker, AI Chat actions and File Explorer on FFat. The spectrum with *Output: BT* needs a new ESP32-CAM firmware.
 > - **Still `BETA`** (written and checked on a PC where possible, not yet tested on a device): the Flights radar, the status bar icons, the Lock Screen weather line, smoother scrolling while dragging and the portrait weather card text fit. Also `BETA` and unreleased: the faster page warm-up of the landscape Home pager (`HP_WARM_FAST_V1`) and `PSRAM_BSS_V5`; neither is tested on a device yet. Also `BETA` and new in 1.0.7: the **accent color from the wallpaper** option (*Settings > Display*), default off (*Theme*). Also `BETA` and new in 1.0.6: the Dynamic Island strip redraw (`DI_STRIP_V1`) and web search in AI Chat and *Suara AI* (Live), none of them tested on a device yet. The new *accretion* boot logo and its transition to the lock screen (dot, island, fade) are `OK`: tested on a device by the maintainer. Also `BETA` and new in 1.0.5: the anonymous **Nyx Score** upload, the extra icon packs (Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons, Iconoir), the server-checked creator badge, Chess matchmaking and 2-player mode, the library profiles, the lock screen, Control Center and landscape Home pager fixes, and the `PSRAM_BSS_V4` RAM move (not built on a device yet).
+>
+> - **Newer, written and checked on a PC but not yet confirmed on a device** (see the *Unreleased* sections of the [changelog](./CHANGELOG.md) and the [Accretion v3 changelog](./CHANGELOG-accretion-v3.md)): the text **Browser** app, **Minecraft** (v3 on the Luckfox, a smaller local version on the other boards), **Smart Crop** in the Gallery photo editor, **photo labels** from the Luckfox NPU, the wallpaper palette and ready-made Control Center blur (`.wpx`), the `webview` page renderer, the 2.8″ ST7789 build variant and the **wake word overlay with Gemini Live** (`WW_LIVE_OVERLAY_V1`; its own source comment says it was not yet compiled or run on a board). If you have tested one of them, please report it.
 >
 > Each feature is described in full in the [feature documentation](./docs/features/).
 
@@ -59,6 +63,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 - [Architecture at a glance](#architecture-at-a-glance)
 - [Hardware](#hardware)
 - [Accretion v3 (Luckfox) at a glance](#accretion-v3-luckfox-at-a-glance)
+- [Wake word on the NPU: from 100% CPU to 5%](#wake-word-on-the-npu-from-100-cpu-to-5)
 - [Quick start](#quick-start)
 - [Repository layout](#repository-layout)
 - [Continuous integration](#continuous-integration)
@@ -122,10 +127,14 @@ Status markers used throughout the documentation:
 | | [Online music (Jamendo, Audius)](./docs/features/media.md#online-music-jamendo): search or browse by tag, then play through the TWS earbuds (*Output: BT*) or the speaker (*Output: SPK*) | `OK` (*Output: BT*) / `BETA` (*Output: SPK*) |
 | **Apps** | Weather (current, hourly strip, 5-day forecast, choose a city), Satellites (low-orbit tracking, SGP4 computed on the device from CelesTrak TLEs), Earthquakes / *Gempa* (latest, M 5+ and felt events from BMKG, through the `gempa` Supabase function) | `OK` |
 | | Flights (aircraft radar around the weather city, airplanes.live) | `BETA` |
+| | **Browser**: a text web browser. Type an address or keywords (searched on DuckDuckGo Lite); pages become plain text with numbered links and a history of 8; no images, CSS or JavaScript — [details](./docs/features/browser.md) | `BETA` |
+| | **Minecraft** (Home, *Game* category): a voxel game. On Accretion v3 the Luckfox renders it (v3 core: 128x48x128 world with biomes, caves, ores, flowing water, mobs, health, crafting, tools, furnace, bed, hunger, three world slots); the other boards run a smaller local version (64x32x64) on the ESP32-S3 | `BETA` |
 | | Maps (*Peta*): offline tiles from `/maps/<z>/<x>/<y>.565` (made with `tools/make_tiles.py`), missing tiles downloaded from OpenStreetMap, place search through Nominatim, zoom 3-18. On Accretion v3 one full map screen is rendered by the Luckfox (`mapsrender`); if that program is missing or fails, the app reads tiles one by one as before | `BETA` |
 | | **Theme** app (the old Wallpaper app): *Wallpaper* tab (Picsum, Unsplash) and *Icons* tab with downloadable icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor Fill/Thin); *Icon style* in Settings (Color, Black, White) | `OK` |
 | | More icon packs in the *Icons* tab: Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons and Iconoir (up to 24 packs; an icon whose name is not found falls back to the built-in Phosphor icon) | `BETA` |
-| **Voice and AI** | [Wake word "Hei Nyx", Gemini AI Chat, *Suara AI* (Gemini Live voice conversation), voice memo](./docs/features/voice-and-ai.md) | `OK` |
+| **Voice and AI** | [Wake word "Hei Nyx" (DTW matcher on the phone), Gemini AI Chat, *Suara AI* (Gemini Live voice conversation), voice memo](./docs/features/voice-and-ai.md) | `OK` |
+| | **Wake word overlay + Gemini Live** (`WW_LIVE_OVERLAY_V1`): the keyword opens a panel over whatever screen is open instead of the AI Chat app. A standing Gemini Live connection (renewed every 8 minutes) avoids the TLS handshake, and the function `phone_action` lets Gemini run phone actions (open app, timer, music, volume, brightness, Wi-Fi, ...) before its spoken answer ends. Without an API key or Wi-Fi the old AI Chat path is used. `-DWW_LIVE_OVERLAY=0` restores the old behaviour, `-DVA_LIVE_TOOLS=0` removes phone control | `BETA` (written, not yet compiled or run on a board) |
+| | **Wake word on the Luckfox NPU** (Accretion v3): an openWakeWord model (mel spectrogram, embedding, trained head, one `nyxww.bin`) runs on the Luckfox with the embedding on the RV1103 NPU: about 4 ms per 80 ms step and about 5% of the Luckfox core (about 100% on the CPU alone). Falls back to the CPU, then to the DTW wake word — [details](#wake-word-on-the-npu-from-100-cpu-to-5) | `OK` |
 | | *Suara AI* voice and model picker (30 Gemini voices, Live model) and AI Chat actions: play a song by name, write to Notepad, control Pomodoro, clear notifications; AI Chat history goes to FFat when there is no SD card | `OK` |
 | **System** | [Battery (INA219), per-channel OTA with release notes, HWmonitor, crash log](./docs/features/system-tools.md) | `OK` |
 | | [Settings Backup & Restore](./docs/features/system-tools.md#settings-backup-and-restore-ok) | `OK` (Cloud and SD Card) |
@@ -136,17 +145,21 @@ Status markers used throughout the documentation:
 | | [Security hardening](./docs/security.md): Web File Manager login (salted PBKDF2 hash, escalating lockout, only active while File Explorer is open), encrypted Gemini/NASA API keys, random Remote Control WiFi password, optional signed OTA updates (ECDSA P-256) | `OK` |
 | | [SysMem](./docs/sysmem.md): per-feature memory accounting, budgets, reserve floor and one reclaim path for the main firmware | `OK` |
 | | [WiFi CSI](./docs/features/system-ui.md#wifi-csi-app-wcsi_v1-beta): five tabs (**Amp**, **Heat**, **Fase**, **Orang**, **Info**) show the CSI amplitude of 52 subcarriers, a waterfall, the cleaned phase, and motion / presence / breathing detection (router as transmitter, no camera; 15 s calibration saved per router); **Rek** records raw I/Q to the SD card | `BETA` |
-| **Gallery and glass UI** | Photo editor with sliders, free crop, filter thumbnails and Undo/Redo (on Accretion v3 it needs the updated `wpprep` on the Luckfox); delete a whole album folder; blurred bars around photos that do not fill the screen | `BETA` |
+| **Gallery and glass UI** | Photo editor with sliders, free crop, **Smart Crop** (one tap puts the crop box on the subject; the copy goes to the *Smart Crop* album), filter thumbnails and Undo/Redo (on Accretion v3 it needs the updated `wpprep` on the Luckfox); delete a whole album folder; blurred bars around photos that do not fill the screen | `BETA` |
 | | Glass cards over the blurred wallpaper in Phone, Gallery, About Phone, Chat and Books (`-DRP_GLASS_APPS=0` turns it off) | `BETA` |
 | | Delete a Chat message for yourself or for everyone | `BETA` |
+| | **Photo labels from the Luckfox NPU** (Accretion v3): `wpprep -g` runs an INT8 MobileNetV2 (`gal_cls.rknn`) on the NPU and the Gallery viewer shows a label such as "Hewan: golden retriever 87%" (hidden below 30%) | `BETA` (tested on a PC with a stand-in NPU; the real RKNN calls are not tested on a device) |
+| | Wallpaper palette and a ready-made strong blur for the Control Center, made by `wpprep` as a `.wpx` file next to each wallpaper cache | `BETA` |
 | **Boards** | ES3C35P (Elecrow / LCDwiki / Hosyond 3.5″, ST77922 QSPI, `-DRP_BOARD_ES3C35P`) with ES8311 audio | `BETA` |
 | | Ren Phone Lite for the M5Stack Cardputer ADV (separate sketch) | `BETA` |
+| | 2.8″ ST7789 320x240 with XPT2046 touch (`-DRP_PANEL_ST7789=1`, OTA channel suffix `-st7789`), same pins and UI as the ILI9341 build | `BETA` |
 | **Accretion v3** | Storage through the Luckfox; updating the Luckfox from the phone (launcher, updater, `splfsd` and the programs below) | `OK` |
 | | DOOM on the Luckfox: above 35 fps (camera interpolated between game tics) with an FPS counter, sparse frames and smooth drag-to-look, quick save / quick load / autosave, WAD picker with each game's own title picture, red/blue swap (hold 1 s) | `OK` |
 | | DOOM sound: 16-channel effects mixer on the Luckfox (11,025 Hz mono), sent as PCM over the SPI link to the speaker or the TWS earbuds; packets are batched and silent chunks are not sent, so the frame rate holds. No music | `OK` |
 | | *Emulator* app: GBA (gpSP) and NES (QuickNES) running on the Luckfox, with battery saves, save states and 22,050 Hz sound | `OK` |
 | | Video player on the Luckfox (MP4, M4V, MOV, MKV with H.264) with MP3 sound to the speaker or earbuds, a decoded-frame cache, a RAM ring buffer, adaptive speed, resume, 1:1 or enlarged view | `OK` |
 | | Terminal (command catalog, free input behind a warning toggle), HWmonitor Luckfox tab, shared shutdown | `OK` |
+| | `webview`: a Luckfox program that draws web pages (as text) on the phone screen over the same SPI video path as DOOM and Minecraft; the pages come from the ESP32-S3 | `BETA` (not tried on a device) |
 | | *Luckfox Score* (six Luckfox tests in *About Phone*), boot loader animation, automatic freeing of space before an upload, storage warning, SPI link profiler and optional pipeline | `OK` |
 | | Wallpaper, Gallery thumbnails, screen-sized copies and the double-tap zoom image prepared on the Luckfox (`wpprep`, uses the RGA when its self-test passes); wallpaper cache in FFat while the Luckfox boots. The photo editor itself stays `BETA` (see the Gallery row) | `OK` |
 | **Newer features** | *Langit Malam* night sky (motion aiming, pinch zoom, *Kunci auto*) | `BETA` |
@@ -228,11 +241,14 @@ Accretion v3 adds a **Luckfox Pico Mini B** (RV1103, one Cortex-A7 core) next to
 
 | Luckfox program | What it does | Source |
 |---|---|---|
-| `splfsd` + `updater.sh` | File server for the phone (storage, Terminal, system info for HWmonitor, benchmark for *Luckfox Score*, shutdown) and the launcher that stops it while another program owns the link | `firmware/spi_link/luckfox/` |
+| `splfsd` + `updater.sh` | File server for the phone (storage, Terminal, system info for HWmonitor, benchmark for *Luckfox Score*, shutdown), the **wake word** (`nyxww.c`, with its embedding on the NPU) and the launcher that stops it while another program owns the link; at boot the updater also installs the NPU wake word model | `firmware/spi_link/luckfox/` |
+| `nyxww_bench` | Wake word benchmark and NPU self-test (not on the updater's list: copy it by hand) | `firmware/spi_link/luckfox/` |
 | `doom` | DOOM (doomgeneric core) with sound effects, quick save and sparse frames | `firmware/spi_link/accretion_doom/luckfox/` |
 | `emugba`, `emunes` | GBA (gpSP) and NES (QuickNES) emulators | `firmware/spi_link/emu/` |
+| `mc` | Minecraft (software-rendered voxel world, `mc3_core.h`) | `firmware/spi_link/accretion_mc/` |
+| `webview` | Text web pages drawn on the Luckfox | `firmware/spi_link/webview/` |
 | `vid` + `ffmpeg` | Video player: H.264 decoded on the Luckfox, MP3 sound | `firmware/spi_link/vid/` |
-| `wpprep` | Prepares the wallpaper, Gallery thumbnails and screen-sized copies (RGA when its self-test passes, CPU otherwise) | `firmware/spi_link/wpprep/` |
+| `wpprep` | Prepares the wallpaper, Gallery thumbnails and screen-sized copies (RGA when its self-test passes, CPU otherwise); with `-g` it also labels photos on the NPU (`firmware/spi_link/galai/`) | `firmware/spi_link/wpprep/` |
 | `mapsrender` | Renders one full map screen from tiles (Maps app) | `firmware/spi_link/mapsrender/` |
 | `rga_test` | RGA resize self-test, result in `rga_test.txt` | `firmware/spi_link/rga_test/` |
 
@@ -247,7 +263,10 @@ Accretion v3 adds a **Luckfox Pico Mini B** (RV1103, one Cortex-A7 core) next to
 | Videos (`.mp4`, `.m4v`, `.mov`, `.mkv`, H.264) | `videos/`; names may only use letters, digits and `. _ - /` |
 | DOOM saves | `.savegame/` (`doomsav4.dsg` quick save, `doomsav5.dsg` autosave) |
 | Emulator saves | next to the ROM (`<rom>.sav` battery, `<rom>.state` save state) |
-| Wallpaper caches made by `wpprep` | `.wpc/` |
+| Wallpaper caches made by `wpprep` | `.wpc/` (with a `.wpx` palette and blur file next to each) |
+| Wake word model `nyxww.bin` and NPU model `nyxww_emb_h24c.rknn` | the root of the SD folder; at boot the updater installs the NPU model as `nyxww_emb.rknn` next to `nyxww.bin` (see [Wake word on the NPU](#wake-word-on-the-npu-from-100-cpu-to-5)) |
+| Photo-label model `gal_cls.rknn` and `gal_cls_labels.txt`; the labels | `.bin/`; `.gal/labels.bin` |
+| Minecraft worlds (v3) | `.savegame/mcworld3_N.dat` |
 
 **DOOM.** The Luckfox runs the game and sends 320x200 frames; the phone shows them in the middle of the screen and sends buttons. Only the 12-line blocks that changed are sent (*sparse frames*), and a finger drag becomes mouse movement for smooth looking. The game can render above 35 fps by interpolating the camera between tics, with an FPS counter on screen. **QS** and **QL** save and load quickly (slot 4); leaving the app autosaves (slot 5) and **QL** continues from the newest save. A WAD from another game is refused for quick load. On Accretion v3 the local Doom engine is not built at all (`RP_DOOM_LOCAL=0`), which frees about 22 KB of internal RAM; if the Luckfox is not ready, the app says so.
 
@@ -270,6 +289,144 @@ Accretion v3 adds a **Luckfox Pico Mini B** (RV1103, one Cortex-A7 core) next to
 | `RP_LOCK_PREWARM` | 1 | Warm the landscape Home pager while the screen is locked |
 
 The link carries about 545 packets per second, so every extra packet costs frame rate; the profiler lines (`gap`, `wait`, `dma`, `drw`, `unp`) show where the time goes, and an empty file `.update/pipe` in the Luckfox data folder switches on the optional pipeline. Details per program are in the READMEs under `firmware/spi_link/` and in the [Accretion v3 changelog](./CHANGELOG-accretion-v3.md).
+
+## Wake word on the NPU: from 100% CPU to 5%
+
+On Accretion v3 the *Hei Nyx* wake word can run on the Luckfox as an [openWakeWord](https://github.com/dscripka/openWakeWord) model instead of the phone-side DTW matcher. The first version ran every step on the Luckfox's single Cortex-A7 core and used all of it. The final version moves the heavy part to the RV1103's NPU and uses about 5% of that core. This section records how it works, what failed on the way (most of the time went there), and how to train and install your own wake word, in the hope that it saves someone else a few days. Everything below was measured on **one** Accretion v3 unit (RV1103, RKNN toolkit 2.5.0, runtime API 2.5.0, NPU driver 0.8.2).
+
+### Result
+
+| | CPU only (first version) | NPU (final) |
+|---|---|---|
+| Whole step (mel + embedding + head) per 80 ms block | 72 ms in `nyxww_bench` (about 90% of the core); up to 112 ms seen once in the running daemon, over the 80 ms budget | **4.0 ms** on average, 7.0 ms worst (`nyxww_bench`, 5 s run) |
+| Embedding model | 70 ms | **2.5 ms** (the NPU run itself takes 1.6 ms) |
+| Share of the Luckfox core while the wake word is on | about 100% | **about 5%** |
+| NPU self-test, cosine against the CPU result | n/a | 0.9940 average, 0.9900 worst (must be at least 0.90) |
+
+The maintainer also reports that the wake word feels more responsive in daily use. There is no systematic detection test with real voices yet (see [Train your own wake word](#train-your-own-wake-word-colab)).
+
+How the time went down, one change at a time (milliseconds per 80 ms step):
+
+| Stage | Embedding | Whole step |
+|---|---|---|
+| CPU only | 70.1 | 72 |
+| Hybrid "H24" on the NPU (layer 1 on the CPU, `Max` replaced; see below) | 9.9 | 12.0 |
+| + fused layer 1 (convolution, quantisation and memory layout in one pass) | 7.2 | 9.3 |
+| + incremental layer 1 (8 of 74 rows per step) | 2.5 | 4.6 |
+| + sparse mel filterbank | 2.5 | 4.0 |
+
+### How it works
+
+- The phone sends the microphone to the Luckfox in 80 ms blocks (`FS_WWFEED`, 2,560 bytes). The Luckfox answers at once with the score of the *previous* block, so neither the SPI link nor the UI ever waits for the model. The phone fires when the score stays above the *Sensitivity* limit for two blocks.
+- `nyxww.c` (plain C, in its own thread inside `splfsd`) computes the mel spectrogram on the CPU, runs the embedding model, then a small trained head on the CPU (1536 inputs, 128 units, LayerNorm, ReLU, 1 output, sigmoid). All of it comes from one `nyxww.bin`, made by `tools/nyxww/export_ww.py`.
+- The embedding model is split ("**H24**"). Its first layer (1 to 24 channels, 3x3 convolution, LeakyReLU, lower clip at -0.4) runs on the CPU with the weights compiled into `nyxww.c`. The rest of the model runs on the NPU as `nyxww_emb_h24c.rknn`, which takes a 24-channel INT8 input (`[1,24,74,32]`) in zero-copy memory and returns 96 INT8 values.
+- Layer 1 is **incremental**: the mel window moves by 8 frames per step, so only 8 of its 74 output rows are new and the other 66 come from the previous step. The result is identical bit for bit to computing the whole window (checked on a PC with 80 windows, with and without `-ffast-math`), and the code recomputes everything whenever the cache does not match exactly.
+- The mel filterbank only multiplies its non-zero weights (229 of 8,224 per frame; the result is identical).
+- What the phone does when the score fires is a separate matter. The newest firmware opens an overlay panel and talks to Gemini Live instead of opening the AI Chat app (`WW_LIVE_OVERLAY_V1`, `BETA`: written but not yet compiled or run on a board; details in [Voice and AI](./docs/features/voice-and-ai.md)).
+- At load time a **self-test** compares the NPU with the CPU on realistic mel input (cosine of at least 0.90 is required). If it fails, or the NPU fails while running, `nyxww.c` falls back to the CPU by itself; without `nyxww.bin` the phone uses the DTW wake word.
+
+### Install
+
+1. Run the workflow *Build model NPU wake word* (Actions, Run workflow). It converts openWakeWord's `embedding_model.onnx` to INT8 RKNN and writes `nyxww_emb_h24c.rknn` (plus variants and a simulator check) to the `luckfox-latest` pre-release and as an artifact.
+2. Put `nyxww.bin` and `nyxww_emb_h24c.rknn` in the Luckfox data folder (the folder the phone shows as the SD card).
+3. Press *Update > Luckfox* on the phone (new `splfsd` and `updater.sh`) and reboot the Luckfox. At boot the updater installs the NPU model as `nyxww_emb.rknn` next to `nyxww.bin`, only when `nyxww.bin` exists and the content differs (so the card is not rewritten at every boot). The previous model is kept once as `nyxww_emb_asli.rknn`.
+4. Check `grep nyxww /tmp/splfsd.log`. A healthy start shows `model H24 dikenali`, `uji-diri NPU H24 vs CPU: cosine rata2 ...` and `mel FFT, embedding NPU`. If it shows the CPU path, the usual cause is that CI did not find the RKNN runtime: `splfsd` is built with NPU support only when `rknn_model_zoo` provides `rknn_api.h` and the uClibc build of `librknnmrt.a`, otherwise the release stays green with a warning and the wake word runs on the CPU.
+5. `nyxww_bench` (built by the same workflow) prints the real cost per step: `./nyxww_bench <path>/nyxww.bin 5`. It is not on the updater's list, so copy it by hand.
+
+### What failed, in order
+
+The model passed the simulator on the first try. It then took many rounds to learn that the simulator was not telling the truth. Every row except 8 (a hypothesis that was never tested) was tried on the board; "not the cause" means the symptom did not change.
+
+| # | Suspect or attempt | What we saw | Verdict |
+|---|---|---|---|
+| 1 | First conversion (INT8, `rknn-toolkit2` 2.5.0, `rv1103`) | Simulator cosine against FP32: 0.99 (worst 0.979). Board self-test: **0.74** (needs 0.90), so the code fell back to the CPU | The board and the simulator disagree |
+| 2 | Input memory layout (NHWC, NCHW, transposes, strides, the NC1HWC2 layout reported by the *native* attribute queries; 20 to 25 combinations, with output strides) | All about 0.74, or 0.0000 for the hybrid model. The "best" layout was picked by noise | Not the cause |
+| 3 | Cache coherence (non-cacheable buffers, `rknn_mem_sync` both ways, `rknn_set_io_mem` before every run) | No change | Not the cause |
+| 4 | The general API (`rknn_inputs_set`) | `context config invalid` | Normal: the RV1103 mini runtime only supports zero-copy memory |
+| 5 | Quantisation (`optimization_level=0`, `mmse`, symmetric ranges and combinations) | All worse: all 96 output bytes equal the zero point | Dead end |
+| 6 | Remove the two `Reshape` nodes at both ends of the model (proved identical in onnxruntime) | Clean layouts, **still constant output** | Not the cause |
+| 7 | Driver or runtime version mismatch (runtime 2.5.0 linked in, driver 0.8.2, `librknnmrt.so` 1.4.1 in the firmware) | No warning at the highest log level | Neither proven nor excluded |
+| 8 | Input scaling: the NPU might read each byte as uint8 with scale 1, because the conversion set no `mean_values` / `std_values` | A sweep of constant inputs gave one identical output for every byte from 16 to 127 and for every negative byte; only values near 0 and 8 differed | The planned fix (set mean and std, quantise in the byte domain) was never implemented, and the final model is converted without it. A dead `Max` also gives a constant output for any input, so the sweep does not separate the two: not proven either way |
+| 9 | Per-layer dumps (`RKNN_LOG_LEVEL=5`) | For two different inputs, layers 1 to 45 were **identical bit for bit**; the inside of every layer-1 channel was constant. Guess: a first-layer or fusion bug with a 1-channel input | Led to the H24 split, which still gave 0.0000. Note: the dump holds the *last* run (a constant probe), not the failing window |
+| 10 | "`rknn_run` must be failing" | Return code 0, 1.35 to 1.5 ms run time, and a buffer pre-filled with `0x55` was fully overwritten. The NPU ran and wrote a constant. Our own fallback (`memset(0)` when a run fails) had made two different failures look the same | **Wrong guess** |
+| 11 | **Bisect the graph on the board**: cut the model at 13 points, build each piece as its own RKNN model, feed constant and random inputs, check whether the output reacts | `Conv` alive, `LeakyRelu` alive, the first `Max` **dead**, everything after it dead | **Root cause found** |
+
+**Root cause.** In openWakeWord's embedding model every LeakyReLU is followed by `Max(x, -0.4)` with a scalar constant of shape `[1,1,1,1]` (19 nodes). On this board, driver and runtime that operator outputs a constant, so the signal disappears at the first one. The RKNN simulator computes it correctly, so nothing in the toolchain warned about it.
+
+**What replaced it.** `Clip(min=-0.4)` is identical in float and keeps the NPU alive (so do `Clip` with a large max, and `Relu(x - c) + c`). Removing `Max` altogether is not an option (simulator 0.77, board 0.54 to 0.82), nor are per-channel constants (dead again) or folding `Relu(x + 0.4)` into the next bias (float cosine 0.887, wrong at the zero-padded borders). Even with `Clip`, the whole one-channel model only reached 0.74 to 0.76 on the board; the limit was the quantisation of the first layer, not `Max`. Computing layer 1 on the CPU (H24) and keeping `Clip` in the NPU graph reached **0.99** on the board.
+
+**Guesses of ours that turned out wrong:** that writes to non-cacheable NPU memory were the slow part (the cost was the CPU convolution and quantisation); that hand-optimising the layer-1 loop would help on the Cortex-A7 (9.3 to 9.9 ms, no gain, within noise; fusing everything into one pass helped, and then caching rows helped a lot); that a plausible layer-1 reading from the dumps explained everything (it was the `Max` after it).
+
+### Lessons (RV1103 / RV1106 and RKNN in general)
+
+- **The simulator is not the board.** A simulator cosine of 0.99 proved nothing. Always compare board output with a CPU reference on realistic input.
+- **Cosine exactly 0.0000, or a cosine of 1.0000 between outputs for different inputs, means the output does not depend on the input.** Do not tune layouts before proving the output reacts to the input.
+- **Bisect the graph on the board.** One CI cycle that builds every cut as its own `.rknn` and tests input dependence narrowed it to one operator. Element-wise ops with a broadcast constant (`Max`, `Min`, `Add`) deserve suspicion.
+- **Probe with extreme constants and a ramp.** Constant inputs (-128, 0, 127) and a per-pixel ramp show at once whether the NPU reads the buffer; constants alone cannot reveal a wrong layout.
+- **Fill the output buffer with a sentinel and time `rknn_run`.** That separates "did not write" from "wrote a constant" and "did not run" from "ran".
+- **Do not hide errors behind a fallback** (our `memset(0)`): print the return code and raw bytes first.
+- **Do not pick the layout with the highest cosine when all of them are bad.** The winner is noise.
+- **Use the *native* attribute queries (`RKNN_QUERY_NATIVE_INPUT_ATTR`, `..._NATIVE_NHWC_OUTPUT_ATTR`) and zero-copy memory** on the RV1103 and RV1106; the plain queries report a different layout and element count.
+- **Prove an optimisation is bit-exact offline before it goes near the board**, and keep the full computation as the fallback.
+- **Measure before blaming memory.** The big costs were on the CPU side of the NPU, not in the NPU.
+
+### Practical traps (not NPU related, but they cost days)
+
+- The Luckfox runs **uClibc**, not glibc. Build with the Luckfox SDK toolchain (`arm-rockchip830-linux-uclibcgnueabihf`) and the uClibc build of librga (`LFX_UCLIBC_V1`); a glibc-built static binary is a mismatch.
+- `/tmp` is RAM, so test binaries vanish on reboot (a loose power cable did this once). The SD card is FAT/exFAT, so files there cannot be made executable: copy them to `/` or `/tmp` first.
+- The updater only installs the names on its list (`path_of` in `updater.sh`); `nyxww_bench` is not on it. Copy it with `adb push` or the Web File Manager. `adb` runs on the PC, not inside the Luckfox terminal.
+- The on-phone terminal is quirky: every command starts in `/` (`cd` does not persist), a `VAR=1 cmd` prefix is dropped (use `env VAR=1 cmd`), commands longer than about 64 characters are cut, quotes are dropped, and `>file` only redirects stdout (use `>file 2>&1`). Put tests in a `.sh` script that prints a short summary, and run long ones in the background (`&`) and read the result file: a 15-model test hit the terminal time limit (exit code 124) and printed nothing. Files can be uploaded to the SD card with the Web File Manager.
+- Check that you are testing the model you think you are: one run used a copy in `/tmp` that turned out to be another model (zero point -13 instead of -6). Compare size and quantisation parameters. A `grep -c NAME binary` cannot find a name that only exists in a comment.
+- Per-layer dumps are written when the RKNN context is closed. A program that ends with `exit(0)` without `rknn_destroy` leaves an empty `dumps/` folder.
+- `RKNN_LOG_LEVEL` 4 or 5 writes per-layer dumps into `dumps/` in the working directory. Create the folder first, or you get harmless `Unable to create file` errors.
+- Keep the original model as `nyxww_emb_asli.rknn`, and make scripts that swap models restore it. New CI outputs must also be added to the upload step, or they never reach the release.
+- Keep the board powered during long sessions (the battery reached 12% in the middle of one).
+
+### Open questions
+
+- Is the `Max` problem in the RKNN compiler or in NPU driver 0.8.2? It was never separated, and it is not known whether other toolkit or driver versions have it. Why the `[1,1,1,1]` constant matters (broadcast, constant quantisation or the operator itself) is also unknown.
+- Detection quality with real voices, accents and noise has not been measured.
+
+### Train your own wake word (Colab)
+
+Two Colab notebooks sit at the repository root. Both train an openWakeWord head on a GPU: they install the dependencies (with fixes for Python 3.12 and torchaudio 2.x), generate synthetic clips with Piper TTS voices, mix in room impulse responses and background audio, use a 1.7 GB slice of ACAV100M features as negatives and a 173 MB slice for false-positive validation, train with a hand-written loop modelled on openWakeWord's `auto_train`, and export an ONNX file. Their introduction matches the community repository `alfiedennen/openwakeword-colab-2026`; check that project's license before redistributing them.
+
+| | [`train_wakeword.ipynb`](./train_wakeword.ipynb) | [`train_wakeword_v2.ipynb`](./train_wakeword_v2.ipynb) |
+|---|---|---|
+| Status | **Trained the model in use** | Written, **not run yet**: the outputs saved in the file are the same as in the first notebook's run |
+| Positive phrases | `hey nyx`, `hei nix`, `hey nix`, `nyx`, `nix`, `hey`, `hei` | `hey nyx`, `hei nyx`, `hai nyx`, `hey nix`, `hei nix`, `hai nix`, `hey niks`, `hei niks`: no single words |
+| Extra negatives | none | other assistants (`hey siri`, `okay google`, `hey google`, `hey alexa`) and look-alikes (`hei nih`, `hai nih`, `hey mike`, `hey nina`, `hei nia`, `hey nyla`, `hai nak`, `hei nanti`) |
+| Data size and time | 5,000 TTS clips, 20,000 steps | presets `fast` (5,000 clips, 20,000 steps, as before), `mantap` (10,000 clips, 2 augmented copies, 30,000 steps; the default) and `max` (20,000, 3 copies, 40,000 steps). Times in the notebook (about 1.5 h, 2.5 to 3 h, 5 h+ on an L4) are rough estimates, not measurements |
+| Noise | FMA music, MIT room impulse responses | adds ESC-50 (2,000 real environmental clips; license CC BY-NC, fine for a personal project, check it before selling) with steady noises (rain, wind, engines, water) repeated three times, about 260 synthetic noise clips, and *babble* made from the negative TTS clips |
+| Real recordings | no | optional: drop clips in `/content/real_pos` (you saying the wake word) and `/content/real_neg` (ambient, rain, TV, talking); each is reused `REAL_DUP` = 12 times with different random noise. The notebook suggests recording through the phone's own microphone, in many conditions and with several people; 50 to 100 positive clips already help |
+
+Why the second notebook drops the single words: openWakeWord already cuts partial phrases (such as just "hey") out of the positive phrases to make adversarial *negatives*. If "hey" is also a positive, the labels contradict each other and the model is easy to trigger with an ordinary "hey". The second notebook also keeps "nick", "mix" and "six" out of the negatives on purpose: they differ from "nix" only in the last consonant, which hiss noise such as rain hides first, so they would hurt recall. This is the reasoning in the notebook's comments; it has not been tested on a device. The model architecture is the same in both, so the Luckfox side does not change.
+
+Settings of the first notebook, which produced the model in use:
+
+```python
+TARGET_PHRASE = ['hey nyx', 'hei nix', 'hey nix', 'nyx', 'nix', 'hey', 'hei']
+MODEL_NAME    = 'hey_nyx_luckfox'
+# n_samples 5000 (+1000 validation), steps 20000, model_type 'dnn', layer_size 128, n_blocks 1,
+# target_false_positives_per_hour 0.5, max_negative_weight 3000
+```
+
+Every phrase in the list triggers the same single output. The voices are English, so how a spelling is pronounced matters; that is why the lists hold several spellings of the same sound. The model is Flatten, Linear(1536, 128), LayerNorm, ReLU, Linear(128, 1), Sigmoid (about 791 KB as ONNX). The `nyxww.bin` in use when this was written is 3,188,076 bytes, SHA-256 `483ca4d8...51c9`; keep the notebook revision and the checksum of the file that works.
+
+**What the first notebook measured** (its own validation on synthetic data): at threshold 0.5, recall on the synthetic positive test set is 0.278, with 0.65 false positives per hour on the ACAV100M validation slice. The phone fires at lower thresholds (*Sensitivity* 0.28 to 0.85) and needs two blocks in a row, which changes the trade-off, but the point stands: that model was trained **only on synthetic English voices**, and nobody has measured it on real, accented speech. That is exactly the gap the second notebook's real-recording import is meant to close.
+
+Convert and install:
+
+```bash
+python3 tools/nyxww/export_ww.py melspectrogram.onnx embedding_model.onnx hey_nyx_luckfox.onnx nyxww.bin
+```
+
+`melspectrogram.onnx` and `embedding_model.onnx` are the openWakeWord `v0.5.1` files (the notebooks download them). What `nyxww.c` can read:
+
+- The head must be Flatten, Gemm, LayerNorm, ReLU and Sigmoid layers, so `model_type` must be `dnn` (not `rnn`), and every Gemm layer has at most **256 outputs**.
+- Export the ONNX with **opset 16 or lower and the classic exporter** (the notebooks use `opset_version=14, dynamo=False`). Newer exports write a `LayerNormalization` node, which `export_ww.py` does not read: it stops with `op head tak dikenal` instead of writing a wrong file.
+
+Then follow [Install](#install). PC test of the whole chain: `NYXWW_BIN=nyxww.bin tests/nyxww/run.sh [file.wav]`.
 
 ## Quick start
 
@@ -349,18 +506,22 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   └── native/               Example Nyx Apps (hello, bounce, memhog, notes, leaky, theme) and an ESP-IDF template
 ├── experimental/
 │   └── nyxvm/                Early design of a sandboxed app VM (not wired into the build)
+├── train_wakeword.ipynb      Colab notebook that trained the "hey nyx" wake word in use (openWakeWord, Piper TTS voices); see the wake word section
+├── train_wakeword_v2.ipynb   Second version: noise-robust presets, ESC-50 noise, babble and optional real recordings (not run yet)
+├── apply_*.py, ww_npu.patch  Recent idempotent patch scripts that still sit at the repository root (Minecraft, WebView, Luckfox loader, wake word NPU, ...); already applied
 ├── firmware/
 │   ├── phone/                NyxOS sketch for the ESP32-S3 (phone.ino + one .ino per feature)
 │   │   └── extras/           Sources the CI copies into the sketch's src/ folder
 │   ├── cam_bt_coprocessor/   ESP32-CAM coprocessor sketch (Bluetooth audio + camera)
-│   ├── spi_link/             Accretion v3 Luckfox side (file daemon `splfsd`, updater, DOOM, GBA/NES emulators `emu`, video player `vid`, `wpprep`, `mapsrender`, RGA test) and the standalone SPI link tests
+│   ├── spi_link/             Accretion v3 Luckfox side (file daemon `splfsd` with the wake word `nyxww`, updater, DOOM, Minecraft `mc`, GBA/NES emulators `emu`, video player `vid`, `webview`, `wpprep`, `mapsrender`, `galai` (photo-label NPU model), RGA test) and the standalone SPI link tests
 │   └── cardputer_adv/        Separate lite firmware for the M5Stack Cardputer ADV
 ├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql), profile photos (avatar.sql), the creator badge list (creator.sql), Nyx Score uploads (nyx_scores.sql) and the Chat/Chess broker login (broker_config.sql), plus the `gempa` Edge Function (functions/gempa/index.ts, the BMKG proxy for the Earthquake app)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
 ├── yt_server/                Optional server for a planned Tube app (FastAPI + yt-dlp + ffmpeg, Dockerfile for Render); not part of the firmware build
-├── tests/                    Host-side (PC) tests: accent, avatar, backup, camera, chess, creator, devpins, dictionary, ebook, es8311, flight, galedit, gempa, gutenberg, iconpack, langit, lfxscore, mapsrender, nyxapp, sat, security, splink, sysmem, tcbpool, vtx_sparse, wallpaper, wificsi, wpprep
+├── tests/                    Host-side (PC) tests: accent, avatar, backup, browser, camera, ccreveal, chess, creator, devpins, dictionary, ebook, es8311, flight, galai, galedit, gempa, gutenberg, iconpack, langit, lfxscore, mapsrender, nyxapp, nyxww, sat, security, smartcrop, splink, sysmem, tcbpool, vtx_sparse, wallpaper, webview, wificsi, wppal, wpprep
 ├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, icons and icon packs, RAM report, Nyx App packaging)
-│   ├── count_loc.sh          Count the firmware lines exactly as the *Code size* row above does
+│   ├── count_loc.sh          Count the lines of code exactly as the *Code size* table does
+│   ├── nyxww/                Wake word tools: `convert_emb_rknn.py` (embedding model to INT8 RKNN for the NPU), `export_ww.py` (mel + embedding + trained head to one `nyxww.bin`), `ref_stream.py` (reference stream)
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}
 │   ├── nyxapps_release.py    Zip built ELFs + build the nyxapps.json index for the web flasher
 │   ├── ota_keygen.sh         Create the ECDSA key pair for signed OTA updates (see docs/security.md)
@@ -379,6 +540,26 @@ The folder name `firmware/phone/` matches `phone.ino` so the sketch can also be 
 
 > The repository and some old comments and variables are named `ren_phone`, which was the project's original name.
 
+### Code size
+
+Counted with `bash tools/count_loc.sh` (`wc -l`, so blank lines and comments are included):
+
+| Part | Lines |
+|---|---|
+| Main firmware (`firmware/phone/`; third-party files and generated data tables excluded) | 101,543 |
+| ESP32-CAM coprocessor (`firmware/cam_bt_coprocessor/`) | 1,720 |
+| Luckfox programs and the SPI link (`firmware/spi_link/`, without the vendored DOOM core copy) | 10,465 |
+| Cardputer ADV lite firmware | 1,610 |
+| Host tests (`tests/`) | 9,453 |
+| Tools (`tools/`, without patch scripts) | 3,583 |
+| Patch scripts (`tools/patches/`, `tools/legacy-patches/` and `apply_*.py` at the root) | 53,121 |
+| CI workflows (`.github/`) | 2,759 |
+| Supabase, `yt_server/`, examples, experimental | 3,187 |
+| **Total hand-written code** | **187,441** (134,320 without the patch scripts) |
+| Not counted: third-party code (`third_party/` and the vendored DOOM core copy in the Luckfox sources) | 164,496 |
+
+Documentation and data files are not code and are not counted; neither is the Colab notebook (JSON that also stores its outputs).
+
 ## Continuous integration
 
 | Workflow | What it does |
@@ -390,7 +571,9 @@ The folder name `firmware/phone/` matches `phone.ino` so the sketch can also be 
 | **Build Icon Packs** (`build-iconpacks.yml`) | When `tools/gen_iconpacks.py`, `tools/gen_icons.py`, `iconpack_core.h` or `tests/iconpack/**` changes: generates the `.icp` icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor, SVG from npm through jsDelivr), runs the PC tests, and on `main`/`master` (or a manual run) publishes them to the `iconpacks` pre-release that the *Icons* tab of the Theme app reads. |
 | **Build SPI Link** (`build-spi-link.yml`) | When `firmware/spi_link/**` or `tests/splink/**` changes: checks that both copies of `splink.h` are identical, runs the PC framing tests with ASan + UBSan, compiles the Luckfox master test and the ESP32-S3 slave sketch. |
 | **Web Flasher (GitHub Pages)** (`flasher-pages.yml`) | Builds the flasher page: stable vs. test firmware, `.bin` downloads, SHA-256, and the Nyx Apps tab. |
-| **Release Luckfox** (`release-luckfox.yml`) | On `main`, when the Luckfox sources change (or manually): builds `splfsd`, DOOM, the GBA/NES emulators (`emugba`, `emunes`), the video player (`vid` plus a small `ffmpeg`), `mapsrender`, the RGA test and `wpprep` (the optional programs may fail without blocking the release), then uploads them with `info.txt` to the `luckfox-latest` pre-release that the phone updates from. |
+| **Release Luckfox** (`release-luckfox.yml`) | On `main`, when the Luckfox sources change (or manually): runs the PC tests, then builds `splfsd` (with the wake word on the NPU when the RKNN runtime is found, otherwise CPU only), `nyxww_bench`, DOOM, Minecraft (`mc`), `webview`, the GBA/NES emulators (`emugba`, `emunes`), the video player (`vid` plus a small `ffmpeg`), `mapsrender`, the RGA test and `wpprep` (the optional programs may fail without blocking the release). Everything is linked statically with the Luckfox SDK uClibc toolchain, because the device runs uClibc, not glibc. The programs are uploaded with `info.txt` to the `luckfox-latest` pre-release that the phone updates from. |
+| **Build model NPU wake word** (`build-nyxww-npu.yml`) | Manual (and when `tools/nyxww/convert_emb_rknn.py` changes): converts openWakeWord's `embedding_model.onnx` to INT8 RKNN for the RV1103 NPU, writes `nyxww_emb_h24c.rknn` (the model used on the device) plus variants and a simulator check, and uploads them to `luckfox-latest` and as an artifact. |
+| **Build model NPU Galeri** (`build-npu-model.yml`) | Manual (and when its converter changes): converts the MobileNetV2 photo classifier to `gal_cls.rknn` for the photo labels. |
 | **Build Cardputer ADV Test** (`build-cardputer-adv.yml`) | When `firmware/cardputer_adv/**` changes (or manually): compiles the lite firmware and publishes a `cardputer-N` pre-release. |
 | **es8311-tests** (`es8311-tests.yml`) | Runs the PC tests of the ES8311 audio codec code when it changes. |
 | **nyxapp-tests**, **sysmem-tests**, **security-tests** | Run the PC test suites when the related files change. `security-tests` also checks the OTA signing flow (key generation, signing, device-style verification). |
@@ -439,6 +622,7 @@ More detail, including the install conditions and the log lines to look for, is 
 | Third-party icons (Phosphor masks, icon packs) | [docs/third-party-icons.md](./docs/third-party-icons.md) |
 | Known limitations | [docs/limitations.md](./docs/limitations.md) |
 | Troubleshooting | [docs/troubleshooting.md](./docs/troubleshooting.md) |
+| Wake word on the NPU: how it works, everything that failed, how to train and install | [README section](#wake-word-on-the-npu-from-100-cpu-to-5) |
 | Host-side tests | [tests/README.md](./tests/README.md) |
 
 ## Known limitations
@@ -453,6 +637,8 @@ A short list; the full list is in [docs/limitations.md](./docs/limitations.md).
 - Hardware scroll and row-diff push exist only on ST7796-based builds (Accretion v2 and v3, Aether Board). Vertical scrolling in landscape cannot use hardware scroll, because the panel can only scroll along its long (480-pixel) axis; landscape Home uses swipeable pages instead. Hardware scroll also steps aside while someone views Remote Control, in game mode, while an overlay is open and, on portrait Home, when a wallpaper is set (see [System UI](./docs/features/system-ui.md#home-pages-and-hardware-scroll-st7796)).
 - The Earthquake app cannot call BMKG directly: its server refuses the ESP32 TLS handshake (fatal alert `-0x7780`). Data goes through the `gempa` Supabase function, which you must deploy yourself on a fork (`supabase functions deploy gempa --no-verify-jwt`); without it the app shows the failure reason (TLS error, DNS, free internal block) instead of data.
 - Real audio spectrum in Music with *Output: BT* needs a new ESP32-CAM firmware; with an old one the bars still follow the loudness but show no per-frequency detail.
+- The NPU wake word needs `nyxww.bin` and the NPU model in the Luckfox data folder, and `splfsd` only has NPU support when CI found the RKNN runtime (otherwise it runs on the CPU, about 70 ms per step, which is close to the whole 80 ms budget). The model was trained on synthetic English voices only; its detection quality on real, accented speech has not been measured. See [Wake word on the NPU](#wake-word-on-the-npu-from-100-cpu-to-5).
+- RKNN models with `Max(x, constant)` (as in openWakeWord's embedding model) return a constant on the RV1103 with NPU driver 0.8.2 and runtime 2.5.0, although the simulator is correct. Test every converted model on the board, not only in the simulator.
 - Phone calls: partially tested; no ICE; TURN over UDP only; no PSTN numbers through free services.
 - WiFi CSI reports only "motion" and "someone still is breathing" (no pose, no seeing through walls). Breathing needs the phone to be still, the person within about 1-3 m and a router that is not too far away.
 - TLS certificates are not verified (see the security notice). The Web File Manager uses HTTP Basic authentication over plain HTTP, so use it only on networks you trust.
@@ -500,4 +686,6 @@ Licensed under [AGPL-3.0](./LICENSE). Third-party code follows its own license:
 | LovyanGFX, JPEGDEC, PubSubClient, WebSockets | Arduino libraries installed at build time |
 | audio-tools, arduino-libhelix, ESP32-A2DP | Libraries for the ESP32-CAM coprocessor firmware |
 | gpSP, QuickNES (libretro cores) | GBA and NES cores of the Luckfox emulators; fetched at pinned revisions by `firmware/spi_link/emu/Makefile` |
+| openWakeWord (dscripka), Piper sample generator (rhasspy) | The mel and embedding feature models (`v0.5.1`) and the training method behind the *Hei Nyx* wake word, and the synthetic training voices. Check the license terms of these projects and of the models and datasets the notebook downloads before redistributing trained files |
+| Rockchip RKNN (`rknn-toolkit2`, `rknn_model_zoo`, `librknnmrt`) | NPU conversion and runtime for the wake word and the photo labels; fetched by CI, not stored in the repository |
 | FFmpeg, librga | Built (FFmpeg) or linked (Rockchip librga) by the *Release Luckfox* workflow for the video player, `wpprep` and the RGA test |

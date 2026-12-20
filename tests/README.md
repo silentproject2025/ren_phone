@@ -19,6 +19,26 @@ These tests run on a PC (or in Termux) with `g++` and Python 3; no ESP32 is need
 | WiFi CSI | `tests/wificsi/` | `wificsi_core.h` on synthetic CSI: parsing, phase sanitising, calibration, motion, breathing rate, packet filter |
 | WiFi Sensing | `tests/wifisense/` | Motion and breathing detection on synthetic CSI signals: packet filter, adaptive baseline, multi-subcarrier mode, calibration |
 | SysMem | `tests/sysmem/` | `sysmem.h` accounting, budgets, reserve floor, reclaim chain, fuzzing with ASan + UBSan |
+| Browser | `tests/browser/` | `browser_core.h`: URL handling, HTML to text, line wrapping and link numbering (ASan + UBSan). Run `sh tests/browser/run.sh` |
+| Control Center reveal | `tests/ccreveal/` | The restore / blit state machine of the Control Center curtain and its push hint must match a full redraw (`RP_CC_REVEAL_V1`) |
+| Creator badge | `tests/creator/` | `creator_core.h` logic |
+| Developer options | `tests/devpins/` | `devpins.h` and the real `devopt_renphone.ino` compiled against a mock display API. Run `sh tests/devpins/run.sh` |
+| Flights | `tests/flight/` | `flight_core.h` (no hardware). Run `cd tests/flight && ./run.sh` |
+| Photo labels (NPU) | `tests/galai/` | The Gallery photo labeller (`wpprep -g`, `galai_core.h`, `gallabel_core.h`) with a stand-in NPU, plus the category table. Needs g++, python3 and Pillow. Run `bash tests/galai/run.sh` |
+| Gallery photo editor | `tests/galedit/` | `wpprep -E` (without RGA) must produce correct JPEGs. Needs g++, python3 and Pillow. Run `sh tests/galedit/run.sh` |
+| Earthquakes | `tests/gempa/` | `gempa_core.h` (no hardware). Run `cd tests/gempa && ./run.sh` |
+| Night sky | `tests/langit/` | `langit_core.h` (no hardware). Run `cd tests/langit && ./run.sh` |
+| Luckfox Score | `tests/lfxscore/` | The phone-side *Luckfox Score* code (taken from `about_renphone.ino`) against the real `splfsd` server over a simulated link |
+| Maps on the Luckfox | `tests/mapsrender/` | `mapsrender` with synthetic tiles. Run `sh tests/mapsrender/run.sh` |
+| Wake word (Luckfox) | `tests/nyxww/` | `nyxww.c` over the file RPC; with `NYXWW_BIN=/path/nyxww.bin` it also runs a real model (the `hey_nyx` model is not in the repository, so without it the test is skipped). Run `NYXWW_BIN=nyxww.bin tests/nyxww/run.sh [file.wav]` |
+| Satellites | `tests/sat/` | `sat_core.h`, the SGP4 maths (no hardware). Run `cd tests/sat && ./run.sh` |
+| Smart Crop | `tests/smartcrop/` | The subject-finding crop box (`scBox()`) and `wpprep -g` thumbnails that follow the subject. Needs g++, python3 and Pillow. Run `bash tests/smartcrop/run.sh` |
+| SPI link and Luckfox updater | `tests/splink/` | Framing (`splink.h`, ASan + UBSan), the file server, the page protocol, the launcher and `updater.sh` (`test_updater.sh`), that a second boot does not rewrite state files (`test_sdwrites.sh`) and that the NPU wake word model is installed only when needed (`test_wwmodel.sh`) |
+| TCB pool | `tests/tcbpool/` | `tcbpool.h` (no hardware). Run `cd tests/tcbpool && ./run.sh` |
+| Sparse video frames | `tests/vtx_sparse/` | Sparse frames and drag-to-look in `vtx.h` used by DOOM on the Luckfox (needs gcc on Linux) |
+| Webview | `tests/webview/` | `webtext.h` (HTML to text, URLs), `webdraw.h` and the viewer logic in `-nospi` mode, plus the launch through `updater.sh`. Run `sh tests/webview/run.sh` |
+| Wallpaper palette | `tests/wppal/` | `wppal_core.h`: the 5-colour palette and the strong blur copy (`.wpx`). Run `bash tests/wppal/run.sh` |
+| wpprep | `tests/wpprep/` | `wpprep` (Luckfox wallpaper cache) on a PC, including the `.wpx` companion file and loading it through the phone code. Needs g++, python3 and Pillow. Run `bash tests/wpprep/run.sh` |
 
 The tests include the real firmware sources from `firmware/phone/` (and `firmware/cam_bt_coprocessor/` for the camera), so they exercise the code that is actually shipped.
 
