@@ -446,13 +446,23 @@ static const float h24_w[24][9]={
 };
 static const float h24_b[24]={ -1.62478375f,-0.017404139f,3.13651752f,1.32155418f,-0.211312503f,-0.833758593f,-2.10121918f,0.432749689f,-0.575299978f,-0.027107209f,0.0941752493f,-0.79160285f,-0.676786482f,0.301980823f,-1.42455518f,-1.94184911f,-0.36327228f,0.133428186f,-0.0666308701f,1.87321234f,2.20634103f,1.24096942f,0.347382784f,2.22959805f };
 #define H24H 74
-static void h24_conv1(const float* mel,float* out){
-  for(int c=0;c<24;c++) for(int y=0;y<H24H;y++) for(int x=0;x<NMEL;x++){
-    float s=h24_b[c];
-    for(int ky=0;ky<3;ky++) for(int kx=0;kx<3;kx++){ int xx=x+kx-1; if(xx<0||xx>=NMEL) continue; s+=h24_w[c][ky*3+kx]*mel[(y+ky)*NMEL+xx]; }
-    if(s<0.f) s*=0.2f;   /* LeakyRelu alpha=0.2 */
-    if(s<-0.4f) s=-0.4f; /* Max(., -0.4) */
-    out[((size_t)c*H24H+y)*NMEL+x]=s;
+static void h24_conv1(const float* mel,float* out){   /* NYXWW_CONV: mel diberi bingkai nol kiri-kanan, loop dalam tanpa cabang (urutan jumlah sama = hasil sama) */
+  static float pm[MELH][NMEL+2];
+  for(int y=0;y<MELH;y++){ pm[y][0]=0.f; memcpy(&pm[y][1],mel+(size_t)y*NMEL,sizeof(float)*NMEL); pm[y][NMEL+1]=0.f; }
+  for(int c=0;c<24;c++){
+    const float* w=h24_w[c]; const float b=h24_b[c];
+    for(int y=0;y<H24H;y++){
+      const float* r0=pm[y]; const float* r1=pm[y+1]; const float* r2=pm[y+2]; float* o=out+((size_t)c*H24H+y)*NMEL;
+      for(int x=0;x<NMEL;x++){
+        float s=b;
+        s+=w[0]*r0[x]; s+=w[1]*r0[x+1]; s+=w[2]*r0[x+2];
+        s+=w[3]*r1[x]; s+=w[4]*r1[x+1]; s+=w[5]*r1[x+2];
+        s+=w[6]*r2[x]; s+=w[7]*r2[x+1]; s+=w[8]*r2[x+2];
+        if(s<0.f) s*=0.2f;   /* LeakyRelu alpha=0.2 */
+        if(s<-0.4f) s=-0.4f; /* Max(., -0.4) */
+        o[x]=s;
+      }
+    }
   }
 }
 static int cut_in=0, cut_full=0; static const uint8_t* cut_mem=NULL; static long cut_sz=0; static double cut_worst=-9.0; static const char* cut_name="";   /* NYXWW_CUT / NYXWW_MAXFIX */
@@ -566,9 +576,13 @@ static int h24_accept(nyxww_t* w){
   double us=-1.0;
   if(worst>-0.5){ struct timespec t0,t1; float e[EMBD]; clock_gettime(CLOCK_MONOTONIC,&t0); for(int i=0;i<30;i++) h24_embed(w,e); clock_gettime(CLOCK_MONOTONIC,&t1);
     us=((t1.tv_sec-t0.tv_sec)*1e6+(t1.tv_nsec-t0.tv_nsec)/1e3)/30.0; }
+  double uc=-1.0;   /* NYXWW_CONV: waktu konv1 saja */
+  if(worst>-0.5){ static float tmp[24*H24H*NMEL]; struct timespec t0,t1; clock_gettime(CLOCK_MONOTONIC,&t0); for(int i=0;i<30;i++) h24_conv1(&w->melbuf[0][0],tmp); clock_gettime(CLOCK_MONOTONIC,&t1);
+    uc=((t1.tv_sec-t0.tv_sec)*1e6+(t1.tv_nsec-t0.tv_nsec)/1e3)/30.0; }
   memcpy(w->melbuf,bak,sizeof bak);
   const char* fo=getenv("NYXWW_NPU_FORCE");
-  fprintf(stderr,"nyxww: uji-diri NPU H24 vs CPU: cosine rata2 %.4f terburuk %.4f (syarat terburuk >= 0.90%s) | %.2f ms per langkah (konv1 CPU + NPU)\n",sum/NS,worst,(fo&&*fo=='1')?", DIPAKSA":"",us/1000.0);
+  fprintf(stderr,"nyxww: uji-diri NPU H24 vs CPU: cosine rata2 %.4f terburuk %.4f (syarat terburuk >= 0.90%s)\n",sum/NS,worst,(fo&&*fo=='1')?", DIPAKSA":"");
+  fprintf(stderr,"nyxww: waktu per langkah: total %.2f ms = konv1 CPU %.2f + NPU/lain %.2f\n",us/1000.0,uc/1000.0,(us-uc)/1000.0);
   if(worst>=0.90||(fo&&*fo=='1')) w->npu_ok=1; else { fprintf(stderr,"nyxww: NPU H24 menyimpang -> CPU\n"); npu_free(w); }
   return w->npu_ok;
 }
