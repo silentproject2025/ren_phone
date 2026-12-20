@@ -130,7 +130,7 @@ static unsigned long wkLastPollDrawMs = 0;
 #ifndef WW_LFX_GAIN
 #define WW_LFX_GAIN 3.0f          // penguat digital sebelum dikirim (INMP441 pelan); ubah bila skor "hey nyx" kecil terus
 #endif
-static const float WK_LFX_THR[5] = {0.85f,0.70f,0.55f,0.40f,0.28f};   // batas skor per Sensitivitas (Ketat+ .. Longgar+)
+static const float WK_LFX_THR[5] = {0.80f,0.65f,0.45f,0.33f,0.22f};   // WW_LOOSE_V1 (dulu 0.85/0.70/0.55/0.40/0.28) |   // batas skor per Sensitivitas (Ketat+ .. Longgar+)
 volatile bool wkLfx = false;               // true = wake word dijalankan di Luckfox
 static bool wkLfxPref = false;             // terakhir kali aktif memakai mode Luckfox (disimpan di NVS)
 static int16_t* wkLfxRing = nullptr;       // WW_LFX_RING blok, dialokasi di PSRAM
@@ -671,11 +671,16 @@ static void wakeLfxPump(){
         if(sc>=0.0f){
           wkLastScore=sc;
           int si=wkSensIdx; if(si<0||si>4) si=2;
-          if(sc>=WK_LFX_THR[si]){
-            if(++wkLfxHit>=2 && millis()>wkCooldownUntil){   // 2 langkah (160 ms) berturut-turut di atas batas
-              wkCooldownUntil=millis()+2500; wkLastFireMs=millis(); wkFireCount=wkFireCount+1; wkFired=true; wkLfxHit=0;
+          {   // WW_LOOSE_V1: 2 dari 3 langkah terakhir di atas batas, ATAU satu langkah kuat (batas+0,20)
+            static uint8_t wkHist=0;
+            const bool above = sc>=WK_LFX_THR[si];
+            wkHist = (uint8_t)(((wkHist<<1) | (above?1:0)) & 7);
+            const int cnt = (wkHist&1) + ((wkHist>>1)&1) + ((wkHist>>2)&1);
+            const bool strong = sc >= WK_LFX_THR[si] + 0.20f;
+            if(above && (cnt>=2 || strong) && millis()>wkCooldownUntil){
+              wkCooldownUntil=millis()+2500; wkLastFireMs=millis(); wkFireCount=wkFireCount+1; wkFired=true; wkLfxHit=0; wkHist=0;
             }
-          } else wkLfxHit=0;
+          }
         }
       }
     } else if(rc==FS_ELINK){                       // link sibuk (mis. DOOM) atau putus: coba lagi, jangan menumpuk
