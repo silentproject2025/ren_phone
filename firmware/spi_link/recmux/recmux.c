@@ -1,5 +1,5 @@
 // recmux.c -- REC_LFX_V1 / REC_HW_V2: ubah rekaman layar mentah (.nyxrec, dibuat rec.h di dalam doom/emu/mc) menjadi MP4.
-//   ./recmux -r /userdata/accretion -ff ./ffmpeg [-hw ./rechw] [-sw] [-rgb] [-fps 30] [-x 2] [-kbps 3072] [-bgr] [-keep] [berkas.nyxrec ...]
+//   ./recmux -r /userdata/accretion -ff ./ffmpeg [-hw ./rechw] [-sw] [-rgb] [-nolive] [-fps 30] [-x 2] [-kbps 3072] [-bgr] [-keep] [berkas.nyxrec ...]
 // REC_HW_V2: bila rechw mengaku bisa NV12 (rechw -caps), frame dikirim sebagai YUV420SP (separuh byte dibanding RGB888; chroma pas 1 sampel per piksel asli,
 // jadi tanpa kehilangan warna). -rgb memaksa jalur RGB888 lama.
 // Tanpa berkas: semua <root>/.rec/*.nyxrec dikerjakan satu per satu. Hasil: <root>/videos/<nama>.mp4 (muncul di daftar video HP).
@@ -26,7 +26,7 @@
 #define W 320
 #define H 200
 static const char *root = "/userdata/accretion", *ffmpeg = "ffmpeg", *hwbin = NULL;
-static int opt_fps = 30, opt_x = 2, opt_kbps = 3072, opt_sw, opt_bgr, opt_keep, opt_rgb;
+static int opt_fps = 30, opt_x = 2, opt_kbps = 3072, opt_sw, opt_bgr, opt_keep, opt_rgb, opt_nolive;
 
 static void die_msg(const char* m) { fprintf(stderr, "recmux: %s\n", m); fflush(stderr); }
 
@@ -101,14 +101,6 @@ static void build_lut(const uint16_t* pal, int swap, uint8_t lut[256][3]) {
     lut[i][0] = (uint8_t)((r << 3) | (r >> 2)); lut[i][1] = (uint8_t)((g << 2) | (g >> 4)); lut[i][2] = (uint8_t)((b << 3) | (b >> 2));
   }
 }
-// Palet -> Y (satu byte) dan U,V (sepasang byte) BT.601 rentang terbatas, per indeks palet. NV12 2x nearest: satu piksel asli = blok 2x2 = tepat satu sampel chroma.
-static void build_yuv(const uint8_t lut[256][3], uint8_t ly[256], uint8_t luv[256][2]) {
-  for (int i = 0; i < 256; i++) {
-    const int r = lut[i][0], g = lut[i][1], b = lut[i][2];
-    int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16, u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128, v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
-    ly[i] = (uint8_t)(y < 16 ? 16 : y > 235 ? 235 : y); luv[i][0] = (uint8_t)(u < 16 ? 16 : u > 240 ? 240 : u); luv[i][1] = (uint8_t)(v < 16 ? 16 : v > 240 ? 240 : v);
-  }
-}
 // fmt 0 = RGB888 diperbesar sx kali (tetangga terdekat); fmt 1 = NV12 640x400 (hanya sx == 2). Frame yang tidak berubah memakai ulang buffer jadi (tanpa hitung ulang).
 static int emit_frames(const char* path, uint32_t t_end, int sx, int fmt, int outfd) {
   FILE* f = fopen(path, "rb"); if (!f) return -1;
@@ -130,17 +122,10 @@ static int emit_frames(const char* path, uint32_t t_end, int sx, int fmt, int ou
     }
     if (rc) break;
     if (dirty) {
-      build_lut(pal, swap, lut);
-      if (opt_bgr) for (int i = 0; i < 256; i++) { uint8_t t = lut[i][0]; lut[i][0] = lut[i][2]; lut[i][2] = t; }
-      if (fmt) {
-        uint8_t ly[256], luv[256][2]; build_yuv(lut, ly, luv);
-        uint8_t* Y = rgb; uint8_t* UV = rgb + ow * oh;
-        for (int y = 0; y < H; y++) {
-          uint8_t* o = Y + (size_t)y * 2 * ow; uint8_t* c = UV + (size_t)y * ow; const uint8_t* s = cur + (size_t)y * W;
-          for (int x = 0; x < W; x++) { const uint8_t i = s[x]; o[2 * x] = o[2 * x + 1] = ly[i]; c[2 * x] = luv[i][0]; c[2 * x + 1] = luv[i][1]; }
-          memcpy(o + ow, o, ow);
-        }
-      } else {
+      if (!fmt) { build_lut(pal, swap, lut);
+        if (opt_bgr) for (int i = 0; i < 256; i++) { uint8_t t = lut[i][0]; lut[i][0] = lut[i][2]; lut[i][2] = t; } }
+      if (fmt) rec_nv12_expand(cur, W, H, pal, swap, opt_bgr, rgb);
+      else {
         for (int y = 0; y < H; y++) {
           uint8_t* o = rgb + (size_t)y * sx * ow * 3; const uint8_t* s = cur + (size_t)y * W;
           for (int x = 0; x < W; x++) for (int j = 0; j < sx; j++) { memcpy(o, lut[s[x]], 3); o += 3; }
@@ -214,13 +199,25 @@ static int convert(const char* path) {
   snprintf(tmpout, sizeof tmpout, "%s/.rec/%s.mp4.tmp", root, base); snprintf(out, sizeof out, "%s/videos/%s.mp4", root, base);
 
   scan_t s;
-  if (scan(path, pcm, &s) != 0) { die_msg("rekaman kosong / rusak, dibuang"); unlink(pcm); return opt_keep ? -1 : (unlink(path), 0); }
+  if (scan(path, pcm, &s) != 0) { die_msg("rekaman kosong / rusak, dibuang"); unlink(pcm); { char mk[360]; snprintf(mk, sizeof mk, "%s/.rec/%s.live", root, base); unlink(mk); unlink(h264); } return opt_keep ? -1 : (unlink(path), 0); }
   const long nout = (long)((long long)s.t_end * opt_fps / 1000) + 1; const double dur = (double)nout / opt_fps;
   const char* pcmp = s.rate ? pcm : NULL;
   printf("recmux: %s -> %s (%ld frame, %.1f dtk%s)\n", path, out, s.frames, dur, pcmp ? ", dengan suara" : ""); fflush(stdout);
   int done = 0;
 
-  char hwtmp[64] = ""; const char* hw = opt_sw ? NULL : exec_path(hwbin, hwtmp, sizeof hwtmp);
+  // REC_LIVE_V1: rec.h sudah meng-encode H.264 selama merekam (penanda <nama>.live cocok dengan jumlah frame, fps, ukuran) -> hanya kemas dengan audio.
+  if (!opt_sw && !opt_nolive && opt_x == 2) {
+    char mk[360]; snprintf(mk, sizeof mk, "%s/.rec/%s.live", root, base);
+    FILE* lf = fopen(mk, "r"); long lfr = 0; int lfps = 0, lw = 0, lh = 0; struct stat sb;
+    if (lf) { char tag[32] = ""; if (fscanf(lf, "%31s %ld %d %d %d", tag, &lfr, &lfps, &lw, &lh) != 5 || strcmp(tag, "REC_LIVE_V1")) lfr = 0; fclose(lf); }
+    if (lfr == nout && lfps == opt_fps && lw == W * 2 && lh == H * 2 && stat(h264, &sb) == 0 && sb.st_size > 0) {
+      if (mux_hw(h264, pcmp, s.rate, dur, tmpout) == 0) { done = 1; printf("recmux: video sudah di-encode live (VENC H.264), hanya mengemas\n"); }
+      else printf("recmux: kemas hasil live gagal, encode ulang dari .nyxrec\n");
+    } else if (lf) printf("recmux: hasil live tidak cocok, encode ulang dari .nyxrec\n");
+    if (!done) unlink(h264);
+    fflush(stdout);
+  }
+  char hwtmp[64] = ""; const char* hw = (opt_sw || done) ? NULL : exec_path(hwbin, hwtmp, sizeof hwtmp);
   if (hw && opt_x == 2) {                                              // 1. ENCODER HARDWARE (VENC)
     char sw_[16], sh_[16], sf[16], sk[16]; snprintf(sw_, sizeof sw_, "%d", W * 2); snprintf(sh_, sizeof sh_, "%d", H * 2); snprintf(sf, sizeof sf, "%d", opt_fps); snprintf(sk, sizeof sk, "%d", opt_kbps);
     const int nv = !opt_rgb && (hw_caps(hw) & 2);                      // REC_HW_V2: NV12 bila rechw bisa
@@ -236,7 +233,7 @@ static int convert(const char* path) {
       else { printf("recmux: encoder hardware tidak berhasil (rechw=%d), pakai encode software\n", rc); }
     }
     unlink(h264);
-  } else if (!opt_sw) printf("recmux: rechw tidak ada, pakai encode software\n");
+  } else if (!opt_sw && !done) printf("recmux: rechw tidak ada, pakai encode software\n");
   if (hwtmp[0]) unlink(hwtmp);
   fflush(stdout);
 
@@ -254,6 +251,7 @@ static int convert(const char* path) {
     if (p > 0) { const int er = emit_frames(path, s.t_end, 1, 0, fd); close(fd); const int rc = waitp(p); done = (er == 0 && rc == 0); if (done) printf("recmux: encode software (ffmpeg mpeg4)\n"); }
   }
   unlink(pcm);
+  { char mk[360]; snprintf(mk, sizeof mk, "%s/.rec/%s.live", root, base); unlink(mk); unlink(h264); }
   if (done && rename(tmpout, out) == 0) { if (!opt_keep) unlink(path); printf("recmux: selesai %s\n", out); fflush(stdout); return 0; }
   unlink(tmpout);
   die_msg("konversi gagal, berkas .nyxrec disimpan (coba lagi nanti)");
@@ -266,7 +264,7 @@ int main(int argc, char** argv) {
   signal(SIGPIPE, SIG_IGN);
   int first = argc;
   for (int i = 1; i < argc; i++) {
-    if (!strcmp(argv[i], "-sw")) opt_sw = 1; else if (!strcmp(argv[i], "-bgr")) opt_bgr = 1; else if (!strcmp(argv[i], "-rgb")) opt_rgb = 1; else if (!strcmp(argv[i], "-keep")) opt_keep = 1;
+    if (!strcmp(argv[i], "-sw")) opt_sw = 1; else if (!strcmp(argv[i], "-bgr")) opt_bgr = 1; else if (!strcmp(argv[i], "-rgb")) opt_rgb = 1; else if (!strcmp(argv[i], "-nolive")) opt_nolive = 1; else if (!strcmp(argv[i], "-keep")) opt_keep = 1;
     else if (i + 1 < argc && !strcmp(argv[i], "-r")) root = argv[++i];
     else if (i + 1 < argc && !strcmp(argv[i], "-ff")) ffmpeg = argv[++i];
     else if (i + 1 < argc && !strcmp(argv[i], "-hw")) hwbin = argv[++i];

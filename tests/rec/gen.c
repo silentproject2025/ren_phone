@@ -23,6 +23,7 @@ int main(void) {
     if (k == 100) { rec_ctl(8 | 16); usleep(30000); rec_ctl(16); mk(k); rec_frame(pix, pal); }   // screenshot di tengah rekaman
   }
   rec_ctl(4 | 16); usleep(30000); rec_ctl(16); usleep(400000); assert(!rec_on);
+  for (int i = 0; i < 500 && __atomic_load_n(&rec_lv_run, __ATOMIC_ACQUIRE); i++) usleep(20000);   // REC_LIVE_V1: tunggu encode live selesai (game sungguhan tetap jalan)
   printf("flags merekam=%d foto=%d\n", rec_flags() & 2, rec_flags() & 4);
   return 0;
 }

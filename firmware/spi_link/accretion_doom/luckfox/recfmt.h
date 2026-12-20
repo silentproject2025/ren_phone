@@ -60,3 +60,23 @@ static inline int rec_rle_dec(const uint8_t* s, long len, uint8_t* d, long n) {
   }
   return o == n ? 0 : -1;
 }
+
+// REC_HW_V2 / REC_LIVE_V1: frame berpalet w x h -> NV12 (2w x 2h, tetangga terdekat) BT.601 rentang terbatas. Satu piksel asli = blok 2x2 = tepat satu sampel
+// chroma, jadi tidak ada warna yang hilang. out harus (2w)*(2h)*3/2 byte. Dipakai recmux (jalur hardware) dan rec.h (rekam live) supaya hasilnya identik.
+static inline void rec_nv12_expand(const uint8_t* idx, int w, int h, const uint16_t* pal, int swap, int bgr, uint8_t* out) {
+  uint8_t ly[256], lu[256], lv[256];
+  for (int i = 0; i < 256; i++) {
+    uint16_t v = pal[i]; if (swap) v = (uint16_t)(((v & 31) << 11) | (v & 0x07E0) | (v >> 11));
+    const int r5 = v >> 11, g6 = (v >> 5) & 63, b5 = v & 31;
+    int r = (r5 << 3) | (r5 >> 2), g = (g6 << 2) | (g6 >> 4), b = (b5 << 3) | (b5 >> 2);
+    if (bgr) { const int t = r; r = b; b = t; }
+    int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16, u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128, q = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+    ly[i] = (uint8_t)(y < 16 ? 16 : y > 235 ? 235 : y); lu[i] = (uint8_t)(u < 16 ? 16 : u > 240 ? 240 : u); lv[i] = (uint8_t)(q < 16 ? 16 : q > 240 ? 240 : q);
+  }
+  const size_t ow = (size_t)w * 2, oh = (size_t)h * 2; uint8_t* Y = out; uint8_t* UV = out + ow * oh;
+  for (int y = 0; y < h; y++) {
+    uint8_t* o = Y + (size_t)y * 2 * ow; uint8_t* c = UV + (size_t)y * ow; const uint8_t* s = idx + (size_t)y * w;
+    for (int x = 0; x < w; x++) { const uint8_t i = s[x]; o[2 * x] = o[2 * x + 1] = ly[i]; c[2 * x] = lu[i]; c[2 * x + 1] = lv[i]; }
+    memcpy(o + ow, o, ow);
+  }
+}

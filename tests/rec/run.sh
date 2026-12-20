@@ -63,4 +63,45 @@ $T/recmux -r $T -ff ffmpeg -hw $T/rechw_bad -keep $T/.rec/*.nyxrec | tee $T/fb.l
 grep -q "pakai encode software" $T/fb.log || { echo "GAGAL: tidak jatuh ke software saat rechw gagal"; exit 1; }
 # kecocokan isi: frame ke-30 hasil hardware vs bingkai asli (kotak terang ada di baris 60..120 -> y 120..240 pada 2x)
 ffmpeg -loglevel error -y -i $T/hw_result.mp4 -vf "select=eq(n\,30)" -vframes 1 $T/f30.png
+# ---- REC_LIVE_V1: rec.h meng-encode H.264 LANGSUNG lewat rechw (palsu) selagi merekam; recmux hanya mengemas
+T2=$(mktemp -d); mkdir -p $T2/.bin $T2/.update; cp $T/rechw $T2/.bin/rechw; : > $T2/.update/reclive
+REC_ROOT=$T2 $T/gen | tee $T2/gen.log
+grep -q "rekam live: .*frame, VENC hardware" $T2/gen.log || { echo "GAGAL: rec.h tidak menulis hasil live"; exit 1; }
+ls $T2/.rec/*.live $T2/.rec/*.h264 >/dev/null || { echo "GAGAL: .live/.h264 tidak ada"; exit 1; }
+cp $T2/.rec/*.nyxrec $T2/copy_nl.nyxrec
+$T/recmux -r $T2 -ff ffmpeg -hw $T2/.bin/rechw -keep $T2/.rec/gen_0001.nyxrec | tee $T2/live.log
+grep -q "sudah di-encode live" $T2/live.log || { echo "GAGAL: recmux tidak memakai hasil live"; exit 1; }
+ls $T2/.rec/*.live $T2/.rec/*.h264 2>/dev/null && { echo "GAGAL: .live/.h264 harus dibersihkan"; exit 1; }
+mv $T2/videos/gen_0001.mp4 $T2/live_result.mp4
+ffprobe -v error -select_streams v -show_entries stream=codec_name,width,height,nb_frames -of csv=p=0 $T2/live_result.mp4 | tee $T2/live.probe
+ffprobe -v error -select_streams a -show_entries stream=codec_name -of csv=p=0 $T2/live_result.mp4 | grep -q aac || { echo "GAGAL: audio live"; exit 1; }
+$T/recmux -r $T2 -ff ffmpeg -hw $T2/.bin/rechw -nolive -keep $T2/copy_nl.nyxrec | tee $T2/nl.log
+grep -q "VENC H.264, NV12" $T2/nl.log || { echo "GAGAL: jalur biasa (-nolive)"; exit 1; }
+LF=$(ffprobe -v error -select_streams v -show_entries stream=nb_frames -of csv=p=0 $T2/live_result.mp4); NF=$(ffprobe -v error -select_streams v -show_entries stream=nb_frames -of csv=p=0 $T2/videos/copy_nl.mp4)
+echo "jumlah frame: live=$LF biasa=$NF"; [ "$LF" = "$NF" ] || { echo "GAGAL: jumlah frame live beda dari jalur biasa"; exit 1; }
+for n in 0 30 60 85; do
+  ffmpeg -loglevel error -y -i $T2/live_result.mp4 -vf "select=eq(n\\,$n)" -vframes 1 $T2/l_$n.png
+  ffmpeg -loglevel error -y -i $T2/videos/copy_nl.mp4 -vf "select=eq(n\\,$n)" -vframes 1 $T2/b_$n.png
+  PS=$(ffmpeg -i $T2/l_$n.png -i $T2/b_$n.png -lavfi psnr -f null - 2>&1 | sed -n 's/.*average:\([0-9a-z.]*\).*/\1/p')
+  echo "frame $n: PSNR live vs biasa = $PS dB"
+  [ "$PS" = "inf" ] || awk -v p="$PS" 'BEGIN{exit !(p+0 >= 35)}' || { echo "GAGAL: isi live beda (frame $n)"; exit 1; }
+done
+# rechw V1 (tanpa -caps) -> live dilewati, .nyxrec tetap ada dan dikonversi biasa
+T3=$(mktemp -d); mkdir -p $T3/.bin $T3/.update; cp $T/rechw_v1 $T3/.bin/rechw; : > $T3/.update/reclive
+REC_ROOT=$T3 $T/gen | tee $T3/gen.log
+grep -q "rechw bukan V2" $T3/gen.log || { echo "GAGAL: live harus dilewati untuk rechw V1"; exit 1; }
+[ -f $T3/.rec/gen_0001.nyxrec ] && ! ls $T3/.rec/*.live >/dev/null 2>&1 || { echo "GAGAL: .nyxrec harus tetap ada tanpa .live"; exit 1; }
+# rechw mati di tengah rekaman live (EPIPE): game tidak boleh mati, tidak ada .live, recmux jatuh ke jalur biasa dan rekaman tetap jadi MP4
+T4=$(mktemp -d); mkdir -p $T4/.bin $T4/.update; : > $T4/.update/reclive
+cat > $T4/.bin/rechw <<'EOS'
+#!/bin/sh
+for a in "$@"; do [ "$a" = "-caps" ] && { echo "REC_HW_V2 rgb nv12"; exit 0; }; done
+head -c 700000 >/dev/null; exit 3
+EOS
+chmod +x $T4/.bin/rechw
+REC_ROOT=$T4 $T/gen | tee $T4/gen.log
+grep -q "rekam live: gagal" $T4/gen.log || { echo "GAGAL: kegagalan live harus tercatat"; exit 1; }
+ls $T4/.rec/*.live >/dev/null 2>&1 && { echo "GAGAL: .live tidak boleh ada saat rechw mati"; exit 1; }
+$T/recmux -r $T4 -ff ffmpeg -hw $T/rechw | tee $T4/fb.log
+ls $T4/videos/gen_0001.mp4 >/dev/null || { echo "GAGAL: rekaman hilang saat live gagal"; exit 1; }
 echo "SEMUA LOLOS (hasil di $T)"

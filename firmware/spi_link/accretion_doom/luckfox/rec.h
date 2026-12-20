@@ -21,8 +21,13 @@
 #include <fcntl.h>
 #include <time.h>
 #include <pthread.h>
+#include <errno.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
 #include "vframe.h"
 #include "recfmt.h"
 
@@ -145,13 +150,129 @@ static int rec_put(int fd, const void* p, size_t n) {
   return 0;
 }
 
+// ---------------------------------------------------------------- REC_LIVE_V1: encode H.264 LANGSUNG selama merekam (opsional, bawaan mati)
+// Dinyalakan dengan berkas kosong <folder data>/.update/reclive (atau REC_LIVE=1). Saat REC dimulai, rec.h menjalankan `rechw` (encoder hardware VENC)
+// sebagai proses anak dan mengirim frame NV12 ke stdin-nya lewat thread sendiri; hasilnya <app>_NNNN.h264 + penanda <app>_NNNN.live di .rec/.
+// .nyxrec TETAP ditulis (jaring pengaman: suara, dan cadangan bila live gagal). Sesudah game keluar recmux melihat penanda itu dan hanya MENGEMAS
+// H.264 + audio ke MP4 (detik, bukan menit). Frame live dipilih menurut waktu (sama persis dengan recmux), jadi frame yang dibuang tidak menggeser sinkron.
+// Bila live gagal di mana pun (rechw tidak ada / bukan V2 / mati / kartu penuh) penanda tidak ditulis dan recmux memakai jalur biasa.
+#define REC_LV_NQ  4
+#define REC_LV_W   (VF_W * 2)
+#define REC_LV_H   (VF_H * 2)
+#define REC_LV_SZ  ((size_t)REC_LV_W * REC_LV_H * 3 / 2)
+#ifndef F_SETPIPE_SZ
+#define F_SETPIPE_SZ 1031
+#endif
+static rec_fs_t* rec_lq; static volatile unsigned rec_lqh, rec_lqt;
+static volatile int rec_lv_run, rec_lv_fin, rec_lv_ok; static volatile uint32_t rec_lv_tend;
+static pthread_t rec_lv_th; static int rec_lv_join; static int rec_lv_fd = -1; static pid_t rec_lv_pid; static char rec_lv_base[340];
+static unsigned rec_lv_drop;
+
+static int rec_lv_enabled(void) {
+  const char* e = getenv("REC_LIVE"); if (e && *e == '1') return 1;
+  char p[320]; snprintf(p, sizeof p, "%s/.update/reclive", rec_root()); return access(p, F_OK) == 0;
+}
+static const char* rec_lv_exec(char* tmp, size_t n) {     // kartu SD (FAT) tanpa izin eksekusi: salin ke /tmp seperti xbin di updater.sh
+  char p[320]; snprintf(p, sizeof p, "%s/.bin/rechw", rec_root());
+  if (access(p, F_OK) != 0) return NULL;
+  if (access(p, X_OK) == 0) { snprintf(tmp, n, "%s", p); return tmp; }
+  snprintf(tmp, n, "/tmp/x.rechw");
+  FILE* a = fopen(p, "rb"); FILE* b = a ? fopen(tmp, "wb") : NULL; if (!b) { if (a) fclose(a); return NULL; }
+  char buf[8192]; size_t k; while ((k = fread(buf, 1, sizeof buf, a)) > 0) fwrite(buf, 1, k, b);
+  fclose(a); fclose(b); chmod(tmp, 0755);
+  return access(tmp, X_OK) == 0 ? tmp : NULL;
+}
+static void* rec_lv_thread(void* arg) {
+  (void)arg;
+  sigset_t ss; sigemptyset(&ss); sigaddset(&ss, SIGPIPE); pthread_sigmask(SIG_BLOCK, &ss, NULL);   // rechw mati -> write gagal (EPIPE), game tidak ikut mati
+  setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);                                        // di bawah thread game
+  const long N = (long)VF_W * VF_H;
+  rec_fs_t* st = (rec_fs_t*)calloc(1, sizeof(rec_fs_t)); uint8_t* nv = (uint8_t*)malloc(REC_LV_SZ);
+  int ok = st && nv, dirty = 1; long k = 0;
+  while (ok) {
+    if (rec_lqt != __atomic_load_n(&rec_lqh, __ATOMIC_ACQUIRE)) {
+      const rec_fs_t* f = &rec_lq[rec_lqt % REC_LV_NQ];
+      while (ok && (uint32_t)((long long)k * 1000 / REC_FPS) < f->t_ms) {                         // keluaran ke-k memakai keadaan SEBELUM frame ini
+        if (dirty) { rec_nv12_expand(st->pix, VF_W, VF_H, st->pal, st->swap, 0, nv); dirty = 0; }
+        for (size_t o = 0; ok && o < REC_LV_SZ; ) { ssize_t w = write(rec_lv_fd, nv + o, REC_LV_SZ - o); if (w < 0 && errno == EINTR) continue; if (w <= 0) ok = 0; else o += (size_t)w; }
+        k++;
+      }
+      memcpy(st->pix, f->pix, (size_t)N); memcpy(st->pal, f->pal, sizeof st->pal); st->swap = f->swap; dirty = 1;
+      __atomic_store_n(&rec_lqt, rec_lqt + 1, __ATOMIC_RELEASE);
+      continue;
+    }
+    if (__atomic_load_n(&rec_lv_fin, __ATOMIC_ACQUIRE)) {
+      const long nout = (long)((long long)rec_lv_tend * REC_FPS / 1000) + 1;
+      while (ok && k < nout) {
+        if (dirty) { rec_nv12_expand(st->pix, VF_W, VF_H, st->pal, st->swap, 0, nv); dirty = 0; }
+        for (size_t o = 0; ok && o < REC_LV_SZ; ) { ssize_t w = write(rec_lv_fd, nv + o, REC_LV_SZ - o); if (w < 0 && errno == EINTR) continue; if (w <= 0) ok = 0; else o += (size_t)w; }
+        k++;
+      }
+      break;
+    }
+    usleep(4000);
+  }
+  close(rec_lv_fd); rec_lv_fd = -1;
+  int status = 0; const int wp = waitpid(rec_lv_pid, &status, ok ? 0 : WNOHANG);
+  if (!ok) { kill(rec_lv_pid, SIGKILL); waitpid(rec_lv_pid, &status, 0); }
+  const int good = ok && wp > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 && __atomic_load_n(&rec_lv_ok, __ATOMIC_ACQUIRE);
+  char h264[360], mk[360]; snprintf(h264, sizeof h264, "%s.h264", rec_lv_base); snprintf(mk, sizeof mk, "%s.live", rec_lv_base);
+  if (good && k > 0) {
+    char tmp[370]; snprintf(tmp, sizeof tmp, "%s.tmp", mk); FILE* f = fopen(tmp, "w");
+    if (f) { fprintf(f, "REC_LIVE_V1 %ld %d %d %d\n", k, REC_FPS, REC_LV_W, REC_LV_H); const int e = fclose(f); if (e == 0 && rename(tmp, mk) == 0) rec_log("rekam live: %s (%ld frame, VENC hardware)\n", mk, k, 0); else unlink(tmp); }
+  } else { unlink(h264); rec_log("rekam live: gagal, recmux memakai jalur biasa\n", "", 0, 0); }
+  free(st); free(nv);
+  __atomic_store_n(&rec_lv_run, 0, __ATOMIC_RELEASE);
+  return NULL;
+}
+// dipanggil thread penulis saat rekaman dimulai; nyx = path .nyxrec
+static void rec_lv_begin(const char* nyx) {
+  if (rec_lv_join) { pthread_join(rec_lv_th, NULL); rec_lv_join = 0; }
+  if (!rec_lv_enabled()) return;
+  char tmp[340]; const char* hw = rec_lv_exec(tmp, sizeof tmp); if (!hw) { rec_log("rekam live: rechw tidak ada\n", "", 0, 0); return; }
+  { char cmd[400]; snprintf(cmd, sizeof cmd, "'%s' -caps </dev/null 2>/dev/null", hw); FILE* p = popen(cmd, "r"); char l[128] = "";
+    if (!p) return;
+    if (!fgets(l, sizeof l, p)) l[0] = 0;
+    const int st = pclose(p);
+    if (st != 0 || !strstr(l, "REC_HW_V2") || !strstr(l, " nv12")) { rec_log("rekam live: rechw bukan V2, dilewati\n", "", 0, 0); return; } }
+  if (!rec_lq) rec_lq = (rec_fs_t*)calloc(REC_LV_NQ, sizeof(rec_fs_t));
+  if (!rec_lq) return;
+  snprintf(rec_lv_base, sizeof rec_lv_base, "%s", nyx); { char* d = strrchr(rec_lv_base, '.'); if (d) *d = 0; }
+  char h264[360]; snprintf(h264, sizeof h264, "%s.h264", rec_lv_base);
+  int p[2]; if (pipe(p) != 0) return;
+  fcntl(p[1], F_SETPIPE_SZ, 1 << 20);
+  char sf[16], sk[16]; snprintf(sf, sizeof sf, "%d", REC_FPS); snprintf(sk, sizeof sk, "3072");
+  const pid_t pid = fork();
+  if (pid < 0) { close(p[0]); close(p[1]); return; }
+  if (pid == 0) {
+    dup2(p[0], 0); for (int fd = 3; fd < 64; fd++) close(fd);
+    execl(hw, "rechw", "-w", "640", "-h", "400", "-fps", sf, "-kbps", sk, "-o", h264, "-pix", "nv12", (char*)NULL); _exit(127);
+  }
+  close(p[0]); rec_lv_fd = p[1]; rec_lv_pid = pid; rec_lqh = rec_lqt = 0; rec_lv_drop = 0;
+  __atomic_store_n(&rec_lv_fin, 0, __ATOMIC_RELEASE); __atomic_store_n(&rec_lv_ok, 1, __ATOMIC_RELEASE); __atomic_store_n(&rec_lv_run, 1, __ATOMIC_RELEASE);
+  if (pthread_create(&rec_lv_th, NULL, rec_lv_thread, NULL) != 0) { close(rec_lv_fd); rec_lv_fd = -1; kill(pid, SIGKILL); waitpid(pid, NULL, 0); unlink(h264); __atomic_store_n(&rec_lv_run, 0, __ATOMIC_RELEASE); return; }
+  rec_lv_join = 1; rec_log("rekam live: rechw jalan (NV12 640x400)\n", "", 0, 0);
+}
+static void rec_lv_push(const rec_fs_t* f) {              // setelah frame ditulis ke .nyxrec; antrean penuh = frame live ini dilewati (waktu tetap benar)
+  if (!__atomic_load_n(&rec_lv_run, __ATOMIC_ACQUIRE)) return;
+  const unsigned h = rec_lqh;
+  if (h - __atomic_load_n(&rec_lqt, __ATOMIC_ACQUIRE) >= REC_LV_NQ) { rec_lv_drop++; return; }
+  memcpy(&rec_lq[h % REC_LV_NQ], f, sizeof(rec_fs_t));
+  __atomic_store_n(&rec_lqh, h + 1, __ATOMIC_RELEASE);
+}
+static void rec_lv_end(int good, uint32_t t_end) {        // rekaman ditutup: good = .nyxrec utuh dan punya frame
+  if (!rec_lv_join) return;
+  if (!good) __atomic_store_n(&rec_lv_ok, 0, __ATOMIC_RELEASE);
+  rec_lv_tend = t_end; __atomic_store_n(&rec_lv_fin, 1, __ATOMIC_RELEASE);
+}
+
 static void* rec_thread(void* arg) {
   (void)arg;
   const long N = VF_W * VF_H, CAP = N + N / 64 + 64;
   uint8_t* prev = (uint8_t*)malloc(N); uint8_t* dl = (uint8_t*)malloc(N); uint8_t* enc = (uint8_t*)malloc(CAP);
   uint16_t prev_pal[256]; rec_wb = (uint8_t*)malloc(65536);
   if (!prev || !dl || !enc || !rec_wb) { rec_log("rekam: RAM kurang\n", "", 0, 0); return NULL; }
-  int fd = -1, have_prev = 0; unsigned seen_t = 0, seen_s = 0, nfr = 0; double t_chk = 0; long bytes = 0; char path[340] = "";
+  int fd = -1, have_prev = 0; unsigned seen_t = 0, seen_s = 0, nfr = 0; double t_chk = 0; long bytes = 0; char path[340] = ""; uint32_t last_t = 0;
   for (;;) {
     while (seen_t != __atomic_load_n(&rec_req_tog, __ATOMIC_ACQUIRE)) {                 // satu denyut = balik keadaan
       seen_t++;
@@ -165,6 +286,7 @@ static void* rec_thread(void* arg) {
         rec_ft = rec_fh; rec_at = rec_ah; have_prev = 0; nfr = 0; bytes = 0; rec_due = 0; rec_dropped = 0; t_chk = rec_now();
         rec_t0 = rec_now(); __atomic_store_n(&rec_on, 1, __ATOMIC_RELEASE);
         rec_log("rekam: mulai %s\n", path, 0, 0);
+        rec_lv_begin(path); last_t = 0;                                  // REC_LIVE_V1 (opsional)
       } else { __atomic_store_n(&rec_on, 0, __ATOMIC_RELEASE); seen_t--; break; }     // berhenti: keluar dari loop ini, kuras di bawah
     }
     const int stopping = (fd >= 0 && !__atomic_load_n(&rec_on, __ATOMIC_ACQUIRE));
@@ -188,6 +310,7 @@ static void* rec_thread(void* arg) {
         bad = rec_put(fd, h, 10);
         if (!bad && palch) { uint8_t pb[512]; for (int i = 0; i < 256; i++) rec_p16(pb + i * 2, f->pal[i]); bad = rec_put(fd, pb, 512); memcpy(prev_pal, f->pal, sizeof prev_pal); }
         if (!bad) bad = rec_put(fd, enc, (size_t)cl);
+        rec_lv_push(f); last_t = f->t_ms;                                   // REC_LIVE_V1
         memcpy(prev, f->pix, (size_t)N); have_prev = 1; nfr++; bytes += 10 + cl + (palch ? 512 : 0);
         __atomic_store_n(&rec_ft, rec_ft + 1, __ATOMIC_RELEASE);
       }
@@ -201,6 +324,7 @@ static void* rec_thread(void* arg) {
       if (bad || stopping) {
         __atomic_store_n(&rec_on, 0, __ATOMIC_RELEASE);
         rec_flush(fd); close(fd); fd = -1;
+        rec_lv_end(!bad && nfr > 0, last_t);                                // REC_LIVE_V1
         rec_log("rekam: selesai %s (%ld frame, %ld KB", path, nfr, bytes / 1024);
         printf(", dibuang %u)\n", rec_dropped); fflush(stdout);
       }

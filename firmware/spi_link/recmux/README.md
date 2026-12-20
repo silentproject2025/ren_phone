@@ -15,6 +15,14 @@ Rekaman memakai **encoder video hardware bawaan Luckfox** (VENC di RV1103, H.264
    - Bila `rechw` tidak ada, encoder tidak bisa dibuka, atau gagal di tengah jalan, `recmux` otomatis memakai ffmpeg software (mpeg4) supaya rekaman tidak hilang. Log: `recmux: encoder hardware Luckfox (VENC H.264)` atau `... pakai encode software` di `/tmp/splfsd.log`.
 4. Ketuk **FOTO**: `<folder data>/Screenshots/<app>_NNNN.png` (320x200, PNG berpalet), tombol hijau sebentar.
 
+## Mode live (opsional, `REC_LIVE_V1`)
+Bawaan: video di-encode SESUDAH game keluar (alur di atas). Mode live meng-encode H.264 pada VENC hardware SELAGI merekam, jadi MP4 siap beberapa detik setelah game keluar, bukan menunggu konversi penuh.
+- **Nyalakan:** buat berkas kosong `<folder data>/.update/reclive` di Luckfox (atau `REC_LIVE=1`). Hapus berkas itu untuk mematikan.
+- **Cara kerja:** saat REC ditekan, `rec.h` menjalankan `rechw` sebagai proses anak dan mengirim frame NV12 lewat thread sendiri (prioritas lebih rendah dari game; antrean penuh = frame live itu dilewati, sinkron waktu tetap benar karena frame dipilih menurut waktu seperti di `recmux`). Hasil: `.rec/<app>_NNNN.h264` + penanda `<app>_NNNN.live`.
+- **Jaring pengaman:** `.nyxrec` TETAP ditulis (suara juga ada di situ). `recmux` hanya memakai hasil live bila penanda cocok (jumlah frame, fps, ukuran) dan `rechw` keluar bersih; selain itu ia meng-encode ulang dari `.nyxrec` seperti biasa. Live dilewati bila `rechw` tidak ada atau bukan V2 (`rechw -caps`).
+- **Biaya saat main:** satu thread tambahan (palet -> NV12 640x400, 30 fps, ~384 KB per frame) + proses `rechw` (CPU kecil, kerja berat di VENC). Ini yang belum terukur di papan: kalau FPS game turun saat merekam, matikan lagi dengan menghapus `.update/reclive`.
+- Kalau game ditutup tepat setelah STOP sebelum encode live selesai, penanda tidak ada dan `recmux` memakai jalur biasa (tidak ada rekaman yang hilang). `recmux -nolive` memaksa jalur biasa.
+
 ## Pasang
 Update > Luckfox mengunduh `recmux`, `rechw`, dan `ffmpeg` baru (ffmpeg harus yang baru: butuh muxer mp4, encoder aac/mpeg4, demuxer h264). Program `doom`, `mc`, `emugba`, `emunes` juga harus yang baru (di sanalah `rec.h`). Firmware HP yang baru untuk tombolnya.
 Manual: `./recmux -r /userdata/accretion -ff ./ffmpeg -hw ./rechw` (tambah `-sw` untuk memaksa software, `-rgb` untuk memaksa jalur RGB888 lama, `-keep` menyimpan .nyxrec, `-bgr` bila merah/biru tertukar di jalur hardware; opsi harus ditaruh sebelum nama berkas). `rechw -main` memaksa profil Main..
