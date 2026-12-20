@@ -150,8 +150,8 @@ static int rec_put(int fd, const void* p, size_t n) {
   return 0;
 }
 
-// ---------------------------------------------------------------- REC_LIVE_V1: encode H.264 LANGSUNG selama merekam (opsional, bawaan mati)
-// Dinyalakan dengan berkas kosong <folder data>/.update/reclive (atau REC_LIVE=1). Saat REC dimulai, rec.h menjalankan `rechw` (encoder hardware VENC)
+// ---------------------------------------------------------------- REC_LIVE_V1: encode H.264 LANGSUNG selama merekam (bawaan hidup, bisa dimatikan)
+// Bawaan HIDUP. Dimatikan dengan berkas kosong <folder data>/.update/reclive_off (atau REC_LIVE=0). Saat REC dimulai, rec.h menjalankan `rechw` (encoder hardware VENC)
 // sebagai proses anak dan mengirim frame NV12 ke stdin-nya lewat thread sendiri; hasilnya <app>_NNNN.h264 + penanda <app>_NNNN.live di .rec/.
 // .nyxrec TETAP ditulis (jaring pengaman: suara, dan cadangan bila live gagal). Sesudah game keluar recmux melihat penanda itu dan hanya MENGEMAS
 // H.264 + audio ke MP4 (detik, bukan menit). Frame live dipilih menurut waktu (sama persis dengan recmux), jadi frame yang dibuang tidak menggeser sinkron.
@@ -168,9 +168,9 @@ static volatile int rec_lv_run, rec_lv_fin, rec_lv_ok; static volatile uint32_t 
 static pthread_t rec_lv_th; static int rec_lv_join; static int rec_lv_fd = -1; static pid_t rec_lv_pid; static char rec_lv_base[340];
 static unsigned rec_lv_drop;
 
-static int rec_lv_enabled(void) {
-  const char* e = getenv("REC_LIVE"); if (e && *e == '1') return 1;
-  char p[320]; snprintf(p, sizeof p, "%s/.update/reclive", rec_root()); return access(p, F_OK) == 0;
+static int rec_lv_enabled(void) {                          // bawaan HIDUP; mati bila REC_LIVE=0 atau ada berkas kosong <folder data>/.update/reclive_off
+  const char* e = getenv("REC_LIVE"); if (e && *e == '0') return 0;
+  char p[320]; snprintf(p, sizeof p, "%s/.update/reclive_off", rec_root()); return access(p, F_OK) != 0;
 }
 static const char* rec_lv_exec(char* tmp, size_t n) {     // kartu SD (FAT) tanpa izin eksekusi: salin ke /tmp seperti xbin di updater.sh
   char p[320]; snprintf(p, sizeof p, "%s/.bin/rechw", rec_root());
