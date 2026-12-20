@@ -28,6 +28,8 @@ jobs:
           "$TC/arm-rockchip830-linux-uclibcgnueabihf-gcc" --version | head -1
       - name: Tes launcher + updater
         run: sh tests/splink/test_updater.sh
+      - name: Tes pemasangan model NPU wake word   # NYXWW_MODEL_V1
+        run: sh tests/splink/test_wwmodel.sh
       - name: Tes mapsrender (PC)   # MAPS_LFX_V1
         run: sh tests/mapsrender/run.sh
       - name: Tes smart crop Galeri (PC)   # SMARTCROP_V1

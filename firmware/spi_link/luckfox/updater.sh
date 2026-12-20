@@ -242,6 +242,20 @@ mcrun() {
   state play-ended mc
   start_d
 }
+# NYXWW_MODEL_V1: model NPU wake word permanen (H24, hasil build-nyxww-npu) = $ROOT/nyxww_emb_h24c.rknn. nyxww.c mencari model di sebelah
+# nyxww.bin dengan nama nyxww_emb.rknn, jadi saat boot file itu dipasang sebagai nyxww_emb.rknn. Hanya bila nyxww.bin ada, dan hanya bila
+# isinya beda (SDWRITE_V1: tidak menulis ulang kartu FAT tiap boot). Model lama disimpan sekali di nyxww_emb_asli.rknn. Salin ke .tmp lalu
+# mv supaya listrik mati tidak meninggalkan model setengah. Kalau NPU atau uji-dirinya gagal, nyxww.c otomatis memakai CPU.
+wwmodel() {
+  s=$ROOT/nyxww_emb_h24c.rknn; d=$ROOT/nyxww_emb.rknn
+  [ -f "$s" ] && [ -f "$ROOT/nyxww.bin" ] || return 0
+  [ "$(sha "$s")" = "$(sha "$d" 2>/dev/null)" ] && return 0
+  [ -f "$d" ] && [ ! -f "$ROOT/nyxww_emb_asli.rknn" ] && cp "$d" "$ROOT/nyxww_emb_asli.rknn"
+  if cp "$s" "$d.tmp" 2>/dev/null && [ "$(sha "$s")" = "$(sha "$d.tmp")" ] && mv -f "$d.tmp" "$d"; then
+    sync; echo "model NPU wake word dipasang: $d" >>"$LOG"
+  else rm -f "$d.tmp"; echo "gagal memasang model NPU wake word" >>"$LOG"; fi
+  return 0
+}
 restore() { [ -f "$1.old" ] && mv -f "$1.old" "$1"; rm -f "$1.trial"; sync; }
 state()   { echo "$*" >"$UP/state"; }
 confirm() {
@@ -340,6 +354,7 @@ swapup() {
   ) &
 }
 trap 'kdoom; halt_d; exit 0' TERM INT
+wwmodel   # NYXWW_MODEL_V1: sebelum daemon jalan (model dibaca saat FS_WWFEED pertama)
 start_d; vers
 swapup
 if [ -f "$SELF.trial" ]; then            # kita versi baru yang sedang diuji

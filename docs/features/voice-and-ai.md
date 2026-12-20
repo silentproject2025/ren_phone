@@ -20,7 +20,7 @@ block, so the SPI link and the UI never wait for the model. The phone fires when
 chosen automatically (the phone asks the Luckfox every 8 s while the feature is on); without `nyxww.bin` or with an old `splfsd` the DTW path
 with 4 recordings is used as before. In this mode the score is 0..1 and **higher means more similar** (the opposite of DTW).
 Make the file with `tools/nyxww/export_ww.py melspectrogram.onnx embedding_model.onnx hey_nyx.onnx nyxww.bin` (the two feature models are the
-`v0.5.1` files of openWakeWord). `nyxww_bench` on the Luckfox prints the real cost per 80 ms step. `-DWW_LFX_GAIN=<x>` (default 3) is the digital
+`v0.5.1` files of openWakeWord). NPU model (`NYXWW_MODEL_V1`): put `nyxww_emb_h24c.rknn` (from the *Build model NPU wake word* workflow) in the same folder as `nyxww.bin`; at boot the updater installs it as `nyxww_emb.rknn` (the old one is kept once as `nyxww_emb_asli.rknn`). If the NPU or its self-test fails, `nyxww.c` falls back to the CPU on its own. `nyxww_bench` on the Luckfox prints the real cost per 80 ms step. `-DWW_LFX_GAIN=<x>` (default 3) is the digital
 gain applied to the INMP441 before sending. PC test: `NYXWW_BIN=nyxww.bin tests/nyxww/run.sh [file.wav]`.
 
 ## AI Chat (Gemini)
