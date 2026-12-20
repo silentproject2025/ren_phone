@@ -1996,7 +1996,8 @@ void nyxDrawAppEnergy(LGFX_Sprite&,int,int); void nyxAppEnergyTouch(int,int,int,
 String nyxVoiceInstruction(); String nyxVoiceStatus(); bool nyxVoiceExtract(String&);
 // WW_LIVE_OVERLAY_V1: overlay Gemini Live (voiceai_renphone.ino) + wake word (wakeword_renphone.ino)
 bool vaOvActive(); void drawVaOverlay(LGFX_Sprite&); bool vaOvTouch(bool,bool,int,int);
-bool vaOvWake(); void vaOvLoopPoll(); void wakeResumeMic();
+bool vaOvWake(); void vaOvLoopPoll(); void wakeResumeMic(); const char* vaOvWhy();
+void wakeCaptureBegin(); void wakeCaptureStop(); bool wakeCaptureOn(); int wakeCaptureCount(); int16_t* wakeCaptureBuf(); float wakeLevel();   // WW_LIVE_CAPTURE_V1
 void nyxShotThumbCapture(const char*); void nyxShotThumbHide(); bool nyxShotThumbActive();
 // HW_SCROLL_V1 (apply_hw_scroll.py, hwscroll_renphone.ino): hardware vertical scroll ST7796, portrait saja
 bool hwsIsActive(); bool hwsFrame(); bool hwsBandPush(); bool hwsPushHook(); void hwsLoopGuard(); void hwsLeave(const char*,int);

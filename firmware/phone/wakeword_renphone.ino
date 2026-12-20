@@ -142,6 +142,33 @@ static unsigned long wkLfxProbeMs = 0;
 static uint32_t wkLfxSteps = 0; static int wkLfxHit = 0, wkLfxFail = 0;
 
 // ---------------------------------------------------------------------
+// WW_LIVE_CAPTURE_V1 -- rekaman penyangga. Begitu kata kunci terdengar dan sambungan Gemini Live BELUM siap
+// (TLS 1-3 dtk), task mic ini terus merekam ke PSRAM (16 kHz mono, skala sama dgn mic Suara AI, maks 6 dtk).
+// voiceai_renphone.ino mengirimnya begitu sesi siap, jadi perintah yang diucapkan sambil menunggu tidak hilang.
+// Begin dari loop utama; Count/Stop/Buf dari task Live.
+// ---------------------------------------------------------------------
+#define WK_CAP_MAX (16000 * 6)
+static int16_t* wkCapBuf = nullptr;
+static volatile int  wkCapN = 0;
+static volatile bool wkCapOn = false;
+void wakeCaptureBegin() {
+  if (!wkCapBuf) wkCapBuf = (int16_t*)heap_caps_malloc((size_t)WK_CAP_MAX * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!wkCapBuf) return;                  // PSRAM habis: sesi tetap jalan, hanya tanpa penyangga
+  wkCapN = 0; wkCapOn = true;
+}
+int  wakeCaptureCount() { return wkCapN; }
+void wakeCaptureStop()  { wkCapOn = false; }
+bool wakeCaptureOn()    { return wkCapOn; }
+int16_t* wakeCaptureBuf() { return wkCapBuf; }
+float wakeLevel()       { return wkLevel; }
+static void wwCapFeed(const int32_t* raw) {   // 256 frame I2S (stereo 32-bit) -> int16 mono
+  int n = wkCapN;
+  for (int i = 0; i < WW_HOP && n < WK_CAP_MAX; i++) wkCapBuf[n++] = (int16_t)(raw[i * 2] >> MIC_SAMPLE_SHIFT);
+  wkCapN = n;
+  if (n >= WK_CAP_MAX) wkCapOn = false;
+}
+
+// ---------------------------------------------------------------------
 // DSP
 // ---------------------------------------------------------------------
 static float wwHz2Mel(float f){ return 2595.0f*log10f(1.0f+f/700.0f); }
@@ -429,6 +456,7 @@ static void wakeTaskFunc(void* param){
       got+=r;
     }
     if(got<sizeof(raw)){ vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+    if(wkCapOn && wkCapBuf) wwCapFeed(raw);   // WW_LIVE_CAPTURE_V1
 
 #if WW_LFX
     if(wkLfx && wkEnrollStep==0){ wwLfxFeedRaw(raw); continue; }   // NYXWW_LFX_V1: deteksi dikerjakan Luckfox
@@ -695,6 +723,9 @@ void wakeCancelEnroll(){
 #ifndef WW_LIVE_OVERLAY
 #define WW_LIVE_OVERLAY 1
 #endif
+#ifndef WW_LIVE_FALLBACK
+#define WW_LIVE_FALLBACK 0
+#endif
 static void wakeOnFired(){
   vibSuccess();
   if(curScreen()==SCR_WAKE){ return; } // mode uji: cukup kedip di layar app
@@ -703,6 +734,13 @@ static void wakeOnFired(){
   homeAodWake();
 #if WW_LIVE_OVERLAY
   if(vaOvWake()) return;   // WW_LIVE_OVERLAY_V1
+  // WW_LIVE_NOFALLBACK_V1: overlay GAGAL mulai -> bilang kenapa (toast + Serial), JANGAN diam-diam membuka AI Chat.
+  // Dulu jatuh ke AI Chat tanpa petunjuk, jadi kelihatannya overlay "tidak jalan". Cara lama: -DWW_LIVE_FALLBACK=1.
+  Serial.printf("[WakeOv] overlay tidak mulai: %s\n", vaOvWhy());
+#if !WW_LIVE_FALLBACK
+  showToast(vaOvWhy(), 2600); vibError();
+  return;
+#endif
 #endif
   if(curScreen()!=SCR_AICHAT) navPush(SCR_AICHAT);
   micStartRecording();

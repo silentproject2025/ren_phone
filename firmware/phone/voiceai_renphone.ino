@@ -985,6 +985,7 @@ static bool vaJCopyBlock(const char* v, char* out, size_t cap) {    // v menunju
 static void vaWsToolCall() {
   const char* tc = strstr(vaWsRx, "\"toolCall\"");
   if (!tc) return;
+  Serial.printf("[WakeOv] pesan toolCall diterima (%u byte)\n", (unsigned)vaWsRxLen);   // WW_LIVE_DIAG_V1
   const char* fc = strstr(tc, "\"functionCalls\"");
   if (!fc) return;
   const char* p = vaJSkipWs(fc + 15);
@@ -1014,6 +1015,7 @@ static void vaWsToolCall() {
       String cmd = String("@@CMD ") + args;
       ok = nyxVoiceExtract(cmd);
     }
+    Serial.printf("[WakeOv] toolCall %s args=%s -> %s\n", nm, hasArgs ? args : "(kosong)", ok ? "diantrekan" : "GAGAL");   // WW_LIVE_DIAG_V1
     n += snprintf(vaWsJs + n, VA_WS_JS_MAX - n, "%s{\"id\":\"%s\",\"name\":\"%s\",\"response\":{\"result\":\"%s\"}}",
                   cnt ? "," : "", id, nm[0] ? nm : "phone_action", ok ? "ok" : "gagal");
     cnt++;
@@ -1187,13 +1189,43 @@ static void vaWsClose() {
 
 // satu putaran tanya-jawab di sambungan yang sudah siap.
 // true = selesai normal & sambungan boleh dipertahankan (bukan Auto); false = sesi harus ditutup.
+// WW_LIVE_CAPTURE_V1: kirim rekaman penyangga task wake word. Berulang sampai hampir menyusul waktu nyata,
+// lalu penyangga dihentikan dan mic dipindah ke sini. true = di dalamnya ada suara.
+static bool vaFlushWakeCapture() {
+  int16_t* b = wakeCaptureBuf();
+  int n = wakeCaptureCount();
+  if (!b || n <= 0) { wakeCaptureStop(); return false; }
+  int sent = 0, peak = 0;
+  for (int guard = 0; guard < 10 && !vaStop; guard++) {
+    for (int off = sent; off < n; off += VA_WS_CHUNK) {
+      int c = n - off; if (c > VA_WS_CHUNK) c = VA_WS_CHUNK;
+      for (int i = 0; i < c; i++) { int a = b[off + i]; if (a < 0) a = -a; if (a > peak) peak = a; }
+      vaWsSendAudio(b + off, (size_t)c);
+    }
+    sent = n;
+    int cur = wakeCaptureCount();
+    if (cur - sent < 800) break;                         // tinggal < 50 ms
+    n = cur;
+  }
+  wakeCaptureStop();
+  int fin = wakeCaptureCount();
+  for (int off = sent; off < fin; off += VA_WS_CHUNK) {
+    int c = fin - off; if (c > VA_WS_CHUNK) c = VA_WS_CHUNK;
+    for (int i = 0; i < c; i++) { int a = b[off + i]; if (a < 0) a = -a; if (a > peak) peak = a; }
+    vaWsSendAudio(b + off, (size_t)c);
+  }
+  return peak >= MIC_SILENCE_THRESHOLD;
+}
+
 static bool vaLiveTurns() {
   vaWsBt = aiBtSelected(); vaViaBt = vaWsBt; vaTtsCut = false;
   vaBtStream = false; vaBtPlaying = false; vaBtStarted = false; vaBtFirst = true; vaBtTotal = 0; vaBtLen = 0;
   vaWsSpoke = false; vaWsTurnDone = false; vaWsNewTurn = true; vaWsAny = false; vaWsMicOn = false;
   vaUserBuf[0] = 0; vaReplyBuf[0] = 0; vaFinishRec = false; vaErrBuf[0] = 0;
+  bool preHeard = vaFlushWakeCapture();                  // WW_LIVE_CAPTURE_V1: audio sejak kata kunci (0 bila sambungan sudah siaga)
   wakeYieldMic(8000);
   vaWsMicStart();
+  if (preHeard) { vaWsHeard = true; vaWsLastLoud = millis(); }
   vaState = VA_LISTEN; needRedraw = true;
   uint32_t lastYield = millis();
   bool keep = false;
@@ -1301,6 +1333,7 @@ static void vaTaskFn(void* p) {
 #if VA_USE_WS
   (void)p;
   vaLiveSession();
+  wakeCaptureStop();   // WW_LIVE_CAPTURE_V1
   wakeResumeMic();   // WW_LIVE_OVERLAY_V1
   vaWarm = false; vaGo = false;
   vaState = VA_IDLE; vaLevel = 0.f; needRedraw = true;
@@ -1749,15 +1782,21 @@ static void vaOvRect(int* x, int* y, int* w, int* h) {
 
 static void vaOvClose(bool stopTask) {
   vaOv = false; vaOvIdleT0 = 0; vaOvGrab = false; needRedraw = true;
+  wakeCaptureStop();                                     // WW_LIVE_CAPTURE_V1
   if (stopTask && vaTaskH && vaState != VA_IDLE) vaStop = true;   // giliran masih jalan: hentikan (penjaga menyambung ulang nanti)
 }
 
-// dipanggil wakeOnFired() (loop utama). true = ditangani overlay; false = pemanggil memakai jalur lama (AI Chat).
+// WW_LIVE_NOFALLBACK_V1: alasan terakhir overlay tidak mau mulai (ditampilkan wakeOnFired() sebagai toast)
+static const char* vaOvWhyTxt = "Overlay AI gagal mulai";
+const char* vaOvWhy() { return vaOvWhyTxt; }
+
+// dipanggil wakeOnFired() (loop utama). true = ditangani overlay; false = gagal mulai (alasan di vaOvWhy()).
 bool vaOvWake() {
 #if WW_LIVE_OVERLAY
   geminiApiKey.trim();
-  if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") return false;
-  if (WiFi.status() != WL_CONNECTED) return false;
+  if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") { vaOvWhyTxt = "Isi API key Gemini dulu"; return false; }
+  if (WiFi.status() != WL_CONNECTED) { vaOvWhyTxt = "WiFi belum terhubung"; return false; }
+  Serial.printf("[WakeOv] kata kunci: task=%d warm=%d state=%d stop=%d\n", vaTaskH != NULL, (int)vaWarm, (int)vaState, (int)vaStop);
   if (curScreen() == SCR_VOICEAI && !vaPick) {           // app Suara AI sedang terbuka: pakai layarnya sendiri
     if (vaState == VA_IDLE) vaMicTap();
     return true;
@@ -1766,11 +1805,17 @@ bool vaOvWake() {
   if (vaTaskH) {
     if (vaState == VA_IDLE) {                            // siaga / masih menyambung: langsung mulai mendengarkan
       vaUserBuf[0] = vaReplyBuf[0] = vaErrBuf[0] = 0;
+      if (!vaWarm) wakeCaptureBegin();                   // WW_LIVE_CAPTURE_V1: masih menyambung -> rekam dulu
       vaGo = true; vaState = vaWarm ? VA_LISTEN : VA_THINK;
     }
   } else {
     vaUserBuf[0] = vaReplyBuf[0] = vaErrBuf[0] = 0;
-    if (!vaStartTask(true)) return false;                // menyambung dulu (lebih lambat); sesudah ini penjaga menjaganya siaga
+    wakeCaptureBegin();                                  // WW_LIVE_CAPTURE_V1: perintah yang diucapkan selama TLS tidak hilang
+    if (!vaStartTask(true)) {                            // menyambung dulu (lebih lambat); sesudah ini penjaga menjaganya siaga
+      wakeCaptureStop();
+      vaOvWhyTxt = "Gagal membuat task Live (RAM)";
+      return false;
+    }
   }
   vaOv = true; vaOvT0 = millis(); vaOvIdleT0 = 0; vaOvGrab = false; needRedraw = true;
   return true;
@@ -1785,7 +1830,9 @@ void drawVaOverlay(LGFX_Sprite& s) {
   uint32_t now = millis();
   float p = (float)(now - vaOvT0) / 200.f; if (p > 1.f) p = 1.f;
   y += (int)((1.f - p * (2.f - p)) * (float)(h + 40));   // naik dari bawah layar
-  uint8_t st = vaState;
+  const bool cap = wakeCaptureOn();                      // WW_LIVE_CAPTURE_V1: masih menyambung tapi suara sudah direkam
+  uint8_t st = cap ? (uint8_t)VA_LISTEN : (uint8_t)vaState;
+  const float lvl = cap ? wakeLevel() : vaLevel;
   uint16_t acc = T().accent;
 
   nyxAaRR(s, x + 1, y + 4, w, h, 20, blend565(T().bg, 0x0000, 150));          // bayangan
@@ -1797,7 +1844,7 @@ void drawVaOverlay(LGFX_Sprite& s) {
   // bola status
   int cx = x + 34, cy = y + h / 2, r = 20;
   uint16_t fillc = (st == VA_LISTEN) ? (uint16_t)T().danger : (st == VA_THINK ? (uint16_t)T().surface : acc);
-  if (st == VA_LISTEN) nyxAaCircle(s, cx, cy, r + 3 + (int)(vaLevel * 10.f), blend565(T().surface2, T().danger, 90));
+  if (st == VA_LISTEN) nyxAaCircle(s, cx, cy, r + 3 + (int)(lvl * 10.f), blend565(T().surface2, T().danger, 90));
   nyxAaCircle(s, cx, cy, r + 2, blend565(T().surface2, fillc, 90));
   nyxAaCircle(s, cx, cy, r, fillc);
   uint16_t ic = (st == VA_THINK) ? (uint16_t)T().text : (uint16_t)T().bg;
