@@ -746,6 +746,7 @@ static void vaWsMicStart() {
   wakeYieldMic(8000);                                   // wake word melepas micI2S
   micRecording = true;
   micEnsureI2S();
+  if (!micI2SReady) Serial.println("[WakeOv] mic I2S TIDAK hidup saat mulai mendengar (speaker/TTS masih memegang?)");   // WW_I2S_GUARD_V1
   vaAccN = 0; vaWsMicOn = true; vaWsHeard = false;
   vaWsLastLoud = vaWsListenT0 = millis();
 }
@@ -757,6 +758,11 @@ static void vaWsMicStop() {
 // baca satu blok mic, kirim tiap VA_WS_CHUNK sampel. Mengembalikan puncak amplitudo blok ini.
 static int vaWsMicStep() {
   int32_t raw[512];
+  if (!micI2SReady) {                                   // WW_I2S_GUARD_V1: coba buka lagi tiap ±200 ms, jangan baca channel mati
+    static uint32_t lastTry = 0;
+    if (millis() - lastTry > 200) { lastTry = millis(); micEnsureI2S(); }
+    if (!micI2SReady) { vTaskDelay(pdMS_TO_TICKS(20)); return 0; }
+  }
   size_t got = micI2S.readBytes((char*)raw, sizeof(raw));
   int frames = (int)(got / (2 * sizeof(int32_t)));
   int peak = 0;

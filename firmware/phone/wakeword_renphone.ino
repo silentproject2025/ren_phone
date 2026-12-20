@@ -445,17 +445,25 @@ static void wakeTaskFunc(void* param){
       continue;
     }
     if(!wkHolding){
-      micEnsureI2S(); wkHolding=true;
+      micEnsureI2S();
+      if(!micI2SReady){ vTaskDelay(pdMS_TO_TICKS(200)); continue; }   // WW_I2S_GUARD_V1: mic ditolak (speaker/TTS pegang I2S) -> jangan baca channel mati
+      wkHolding=true;
       st=S_IDLE; cntOn=0; ringCnt=0; nfInit=0; dcx=0; dcy=0;
       memset(wwB->dc,0,sizeof(wwB->dc));
     }
+    if(!micI2SReady){ wkHolding=false; vTaskDelay(pdMS_TO_TICKS(30)); continue; }   // WW_I2S_GUARD_V1: mic dilepas pemakai lain
     size_t got=0;
     while(got<sizeof(raw)){
       size_t r=micI2S.readBytes((char*)raw+got,sizeof(raw)-got);
       if(r==0) break;
       got+=r;
     }
-    if(got<sizeof(raw)){ vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+    static uint32_t wkLastGood=0;   // WW_STALL_V1
+    if(got>=sizeof(raw)) wkLastGood=millis();
+    if(got<sizeof(raw)){
+      if(millis()-wkLastGood>1500){ micReleaseI2S(); wkHolding=false; wkLastGood=millis(); Serial.println("[wake] mic macet >1,5 dtk -> buka ulang"); }   // WW_STALL_V1
+      vTaskDelay(pdMS_TO_TICKS(2)); continue;
+    }
     if(wkCapOn && wkCapBuf) wwCapFeed(raw);   // WW_LIVE_CAPTURE_V1
 
 #if WW_LFX

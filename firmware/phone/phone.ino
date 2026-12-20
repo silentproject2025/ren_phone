@@ -25840,8 +25840,8 @@ void micReleaseI2S(){
 void micEnsureI2S(){
   if(micI2SReady) return;
   micI2S.setPins(MIC_I2S_SCK, MIC_I2S_WS, -1, MIC_I2S_SD, -1);
-  micI2S.begin(I2S_MODE_STD, (uint32_t)MIC_SAMPLE_RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO);
-  micI2SReady=true;
+  micI2SReady = micI2S.begin(I2S_MODE_STD, (uint32_t)MIC_SAMPLE_RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO);   // WW_STALL_V1: jangan tandai siap kalau begin() gagal
+  if(!micI2SReady) Serial.println("[audio] micI2S.begin GAGAL");
 }
 void micReleaseI2S(){
   if(!micI2SReady) return;
