@@ -1,5 +1,7 @@
-// recmux.c -- REC_LFX_V1: ubah rekaman layar mentah (.nyxrec, dibuat rec.h di dalam doom/emu/mc) menjadi MP4.
-//   ./recmux -r /userdata/accretion -ff ./ffmpeg [-hw ./rechw] [-sw] [-fps 30] [-x 2] [-kbps 3072] [-bgr] [-keep] [berkas.nyxrec ...]
+// recmux.c -- REC_LFX_V1 / REC_HW_V2: ubah rekaman layar mentah (.nyxrec, dibuat rec.h di dalam doom/emu/mc) menjadi MP4.
+//   ./recmux -r /userdata/accretion -ff ./ffmpeg [-hw ./rechw] [-sw] [-rgb] [-fps 30] [-x 2] [-kbps 3072] [-bgr] [-keep] [berkas.nyxrec ...]
+// REC_HW_V2: bila rechw mengaku bisa NV12 (rechw -caps), frame dikirim sebagai YUV420SP (separuh byte dibanding RGB888; chroma pas 1 sampel per piksel asli,
+// jadi tanpa kehilangan warna). -rgb memaksa jalur RGB888 lama.
 // Tanpa berkas: semua <root>/.rec/*.nyxrec dikerjakan satu per satu. Hasil: <root>/videos/<nama>.mp4 (muncul di daftar video HP).
 //
 // Jalur utama = ENCODER VIDEO HARDWARE Luckfox: frame diperbesar 2x (640x400, kelipatan 16 syarat VENC), diumpankan ke `rechw`
@@ -24,7 +26,7 @@
 #define W 320
 #define H 200
 static const char *root = "/userdata/accretion", *ffmpeg = "ffmpeg", *hwbin = NULL;
-static int opt_fps = 30, opt_x = 2, opt_kbps = 3072, opt_sw, opt_bgr, opt_keep;
+static int opt_fps = 30, opt_x = 2, opt_kbps = 3072, opt_sw, opt_bgr, opt_keep, opt_rgb;
 
 static void die_msg(const char* m) { fprintf(stderr, "recmux: %s\n", m); fflush(stderr); }
 
@@ -99,19 +101,28 @@ static void build_lut(const uint16_t* pal, int swap, uint8_t lut[256][3]) {
     lut[i][0] = (uint8_t)((r << 3) | (r >> 2)); lut[i][1] = (uint8_t)((g << 2) | (g >> 4)); lut[i][2] = (uint8_t)((b << 3) | (b >> 2));
   }
 }
-static int emit_frames(const char* path, uint32_t t_end, int sx, int outfd) {
+// Palet -> Y (satu byte) dan U,V (sepasang byte) BT.601 rentang terbatas, per indeks palet. NV12 2x nearest: satu piksel asli = blok 2x2 = tepat satu sampel chroma.
+static void build_yuv(const uint8_t lut[256][3], uint8_t ly[256], uint8_t luv[256][2]) {
+  for (int i = 0; i < 256; i++) {
+    const int r = lut[i][0], g = lut[i][1], b = lut[i][2];
+    int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16, u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128, v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+    ly[i] = (uint8_t)(y < 16 ? 16 : y > 235 ? 235 : y); luv[i][0] = (uint8_t)(u < 16 ? 16 : u > 240 ? 240 : u); luv[i][1] = (uint8_t)(v < 16 ? 16 : v > 240 ? 240 : v);
+  }
+}
+// fmt 0 = RGB888 diperbesar sx kali (tetangga terdekat); fmt 1 = NV12 640x400 (hanya sx == 2). Frame yang tidak berubah memakai ulang buffer jadi (tanpa hitung ulang).
+static int emit_frames(const char* path, uint32_t t_end, int sx, int fmt, int outfd) {
   FILE* f = fopen(path, "rb"); if (!f) return -1;
   if (fseek(f, REC_HDR, SEEK_SET) != 0) { fclose(f); return -1; }
-  const size_t ow = (size_t)W * sx, oh = (size_t)H * sx;
-  uint8_t* rgb = (uint8_t*)malloc(ow * oh * 3); uint16_t pal[256]; uint8_t lut[256][3]; int swap = 0, havepal = 0, rc = 0;
-  if (!rgb) { fclose(f); return -1; }
+  const size_t ow = (size_t)W * sx, oh = (size_t)H * sx, osz = fmt ? ow * oh * 3 / 2 : ow * oh * 3;
+  uint8_t* rgb = (uint8_t*)malloc(osz); uint16_t pal[256]; uint8_t lut[256][3]; int swap = 0, rc = 0;
+  if (!rgb || (fmt && sx != 2)) { free(rgb); fclose(f); return -1; }
   memset(cur, 0, (size_t)W * H); memset(pal, 0, sizeof pal);
   fhdr_t nx; int have = next_frame(f, &nx), dirty = 1;
   const long nout = (long)((long long)t_end * opt_fps / 1000) + 1;
   for (long k = 0; k < nout && !rc; k++) {
     const uint32_t tk = (uint32_t)((long long)k * 1000 / opt_fps);
     while (have && nx.t <= tk) {
-      if (nx.pal) { memcpy(pal, nx.palv, sizeof pal); havepal = 1; }
+      if (nx.pal) memcpy(pal, nx.palv, sizeof pal);
       swap = nx.swap;
       if (nx.key) { if (rec_rle_dec(encb, nx.clen, cur, (long)W * H) != 0) { rc = -1; break; } }
       else { if (rec_rle_dec(encb, nx.clen, tmpb, (long)W * H) != 0) { rc = -1; break; } for (long i = 0; i < (long)W * H; i++) cur[i] ^= tmpb[i]; }
@@ -119,16 +130,26 @@ static int emit_frames(const char* path, uint32_t t_end, int sx, int outfd) {
     }
     if (rc) break;
     if (dirty) {
-      uint8_t l[256][3]; build_lut(pal, swap, l); memcpy(lut, l, sizeof lut); (void)havepal;
+      build_lut(pal, swap, lut);
       if (opt_bgr) for (int i = 0; i < 256; i++) { uint8_t t = lut[i][0]; lut[i][0] = lut[i][2]; lut[i][2] = t; }
-      for (int y = 0; y < H; y++) {
-        uint8_t* o = rgb + (size_t)y * sx * ow * 3; const uint8_t* s = cur + (size_t)y * W;
-        for (int x = 0; x < W; x++) for (int j = 0; j < sx; j++) { memcpy(o, lut[s[x]], 3); o += 3; }
-        for (int j = 1; j < sx; j++) memcpy(rgb + ((size_t)y * sx + j) * ow * 3, rgb + (size_t)y * sx * ow * 3, ow * 3);
+      if (fmt) {
+        uint8_t ly[256], luv[256][2]; build_yuv(lut, ly, luv);
+        uint8_t* Y = rgb; uint8_t* UV = rgb + ow * oh;
+        for (int y = 0; y < H; y++) {
+          uint8_t* o = Y + (size_t)y * 2 * ow; uint8_t* c = UV + (size_t)y * ow; const uint8_t* s = cur + (size_t)y * W;
+          for (int x = 0; x < W; x++) { const uint8_t i = s[x]; o[2 * x] = o[2 * x + 1] = ly[i]; c[2 * x] = luv[i][0]; c[2 * x + 1] = luv[i][1]; }
+          memcpy(o + ow, o, ow);
+        }
+      } else {
+        for (int y = 0; y < H; y++) {
+          uint8_t* o = rgb + (size_t)y * sx * ow * 3; const uint8_t* s = cur + (size_t)y * W;
+          for (int x = 0; x < W; x++) for (int j = 0; j < sx; j++) { memcpy(o, lut[s[x]], 3); o += 3; }
+          for (int j = 1; j < sx; j++) memcpy(rgb + ((size_t)y * sx + j) * ow * 3, rgb + (size_t)y * sx * ow * 3, ow * 3);
+        }
       }
       dirty = 0;
     }
-    if (wr_all(outfd, rgb, ow * oh * 3) != 0) rc = -1;
+    if (wr_all(outfd, rgb, osz) != 0) rc = -1;
   }
   free(rgb); fclose(f);
   return rc;
@@ -159,6 +180,16 @@ static const char* exec_path(const char* p, char* tmp, size_t n) {       // kart
   char buf[8192]; size_t k; while ((k = fread(buf, 1, sizeof buf, a)) > 0) fwrite(buf, 1, k, b);
   fclose(a); fclose(b); chmod(tmp, 0755);
   return access(tmp, X_OK) == 0 ? tmp : NULL;
+}
+
+// REC_HW_V2: tanya rechw apa yang bisa dilakukannya. Bit 1 = rgb, bit 2 = nv12. rechw V1 tidak mengenal -caps: keluar 2 tanpa keluaran -> 0 (jalur RGB lama).
+static int hw_caps(const char* hw) {
+  char cmd[512]; snprintf(cmd, sizeof cmd, "'%s' -caps </dev/null 2>/dev/null", hw);
+  FILE* p = popen(cmd, "r"); if (!p) return 0;
+  char l[128] = ""; if (!fgets(l, sizeof l, p)) l[0] = 0;
+  const int st = pclose(p); int c = 0;
+  if (st == 0 && strstr(l, "REC_HW_V2")) { if (strstr(l, " rgb")) c |= 1; if (strstr(l, " nv12")) c |= 2; }
+  return c;
 }
 
 // Mux H.264 (copy) + audio ke MP4. 0 = ok.
@@ -192,14 +223,16 @@ static int convert(const char* path) {
   char hwtmp[64] = ""; const char* hw = opt_sw ? NULL : exec_path(hwbin, hwtmp, sizeof hwtmp);
   if (hw && opt_x == 2) {                                              // 1. ENCODER HARDWARE (VENC)
     char sw_[16], sh_[16], sf[16], sk[16]; snprintf(sw_, sizeof sw_, "%d", W * 2); snprintf(sh_, sizeof sh_, "%d", H * 2); snprintf(sf, sizeof sf, "%d", opt_fps); snprintf(sk, sizeof sk, "%d", opt_kbps);
-    char* a[16]; int n = 0;
+    const int nv = !opt_rgb && (hw_caps(hw) & 2);                      // REC_HW_V2: NV12 bila rechw bisa
+    char* a[20]; int n = 0;
     a[n++] = (char*)hw; a[n++] = "-w"; a[n++] = sw_; a[n++] = "-h"; a[n++] = sh_; a[n++] = "-fps"; a[n++] = sf; a[n++] = "-kbps"; a[n++] = sk; a[n++] = "-o"; a[n++] = h264;
+    if (nv) { a[n++] = "-pix"; a[n++] = "nv12"; }
     a[n] = NULL;
     int fd = -1; pid_t p = spawn(a, -1, &fd);
     if (p > 0) {
-      const int er = emit_frames(path, s.t_end, 2, fd); close(fd);
+      const int er = emit_frames(path, s.t_end, 2, nv, fd); close(fd);
       const int rc = waitp(p);
-      if (er == 0 && rc == 0 && mux_hw(h264, pcmp, s.rate, dur, tmpout) == 0) { done = 1; printf("recmux: encoder hardware Luckfox (VENC H.264)\n"); }
+      if (er == 0 && rc == 0 && mux_hw(h264, pcmp, s.rate, dur, tmpout) == 0) { done = 1; printf("recmux: encoder hardware Luckfox (VENC H.264, %s)\n", nv ? "NV12" : "RGB888"); }
       else { printf("recmux: encoder hardware tidak berhasil (rechw=%d), pakai encode software\n", rc); }
     }
     unlink(h264);
@@ -218,7 +251,7 @@ static int convert(const char* path) {
     if (pcmp) { a[n++] = "-c:a"; a[n++] = "aac"; a[n++] = "-b:a"; a[n++] = "96k"; }
     a[n++] = "-t"; a[n++] = dd; a[n++] = "-f"; a[n++] = "mp4"; a[n++] = "-movflags"; a[n++] = "+faststart"; a[n++] = tmpout; a[n] = NULL;
     int fd = -1; pid_t p = spawn(a, -1, &fd);
-    if (p > 0) { const int er = emit_frames(path, s.t_end, 1, fd); close(fd); const int rc = waitp(p); done = (er == 0 && rc == 0); if (done) printf("recmux: encode software (ffmpeg mpeg4)\n"); }
+    if (p > 0) { const int er = emit_frames(path, s.t_end, 1, 0, fd); close(fd); const int rc = waitp(p); done = (er == 0 && rc == 0); if (done) printf("recmux: encode software (ffmpeg mpeg4)\n"); }
   }
   unlink(pcm);
   if (done && rename(tmpout, out) == 0) { if (!opt_keep) unlink(path); printf("recmux: selesai %s\n", out); fflush(stdout); return 0; }
@@ -233,7 +266,7 @@ int main(int argc, char** argv) {
   signal(SIGPIPE, SIG_IGN);
   int first = argc;
   for (int i = 1; i < argc; i++) {
-    if (!strcmp(argv[i], "-sw")) opt_sw = 1; else if (!strcmp(argv[i], "-bgr")) opt_bgr = 1; else if (!strcmp(argv[i], "-keep")) opt_keep = 1;
+    if (!strcmp(argv[i], "-sw")) opt_sw = 1; else if (!strcmp(argv[i], "-bgr")) opt_bgr = 1; else if (!strcmp(argv[i], "-rgb")) opt_rgb = 1; else if (!strcmp(argv[i], "-keep")) opt_keep = 1;
     else if (i + 1 < argc && !strcmp(argv[i], "-r")) root = argv[++i];
     else if (i + 1 < argc && !strcmp(argv[i], "-ff")) ffmpeg = argv[++i];
     else if (i + 1 < argc && !strcmp(argv[i], "-hw")) hwbin = argv[++i];
