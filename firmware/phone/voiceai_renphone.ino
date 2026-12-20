@@ -1012,6 +1012,7 @@ static void vaWsToolCall() {
     if (strcmp(nm, "phone_action") == 0 && hasArgs) {
       uint32_t w0 = millis();
       while (nyxCmdReady && millis() - w0 < 400) vTaskDelay(pdMS_TO_TICKS(10));   // antrean masih dipakai panggilan sebelumnya
+      for (char* q = args; *q; q++) if (*q == '\n' || *q == '\r' || *q == '\t') *q = ' ';   // WW_ARGS_FLAT_V1: JSON args multi-baris bikin nyxVoiceExtract() gagal
       String cmd = String("@@CMD ") + args;
       ok = nyxVoiceExtract(cmd);
     }
