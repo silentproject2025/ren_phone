@@ -477,7 +477,7 @@ static bool hwsGenScreenOk(){
 // HWS_FLATBG_V1: true = layar generik yang boleh hardware scroll (portrait, mode != Mati) -> backdrop polos.
 // Sengaja TIDAK memeriksa overlay (CC/kunci/dll) supaya latar tidak berganti-ganti saat overlay muncul.
 bool hwsFlatBgNow(){
-  return (hwsModeGet() != 0 && currentOrient == ORIENT_PORTRAIT && hwsGenScreenOk()) || rpFlatLandscape();   // FLAT_LANDSCAPE_V1
+  return (hwsModeGet() != 0 && currentOrient == ORIENT_PORTRAIT && hwsGenScreenOk()) || rpFlatLandscape() || rpFxLite;   // FLAT_LANDSCAPE_V1 + FX_LITE_V1 (efek ringan = tanpa blur)
 }
 static bool hwsGenAlloc(){
   if(hwsSm) return true;
@@ -705,7 +705,7 @@ void hwsLoopGuard(){
 #else   // ---- build tanpa HW scroll (ILI9341 / -DRP_HW_SCROLL=0): semua hook no-op ----
 bool hwsFrame(){ return false; }
 bool hwsIsActive(){ return false; }
-bool hwsFlatBgNow(){ return rpFlatLandscape(); }   // HWS_FLATBG_V1 + FLAT_LANDSCAPE_V1
+bool hwsFlatBgNow(){ return rpFlatLandscape() || rpFxLite; }   // HWS_FLATBG_V1 + FLAT_LANDSCAPE_V1 + FX_LITE_V1
 bool hwsBandPush(){ return false; }
 bool hwsPushHook(){ return false; }
 void hwsLoopGuard(){}
