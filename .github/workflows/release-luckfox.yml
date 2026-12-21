@@ -84,7 +84,9 @@ jobs:
         continue-on-error: true
         run: |
           make -C firmware/spi_link/accretion_mc/luckfox clean
-          make -C firmware/spi_link/accretion_mc/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
+          # MC_PGO_V1: kalau PGO gagal, build biasa
+          sudo apt-get update && sudo apt-get install -y qemu-user || true
+          make -C firmware/spi_link/accretion_mc/luckfox pgo QEMU=qemu-arm CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static || { make -C firmware/spi_link/accretion_mc/luckfox clean; make -C firmware/spi_link/accretion_mc/luckfox CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static; }
           cp firmware/spi_link/accretion_mc/luckfox/mc out/
       - name: Tes webview (PC; boleh gagal, tidak menahan rilis lain)   # WEB_LFX_V1
         continue-on-error: true

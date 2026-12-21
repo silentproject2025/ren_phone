@@ -12,7 +12,7 @@
 
 static const char* opt_dev = "/dev/spidev0.0";
 static uint32_t opt_hz = 40000000;
-static int opt_gpio = 54, opt_scale = 1, opt_fps = 30, opt_auto = 0, opt_slot = 0, opt_perf = 1;   // MC_VIEW_ADAPT_V1: adaptif mati secara default (sama dengan perilaku lama, yang tak pernah menyalakannya); -auto menyalakan
+static int opt_gpio = 54, opt_scale = 1, opt_fps = 30, opt_auto = 1, opt_slot = 0, opt_perf = 1;   // MC_VIEW_ADAPT_V1: adaptif mati secara default (sama dengan perilaku lama, yang tak pernah menyalakannya); -auto menyalakan
 static float opt_look = 0.006f;                      // radian per piksel geseran jari
 static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
 
@@ -93,7 +93,28 @@ static int nav_rep(int down, double now, double* next) {
   return 0;
 }
 
+// MC_PGO_V1: `mc -bench` menjalankan adegan contoh tanpa SPI (dipakai untuk mengumpulkan profil saat build, juga untuk ukur di HP)
+static int bench(void) {
+  static uint8_t fb[MC_OUT_W * MC_OUT_H];
+  mc_gfx_init(&GF);
+  const double a = now_s(); int n = 0;
+  for (int sc = 1; sc <= 2; sc++)
+    for (int t = 0; t < 4; t++) {                      // siang, senja, malam, pagi
+      mc_game_new(&G, 7u + (uint32_t)t, t & 1); G.p.tod = 0.25f * t + 0.02f;
+      for (int i = 0; i < 40; i++, n++) {
+        mc_input_t in; memset(&in, 0, sizeof in);
+        in.fwd = 1; in.jump = (i & 15) == 0; in.look_dx = 0.09f; in.look_dy = i < 20 ? 0.02f : -0.02f;
+        mc_update(&G, &in, 0.033f); mc_gfx_light(&GF, G.p.tod);
+        int hit[3], prv[3]; const int has = mc_pick(&G.w, &G.p, hit, prv, NULL);
+        mc_frame(&G, &GF, fb, sc, has, hit);
+      }
+    }
+  printf("bench: %d frame, rata-rata %.2f ms\n", n, (now_s() - a) * 1000.0 / n);
+  return 0;
+}
+
 int main(int argc, char** argv) {
+  if (argc > 1 && !strcmp(argv[1], "-bench")) return bench();
   uint32_t seed = 1; int mode = 0;
   for (int i = 1; i + 1 < argc; i++) {
     if (!strcmp(argv[i], "-hs")) opt_gpio = atoi(argv[i + 1]);

@@ -5,5 +5,12 @@ CFLAGS = -O3 -ffast-math -fno-math-errno -Wall -Wno-unused-function -Wno-mislead
 
 mc: mc.c ../mc3_core.h ../../accretion_doom/luckfox/vtx.h ../../accretion_doom/luckfox/rec.h ../../accretion_doom/luckfox/recfmt.h
 	$(CC) $(CFLAGS) -o $@ mc.c $(LDFLAGS) -lm -lpthread
+# MC_PGO_V1: bangun -> jalankan `mc -bench` (di CI lewat qemu-arm) -> bangun ulang memakai profilnya
+QEMU ?=
+pgo:
+	rm -f mc *.gcda
+	$(CC) $(CFLAGS) -fprofile-generate -o mc mc.c $(LDFLAGS) -lm -lpthread
+	$(QEMU) ./mc -bench
+	$(CC) $(CFLAGS) -fprofile-use -o mc mc.c $(LDFLAGS) -lm -lpthread
 clean:
-	rm -f mc
+	rm -f mc *.gcda
