@@ -4735,6 +4735,34 @@ void playNavTransition(NavAnim anim){
   canvas.pushSprite(&transShot,0,0); // simpan frame LAMA (canvas msh berisi layar sblm pindah)
   renderCurrentFrame();              // gambar frame BARU ke canvas (state navigasi sudah berubah)
 
+#ifndef NAV_WIPE
+#define NAV_WIPE 1   // UI_WIPE_V1: 0 = geser lama
+#endif
+#if NAV_WIPE
+  {  // isi layar tidak bergerak, jadi tiap piksel cukup dikirim SEKALI selama animasi (bukan 1 layar penuh per frame)
+    const int len = (anim==NAV_ANIM_HOME) ? SCR_H : SCR_W;
+    const unsigned long ws = millis();
+    int done = 0;
+    display.startWrite();
+    while(done < len){
+      uiBoostKick();
+      const unsigned long e = millis()-ws;
+      int off = (e>=NAV_TRANS_MS) ? len : (int)(len*navSpringEase((float)e/(float)NAV_TRANS_MS,NAV_SPRING_W)+0.5f);
+      if(off>len) off=len;
+      if(off>done){
+        if(anim==NAV_ANIM_PUSH)      navZoomPushHome(SCR_W-off,0,off-done,SCR_H);   // dari kanan
+        else if(anim==NAV_ANIM_BACK) navZoomPushHome(done,0,off-done,SCR_H);        // dari kiri
+        else                         navZoomPushHome(0,done,SCR_W,off-done);        // HOME: dari atas
+        done = off;
+      }
+      yield();
+    }
+    display.endWrite();
+    push();
+    return;
+  }
+#endif
+
   // Redupkan layar LAMA sekali (bukan tiap frame) -- kesan kedalaman.
   // v109: pada BACK yg di-dim bukan transShot (itu layar yg menutup, ada di ATAS), jadi dilewati.
   if(anim!=NAV_ANIM_BACK) transShot.fillRectAlpha(0,0,SCR_W,SCR_H,90,TFT_BLACK);
