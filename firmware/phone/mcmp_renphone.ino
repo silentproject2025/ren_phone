@@ -16,8 +16,10 @@ static uint8_t  *mpBlk = nullptr, *mpShadow = nullptr, *mpDirty = nullptr;
 static int       mpN = 0;
 static uint32_t  mpClock = 0;
 static SemaphoreHandle_t mpMux = nullptr;                 // melindungi log, peers, posisi sendiri
-static struct { char id[17]; float x, y, z, yaw; uint32_t seen; bool fresh; } mpPeer[MP_PEERS];
+static struct { char id[17]; float x, y, z, yaw; uint32_t seen; bool fresh;
+                float sx, sy, sz, syaw, walk, phase; bool init; } mpPeer[MP_PEERS];   // MC_MP_AVATAR_V2: s* = posisi yang digambar (dihaluskan)
 static float mpMe[4];
+static volatile bool mpSaveDirty = false;        // MC_MP_SAVE_V2: simpan hanya bila log berubah
 static volatile bool mpOn = false, mpLinked = false, mpResend = false, mpHaveMe = false;
 static char mpHost[96], mpUser[48], mpPass[64], mpRoom[5] = "0001";
 static TaskHandle_t mpTask = nullptr;
@@ -31,7 +33,7 @@ static void mpPut(uint32_t idx, uint8_t blk, uint32_t stamp, bool dirty){     //
   int i = mpFind(idx);
   if(i < 0){ if(mpN >= MP_LOG) return; i = mpN++; mpIdx[i] = idx; }
   else if(stamp < mpStamp[i] || (stamp == mpStamp[i] && blk <= mpBlk[i])) return;
-  mpBlk[i] = blk; mpStamp[i] = stamp; mpDirty[i] = dirty ? 1 : 2;           // 2 = dari teman, belum diterapkan
+  mpBlk[i] = blk; mpStamp[i] = stamp; mpDirty[i] = dirty ? 1 : 2; mpSaveDirty = true;           // 2 = dari teman, belum diterapkan
 }
 
 // ---------------------------------------------------------------- jaringan
@@ -46,7 +48,7 @@ static void mpOnMsg(char* topic, uint8_t* d, unsigned int len){
     else if(!mpPeer[i].id[0] || millis() - mpPeer[i].seen > 5000) empty = i;
   }
   if(slot < 0 && empty >= 0 && d[0] != 'B'){
-    slot = empty; strlcpy(mpPeer[slot].id, id, 17); mpPeer[slot].fresh = false; mpPeer[slot].seen = millis();
+    slot = empty; strlcpy(mpPeer[slot].id, id, 17); mpPeer[slot].fresh = false; mpPeer[slot].init = false; mpPeer[slot].seen = millis();
     mpResend = true;                                   // teman baru: kirim semua perubahan kita
   }
   if(slot >= 0){
@@ -158,13 +160,33 @@ static void mpFreeAll(){
 }
 static fs::FS* mpFs(){ if(sdReady) return &SD_MMC; if(ffatReady) return &FFat; return nullptr; }
 void mpSave(){
-  fs::FS* f = mpFs(); if(!f || !mpShadow) return;
-  char path[24]; snprintf(path, sizeof path, "/mcmp_%s.dat", mpRoom);
-  File o = f->open(path, "w"); if(!o) return;
+  fs::FS* f = mpFs(); if(!f || !mpShadow || !mpMux) return;
+  if(!mpSaveDirty) return;
+  // salin log ke RAM dulu (mutex hanya sebentar), baru tulis ke flash/SD tanpa memegang mutex
+  const int n = mpN > MP_LOG ? MP_LOG : mpN;
+  uint8_t* buf = (uint8_t*)ps_malloc((size_t)n * 9 + 9);
+  if(!buf) return;
   xSemaphoreTake(mpMux, portMAX_DELAY);
-  for(int i = 0; i < mpN; i++){ uint8_t e[9]; memcpy(e, &mpIdx[i], 4); e[4] = mpBlk[i]; memcpy(e + 5, &mpStamp[i], 4); o.write(e, 9); }
+  const int cnt = n < mpN ? n : mpN;
+  for(int i = 0; i < cnt; i++){ uint8_t* e = buf + i * 9; memcpy(e, &mpIdx[i], 4); e[4] = mpBlk[i]; memcpy(e + 5, &mpStamp[i], 4); }
   xSemaphoreGive(mpMux);
-  o.close();
+  wakeYieldMic(4000);                                   // task wake word (stack PSRAM) berhenti membaca I2S selama flash menulis
+  char path[24], tmp[28]; snprintf(path, sizeof path, "/mcmp_%s.dat", mpRoom); snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  f->remove(tmp);
+  File o = f->open(tmp, "w");
+  bool ok = false;
+  if(o){
+    ok = true;
+    for(int off = 0; off < cnt * 9 && ok; off += 1800){     // potongan 1800 byte: tiap tulis pendek, loop & task lain sempat jalan
+      const int c = min(1800, cnt * 9 - off);
+      ok = o.write(buf + off, c) == (size_t)c;
+      delay(1);
+    }
+    o.close();
+  }
+  if(ok){ f->remove(path); f->rename(tmp, path); mpSaveDirty = false; } else f->remove(tmp);
+  free(buf);
+  wakeResumeMic();
 }
 bool mpBegin(){
   if(!wifiConnected){ showToast("WiFi belum terhubung"); return false; }
@@ -191,6 +213,7 @@ void mpStart(){
       if(idx < (uint32_t)sizeof mclW->b && e[4] <= B_SANDSTONE){ if(st > mpClock) mpClock = st; mpPut(idx, e[4], st, false); }
     }
     in.close();
+    mpSaveDirty = false;
   }
   mpOn = true;
   if(!mpTask && createTaskPsramStack(mpTaskFn, "mcmp", 16384, NULL, &mpStack, &mpTCB, &mpTask, 0) != pdPASS){ mpTask = nullptr; showToast("Gagal memulai jaringan"); }
@@ -220,9 +243,24 @@ void mpFrame(bool edited){
 
 // ---------------------------------------------------------------- gambar teman
 static float mpWrap(float d, float n){ while(d > n / 2) d -= n; while(d < -n / 2) d += n; return d; }
+// MC_MP_AVATAR_V2: teman digambar dari posisi yang dihaluskan (kiriman cuma 6-7x/detik, naik blok = loncat 1 m),
+// punya mata (hanya terlihat dari depan), lengan, dan ayunan tangan/kaki saat berjalan. Dilihat dari belakang: rambut.
+static bool mpRayHit(float ox, float oy, float oz, float rx, float ry, float rz, float dist){   // true = tertutup blok
+  for(float t = 0.3f; t < dist - 0.45f; t += 0.25f){
+    const float k = t / dist;
+    if(mc_solid(mclW, (int)floorf(ox + rx * k), (int)floorf(oy + ry * k), (int)floorf(oz + rz * k))) return true;
+  }
+  return false;
+}
 // (dx0,dy0,dw,dh) = lokasi frame game di layar
 void mpDraw(LGFX_Sprite& s, int dx0, int dy0, int dw, int dh){
   if(!mpShadow) return;
+  static uint32_t lastMs = 0;
+  const uint32_t nowMs = millis();
+  float dt = lastMs ? (nowMs - lastMs) / 1000.0f : 0.033f; lastMs = nowMs;
+  if(dt > 0.2f) dt = 0.2f; if(dt < 0.001f) dt = 0.001f;
+  const float al = 1.0f - expf(-dt * 12.0f);                                  // pemulusan ~80 ms
+  const uint16_t SKIN = 0xDD0D, SHIRT = 0x2C7F, PANTS = 0x31B2, HAIR = s.color565(70, 44, 24), EYEW = 0xFFFF, EYEB = s.color565(40, 50, 140);
   const float sy = sinf(mclP.yaw), cy = cosf(mclP.yaw), sp = sinf(mclP.pitch), cp = cosf(mclP.pitch);
   const float f[3] = { sy * cp, sp, cy * cp }, r[3] = { cy, 0, -sy }, u[3] = { -sy * sp, cp, -cy * sp };
   const float TX = 0.70f, TY = TX * MC_OUT_H / MC_OUT_W;                    // sama dengan mc_render
@@ -231,29 +269,64 @@ void mpDraw(LGFX_Sprite& s, int dx0, int dy0, int dw, int dh){
   for(int i = 0; i < MP_PEERS; i++){
     xSemaphoreTake(mpMux, portMAX_DELAY);
     const bool ok = mpPeer[i].fresh && millis() - mpPeer[i].seen < 3000;
-    const float px = mpPeer[i].x, py = mpPeer[i].y, pz = mpPeer[i].z;
+    const float px = mpPeer[i].x, py = mpPeer[i].y, pz = mpPeer[i].z, pyaw = mpPeer[i].yaw;
     xSemaphoreGive(mpMux);
-    if(!ok) continue;
+    if(!ok){ mpPeer[i].init = false; continue; }
     online++;
-    const float rx = mpWrap(px - mclP.x, MC_W), rz = mpWrap(pz - mclP.z, MC_D), ry = py + 0.9f - eye;
+    // --- posisi yang digambar: dekati posisi kiriman; loncat jauh / teman baru -> langsung
+    float ddx = mpWrap(px - mpPeer[i].sx, MC_W), ddz = mpWrap(pz - mpPeer[i].sz, MC_D), ddy = py - mpPeer[i].sy;
+    if(!mpPeer[i].init || fabsf(ddx) > 6.0f || fabsf(ddz) > 6.0f || fabsf(ddy) > 6.0f){
+      mpPeer[i].sx = px; mpPeer[i].sy = py; mpPeer[i].sz = pz; mpPeer[i].syaw = pyaw; mpPeer[i].walk = 0; mpPeer[i].init = true;
+    } else {
+      mpPeer[i].sx += ddx * al; mpPeer[i].sz += ddz * al; mpPeer[i].sy += ddy * al;
+      float dyw = mpWrap(pyaw - mpPeer[i].syaw, 6.2831853f); mpPeer[i].syaw += dyw * al;
+      const float spd = sqrtf(ddx * ddx + ddz * ddz) * al / dt;                // kecepatan datar yang terlihat
+      mpPeer[i].walk += (constrain(spd / 3.0f, 0.0f, 1.0f) - mpPeer[i].walk) * al;
+      mpPeer[i].phase += (2.0f + spd * 1.6f) * dt;
+    }
+    const float qx = mpPeer[i].sx, qy = mpPeer[i].sy, qz = mpPeer[i].sz;
+    const float rx = mpWrap(qx - mclP.x, MC_W), rz = mpWrap(qz - mclP.z, MC_D), ry = qy + 0.9f - eye;
     const float z = rx * f[0] + ry * f[1] + rz * f[2];
     if(z < 0.5f || z > 40.0f) continue;
     const float dist = sqrtf(rx * rx + ry * ry + rz * rz);
-    bool hidden = false;                                                      // tertutup blok?
-    for(float t = 0.3f; t < dist - 0.5f && !hidden; t += 0.25f){
-      const float k = t / dist;
-      hidden = mc_solid(mclW, (int)floorf(mclP.x + rx * k), (int)floorf(eye + ry * k), (int)floorf(mclP.z + rz * k));
-    }
+    // tertutup blok? cek dada, kepala, kaki: kelihatan bila salah satu terbuka (jadi tidak hilang di tepi blok)
+    bool hidden = mpRayHit(mclP.x, eye, mclP.z, rx, ry, rz, dist)
+               && mpRayHit(mclP.x, eye, mclP.z, rx, ry + 0.8f, rz, sqrtf(dist * dist + 0.64f + 1.6f * ry))
+               && mpRayHit(mclP.x, eye, mclP.z, rx, ry - 0.8f, rz, sqrtf(dist * dist + 0.64f - 1.6f * ry));
     if(hidden) continue;
     const float sx = (rx * r[0] + rz * r[2]) / z / TX, scy = (rx * u[0] + ry * u[1] + rz * u[2]) / z / TY;
     const int cx = dx0 + (int)((sx + 1) * 0.5f * dw), cyy = dy0 + (int)((1 - scy) * 0.5f * dh);
     const int hh = constrain((int)(1.8f / z / TY * dh * 0.5f), 4, dh), ww = max(3, hh / 3);
-    s.setClipRect(dx0, dy0, dw, dh);
+    // arah hadap teman terhadap kita: facing > 0 = menghadap kita (mata kelihatan); lat = sisi kiri/kanan
+    const float hl = sqrtf(rx * rx + rz * rz) + 0.0001f, ex = -rx / hl, ez = -rz / hl;
+    const float facing = sinf(mpPeer[i].syaw) * ex + cosf(mpPeer[i].syaw) * ez;
+    const float lat = cosf(mpPeer[i].syaw) * ex - sinf(mpPeer[i].syaw) * ez;
     const int top = cyy - hh / 2;
-    s.fillRect(cx - ww * 3 / 8, top, ww * 3 / 4, hh / 4, 0xDD0D);                 // kepala
-    s.fillRect(cx - ww / 2, top + hh / 4, ww, hh * 3 / 8, 0x2C7F);                // badan
-    s.fillRect(cx - ww / 2, top + hh * 5 / 8, ww * 2 / 5 + 1, hh * 3 / 8, 0x31B2);   // kaki
-    s.fillRect(cx + ww / 10, top + hh * 5 / 8, ww * 2 / 5 + 1, hh * 3 / 8, 0x31B2);
+    const int headW = max(2, ww * 3 / 4), headH = max(2, hh / 4), legH = hh * 3 / 8, legW = ww * 2 / 5 + 1;
+    const int sw = (int)(sinf(mpPeer[i].phase) * mpPeer[i].walk * (hh / 12.0f));  // ayunan: + = tangan kiri naik
+    const int aw = max(1, ww / 4), armH = hh * 3 / 8;
+    s.setClipRect(dx0, dy0, dw, dh);
+    // kaki (satu melangkah = lebih pendek)
+    s.fillRect(cx - ww / 2, top + hh * 5 / 8, legW, legH - max(0, sw), PANTS);
+    s.fillRect(cx + ww / 10, top + hh * 5 / 8, legW, legH - max(0, -sw), PANTS);
+    // badan
+    s.fillRect(cx - ww / 2, top + hh / 4, ww, hh * 3 / 8, SHIRT);
+    // lengan: lengan baju + tangan (kulit) di ujung bawah; menggantung di kiri-kanan badan
+    const int handH = max(1, armH / 4), armLX = cx - ww / 2 - aw, armRX = cx + ww / 2;
+    s.fillRect(armLX, top + hh / 4 - sw, aw, armH - handH, SHIRT);  s.fillRect(armLX, top + hh / 4 - sw + armH - handH, aw, handH, SKIN);
+    s.fillRect(armRX, top + hh / 4 + sw, aw, armH - handH, SHIRT);  s.fillRect(armRX, top + hh / 4 + sw + armH - handH, aw, handH, SKIN);
+    // kepala
+    const int hx = cx - headW / 2;
+    s.fillRect(hx, top, headW, headH, facing > -0.15f ? SKIN : HAIR);
+    if(facing > -0.15f) s.fillRect(hx, top, headW, max(1, headH / 4), HAIR);        // poni
+    if(facing > 0.15f && headW >= 4){                                              // mata: bergeser mengikuti sudut pandang
+      const int eyW = max(1, headW / 5), eyH = max(1, headH / 6), gap = max(1, headW / 4);
+      const int shift = (int)(-lat * headW * 0.18f);
+      const int ey = top + headH * 2 / 5;
+      const int e1 = cx - gap - eyW / 2 + shift, e2 = cx + gap - eyW / 2 + shift;
+      s.fillRect(e1, ey, eyW + 1, eyH + 1, EYEW); s.fillRect(e2, ey, eyW + 1, eyH + 1, EYEW);
+      if(headW >= 9){ s.fillRect(e1 + eyW / 2, ey, max(1, eyW / 2 + 1), eyH + 1, EYEB); s.fillRect(e2 + eyW / 2, ey, max(1, eyW / 2 + 1), eyH + 1, EYEB); }
+    }
     s.clearClipRect();
   }
   char t[32]; snprintf(t, sizeof t, "Room %s  %s %d", mpRoom, mpLinked ? "teman:" : "menyambung...", online);

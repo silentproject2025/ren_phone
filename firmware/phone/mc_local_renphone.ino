@@ -87,8 +87,7 @@ static fs::FS* mclFs(){
   return nullptr;
 }
 
-static bool mclSave(){
-  if(mclMp){ mpSave(); return true; }   // MC_MP_V1: dunia bareng disimpan terpisah
+static bool mclSaveInner(){
   fs::FS* f = mclFs(); if(!f || !mclW) return false;
   const String tmpS = String(mclPath()) + ".tmp"; const char* tmp = tmpS.c_str();
   f->remove(tmp);
@@ -96,12 +95,26 @@ static bool mclSave(){
   if(!o) return false;
   const uint32_t hdr[5] = { MC_MAGIC2, MC_W, MC_D, MC_H, mclW->seed };
   bool ok = o.write((const uint8_t*)hdr, sizeof hdr) == sizeof hdr
-         && o.write((const uint8_t*)&mclP, sizeof mclP) == sizeof mclP
-         && o.write(mclW->b, sizeof mclW->b) == sizeof mclW->b;
+         && o.write((const uint8_t*)&mclP, sizeof mclP) == sizeof mclP;
+  for(size_t off = 0; ok && off < sizeof mclW->b; off += 4096){      // MC_SAVE_CHUNK_V1: potongan 4 KB, task lain sempat jalan
+    const size_t c = min((size_t)4096, sizeof mclW->b - off);
+    ok = o.write(mclW->b + off, c) == c;
+    delay(1);
+  }
   o.close();
   if(!ok){ f->remove(tmp); return false; }
   f->remove(mclPath());
   return f->rename(tmp, mclPath());
+}
+
+// MC_SAVE_WAKE_V1: tulis flash memakai SATU task saja yang jalan. Task wake word (stack di PSRAM) sedang membaca I2S saat flash
+// menulis -> spinlock antrian I2S tertahan > 300 ms -> "Watchdog interupsi" (task=wakeTask, layar=Minecraft). Maka mic dilepas dulu.
+static bool mclSave(){
+  if(mclMp){ mpSave(); return true; }   // MC_MP_V1: dunia bareng disimpan terpisah (mpSave melepas mic sendiri)
+  wakeYieldMic(4000);
+  const bool r = mclSaveInner();
+  wakeResumeMic();
+  return r;
 }
 
 static bool mclLoad(){
