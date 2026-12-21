@@ -6,7 +6,6 @@
 #define _GNU_SOURCE
 #include <string.h>
 #include <signal.h>
-#include <fcntl.h>
 #include <pthread.h>
 #include "vtx.h"
 
@@ -211,13 +210,6 @@ static FILE* open_decoder(const char* ff, const char* file, double ss, double fp
   return popen(cmd, "r");
 }
 
-// VID_PIPE_V1: antrean pipa diperbesar supaya ffmpeg bisa decode beberapa frame lebih dulu.
-static void pipe_besar(FILE* f) {
-  const int fd = fileno(f);
-  for (int n = 1 << 20; n >= 1 << 17; n >>= 1)
-    if (fcntl(fd, F_SETPIPE_SZ, n) >= 0) { printf("antrean decode %d KB\n", n >> 10); return; }
-}
-
 int main(int argc, char** argv) {
   const char *file = NULL, *ff = "ffmpeg", *dev = "/dev/spidev0.0", *dump = NULL;
   uint32_t hz = 40000000; int hs = 54, limit = 0; double ss = 0, fps = 0;   // fps 0 = ikut video
@@ -257,7 +249,6 @@ int main(int argc, char** argv) {
     }
   }
   FILE* dec = open_decoder(ff, file, ss, fps);
-  if (dec) pipe_besar(dec);
   if (!dec) { perror("ffmpeg"); return 1; }
   const double step = 1.0 / fps;
   double pos = ss, t0 = now_s(), next = t0, tlog = t0, t_pause = 0, t_eof = 0;
@@ -274,7 +265,6 @@ int main(int argc, char** argv) {
     if (rise & BTN_UP)    { rot = (rot + 90) % 360; rot_save(file); seek = 1; }   // VID_ROT_V1: putar manual
     if (seek) {
       pclose(dec); dec = open_decoder(ff, file, pos, fps);
-      if (dec) pipe_besar(dec);
       if (!dec) { perror("ffmpeg"); break; }
       eof = 0; t_eof = 0; paused = 0; next = now_s();
     }
