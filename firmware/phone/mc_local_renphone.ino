@@ -40,6 +40,13 @@ static mc_player_t mclP;
 static bool     mclPlaying = false, mclReady = false, mclDown = false, mclSharp = false;
 static int      mclDX = 0, mclDY = 0;
 static uint32_t mclLast = 0, mclSaveAt = 0;
+static int      mclSlot = 1;            // dunia 1..10
+static const char* mclPath(){
+  static char p[24];
+  if(mclSlot <= 1) return MCL_SAVE;
+  snprintf(p, sizeof p, "/mcworld_%d.dat", mclSlot);
+  return p;
+}
 static int      mclDx0 = 0, mclDy0 = 0, mclDw = 320, mclDh = 200;   // lokasi frame di layar (diisi mclBlit)
 
 static struct { uint8_t role; int sx, sy, x, y, lx, ly; uint32_t t0; bool moved, breaking; } mclF[2];   // role: 1 stik, 2 lihat, 3 lompat
@@ -80,7 +87,7 @@ static fs::FS* mclFs(){
 
 static bool mclSave(){
   fs::FS* f = mclFs(); if(!f || !mclW) return false;
-  const char* tmp = MCL_SAVE ".tmp";
+  const String tmpS = String(mclPath()) + ".tmp"; const char* tmp = tmpS.c_str();
   f->remove(tmp);
   File o = f->open(tmp, FILE_WRITE);
   if(!o) return false;
@@ -90,13 +97,13 @@ static bool mclSave(){
          && o.write(mclW->b, sizeof mclW->b) == sizeof mclW->b;
   o.close();
   if(!ok){ f->remove(tmp); return false; }
-  f->remove(MCL_SAVE);
-  return f->rename(tmp, MCL_SAVE);
+  f->remove(mclPath());
+  return f->rename(tmp, mclPath());
 }
 
 static bool mclLoad(){
-  fs::FS* f = mclFs(); if(!f || !mclW || !f->exists(MCL_SAVE)) return false;
-  File in = f->open(MCL_SAVE, FILE_READ);
+  fs::FS* f = mclFs(); if(!f || !mclW || !f->exists(mclPath())) return false;
+  File in = f->open(mclPath(), FILE_READ);
   if(!in) return false;
   uint32_t hdr[5]; mc_player_t pp; memset(&pp, 0, sizeof pp);
   bool ok = in.read((uint8_t*)hdr, sizeof hdr) == (int)sizeof hdr
@@ -115,7 +122,7 @@ static bool mclLoad(){
 void mcEnter(){
   mclPlaying = false; mclDown = false; mclSharp = false;
   memset(mclF, 0, sizeof mclF); mclPlaceUntil = 0; mclLookX = mclLookY = 0;
-  { Preferences pr; if(pr.begin("ui", false)){ mclSharp = pr.getInt("mcdet", 0) != 0; pr.end(); } }
+  { Preferences pr; if(pr.begin("ui", false)){ mclSharp = pr.getInt("mcdet", 0) != 0; mclSlot = constrain(pr.getInt("mcslot", 1), 1, 10); pr.end(); } }
   mclReady = psramFound();
   needRedraw = true;
 }
@@ -182,9 +189,11 @@ static void mclDrawLauncher(LGFX_Sprite& s){
   s.fillRoundRect(16, py, SCR_W - 32, MCL_BTN_H, 10, mclReady ? T().accent : T().surface);
   s.setTextSize(2); s.setTextColor(mclReady ? T().bg : T().subtext);
   { const char* t = "Main"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
-  s.fillRoundRect(16, dy, SCR_W - 32, 30, 8, T().surface);
+  s.fillRoundRect(16, dy, SCR_W / 2 - 20, 30, 8, T().surface);
+  s.fillRoundRect(SCR_W / 2 + 4, dy, SCR_W / 2 - 20, 30, 8, T().surface);
   s.setTextSize(1); s.setTextColor(T().text);
-  { const char* t = mclSharp ? "Detail: Tajam (lebih berat)" : "Detail: Ringan (cepat)"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, dy + 11); s.print(t); }
+  { const char* t = mclSharp ? "Detail: Tajam" : "Detail: Ringan"; s.setCursor(SCR_W / 4 + 6 - s.textWidth(t) / 2, dy + 11); s.print(t); }
+  { char t[20]; snprintf(t, sizeof t, "Dunia %d/10", mclSlot); s.setCursor(SCR_W * 3 / 4 - 6 - s.textWidth(t) / 2, dy + 11); s.print(t); }
   drawBack(s); drawToast(s);
 }
 
@@ -231,8 +240,8 @@ void mcTouch(int x, int y, bool held, bool isNew){
   mclDown = false;
   if(mclDY >= mclPlayY() && mclDY < mclPlayY() + MCL_BTN_H){ mclStart(); return; }
   if(mclDY >= mclDetY() - 4 && mclDY < mclDetY() + 34){
-    mclSharp = !mclSharp;
-    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mclSharp ? 1 : 0); pr.end(); } }
+    if(mclDX < SCR_W / 2) mclSharp = !mclSharp; else mclSlot = mclSlot % 10 + 1;
+    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mclSharp ? 1 : 0); pr.putInt("mcslot", mclSlot); pr.end(); } }
     vibTap(); needRedraw = true;
   }
 }

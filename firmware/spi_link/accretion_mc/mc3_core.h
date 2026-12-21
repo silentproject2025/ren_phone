@@ -98,6 +98,7 @@ typedef struct {
 enum { MOB_NONE, MOB_ZOMBIE, MOB_PIG };
 typedef struct { uint8_t type; float x, y, z, vx, vy, vz, yaw, hp, hurt, atk, ph, wt, wyaw; int ground; } mc_mob_t;
 
+#define MC_NWORLD 10
 enum { MC_REQ_NONE, MC_REQ_SAVE, MC_REQ_SLOT, MC_REQ_NEW };
 typedef struct {
   mc_world_t w; mc_player_t p; mc_mob_t mob[MC_MAXMOB];
@@ -109,7 +110,8 @@ typedef struct {
   uint32_t rng;
   int req, req_arg;          // permintaan ke mc.c (simpan / ganti slot dunia / dunia baru)
   float spx, spy, spz;       // titik lahir
-  int slot;                  // slot dunia aktif 1..3
+  int slot;                  // slot dunia aktif 1..MC_NWORLD
+  int pick;                  // nomor dunia yang dipilih di menu (0 = dunia aktif)
   float food, hunger_t, starve_t, eat_t;       // MC_HUNGER_V1: kenyang 0..20 (di luar mc_player_t supaya berkas lama tetap terbaca; disimpan di ekor berkas)
   int mine_x, mine_y, mine_z; float mine_t, mine_need;   // MC_TOOLS_V1: kemajuan menggali blok yang dibidik (tidak disimpan)
 } mc_game_t;
@@ -553,7 +555,8 @@ static void mc_game_new(mc_game_t* g, uint32_t seed, int mode) {
   mc_world_gen(&g->w, seed);
   memset(g->inv, 0, sizeof g->inv); memcpy(g->hot, mc_hot_default, sizeof g->hot);
   g->food = 20.0f; g->hunger_t = 0; g->starve_t = 0;
-  g->mode = mode; if (g->slot < 1 || g->slot > 3) g->slot = 1;
+  g->mode = mode; if (g->slot < 1 || g->slot > MC_NWORLD) g->slot = 1;
+  g->pick = 0;
   memset(&g->p, 0, sizeof g->p);
   mc_spawn_player(g);
   mc_game_reset_state(g);
@@ -832,7 +835,7 @@ static const mc_recipe_t mc_rec[MC_NREC] = {
   { I_AXE0, 1, B_PLANKS, 5, 0, 0, 0 }, { I_AXE1, 1, B_COBBLE, 3, B_PLANKS, 2, 0 }, { I_AXE2, 1, I_INGOT, 3, B_PLANKS, 2, 0 }, { I_AXE3, 1, B_DIAMOND, 3, B_PLANKS, 2, 0 },
   { I_SWORD0, 1, B_PLANKS, 3, 0, 0, 0 }, { I_SWORD1, 1, B_COBBLE, 2, B_PLANKS, 1, 0 }, { I_SWORD2, 1, I_INGOT, 2, B_PLANKS, 1, 0 }, { I_SWORD3, 1, B_DIAMOND, 2, B_PLANKS, 1, 0 },
 };
-#define MC_NSET 6          // baris pengaturan: mode, dunia 1..3, dunia baru, simpan
+#define MC_NSET 5          // baris pengaturan: mode, pilih dunia, buka dunia, dunia baru, simpan
 enum { MC_EV_UP, MC_EV_DOWN, MC_EV_LEFT, MC_EV_RIGHT, MC_EV_OK, MC_EV_TAB, MC_EV_CLOSE, MC_EV_TOGGLE, MC_EV_TABPREV };   // MC_CRAFT_UX_V1: +TABPREV
 
 static int mc_have_mats(const mc_game_t* g, int i) {
@@ -877,11 +880,14 @@ static void mc_menu_event(mc_game_t* g, int ev) {
           g->mode ^= 1;
           if (g->mode == 1) for (int i = 0; i < MC_MAXMOB; i++) if (g->mob[i].type == MOB_ZOMBIE) mc_mob_kill(&g->mob[i]);
           g->p.hp = 20.0f; mc_msg(g, g->mode ? "MODE KREATIF" : "MODE SURVIVAL");
-        } else if (c >= 1 && c <= 3) {
-          if (c == g->slot) mc_msg(g, "SUDAH DI DUNIA INI"); else { g->req = MC_REQ_SLOT; g->req_arg = c; }
-        } else if (c == 4) {
+        } else if (c == 1) {
+          g->pick = (g->pick ? g->pick : g->slot) % MC_NWORLD + 1;
+        } else if (c == 2) {
+          const int w = g->pick ? g->pick : g->slot;
+          if (w == g->slot) mc_msg(g, "SUDAH DI DUNIA INI"); else { g->req = MC_REQ_SLOT; g->req_arg = w; }
+        } else if (c == 3) {
           if (g->newconf > 0) { g->req = MC_REQ_NEW; g->newconf = 0; } else { g->newconf = 4.0f; mc_msg(g, "TEKAN LAGI = DUNIA BARU"); }
-        } else if (c == 5) g->req = MC_REQ_SAVE;
+        } else if (c == 4) g->req = MC_REQ_SAVE;
       }
       return;
   }
@@ -1547,8 +1553,9 @@ static void mc_draw_menu(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
       const int cy = 30 + i * 18;
       if (i == g->mcur) { mc_rect(out, 12, cy - 3, 308, cy + 11, MC_UI_SLOT); for (int k = 12; k < 308; k++) { mc_px(out, k, cy - 3, MC_UI_SEL); mc_px(out, k, cy + 10, MC_UI_SEL); } }
       if (i == 0) snprintf(t, sizeof t, "MODE: %s  (KETUK = TUKAR)", g->mode ? "KREATIF" : "SURVIVAL");
-      else if (i <= 3) snprintf(t, sizeof t, "DUNIA %d%s", i, i == g->slot ? "  (AKTIF)" : "");
-      else if (i == 4) snprintf(t, sizeof t, "%s", g->newconf > 0 ? "KETUK LAGI = HAPUS DUNIA INI, BUAT BARU" : "DUNIA BARU (ACAK)");
+      else if (i == 1) snprintf(t, sizeof t, "PILIH DUNIA: %d/%d  (KETUK = GANTI)", g->pick ? g->pick : g->slot, MC_NWORLD);
+      else if (i == 2) snprintf(t, sizeof t, "BUKA DUNIA %d%s", g->pick ? g->pick : g->slot, (!g->pick || g->pick == g->slot) ? "  (AKTIF)" : "");
+      else if (i == 3) snprintf(t, sizeof t, "%s", g->newconf > 0 ? "KETUK LAGI = HAPUS DUNIA INI, BUAT BARU" : "DUNIA BARU (ACAK)");
       else snprintf(t, sizeof t, "SIMPAN SEKARANG");
       mc_text(out, 20, cy, t, i == g->mcur ? MC_UI_WHITE : MC_UI_LGRAY, 1, 0);
     }

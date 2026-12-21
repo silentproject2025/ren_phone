@@ -1,7 +1,7 @@
 -- MC_SYNC_V1: progres Minecraft. Jalankan sekali di Supabase > SQL Editor (sesudah setup.sql). Aman diulang.
 create table if not exists public.mc_saves (
   device_id  text not null references public.devices(device_id) on delete cascade,
-  slot       int  not null check (slot between 0 and 3),
+  slot       int  not null check (slot between 0 and 20),
   auth_hash  text not null,
   raw_size   int  not null,
   data       text not null,        -- dunia terkompresi RLE, base64
@@ -10,6 +10,8 @@ create table if not exists public.mc_saves (
   updated_at timestamptz not null default now(),
   primary key (device_id, slot)
 );
+alter table public.mc_saves drop constraint if exists mc_saves_slot_check;
+alter table public.mc_saves add constraint mc_saves_slot_check check (slot between 0 and 20);
 alter table public.mc_saves enable row level security;
 revoke all on public.mc_saves from anon, authenticated;
 
@@ -18,7 +20,7 @@ returns text language plpgsql security definer set search_path = public as $$
 declare h text; cur public.mc_saves;
 begin
   if p_device_id is null or p_device_id !~ '^[0-9a-f]{16}$' or p_token is null or p_token !~ '^[0-9a-f]{64}$'
-     or p_slot is null or p_slot not between 0 and 3 or p_raw is null or p_raw not between 1 and 1000000
+     or p_slot is null or p_slot not between 0 and 20 or p_raw is null or p_raw not between 1 and 1000000
      or p_data is null or p_data !~ '^[A-Za-z0-9+/]+={0,2}$' then return 'invalid'; end if;
   if length(p_data) > 600000 then return 'too_big'; end if;
   if not exists (select 1 from devices where device_id = p_device_id) then return 'unknown_device'; end if;

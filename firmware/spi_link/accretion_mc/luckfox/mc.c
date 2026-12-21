@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
   }
   for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0; if (!strcmp(argv[i], "-noauto")) opt_auto = 0; }
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
-  if (opt_slot < 1 || opt_slot > 3) opt_slot = 1;
+  if (opt_slot < 1 || opt_slot > MC_NWORLD) opt_slot = 1;
 
   mc_gfx_init(&GF);
   open_world(opt_slot, mode, seed);

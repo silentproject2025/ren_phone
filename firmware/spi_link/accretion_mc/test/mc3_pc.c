@@ -111,9 +111,9 @@ int main(void) {
     G.p.sel = 2; G.mcur = 10; mc_menu_event(&G, MC_EV_OK); CHECK(G.hot[2] == mc_items[10], "inventaris: pasang blok ke slot aktif");
     mc_menu_event(&G, MC_EV_DOWN); mc_menu_event(&G, MC_EV_UP); mc_menu_event(&G, MC_EV_RIGHT); mc_menu_event(&G, MC_EV_LEFT);
     mc_menu_event(&G, MC_EV_TAB); mc_menu_event(&G, MC_EV_TAB); G.mcur = 0; mc_menu_event(&G, MC_EV_OK); CHECK(G.mode == 1, "pengaturan: tukar ke kreatif");
-    G.mcur = 2; mc_menu_event(&G, MC_EV_OK); CHECK(G.req == MC_REQ_SLOT && G.req_arg == 2, "pengaturan: minta pindah ke dunia 2"); G.req = 0;
-    G.mcur = 4; mc_menu_event(&G, MC_EV_OK); CHECK(G.req == 0 && G.newconf > 0, "dunia baru: perlu konfirmasi kedua"); mc_menu_event(&G, MC_EV_OK); CHECK(G.req == MC_REQ_NEW, "dunia baru setelah konfirmasi"); G.req = 0;
-    G.mcur = 5; mc_menu_event(&G, MC_EV_OK); CHECK(G.req == MC_REQ_SAVE, "simpan sekarang"); G.req = 0;
+    G.mcur = 1; mc_menu_event(&G, MC_EV_OK); G.mcur = 2; mc_menu_event(&G, MC_EV_OK); CHECK(G.req == MC_REQ_SLOT && G.req_arg == 2, "pengaturan: minta pindah ke dunia 2"); G.req = 0;
+    G.mcur = 3; mc_menu_event(&G, MC_EV_OK); CHECK(G.req == 0 && G.newconf > 0, "dunia baru: perlu konfirmasi kedua"); mc_menu_event(&G, MC_EV_OK); CHECK(G.req == MC_REQ_NEW, "dunia baru setelah konfirmasi"); G.req = 0;
+    G.mcur = 4; mc_menu_event(&G, MC_EV_OK); CHECK(G.req == MC_REQ_SAVE, "simpan sekarang"); G.req = 0;
     const float x0 = G.p.x; mc_input_t w = in; w.fwd = 1; run(&w, 0.5f); CHECK(G.p.x == x0 || G.menu, "menu terbuka: dunia berhenti");
     mc_menu_event(&G, MC_EV_CLOSE); CHECK(G.menu == 0, "menu ditutup"); }
 
@@ -216,8 +216,8 @@ int main(void) {
     G.mcur = 10; mc_menu_tap(&G, 150, 28 + 5); CHECK(G.mcur == 5, "crafting: daftar bergulir, baris teratas = resep ke-6");
     G.mcur = 2; mc_menu_tap(&G, 150, 160); CHECK(G.mcur == 2, "crafting: teks bawah tidak memilih apa pun");
     G.mtab = 2; G.mode = 0; mc_menu_tap(&G, 100, 30 + 3); CHECK(G.mode == 1, "pengaturan: ketuk baris mode menukar Survival/Kreatif");
-    mc_menu_tap(&G, 100, 30 + 5 * 18 + 3); CHECK(G.req == MC_REQ_SAVE, "pengaturan: ketuk SIMPAN SEKARANG"); G.req = 0;
-    mc_menu_tap(&G, 100, 27 + 6 * 18); CHECK(G.req == 0, "pengaturan: di bawah baris terakhir tidak memilih apa pun");
+    mc_menu_tap(&G, 100, 30 + 4 * 18 + 3); CHECK(G.req == MC_REQ_SAVE, "pengaturan: ketuk SIMPAN SEKARANG"); G.req = 0;
+    mc_menu_tap(&G, 100, 27 + 5 * 18); CHECK(G.req == 0, "pengaturan: di bawah baris terakhir tidak memilih apa pun");
     mc_menu_tap(&G, 4, 100); CHECK(G.menu == 0, "ketuk di luar panel menutup menu"); }
 
   // ---- kasur: tidur malam hari ----

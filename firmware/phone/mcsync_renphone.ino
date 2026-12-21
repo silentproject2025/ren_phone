@@ -8,12 +8,14 @@
 bool smEnsureContig(uint32_t need);   // sysmem_renphone.ino
 
 #define MCS_MAX 1000000
+#define MCS_SLOT10 1
 #define MCS_PACK 440000
 
 static volatile bool mcsBusy = false, mcsRetry = false, mcsRestored = false;
 
 static void mcsPath(int slot, char* out, size_t n){
   if(slot == 0) strlcpy(out, "/mcworld.dat", n);
+  else if(slot > 10) snprintf(out, n, "/mcworld_%d.dat", slot - 10);
   else snprintf(out, n, "/.savegame/mcworld3_%d.dat", slot);
 }
 static fs::FS* mcsFs(){
@@ -61,19 +63,30 @@ static void mcsUpload(fs::FS* fs, int slot, const char* path, const char* token)
 }
 
 static void mcsRestore(fs::FS* fs, int slot, const char* path, const char* token){
+  // Tanya server hanya kalau file lokal hilang DAN (pernah diunggah, atau belum pernah dicek -- mis. flash dihapus)
+  char kh[8], kn[8]; snprintf(kh, sizeof kh, "h%d", slot); snprintf(kn, sizeof kn, "n%d", slot);
+  Preferences p;
+  if(p.begin("mcsync", true)){
+    const bool skip = !p.isKey(kh) && p.isKey(kn);
+    p.end();
+    if(skip) return;
+  }
   char body[200];
   int bl = snprintf(body, sizeof body, "{\"p_device_id\":\"%s\",\"p_token\":\"%s\",\"p_slot\":%d}", devRegId(), token, slot);
   char* resp = nullptr; size_t rn = 0;
   int code = bsRpc("get_mc_save", body, bl, &resp, &rn, 601000);
   const char* v; size_t vl;
   if(code < 200 || code >= 300 || !resp){ mcsRetry = true; free(resp); return; }
+  if(bkCloudJsonStr(resp, rn, "status", &v, &vl) && bkCloudJsonEq(v, vl, "none")){
+    if(p.begin("mcsync", false)){ p.putUChar(kn, 1); p.end(); }
+  }
   if(bkCloudJsonStr(resp, rn, "data", &v, &vl)){
     long want = bkCloudJsonInt(resp, rn, "raw");
     uint8_t* pack = bkAlloc(vl); uint8_t* raw = (want > 0 && want <= MCS_MAX) ? bkAlloc(want) : nullptr;
     if(pack && raw){
       long pn = bkB64Dec(v, vl, pack, vl);
       if(pn > 0 && mcRleDec(pack, pn, raw, want) == (size_t)want){
-        if(slot) fs->mkdir("/.savegame");
+        if(slot >= 1 && slot <= 10) fs->mkdir("/.savegame");
         String tmp = String(path) + ".cloud";
         File o = fs->open(tmp, "w");
         bool ok = o && o.write(raw, want) == (size_t)want;
@@ -92,11 +105,17 @@ static void mcsTask(void*){
   fs::FS* fs = mcsFs();
   if(fs && bsKeys(token, enc)){
 #if RP_LFX_LINK
-    const int first = 1, last = 3;
+    const int count = 10;
 #else
-    const int first = 0, last = 0;
+    const int count = 10;
 #endif
-    for(int s = first; s <= last; s++){
+    if(bkCloudMode()) Serial.println("[mcsync] PERINGATAN: kunci cadangan NVS, erase flash = dunia di cloud tidak bisa dibuka");
+    for(int i = 1; i <= count; i++){
+#if RP_LFX_LINK
+      const int s = i;
+#else
+      const int s = i == 1 ? 0 : 10 + i;
+#endif
       char path[40]; mcsPath(s, path, sizeof path);
 #if RP_LFX_LINK
       if(!lfxSD.ping()){ mcsRetry = true; break; }   // link putus bukan berarti file hilang
