@@ -10,6 +10,8 @@ QN_REV = 26bb785c9deddb66a17717b21bb4e328f03ade32
 NJ_REV = fc787db9561b955bd0946bfe950a9aaf1f4e1b72
 NJ_B = nj/build-lfx
 
+PS_REV = e18c57469424764a191275868fa292da5899cb42
+
 all: emugba emunes
 
 gpsp:
@@ -43,5 +45,16 @@ emu_j2me.o: emu.c $(D)/vtx.h $(D)/rec.h $(D)/recfmt.h $(D)/vframe.h $(D)/splink.
 # core ditaut statis: objek frontend libretro + libnj2me.a
 emuj2me: emu_j2me.o $(NJ_B)/libretro/nano_j2me_libretro.so
 	$(CC) $(ARCH) -o $@ emu_j2me.o $(NJ_B)/CMakeFiles/nano_j2me_libretro.dir/src/port/libretro/nj_port_libretro.c.o $(NJ_B)/libnj2me.a $(LDFLAGS) -Wl,--wrap=malloc -lm -lpthread
+# PS1_LFX_V1: PCSX-ReARMed (GPL-2.0), dynarec ARM + GPU NEON
+ps:
+	git init -q ps && git -C ps fetch -q --depth 1 https://github.com/libretro/pcsx_rearmed $(PS_REV) && git -C ps checkout -q FETCH_HEAD
+ps.a: | ps
+	$(MAKE) -C ps -f Makefile.libretro platform=unix ARCH=arm DYNAREC=ari64 BUILTIN_GPU=neon HAVE_NEON=1 HAVE_PHYSICAL_CDROM=0 USE_ASYNC_CDROM=0 USE_ASYNC_GPU=0 USE_ASYNC_SPU=0 USE_LIBRETRO_VFS=0 NDRC_THREAD=0 STATIC_LINKING=1 CC="$(CC) $(ARCH)" CXX="$(CXX) $(ARCH)" AR=$(AR)
+	cp ps/pcsx_rearmed_libretro.so $@
+emu_ps1.o: emu.c $(D)/vtx.h $(D)/rec.h $(D)/recfmt.h $(D)/vframe.h $(D)/splink.h | gpsp
+	$(CC) $(ARCH) -O2 -Wall -Wno-unused-function -DEMU_PS1 -I$(D) -Igpsp/libretro/libretro-common/include -c -o $@ emu.c
+emups1: emu_ps1.o ps.a
+	$(CC) $(ARCH) -o $@ emu_ps1.o ps.a $(LDFLAGS) -lm -lpthread -ldl -lrt
+
 clean:
-	rm -rf emugba emunes emuj2me emu.o emu_j2me.o gpsp.a qn.a gpsp qn nj
+	rm -rf emugba emunes emuj2me emups1 emu.o emu_j2me.o emu_ps1.o gpsp.a qn.a ps.a gpsp qn nj ps

@@ -9,7 +9,12 @@
 #include "vtx.h"
 #include "libretro.h"
 
-static uint16_t frame[320 * 512];          // salinan frame terakhir dari core (RGB565)
+#ifdef EMU_PS1
+#define SRC_W 1024
+#else
+#define SRC_W 320
+#endif
+static uint16_t frame[SRC_W * 512];          // salinan frame terakhir dari core (RGB565)
 static unsigned fw, fh;
 static uint8_t  out_pix[VF_W * VF_H];
 static uint16_t pal[256];
@@ -40,16 +45,18 @@ static void convert(void) {
   int dh = VF_H, dw = (int)(fw * VF_H / fh);                   // jaga rasio: 240x320 -> 150x200, 176x208 -> 169x200
   if (dw > VF_W) { dw = VF_W; dh = (int)(fh * VF_W / fw); }
 #else
+#ifndef EMU_PS1
   if (fh >= 240) { sy0 = 8; sh = fh - 16; }                    // buang overscan NES
+#endif
   const int dh = VF_H;
-  int dw = (fw == 240) ? 300 : 267;
+  int dw = (fw == 240) ? 300 : 267;                            // PS1: 4:3 = 267x200
 #endif
   const int ox = (VF_W - dw) / 2, oy = (VF_H - dh) / 2;
   memset(out_pix, 0, sizeof out_pix);                          // indeks 0 = hitam di kedua mode
   for (int again = 0; again < 2; again++) {
     int over = 0;
     for (int y = 0; y < dh && !over; y++) {
-      const uint16_t* s = frame + (sy0 + y * sh / dh) * 320;
+      const uint16_t* s = frame + (sy0 + y * sh / dh) * SRC_W;
       uint8_t* d = out_pix + (oy + y) * VF_W + ox;
       for (int x = 0; x < dw; x++) {
         const uint16_t c = s[x * fw / dw];
@@ -176,6 +183,20 @@ static void j2me_keypad(void) {
 }
 #endif
 
+#ifdef EMU_PS1
+// PS1_LFX_V1: 1 core -> semua thread core dimatikan, gambar 1 dari 2 frame.
+static const char* ps1_opt(const char* k) {
+  static const struct { const char *k, *v; } o[] = {
+    {"pcsx_rearmed_drc_thread", "disabled"}, {"pcsx_rearmed_spu_thread", "disabled"},
+    {"pcsx_rearmed_gpu_thread_rendering", "disabled"}, {"pcsx_rearmed_neon_enhancement_enable", "disabled"},
+    {"pcsx_rearmed_frameskip_type", "fixed_interval"}, {"pcsx_rearmed_frameskip_interval", "1"},
+    {"pcsx_rearmed_memcard1", "libretro"},   // tanpa ini memory card tidak tersimpan ke <game>.sav
+  };
+  for (size_t i = 0; i < sizeof o / sizeof o[0]; i++) if (!strcmp(k, o[i].k)) return o[i].v;
+  return NULL;
+}
+#endif
+
 // ---- callback libretro ----
 static void cb_log(enum retro_log_level lv, const char* fmt, ...) {
   if (lv < RETRO_LOG_WARN) return;
@@ -193,13 +214,16 @@ static bool cb_env(unsigned cmd, void* data) {
     case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: kb_cb = ((const struct retro_keyboard_callback*)data)->callback; return true;
     case RETRO_ENVIRONMENT_SHUTDOWN: stop = 1; return true;   // MIDlet keluar sendiri
 #endif
+#ifdef EMU_PS1
+    case RETRO_ENVIRONMENT_GET_VARIABLE: { struct retro_variable* v = (struct retro_variable*)data; v->value = ps1_opt(v->key); return v->value != NULL; }
+#endif
     default: return false;
   }
 }
 static void cb_video(const void* data, unsigned w, unsigned h, size_t pitch) {
   if (!data) return;
-  fw = w > 320 ? 320 : w; fh = h > 512 ? 512 : h;
-  for (unsigned y = 0; y < fh; y++) memcpy(frame + y * 320, (const uint8_t*)data + y * pitch, fw * 2);
+  fw = w > SRC_W ? SRC_W : w; fh = h > 512 ? 512 : h;
+  for (unsigned y = 0; y < fh; y++) memcpy(frame + y * SRC_W, (const uint8_t*)data + y * pitch, fw * 2);
 }
 static void cb_audio(int16_t l, int16_t r) { if (vtx_aud_out == 3) snd_feed(l, r); }   // EMU_SND_V1
 static size_t cb_audio_batch(const int16_t* d, size_t n) {
@@ -222,6 +246,10 @@ static int16_t cb_input(unsigned port, unsigned dev, unsigned idx, unsigned id) 
     case RETRO_DEVICE_ID_JOYPAD_SELECT: return !!(b & BTN_MENU);
     case RETRO_DEVICE_ID_JOYPAD_L:      return !!(b & BTN_SLEFT);
     case RETRO_DEVICE_ID_JOYPAD_R:      return !!(b & BTN_SRIGHT);
+#ifdef EMU_PS1
+    case RETRO_DEVICE_ID_JOYPAD_X:      return !!(b & BTN_RUN);    // segitiga
+    case RETRO_DEVICE_ID_JOYPAD_Y:      return !!(b & BTN_MAP);    // kotak
+#endif
     default: return 0;
   }
 }
@@ -307,6 +335,9 @@ int main(int argc, char** argv) {
 
   signal(SIGTERM, on_signal); signal(SIGINT, on_signal);
   pal_reset();
+#ifdef EMU_PS1
+  pal_cube();                                        // warna 3D terlalu banyak untuk palet adaptif
+#endif
   pthread_t th;
   if (!dump) {
     if (vtx_open(dev, hz, hs) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }

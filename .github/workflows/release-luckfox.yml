@@ -111,6 +111,12 @@ jobs:
           make -C firmware/spi_link/emu CC=arm-rockchip830-linux-uclibcgnueabihf-gcc CXX=arm-rockchip830-linux-uclibcgnueabihf-g++ AR=arm-rockchip830-linux-uclibcgnueabihf-ar LDFLAGS=-static
           arm-rockchip830-linux-uclibcgnueabihf-strip firmware/spi_link/emu/emugba firmware/spi_link/emu/emunes
           cp firmware/spi_link/emu/emugba firmware/spi_link/emu/emunes out/
+      - name: Build emulator PS1 (boleh gagal, tidak menahan rilis lain)   # PS1_LFX_V1
+        continue-on-error: true
+        run: |
+          make -C firmware/spi_link/emu emups1 CC=arm-rockchip830-linux-uclibcgnueabihf-gcc CXX=arm-rockchip830-linux-uclibcgnueabihf-g++ AR=arm-rockchip830-linux-uclibcgnueabihf-ar LDFLAGS=-static
+          arm-rockchip830-linux-uclibcgnueabihf-strip firmware/spi_link/emu/emups1
+          cp firmware/spi_link/emu/emups1 out/
       - name: Build emulator J2ME (boleh gagal, tidak menahan rilis lain)   # J2ME_LFX_V1
         continue-on-error: true
         run: |
@@ -213,7 +219,7 @@ jobs:
           [ -f out/rga_test ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/rga_test
           [ -f out/wpprep ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
-          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw; do
+          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me emups1:emups1 vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt

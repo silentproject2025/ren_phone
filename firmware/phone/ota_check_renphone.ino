@@ -979,6 +979,7 @@ static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "mapsrender", "mapsrender", "", 0 },   // MAPS_LFX_V1: peta dirender Luckfox
   { "emugba",  "emugba",      "", 0 },   // EMU_LFX_V1
   { "emunes",  "emunes",      "", 0 },
+  { "emups1",  "emups1",      "", 0 },   // PS1_LFX_V1
   { "emuj2me", "emuj2me",     "", 0 },   // J2ME_LFX_V1
   { "vid",     "vid",         "", 0 },   // VID_LFX_V1: pemutar video (mp4 H.264)
   { "ffmpeg",  "ffmpeg",      "", 0 },

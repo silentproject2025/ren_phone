@@ -1163,6 +1163,10 @@ static void doomDrawPadV2(){
       lbl(bx,doomWpCy(), emuSys == 5 ? (i ? "SK2" : "SK1") : (i ? "R" : "L"), TFT_WHITE);
     }
     lbl(doomPauseX(), doomPauseY()+22, emuSys == 5 ? "GB" : "SELECT", EDGE);
+    if(emuSys == 6){                // PS1_LFX_V1: segitiga & kotak
+      display.fillCircle(doomRunCx(),doomRunCy(),16,BTN); lbl(doomRunCx(),doomRunCy(),"TRI",TFT_WHITE);
+      display.fillCircle(doomMapCx(),doomMapCy(),14,BTN); lbl(doomMapCx(),doomMapCy(),"KTK",TFT_WHITE);
+    }
     return;
   }
   // senjata sebelumnya / berikutnya
@@ -1392,6 +1396,8 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
       else if(doomInCirc(x,y,doomStickCx(),doomStickCy(),46))   doomSlotStick[s]=true;
       else if(EMU_PAD && doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_L; doomSlotBtn[s]=true; }   // EMU: L (ditahan)
       else if(EMU_PAD && doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){ doomSlotExt[s] = DEXT_STRAFE_R; doomSlotBtn[s]=true; }   // EMU: R (ditahan)
+      else if(emuSys == 6 && doomInCirc(x,y,doomMapCx(),doomMapCy(),20)){ doomSlotExt[s] = DEXT_MAP; doomSlotBtn[s]=true; }   // PS1: kotak (ditahan)
+      else if(emuSys == 6 && doomInCirc(x,y,doomRunCx(),doomRunCy(),22)){ doomSlotExt[s] = DEXT_RUN; doomSlotBtn[s]=true; }   // PS1: segitiga (ditahan)
       else if(!EMU_PAD && doomInCirc(x,y,doomWpPrevCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_PREV); doomSlotBtn[s]=true; }
       else if(!EMU_PAD && doomInCirc(x,y,doomWpNextCx(),doomWpCy(),17)){    doomExtLatch(DEXT_WPN_NEXT); doomSlotBtn[s]=true; }
       else if(!EMU_PAD && doomInCirc(x,y,doomMapCx(),doomMapCy(),20)){      // MC_APP_V1: Minecraft menahan LIHAT (dongak/tunduk), DOOM cukup sekali ketuk
@@ -1858,7 +1864,7 @@ static bool doomLfxSendPlay(){
     lfxSD.mkdir("/.update"); lfxSD.remove("/.update/EMU.tmp");
     File e = lfxSD.open("/.update/EMU.tmp", "w");
     if(!e) return false;
-    e.print(emuSys == 1 ? "gba\n" : emuSys == 5 ? "j2me\n" : "nes\n");   /* J2ME_LFX_V1 */ e.print(emuRom); e.print("\n"); e.close();
+    e.print(emuSys == 1 ? "gba\n" : emuSys == 5 ? "j2me\n" : emuSys == 6 ? "ps1\n" : "nes\n");   /* J2ME_LFX_V1 */ e.print(emuRom); e.print("\n"); e.close();
     return lfxSD.rename("/.update/EMU.tmp", "/.update/EMU");
   }
   String name = doomWadSel ? String(doomWadSel) : String("/doom1.wad");
@@ -2212,7 +2218,7 @@ static void doomLfxTaskFunc(void*){
   // VID_AUDIO_V1: siapkan audio SEBELUM link dikunci (musTask mungkin masih membaca lagu dari SD)
   vidAudOut = 0; vidAudGen = 0; vidAudPaused = false; vidAudFresh = false;
   if(emuSys == 3){ vidAudOut = vidAudOpen(); vidAudFresh = vidAudOut != 0; }
-  else if(emuSys <= 2 || emuSys == 5) doomPcmOn = doomPcmOpen(emuSys ? EMU_PCM_RATE : 11025);   /* EMU_SND_V1: GBA/NES ikut */   // LFX_SND_V1: suara Doom lewat speaker, atau TWS kalau Output = Bluetooth (DOOM_TWS_V1); gagal = Doom tetap jalan tanpa suara
+  else if(emuSys <= 2 || emuSys >= 5) doomPcmOn = doomPcmOpen(emuSys ? EMU_PCM_RATE : 11025);   /* EMU_SND_V1: GBA/NES ikut */   // LFX_SND_V1: suara Doom lewat speaker, atau TWS kalau Output = Bluetooth (DOOM_TWS_V1); gagal = Doom tetap jalan tanpa suara
   const bool locked = lfxMux && xSemaphoreTakeRecursive(lfxMux, pdMS_TO_TICKS(5000)) == pdTRUE;
   if(!locked) err = "Link ke Luckfox sedang dipakai.\nCoba lagi sebentar lagi.";
   else doomLfxRun(err);
@@ -2287,6 +2293,7 @@ static int emuKind(const char* n){
   if(!strcasecmp(e, ".gba")) return 1;
   if(!strcasecmp(e, ".nes")) return 2;
   if(!strcasecmp(e, ".jar")) return 4;   // J2ME_LFX_V1
+  if(!strcasecmp(e, ".cue") || !strcasecmp(e, ".chd") || !strcasecmp(e, ".pbp")) return 6;   // PS1_LFX_V1
   if(!strcasecmp(e, ".mp4") || !strcasecmp(e, ".m4v") || !strcasecmp(e, ".mov") || !strcasecmp(e, ".mkv")) return 3;
   return 0;
 }
@@ -2304,7 +2311,7 @@ static void emuScan(const char* path, const char* prefix){
     File f = d.openNextFile();
     if(!f) break;
     String n = f.name();
-    if(!f.isDirectory() && !n.startsWith(".") && (emuKind(n.c_str()) == 1 || emuKind(n.c_str()) == 2 || emuKind(n.c_str()) == 4) && n.length() + strlen(prefix) < 96)
+    if(!f.isDirectory() && !n.startsWith(".") && (emuKind(n.c_str()) == 1 || emuKind(n.c_str()) == 2 || emuKind(n.c_str()) == 4 || emuKind(n.c_str()) == 6) && n.length() + strlen(prefix) < 96)
       snprintf(emuList[emuN++], 96, "%s%s", prefix, n.c_str());
     f.close();
   }
@@ -2348,12 +2355,12 @@ void drawEmu(LGFX_Sprite& s){
     const int k = emuKind(n);
     char b[48]; snprintf(b, sizeof b, "%.*s", min(L - 4, 40), n);
     s.fillRoundRect(8, y, SCR_W - 16, EMU_ROW - 4, 8, T().surface);
-    s.setTextColor(T().accent); s.setCursor(16, y + 9); s.print(k == 1 ? "GBA" : k == 2 ? "NES" : k == 4 ? "JAR" : "MP4");
+    s.setTextColor(T().accent); s.setCursor(16, y + 9); s.print(k == 1 ? "GBA" : k == 2 ? "NES" : k == 4 ? "JAR" : k == 6 ? "PS1" : "MP4");
     s.setTextColor(T().text); s.setCursor(44, y + 9); s.print(b);
   }
   if(emuN == 0){
     s.setTextColor(T().text); s.setCursor(16, 70); s.print("Belum ada ROM.");
-    s.setTextColor(T().subtext); s.setCursor(16, 86); s.print(".gba/.nes/.jar di folder roms");
+    s.setTextColor(T().subtext); s.setCursor(16, 86); s.print(".gba/.nes/.jar/.cue/.chd di roms");
     s.setCursor(16, 100); s.print("(atau langsung di akar kartu)");
   }
   s.fillRect(0, 0, SCR_W, EMU_TOP - 2, T().bg);
@@ -2390,7 +2397,7 @@ void emuTouch(int x, int y, bool held, bool isNew){
     if(!emuSafeName(emuList[i])){ showToast("Nama file: hanya huruf, angka, . _ -"); return; }
   } else if(!emuReady){ showToast("Jalankan Update Luckfox dulu"); return; }
   strlcpy(emuRom, emuList[i], sizeof emuRom);
-  emuSys = k == 1 ? 1 : k == 2 ? 2 : k == 4 ? 5 : 3;
+  emuSys = k == 1 ? 1 : k == 2 ? 2 : k == 4 ? 5 : k == 6 ? 6 : 3;
   vibTap();
   navPush(SCR_DOOM);
 }
@@ -2557,7 +2564,7 @@ void drawDoom(LGFX_Sprite& s){
     return;
   }
   s.setTextColor(TFT_WHITE); s.setTextSize(2);
-  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 5 ? "J2ME" : emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : emuSys == 3 ? "VIDEO" : emuSys == 4 ? "MINECRAFT" : "DOOM");
+  s.setCursor(SCR_W/2-60, SCR_H/2-40); s.print(emuSys == 6 ? "PS1" : emuSys == 5 ? "J2ME" : emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : emuSys == 3 ? "VIDEO" : emuSys == 4 ? "MINECRAFT" : "DOOM");
   s.setTextSize(1); s.setTextColor(T().subtext);
   if(doomErrorMsg.length()>0){
     // wrap kasar per baris (pesan sengaja pendek, lihat doomEnter())
