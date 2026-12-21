@@ -483,6 +483,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include "lgfx_st77922.h"   // ES3C35P_V1: Panel_ST77922 (QSPI); isinya aktif hanya bila RP_PANEL_ST77922 (tanpa #if di sini: blok ini di-hoist CI ke rp_types.h)
 #include "perf_conf.h"   // LIBS_PERF_UI_V1: RP_LIBS_PROFILE / tampilan high-performance
 #include "icons_data.h"   // NYX_ICONS_V1: mask ikon Phosphor (dihasilkan tools/gen_icons.py)
+#include "icons_ui3d.h"   // UI3D_V1: ikon Fluent 3D utk Control Center + chip Setting (tools/gen_ui3d.py)
 #include "iconpack_core.h"   // UI_ICONS_V1: simbol UIC_* (ikon UI dari Icon Pack)
 #include "devpins.h"   // DEVPINS_V1: pin runtime yg bisa diubah dari app Opsi Developer (devopt_renphone.ino)
 #include "i18n.h" // I18N_V1_CORE: sistem 2 bahasa (English default + Indonesia) // profil layar: ILI9341 (default) / ST7796 (-DRP_DISPLAY_ST7796)
@@ -7600,6 +7601,7 @@ void ccSliderSet(int x){
 // ("WiFi: ON" dst). Sekarang tiap tombol punya IKON vektor sendiri
 // (mirip drawAppIcon di Home) + label singkat kecil di bawahnya, dan
 // kartunya dikasih ruang lebih lega (lihat ccGap/ccCardH di atas).
+static bool ui3dDraw(LGFX_Sprite& s, int us, int cx, int cy, int r, int dimPct);   // UI3D_V1 (definisi di dekat drawAppIcon)
 void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uint16_t ic, uint16_t fillCol){
   // CC_ICON_V2: SEMUA ikon digambar dlm satuan relatif thd r (U(10) = r = setengah lebar ikon), jadi bentuknya sama
   // di portrait (r ~ 8) maupun landscape (r ~ 12). Dulu banyak ikon pakai r-6 / offset piksel tetap -> di portrait
@@ -7624,7 +7626,7 @@ void drawCCIcon(LGFX_Sprite& s, int idx, int cx, int cy, int r, bool active, uin
       case 10: us = UIC_CAPTURE; break;
       case 11: us = UIC_BATSAVE; break;
     }
-    if(us>=0 && uiIconDraw(s, us, cx, cy, r*3/2, ic)){
+    if(us>=0 && (ui3dDraw(s, us, cx, cy, (r*23)/20, active ? 100 : 55) || uiIconDraw(s, us, cx, cy, r*3/2, ic))){   // UI3D_V1: ikon 3D, OFF diredupkan
       if(idx==9 && btCcConnected()){   // titik hijau TWS tersambung (sama dgn gambar lama)
         nyxAaCircle(s, cx+r-1,cy-r+3,4,fillCol);
         nyxAaCircle(s, cx+r-1,cy-r+3,3,T().good);
@@ -8475,8 +8477,10 @@ static int ic3dFind(char sym){
   for(int i=0;i<IC3D_COUNT;i++) if(ic3dTbl[i].sym==sym) return i;
   return -1;
 }
-static void ic3dDraw(LGFX_Sprite& s, int k, int cx, int cy, int r){
-  const uint16_t* pal = ic3dTbl[k].p; const uint8_t* ix = ic3dTbl[k].i; const uint8_t* al = ic3dTbl[k].a;
+static uint8_t ic3dDimPct = 100;   // UI3D_V1: 100 = normal; <100 = ikon diredupkan (tombol OFF)
+static void ic3dDrawPIA(LGFX_Sprite& s, const uint16_t* pal, const uint8_t* ix, const uint8_t* al, int cx, int cy, int r);
+static void ic3dDraw(LGFX_Sprite& s, int k, int cx, int cy, int r){ ic3dDrawPIA(s, ic3dTbl[k].p, ic3dTbl[k].i, ic3dTbl[k].a, cx, cy, r); }
+static void ic3dDrawPIA(LGFX_Sprite& s, const uint16_t* pal, const uint8_t* ix, const uint8_t* al, int cx, int cy, int r){
   int D = r*2; if(D<8) D=8;
   int n = (IC3D_N + D - 1) / D; if(n>3) n=3;
   const int x0 = cx - D/2, y0 = cy - D/2, sw = s.width(), sh = s.height();
@@ -8499,13 +8503,24 @@ static void ic3dDraw(LGFX_Sprite& s, int k, int cx, int cy, int r){
       if(!sa) continue;
       uint16_t c = (uint16_t)(((sr/sa)<<11) | ((sg/sa)<<5) | (sb/sa));
       uint32_t a = (sa*255u)/(15u*n*n);
+      if(ic3dDimPct < 100) a = (a*ic3dDimPct)/100;   // UI3D_V1
       if(a >= 246) s.drawPixel(px, py, c);
       else if(a >= 10) s.drawPixel(px, py, blend565((uint16_t)s.readPixel(px,py), c, (uint8_t)a));
     }
   }
 }
+// UI3D_V1: gambar ikon UI 3D utk kode UIC_*. false = tak ada ikon 3D utk kode itu (pemanggil jatuh ke pack/Phosphor).
+static bool ui3dDraw(LGFX_Sprite& s, int us, int cx, int cy, int r, int dimPct){
+  for(int k=0;k<UI3D_COUNT;k++) if(ui3dTbl[k].code==(uint8_t)us){
+    ic3dDimPct = (uint8_t)dimPct;
+    ic3dDrawPIA(s, ui3dTbl[k].p, ui3dTbl[k].i, ui3dTbl[k].a, cx, cy, r);
+    ic3dDimPct = 100;
+    return true;
+  }
+  return false;
+}
 void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCircle){
-  { int k = icpLookup(sym) ? -1 : ic3dFind(sym);   // IC3D_V1: Icon Pack unduhan tetap menang
+  { int k = ic3dFind(sym);   // UI3D_V1: Fluent 3D SELALU menang atas Icon Pack (dulu: pack menimpa 3D -> monokrom)
     if(k >= 0){
       int st = iconStyleGet();
       if(st) modernIconBase(s,cx,cy,r,(st == 1) ? (uint16_t)0x1082 : (uint16_t)0xF7BE);
@@ -13446,7 +13461,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       case SR_FACTORY: us=UIC_TRASH; break;   case SR_DEVOPT: us=UIC_CODE; break;     case SR_POWER: us=UIC_POWER; break;
       case SR_LOCKSCR: case SR_CLKSTYLE: us=UIC_LOCK; break;   // LOCKCRED_V1
     }
-    if(us>=0 && uiIconDraw(s, us, cx, cy, 11, W)) return;
+    if(us>=0 && (ui3dDraw(s, us, cx, cy, 9, 100) || uiIconDraw(s, us, cx, cy, 11, W))) return;   // UI3D_V1
   }
   switch(type){
     case SR_BRIGHT: {  // matahari

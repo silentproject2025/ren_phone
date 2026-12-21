@@ -712,7 +712,7 @@ static void icpDrawRow(LGFX_Sprite& s, int y, int idx){
   }
   // nama + info
   char nm[32], sub[48];
-  thAscii(nm, isDef ? "Phosphor" : icpList[idx].name, sizeof(nm));
+  thAscii(nm, isDef ? "Fluent 3D" : icpList[idx].name, sizeof(nm));   // UI3D_V1
   if(isDef) snprintf(sub, sizeof(sub), "Built-in  bold");
   else snprintf(sub, sizeof(sub), "%s  %s  %lu KB", icpList[idx].lic, icpList[idx].style, (unsigned long)((icpList[idx].size + 1023UL) / 1024UL));
   { char t[48]; thAscii(t, sub, sizeof(t)); strcpy(sub, t); }

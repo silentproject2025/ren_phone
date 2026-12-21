@@ -31,3 +31,8 @@ Only the rendered masks are distributed; each library keeps its own licence.
 | Eva Icons | https://github.com/akveo/eva-icons (through Iconify) | MIT, (c) Akveo |
 | Iconoir | https://github.com/iconoir-icons/iconoir (through Iconify) | MIT, (c) Luca Burgio |
 | Phosphor Fill / Thin / Light / Regular | https://phosphoricons.com | MIT, (c) Phosphor Icons |
+
+## Fluent Emoji 3D (UI3D_V1)
+
+Ikon app dan ikon Control Center / Setting memakai **Fluent Emoji 3D** (https://github.com/microsoft/fluentui-emoji),
+MIT License, Copyright (c) Microsoft Corporation. Hanya hasil render 48x48 yang disertakan (`icons_data.h`, `icons_ui3d.h`).
