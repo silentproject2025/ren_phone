@@ -1263,8 +1263,9 @@ bool ccNoShadow=false;   // SMOOTH_FX_V1: CC tanpa bayangan (konsisten saat berg
 unsigned long glassMoveUntilMs=0;   // PERF_MOVE_V1: sampai kapan jari dianggap 'sedang menggeser' (panel kaca -> rata)
 #define PERF_MOVE_HOLD_MS 220UL
 Screen curScreen();   // PERF_MOVE_V2: fwd-decl (enum Screen sudah ada di atas)
+extern bool rpFxLite;   // FX_LITE_V1 (definisi di hwscroll_renphone.ino)
 void shadowSoft(LGFX_Sprite& s, int x,int y,int w,int h,int radius){
-  if(ccNoShadow) return;
+  if(ccNoShadow || rpFxLite) return;
   // Nyampel warna ASLI di posisi shadow (spt glassColor di bawah), lalu
   // digelapin -- bukan asumsi T().bg polos, biar nyambung mulus di atas
   // wallpaper/konten apapun yg lg tergambar (gak ada kotak nempel patah).
@@ -1289,7 +1290,7 @@ extern bool uiGlassOn;
 bool uiGlassPanelOk(LGFX_Sprite& s,int w,int h);
 void drawFrostGlassPanel(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a);
 void drawGlassPanel(LGFX_Sprite& s, int x,int y,int w,int h,int radius, uint16_t tint, uint8_t tintAlpha){
-  if(rpFlatLandscape()){   // FLAT_LANDSCAPE_V1: landscape = panel datar, tanpa sampling wallpaper (ringan, scroll mulus)
+  if(rpFlatLandscape() || rpFxLite){   // FLAT_LANDSCAPE_V1: landscape = panel datar, tanpa sampling wallpaper (ringan, scroll mulus)
     if(w>2 && h>2){
       nyxAaRR(s, x,y,w,h,radius, T().divider);
       nyxAaRR(s, x+1,y+1,w-2,h-2,radius>1?radius-1:radius, blend565(T().bg,tint,tintAlpha));
@@ -1524,6 +1525,11 @@ const lgfx::IFont* const uiFontList[UI_FONT_COUNT] = {
 const char* const uiFontNames[UI_FONT_COUNT] = { "Klasik","Mono","Sans","Tebal","Serif","Mini" };
 int uiFontIdx = 0;
 void saveFontPref(){ Preferences p; p.begin("ui",false); p.putInt("font",uiFontIdx); p.end(); }
+#ifndef RP_FX_LITE_DEFAULT
+#define RP_FX_LITE_DEFAULT 0
+#endif
+void saveFxLite(){ Preferences p; p.begin("ui",false); p.putBool("fxlite",rpFxLite); p.end(); }
+void loadFxLite(){ Preferences p; p.begin("ui",true); rpFxLite=p.getBool("fxlite",RP_FX_LITE_DEFAULT); p.end(); }
 void loadFontPref(){
   Preferences p; p.begin("ui",true);
   uiFontIdx = p.getInt("font",0); p.end();
@@ -5372,6 +5378,7 @@ void wpBlurFree(){
 void wpBlurBake(){
 #if WP_BLUR_CARD
   wpBlurFree();
+  if(rpFxLite) return;   // FX_LITE_V1
   if(SCR_W<=0 || SCR_H<=0) return;
   const uint16_t* raw=(const uint16_t*)wallpaperImg.getBuffer();   // sprite 16-bit = big-endian (swap565)
   if(!raw || wallpaperImg.getColorDepth()!=16 || wallpaperImg.width()!=SCR_W || wallpaperImg.height()!=SCR_H) return;
@@ -5474,6 +5481,7 @@ static void drawFrostCardBlur(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint1
 // Titik masuk kartu widget Home (jam, musik, baterai, cuaca): kaca buram asli bila salinan buram siap, selain itu jalur lama.
 void drawFrostCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
   if(w<=0||h<=0||y>=SCR_H||y+h<=0) return;
+  if(rpFxLite){ nyxAaRR(s,x,y,w,h,r,blend565(T().bg,tint,a)); return; }   // FX_LITE_V1
 #if WP_BLUR_CARD
   if(wpbReady && w<=WPB_MAX_W && s.width()==SCR_W && s.height()==SCR_H && !hwsFlatBgNow()){   // HWS_FLATBG_V1: mode flat = latar polos -> jalur lama
     drawFrostCardBlur(s,x,y,w,h,r,tint,a);
@@ -13020,7 +13028,7 @@ void devoptSetOn(bool on){
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */, SR_KBSIZE /* KB_SIZE_V1 */,
-       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE };
+       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */ };
 #define SETT_MAXROWS 52   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
 int settRT[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRG[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRY[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRH[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRA[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 const char* settRL[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
@@ -13163,6 +13171,7 @@ const char* settKeys(int t){
     case SR_SPI:      return "spi overclock kecepatan speed";
     case SR_HWS:      return "scroll hardware gulir";
     case SR_HEAPLOG:  return "heaplog ram log";
+    case SR_FXLITE:   return "efek visual ringan light effects blur bayangan shadow lag performa";
     case SR_WSTAT: case SR_SCAN: case SR_SSID: case SR_PASS: case SR_CONNECT:
                       return "wifi wi-fi jaringan network ssid sandi password sambung connect";
     case SR_MPU:      return "kalibrasi calibrate sensor gerak motion mpu";
@@ -13237,7 +13246,7 @@ void settBuildLayout(){
     if(sq || pg==2){   // KINERJA
       SADD(SR_SPI,38);
       if(spiOcPendingIdx!=spiOcIdx && (!sq || settMatch(SR_SPI))) settAddRow(SR_SPIAPPLY,g,34,0,nullptr,y);
-      SADD(SR_HWS,38); SADD(SR_HEAPLOG,38);
+      SADD(SR_FXLITE,38); SADD(SR_HWS,38); SADD(SR_HEAPLOG,38);
       SGRP();
     }
     if(sq || pg==3){   // WI-FI
@@ -13302,7 +13311,7 @@ void settChevron(LGFX_Sprite& s,int cx,int cy,uint16_t col){ // ">" tipis
 // SETT_UX_V1: baris yang bereaksi pada ketukan (disorot selagi ditekan). Slider / segmen / judul tidak.
 bool settPressable(int t){
   switch(t){
-    case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_HEAPLOG: case SR_SPIAPPLY: case SR_WALL:
+    case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_HEAPLOG: case SR_FXLITE: case SR_SPIAPPLY: case SR_WALL:
     case SR_SCAN: case SR_WIFI: case SR_SSID: case SR_PASS: case SR_CONNECT: case SR_MPU: case SR_TCAL:
     case SR_OWNER: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_FACTORY: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE:
       return true;
@@ -13312,7 +13321,7 @@ bool settPressable(int t){
 bool settHasChip(int t){
   switch(t){
     case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_ACCENT:
-    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE:
+    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FXLITE: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE:
       return true;
   }
   return false;
@@ -13338,6 +13347,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_ABOUT:    col=CHIP_GRAY;   break;
     case SR_BACKUP:   col=CHIP_TEAL;   break;
     case SR_HEAPLOG:  col=CHIP_GRAY;   break;
+    case SR_FXLITE:   col=CHIP_TEAL;   break;   // FX_LITE_V1
     case SR_HWS:      col=CHIP_TEAL;   break;   // HW_SCROLL_V1
     case SR_KBTAP:    col=CHIP_ORANGE; break;   // KB_TAPOFF_V1
     case SR_KBSIZE:   col=CHIP_ORANGE; break;   // KB_SIZE_V1
@@ -13361,7 +13371,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       case SR_WALL:   us=UIC_IMAGE; break;    case SR_SPI: us=UIC_BOLT; break;        case SR_SCAN: us=UIC_WIFI_HI; break;
       case SR_SSID:   us=UIC_GLOBE; break;    case SR_PASS: us=UIC_LOCK; break;       case SR_MPU: us=UIC_CROSSHAIR; break;
       case SR_TCAL:   us=UIC_TAP; break;      case SR_BACKUP: us=UIC_CLOUD_UP; break; case SR_KBTAP: us=UIC_KEYBOARD; break; case SR_KBSIZE: us=UIC_KEYBOARD; break;
-      case SR_HWS:    us=UIC_ARROWS_UD; break; case SR_HEAPLOG: us=UIC_CHART; break;  case SR_ABOUT: us=UIC_INFO; break;
+      case SR_HWS:    us=UIC_ARROWS_UD; break; case SR_HEAPLOG: us=UIC_CHART; break;  case SR_FXLITE: us=UIC_BOLT; break;  case SR_ABOUT: us=UIC_INFO; break;
       case SR_FACTORY: us=UIC_TRASH; break;   case SR_DEVOPT: us=UIC_CODE; break;     case SR_POWER: us=UIC_POWER; break;
       case SR_LOCKSCR: case SR_CLKSTYLE: us=UIC_LOCK; break;   // LOCKCRED_V1
     }
@@ -13709,6 +13719,10 @@ void drawSettings(LGFX_Sprite& s){
         s.setTextColor(T().accent); s.setCursor(sx+10,sy+7); s.print("-");
         s.setCursor(sx+sw-16,sy+7); s.print("+");
         } break;
+      case SR_FXLITE:   // FX_LITE_V1
+        settPrintFit(s,xl,ty,RPTR("Efek Visual Ringan"),xr-34-8-xl,T().text);
+        iosSwitch(s,xr-34,ry+(rh-20)/2,rpFxLite);
+        break;
       case SR_HEAPLOG:
         settPrintFit(s,xl,ty-4,"Heaplog (RAM)",xr-34-8-xl,T().text);   // SETT_FIT_V1
         settPrintFit(s,xl,ty+6,rpHLWanted()!=rpHLBootOn()?RPTR("Setelah restart"):RPTR("Log RAM saat boot"),xr-34-8-xl,T().subtext);
@@ -13956,6 +13970,12 @@ void settTap(int x,int y){
         }
       }
       } break;
+    case SR_FXLITE:   // FX_LITE_V1
+      rpFxLite=!rpFxLite; saveFxLite();
+      if(rpFxLite) wpBlurFree(); else if(wallpaperReady) wpBlurBake();
+      homeCacheValid=false; homeBandReady=false; ccCacheValid=false; ccBgValid=false;
+      showToast(rpFxLite?RPTR("Efek ringan aktif"):RPTR("Efek ringan mati"));
+      needRedraw=true; break;
     case SR_HEAPLOG:
       rpHLToggle();
       showToast(rpHLWanted()?RPTR("Heaplog aktif (setelah restart)"):RPTR("Heaplog nonaktif (setelah restart)"));
@@ -26970,6 +26990,7 @@ void setup(){
 #endif
   loadTheme();
   loadFontPref();
+  loadFxLite();   // FX_LITE_V1
   clkStyleLoad();
   loadLangPref(); // I18N_V1: bahasa UI (default English)
   initAppColors();

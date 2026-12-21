@@ -35,7 +35,7 @@ bool rpScrollScreen(){
     default: return false;
   }
 }
-bool rpFxLite = false;   // FX_LITE_V1: placeholder; the setting that toggles this is not in this source yet
+bool rpFxLite = false;   // FX_LITE_V1: diubah di Settings > Performance, disimpan di NVS ui/fxlite
 bool rpFlatLandscape(){
   return currentOrient == ORIENT_LANDSCAPE && !locked && rpScrollScreen();
 }
