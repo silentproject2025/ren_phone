@@ -1,13 +1,52 @@
 // vid.c -- pemutar video (mp4/mkv/avi, H.264) untuk Luckfox, layar di ESP32-S3 lewat SPI.   // VID_LFX_V1
 //   ./vid -f /path/video.mp4 [-ff /path/ffmpeg] [-fps 15] [-ss 0] [-hs 54] [-spihz 40000000]
 // Decode dilakukan program `ffmpeg` terpisah (build kecil, H.264 saja) lewat pipa: tidak ada pustaka yang di-link,
-// jadi mudah diganti/diupdate. Tanpa suara. Tombol dari HP (vframe.h): OK = jeda, kiri/kanan = mundur/maju 10 dtk, atas = putar 90, QUIT = keluar.
+// jadi mudah diganti/diupdate. Suara: lihat vaud.h (VID_AUDIO_V1). Tombol dari HP (vframe.h): OK = jeda, kiri/kanan = mundur/maju 10 dtk, atas = putar 90, QUIT = keluar.
 // Palet tetap (kubus 6x7x6 + dither Bayer) supaya palet tidak berubah antar-frame dan mode frame jarang tetap hemat.
 #define _GNU_SOURCE
 #include <string.h>
 #include <signal.h>
 #include <pthread.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>   // VID_EXTRA_V1
+#include <dirent.h>
+#include <utime.h>
 #include "vtx.h"
+#include <math.h>
+#include "vaud.h"   // VID_AUDIO_V1
+// VID_CACHE_V2: rumus "3 komet" disalin dari firmware/phone/boot_loader_core.h (itu C++, ini C)
+#define BL_PI     3.14159265f
+#define BL_PERIOD (2.0f * BL_PI / 3.0f)
+#define BL_EXT    24
+typedef struct { float R, hw, L, head; } BlParams;
+static inline float blSmooth(float x) { return x <= 0.0f ? 0.0f : (x >= 1.0f ? 1.0f : x * x * (3.0f - 2.0f * x)); }
+static inline void blParams(float t, BlParams* p) {
+  const float ph = 2.0f * BL_PI * t / 1.6f, br = 0.5f - 0.5f * cosf(ph);
+  p->R = 12.6f + 2.4f * br; p->hw = 3.4f; p->L = (40.0f + 48.0f * br) * BL_PI / 180.0f;
+  p->head = 2.0f * BL_PI * 0.87f * t + 0.55f * sinf(ph);
+}
+static inline float blPixel(float dx, float dy, const BlParams* p, float* mix) {
+  *mix = 0.0f;
+  const float r = sqrtf(dx * dx + dy * dy), rd = r - p->R, lim = p->hw + 1.5f;
+  if (rd > lim || rd < -lim) return 0.0f;
+  float d = p->head - atan2f(dy, dx);
+  d = fmodf(d, BL_PERIOD); if (d < 0.0f) d += BL_PERIOD;
+  float a = 0.0f, m = 0.0f;
+  if (d <= p->L) {
+    const float s = 1.0f - d / p->L, w = p->hw * s * sqrtf(sqrtf(s));
+    float cov = 0.5f - (fabsf(rd) - w); cov = cov < 0.0f ? 0.0f : (cov > 1.0f ? 1.0f : cov);
+    const float u = d / p->L;
+    a = cov * (1.0f - 0.80f * u * sqrtf(u));
+    m = blSmooth(u * 1.25f);
+  }
+  const float ah = (BL_PERIOD - d) * p->R;
+  if (ah < p->hw + 1.5f) {
+    float cov = 0.5f - (sqrtf(rd * rd + ah * ah) - p->hw); cov = cov < 0.0f ? 0.0f : (cov > 1.0f ? 1.0f : cov);
+    if (cov > a) { a = cov; m = 0.0f; }
+  }
+  *mix = m;
+  return a;
+}
 
 #define SRC_W VF_W
 #define SRC_H VF_H
@@ -112,7 +151,39 @@ static void convert(const uint8_t* src8) {
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static uint8_t  q_pix[VF_W * VF_H], s_pix[VF_W * VF_H];
+static uint16_t q_pal[256], s_pal[256];   // VID_BUF_V1
 static int pending;
+static volatile uint32_t st_pos, st_dur;   // VID_PANEL_V2 (ms)
+static void send_status(void) {            // hanya dari tx_thread
+  static uint8_t tx[SL_FRAME], rx[SL_FRAME];
+  sl_put32(tx + SL_HDR, st_pos); sl_put32(tx + SL_HDR + 4, st_dur);
+  sl_seal(tx, 'S', 0, ++vtx_seq, 0, 8);
+  if (hs_wait(200) != 0) return;
+  struct spi_ioc_transfer tr; memset(&tr, 0, sizeof tr);
+  tr.tx_buf = (unsigned long)tx; tr.rx_buf = (unsigned long)rx;
+  tr.len = SL_FRAME; tr.speed_hz = vtx_hz; tr.bits_per_word = 8;
+  if (ioctl(vtx_fd, SPI_IOC_MESSAGE(1), &tr) != SL_FRAME) return;
+}
+static void send_audio(void) {             // VID_AUDIO_V1: hanya dari tx_thread
+  static uint8_t tx[SL_FRAME], rx[SL_FRAME];
+  for (int k = 0; k < 2 && vtx_aud_out; k++) {
+    unsigned gen;
+    const long clk = vtx_aud_gen == va_gen ? (long)vtx_aud_clock : 0;
+    if (hs_wait(200) != 0) return;
+    const int len = va_fill(tx + SL_HDR, clk, &gen);
+    sl_seal(tx, SL_T_AUDIO, (uint8_t)gen, ++vtx_seq, 0, (uint16_t)len);
+    struct spi_ioc_transfer tr; memset(&tr, 0, sizeof tr);
+    tr.tx_buf = (unsigned long)tx; tr.rx_buf = (unsigned long)rx;
+    tr.len = SL_FRAME; tr.speed_hz = vtx_hz; tr.bits_per_word = 8;
+    if (ioctl(vtx_fd, SPI_IOC_MESSAGE(1), &tr) != SL_FRAME) return;
+    sl_hdr_t h;
+    if (sl_open(rx, &h) == SL_OK && h.type == SL_T_INPUT && h.len >= 20) {
+      vtx_buttons = sl_get16(rx + SL_HDR); vtx_s3_fps = sl_get16(rx + SL_HDR + 2);
+      vtx_aud_clock = sl_get32(rx + SL_HDR + 12); vtx_aud_gen = rx[SL_HDR + 16]; vtx_aud_out = rx[SL_HDR + 17];
+    }
+    if (len <= 2) return;
+  }
+}
 static volatile double t_ok; static volatile int ever_ok;
 static volatile unsigned sent;
 static void* tx_thread(void* a) {
@@ -120,15 +191,15 @@ static void* tx_thread(void* a) {
   for (;;) {
     pthread_mutex_lock(&mu);
     while (!pending) pthread_cond_wait(&cv, &mu);
-    pending = 0; memcpy(s_pix, q_pix, sizeof s_pix);
+    pending = 0; memcpy(s_pix, q_pix, sizeof s_pix); memcpy(s_pal, q_pal, sizeof s_pal);
     pthread_mutex_unlock(&mu);
-    if (vtx_send(s_pix, pal) == 0) { t_ok = now_s(); ever_ok = 1; sent++; }
+    if (vtx_send(s_pix, s_pal) == 0) { t_ok = now_s(); ever_ok = 1; sent++; if (sent % 7 == 1) send_status(); send_audio(); }
   }
   return NULL;
 }
-static void queue_frame(void) {
+static void queue_frame(const uint8_t* px, const uint16_t* pl) {
   pthread_mutex_lock(&mu);
-  memcpy(q_pix, out_pix, sizeof q_pix); pending = 1;
+  memcpy(q_pix, px, sizeof q_pix); memcpy(q_pal, pl, sizeof q_pal); pending = 1;
   pthread_cond_signal(&cv);
   pthread_mutex_unlock(&mu);
 }
@@ -164,6 +235,7 @@ static void rot_save(const char* file) {
   FILE* f = fopen(p, "w"); if (!f) return;
   fprintf(f, "%d\n", rot); fclose(f);
 }
+static double src_dur;      // VID_CACHE_V1: detik
 static double src_fps;      // VID_FPS_SRC_V1: fps asli dari probe
 static int heavy;          // video >= 720p atau > 35 fps: lewati frame non-referensi supaya decode lebih ringan
 static void probe(const char* ff, const char* file) {
@@ -172,6 +244,9 @@ static void probe(const char* ff, const char* file) {
   FILE* p = popen(cmd, "r"); if (!p) return;
   int w = 0, h = 0, meta = 0; double f = 0, r;
   while (fgets(line, sizeof line, p)) {
+    const char* du = strstr(line, "Duration: ");
+    int dh_, dm_; double ds_;
+    if (du && sscanf(du + 10, "%d:%d:%lf", &dh_, &dm_, &ds_) == 3) src_dur = dh_ * 3600 + dm_ * 60 + ds_;
     const char* m = strstr(line, "rotation of ");
     if (m && sscanf(m + 12, "%lf", &r) == 1) meta = ((int)(360.5 - r)) % 360;
     if (!w && strstr(line, "Video:")) {
@@ -202,17 +277,284 @@ static void rotate_frame(const uint16_t* src, uint16_t* dst) {
 
 static FILE* open_decoder(const char* ff, const char* file, double ss, double fps) {
   const int w = (rot % 180) ? SRC_H : SRC_W, h = (rot % 180) ? SRC_W : SRC_H;
-  char cmd[1024];
+  char cmd[1024], ssarg[32] = "";   // VID_CODEC_V1
+  if (ss > 0.01) snprintf(ssarg, sizeof ssarg, "-ss %.2f", ss);
   snprintf(cmd, sizeof cmd,
-    "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 %s -noautorotate -ss %.2f -i '%s' -an -sn "
+    "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 %s -noautorotate %s -i '%s' -an -sn "
     "-vf 'fps=%.3f,scale=%d:%d:force_original_aspect_ratio=decrease:flags=bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
-    "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_loop_filter all -flags2 fast -skip_frame noref" : "", ss, file, fps, w, h, w, h);
+    "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_loop_filter all -flags2 fast -skip_frame noref" : "", ssarg, file, fps, w, h, w, h);
   return popen(cmd, "r");
+}
+
+// VID_BUF_V1: buffer besar di RAM. Thread decode membaca ffmpeg, mengubah ke 256 warna, dan menaruh frame di ring;
+// pemutar menunggu ring cukup terisi, lalu mengambil satu frame per langkah waktu dan mengirimnya.
+// Kalau ring kosong saat main (decode kalah cepat), pemutar berhenti, mengisi ulang, lalu lanjut (bukan melompat).
+#define VB_MB_DEF  24     // batas ring (MB), dikecilkan otomatis sesuai RAM bebas; ubah dengan -bufmb
+#define VB_FILL_S  20.0   // paling lama menunggu ring terisi sebelum mulai putar; ubah dengan -fill
+typedef struct { uint8_t pix[VF_W * VF_H]; uint16_t pal[256]; } vslot_t;
+static vslot_t* ring;
+static int ring_n, r_head, r_cnt, ring_gen, req_seek, p_eof, p_stop;
+static double req_pos;
+static volatile unsigned p_made, p_done;   // VID_ADAPT_V1: p_done = frame selesai diproses, p_busy = detik kerja decode
+static volatile double p_busy;
+static pthread_mutex_t rmu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  r_space = PTHREAD_COND_INITIALIZER;
+static FILE* dec;
+static const char *g_ff, *g_file;
+static double g_fps;
+static uint8_t held_pix[VF_W * VF_H];
+static uint16_t held_pal[256];
+
+// VID_CACHE_V1: frame jadi (vslot_t berurutan) disimpan di <video>.r<rot>.f<fps>.vc
+#define VC_FPS 14.0
+static int use_cache;
+static char vc_path[1200], vc_tmp[1220];
+// VID_CACHE_V2: keadaan pembuat cache (dilindungi rmu)
+static unsigned vc_built;
+static int vc_done, vc_fail, vc_stop, vc_running;
+static unsigned vc_base;   // VID_EXTRA_V1: frame dari sesi sebelumnya
+static double vc_t0;
+
+static void* dec_thread(void* a) {
+  static uint8_t buf[SRC_BYTES], turned[SRC_BYTES];
+  static vslot_t cs;
+  FILE* cf = NULL;   // VID_CACHE_V1
+  unsigned ci = 0;
+  (void)a;
+  for (;;) {
+    pthread_mutex_lock(&rmu);
+    while (!p_stop && !req_seek && (p_eof || r_cnt >= ring_n)) pthread_cond_wait(&r_space, &rmu);
+    const int sk = req_seek, g = ring_gen, stp = p_stop;
+    const double sp = req_pos;
+    req_seek = 0;
+    const int uc = use_cache;
+    pthread_mutex_unlock(&rmu);
+    if (stp) break;
+    if (uc) {   // VID_CACHE_V1 / V2
+      if (sk) { if (cf) fclose(cf); cf = NULL; ci = (unsigned)(sp * g_fps); }
+      pthread_mutex_lock(&rmu);
+      const unsigned built = vc_built; const int done = vc_done;
+      if (!cf && ci < built) {   // dibuka di bawah kunci: nama file tidak berganti di tengah
+        cf = fopen(done ? vc_path : vc_tmp, "rb");
+        if (cf) fseeko(cf, (off_t)ci * (off_t)sizeof cs, SEEK_SET);
+      }
+      pthread_mutex_unlock(&rmu);
+      if (ci >= built && !done) { usleep(20000); continue; }   // belum jadi: tunggu
+      const int ok = ci < built && cf && fread(&cs, sizeof cs, 1, cf) == 1;
+      pthread_mutex_lock(&rmu);
+      if (g == ring_gen) {
+        if (!ok) p_eof = 1;
+        else if (r_cnt < ring_n) { ring[(r_head + r_cnt) % ring_n] = cs; r_cnt++; p_made++; ci++; }
+      }
+      pthread_mutex_unlock(&rmu);
+      continue;
+    }
+    if (sk) {
+      if (dec) pclose(dec);
+      dec = open_decoder(g_ff, g_file, sp, g_fps);
+      if (!dec) { perror("ffmpeg"); pthread_mutex_lock(&rmu); if (g == ring_gen) p_eof = 1; pthread_mutex_unlock(&rmu); }
+      continue;
+    }
+    const double tb = now_s();
+    if (!dec || fread(buf, 1, SRC_BYTES, dec) != SRC_BYTES) {
+      pthread_mutex_lock(&rmu); if (g == ring_gen) p_eof = 1; pthread_mutex_unlock(&rmu);
+      continue;
+    }
+    rotate_frame((const uint16_t*)buf, (uint16_t*)turned);
+    convert(turned);
+    p_busy += now_s() - tb; p_done++;
+    pthread_mutex_lock(&rmu);
+    if (g == ring_gen && r_cnt < ring_n) {          // g berubah = ada seek/putar saat frame ini dikerjakan: buang
+      vslot_t* sl = &ring[(r_head + r_cnt) % ring_n];
+      memcpy(sl->pix, out_pix, sizeof sl->pix); memcpy(sl->pal, pal, sizeof sl->pal);
+      r_cnt++; p_made++;
+    }
+    pthread_mutex_unlock(&rmu);
+  }
+  return NULL;
+}
+static void ring_stat(int* cnt, int* eofp) {
+  pthread_mutex_lock(&rmu); *cnt = r_cnt; *eofp = p_eof; pthread_mutex_unlock(&rmu);
+}
+
+// VID_CACHE_V2: loading "3 komet" (sama dengan boot) + garis progres tipis
+static void vc_loader(double frac) {
+  static uint8_t px[VF_W * VF_H];
+  static uint16_t pl[256];   // 0 = hitam, 1..248 = 8 campuran warna x 31 tingkat terang, 249 = abu-abu
+  if (!pl[249]) {
+    for (int m = 0; m < 8; m++) for (int a = 1; a <= 31; a++) {
+      const double u = m / 7.0, k = a / 31.0;
+      const int r = (int)((250 + 5 * u) * k), g = (int)((62 + 143 * u) * k), bl = (int)((4 + 181 * u) * k);
+      pl[1 + m * 31 + a - 1] = (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | (bl >> 3));
+    }
+    pl[249] = 0x4208;
+  }
+  BlParams p; blParams((float)(now_s() - vc_t0), &p);
+  memset(px, 0, sizeof px);
+  for (int y = -BL_EXT; y <= BL_EXT; y++) for (int x = -BL_EXT; x <= BL_EXT; x++) {
+    float m; const int a = (int)(blPixel((float)x, (float)y, &p, &m) * 31 + 0.5f);
+    if (a > 0) px[(VF_H / 2 - 10 + y) * VF_W + VF_W / 2 + x] = (uint8_t)(1 + (int)(m * 7 + 0.5f) * 31 + (a > 31 ? 31 : a) - 1);
+  }
+  const int w = frac < 0 ? 0 : frac > 1 ? 120 : (int)(frac * 120);
+  for (int y = VF_H / 2 + 30; y < VF_H / 2 + 33; y++)
+    for (int x = 0; x < 120; x++) px[y * VF_W + (VF_W - 120) / 2 + x] = x < w ? 1 + 30 : 249;
+  queue_frame(px, pl);
+}
+
+typedef struct { const char* ff; const char* file; double fps; } vc_job_t;
+static vc_job_t vc_job;
+static pthread_t vc_th;
+
+static void* vc_thread(void* a) {
+  static uint8_t buf[SRC_BYTES], turned[SRC_BYTES];
+  static vslot_t sl;
+  (void)a;
+  if (nice(5) == -1) { /* biarkan pemutar lebih diutamakan */ }
+  unsigned base = vc_base, n;
+  int bad, st, quit;
+  for (;;) {
+    FILE* out = fopen(vc_tmp, base ? "ab" : "wb");
+    FILE* in = out ? open_decoder(vc_job.ff, vc_job.file, base / vc_job.fps, vc_job.fps) : NULL;
+    n = base; bad = !out || !in; st = 0; quit = 0; npal = 0;
+    while (!bad && fread(buf, 1, SRC_BYTES, in) == SRC_BYTES) {
+      rotate_frame((const uint16_t*)buf, (uint16_t*)turned);
+      convert(turned);
+      memcpy(sl.pix, out_pix, sizeof sl.pix); memcpy(sl.pal, pal, sizeof sl.pal);
+      if (fwrite(&sl, sizeof sl, 1, out) != 1 || fflush(out) != 0) { printf("cache: SD penuh atau gagal tulis\n"); bad = 1; break; }
+      pthread_mutex_lock(&rmu); vc_built = ++n; quit = vc_stop || stop; pthread_mutex_unlock(&rmu);
+      if (quit) break;
+    }
+    if (in) st = pclose(in);
+    if (out && fclose(out) != 0) bad = 1;
+    pthread_mutex_lock(&rmu); quit = quit || vc_stop || stop; pthread_mutex_unlock(&rmu);
+    if (base && n == base && st != 0 && !quit && !bad) {   // lompat tidak didukung video ini: ulang dari awal
+      pthread_mutex_lock(&rmu); vc_built = vc_base = base = 0; pthread_mutex_unlock(&rmu);
+      continue;
+    }
+    break;
+  }
+  npal = 0;
+  pthread_mutex_lock(&rmu);
+  if (!quit && !bad && st == 0 && n && rename(vc_tmp, vc_path) == 0) vc_done = 1;
+  else if (!quit) { remove(vc_tmp); vc_fail = 1; }   // keluar di tengah: .tmp disimpan untuk dilanjutkan
+  pthread_mutex_unlock(&rmu);
+  if (vc_done) { sync(); printf("cache selesai: %u frame\n", n); fflush(stdout); }
+  return NULL;
+}
+// VID_EXTRA_V1: hapus cache paling lama (di folder yang sama) sampai ruang cukup. Hanya *.vc dan *.vc.tmp.
+static void vc_room(const char* file, double need) {
+  char dir[1024];
+  snprintf(dir, sizeof dir, "%s", file);
+  char* sl = strrchr(dir, '/');
+  if (sl) *sl = 0; else strcpy(dir, ".");
+  for (int k = 0; k < 64; k++) {
+    struct statvfs v;
+    if (statvfs(dir, &v) != 0 || (double)v.f_bavail * v.f_frsize >= need) return;
+    DIR* d = opendir(dir); if (!d) return;
+    char old[1400] = ""; time_t t = 0; struct dirent* e;
+    while ((e = readdir(d))) {
+      const size_t n = strlen(e->d_name);
+      if (!((n > 3 && !strcmp(e->d_name + n - 3, ".vc")) || (n > 7 && !strcmp(e->d_name + n - 7, ".vc.tmp")))) continue;
+      char p[1400]; struct stat st;
+      snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+      const char* me = strrchr(vc_path, '/'); me = me ? me + 1 : vc_path;
+      if (!strncmp(e->d_name, me, strlen(me))) continue;
+      if (stat(p, &st) == 0 && (!old[0] || st.st_mtime < t)) { t = st.st_mtime; snprintf(old, sizeof old, "%s", p); }
+    }
+    closedir(d);
+    if (!old[0] || remove(old) != 0) return;
+    printf("SD hampir penuh, cache lama dihapus: %s\n", old);
+  }
+}
+static void vc_cancel(void) {
+  if (!vc_running) return;
+  pthread_mutex_lock(&rmu); vc_stop = 1; pthread_mutex_unlock(&rmu);
+  pthread_join(vc_th, NULL);
+  vc_running = 0;
+}
+// 0 = cache siap atau sedang dibuat, -1 = tidak bisa
+static int vc_start(const char* ff, const char* file, double fps) {
+  struct stat sv, sc;
+  vc_cancel();
+  pthread_mutex_lock(&rmu);
+  vc_built = 0; vc_done = vc_fail = vc_stop = 0; vc_t0 = now_s();
+  snprintf(vc_path, sizeof vc_path, "%s.r%d.f%d.vc", file, rot, (int)(fps * 1000 + 0.5));
+  snprintf(vc_tmp, sizeof vc_tmp, "%s.tmp", vc_path);
+  if (stat(file, &sv) == 0 && stat(vc_path, &sc) == 0 && sc.st_mtime >= sv.st_mtime
+      && sc.st_size > 0 && sc.st_size % (off_t)sizeof(vslot_t) == 0) {
+    vc_built = (unsigned)(sc.st_size / (off_t)sizeof(vslot_t)); vc_done = 1;
+  }
+  const int ready = vc_done;
+  pthread_mutex_unlock(&rmu);
+  if (ready) { utime(vc_path, NULL); printf("cache siap\n"); fflush(stdout); return 0; }
+  // VID_EXTRA_V1: lanjutkan konversi yang belum selesai
+  unsigned have = 0;
+  if (stat(file, &sv) == 0 && stat(vc_tmp, &sc) == 0 && sc.st_mtime >= sv.st_mtime) {
+    have = (unsigned)(sc.st_size / (off_t)sizeof(vslot_t));
+    if (truncate(vc_tmp, (off_t)have * (off_t)sizeof(vslot_t)) != 0) have = 0;
+  }
+  pthread_mutex_lock(&rmu); vc_built = vc_base = have; pthread_mutex_unlock(&rmu);
+  if (have) printf("melanjutkan cache dari %u frame\n", have);
+  {
+    const double todo = src_dur * fps - have;
+    vc_room(file, (todo > 0 ? todo : 0) * sizeof(vslot_t) + 100e6);
+  }
+  vc_job.ff = ff; vc_job.file = file; vc_job.fps = fps;
+  printf("menyiapkan cache sambil putar\n"); fflush(stdout);
+  if (pthread_create(&vc_th, NULL, vc_thread, NULL) != 0) return -1;
+  vc_running = 1;
+  return 0;
+}
+// boleh mulai dari detik `pos`? Ya kalau sisa konversi (+ cadangan 25%) selesai sebelum pemutar menyusul.
+static int vc_ready(double pos, double fps, double dur, double* frac) {
+  pthread_mutex_lock(&rmu);
+  const unsigned n = vc_built; const int done = vc_done || vc_fail;
+  pthread_mutex_unlock(&rmu);
+  const double el = now_s() - vc_t0, f = pos * fps, total = dur * fps;
+  *frac = 0;
+  if (done) return 1;
+  if (el < 1 || !n || n < f + 3 * fps) { *frac = n / (f + 8 * fps); return 0; }
+  (void)total; (void)dur;
+  return 1;   // VID_YT_V1: cukup 3 dtk di depan
+}
+
+// VID_EXTRA_V1: tulisan besar di layar (hanya huruf yang dipakai), tampil 4 detik
+static void ui_error(int dump, const char* msg) {
+  static const char* ch = "ADEGIKLMNORUV";
+  static const uint8_t font[13][7] = {
+    {14,17,17,31,17,17,17}, {30,17,17,17,17,17,30}, {31,16,16,30,16,16,31}, {14,17,16,23,17,17,15},
+    {14,4,4,4,4,4,14}, {17,18,20,24,20,18,17}, {16,16,16,16,16,16,31}, {17,27,21,21,17,17,17},
+    {17,25,21,19,17,17,17}, {14,17,17,17,17,17,14}, {30,17,17,30,20,18,17}, {17,17,17,17,17,17,14},
+    {17,17,17,17,17,10,4} };
+  static uint8_t px[VF_W * VF_H];
+  static const uint16_t pl[256] = { 0x0000, 0xFBE0 };
+  const int len = (int)strlen(msg), x0 = (VF_W - len * 18) / 2;
+  memset(px, 0, sizeof px);
+  for (int i = 0; i < len; i++) {
+    const char* p = strchr(ch, msg[i]); if (!p || !*p) continue;
+    for (int y = 0; y < 21; y++) for (int x = 0; x < 15; x++)
+      if (font[p - ch][y / 3] & (16 >> (x / 3))) px[(VF_H / 2 - 10 + y) * VF_W + x0 + i * 18 + x] = 1;
+  }
+  printf("pesan: %s\n", msg); fflush(stdout);
+  if (dump) return;
+  for (int i = 0; i < 40 && !stop; i++) { queue_frame(px, pl); usleep(100000); }
+}
+static void pos_save(const char* file, double pos, double dur) {
+  char p[1100]; snprintf(p, sizeof p, "%s.pos", file);
+  if (pos < 10 || (dur > 0 && pos > dur - 10)) { remove(p); return; }
+  FILE* f = fopen(p, "w"); if (!f) return;
+  fprintf(f, "%.1f\n", pos); fclose(f);
+}
+static double pos_load(const char* file, double dur) {
+  char p[1100]; snprintf(p, sizeof p, "%s.pos", file);
+  FILE* f = fopen(p, "r"); if (!f) return 0;
+  double v = 0; if (fscanf(f, "%lf", &v) != 1 || !(v > 0) || (dur > 0 && v > dur - 10)) v = 0;
+  fclose(f); return v;
 }
 
 int main(int argc, char** argv) {
   const char *file = NULL, *ff = "ffmpeg", *dev = "/dev/spidev0.0", *dump = NULL;
-  uint32_t hz = 40000000; int hs = 54, limit = 0; double ss = 0, fps = 0;   // fps 0 = ikut video
+  uint32_t hz = 40000000; int hs = 54, limit = 0, bufmb = VB_MB_DEF; double ss = 0, fps = 0, fillmax = VB_FILL_S; int adapt = 1, cache = 1;   // VID_ADAPT_V1   // fps 0 = ikut video
   for (int i = 1; i + 1 < argc; i += 2) {
     if (!strcmp(argv[i], "-f")) file = argv[i + 1];
     else if (!strcmp(argv[i], "-ff")) ff = argv[i + 1];
@@ -221,6 +563,10 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-hs")) hs = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-spihz")) hz = (uint32_t)strtoul(argv[i + 1], NULL, 0);
     else if (!strcmp(argv[i], "-spidev")) dev = argv[i + 1];
+    else if (!strcmp(argv[i], "-bufmb")) bufmb = atoi(argv[i + 1]);       // VID_BUF_V1
+    else if (!strcmp(argv[i], "-fill")) fillmax = atof(argv[i + 1]);
+    else if (!strcmp(argv[i], "-adapt")) adapt = atoi(argv[i + 1]);
+    else if (!strcmp(argv[i], "-cache")) cache = atoi(argv[i + 1]);       // VID_CACHE_V1: 0 = matikan
     else if (!strcmp(argv[i], "-dump")) { dump = argv[i + 1]; limit = 45; }   // tes tanpa SPI: tulis frame terakhir sebagai PPM
   }
   if (!file || !safe_path(file) || !safe_path(ff)) { fprintf(stderr, "pakai: %s -f FILE (karakter: A-Z a-z 0-9 . _ - /)\n", argv[0]); return 1; }
@@ -230,7 +576,6 @@ int main(int argc, char** argv) {
     if (vtx_open(dev, hz, hs) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
     pthread_create(&th, NULL, tx_thread, NULL);
   }
-  static uint8_t buf[SRC_BYTES], turned[SRC_BYTES];
   probe(ff, file);
   if (fps <= 0) {                                       // VID_FPS_SRC_V1
     fps = src_fps > 0 ? src_fps : 24;
@@ -238,6 +583,7 @@ int main(int argc, char** argv) {
   }
   if (fps < 5) fps = 5;
   if (fps > 30) fps = 30;
+  if (cache && fps > VC_FPS) fps = VC_FPS;   // VID_CACHE_V1
   printf("target %.3f fps\n", fps);
   rot_load(file);
   {   // VID_LOWMEM_V1: perkiraan kasar: ~6 frame YUV420 (referensi + keluaran) + 6 MB program/buffer
@@ -245,15 +591,47 @@ int main(int argc, char** argv) {
     printf("RAM bebas %ld kB, perkiraan butuh %ld kB\n", have_kb, need_kb);
     if (have_kb > 0 && need_kb > have_kb) {
       printf("playerr: RAM tidak cukup untuk video %dx%d; kecilkan video (<=480p) atau tutup program lain\n", vid_w, vid_h);
+      ui_error(dump != NULL, "RAM KURANG");
       return 2;
     }
   }
-  FILE* dec = open_decoder(ff, file, ss, fps);
-  if (!dec) { perror("ffmpeg"); return 1; }
-  const double step = 1.0 / fps;
-  double pos = ss, t0 = now_s(), next = t0, tlog = t0, t_pause = 0, t_eof = 0;
-  t_ok = t0; unsigned frames = 0, f0 = 0, s0 = 0, prevb = 0, skip = 0, dropped = 0; int paused = 0, eof = 0, got = 0;
+  // VID_BUF_V1: ring di RAM
+  {
+    const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
+    long bud_kb = have_kb > 0 ? have_kb - need_kb - 4096 : 8192;   // sisakan RAM untuk ffmpeg
+    if (bufmb < 1) bufmb = 1;
+    if (bud_kb > (long)bufmb * 1024) bud_kb = (long)bufmb * 1024;
+    ring_n = (int)(bud_kb * 1024 / (long)sizeof(vslot_t));
+    if (ring_n < 8) ring_n = 8;
+    while (ring_n > 4 && !(ring = (vslot_t*)malloc((size_t)ring_n * sizeof(vslot_t)))) ring_n /= 2;
+    if (!ring) { printf("playerr: RAM habis untuk buffer video\n"); ui_error(dump != NULL, "RAM KURANG"); return 2; }
+    printf("buffer %d frame (%.1f MB, %.1f dtk)\n", ring_n, ring_n * (double)sizeof(vslot_t) / 1048576.0, ring_n / fps);
+  }
+  if (ss <= 0 && !dump) ss = pos_load(file, src_dur);   // VID_EXTRA_V1: lanjut nonton
+  g_ff = ff; g_file = file; g_fps = fps; req_seek = 1; req_pos = ss;
+  const int adapt_live = adapt;   // VID_CACHE_V1
+  if (cache) { use_cache = vc_start(ff, file, fps) == 0; if (use_cache) adapt = 0; else cache = 0; }
+  pthread_t pth;
+  pthread_create(&pth, NULL, dec_thread, NULL);
+  const double step = 1.0 / fps;                       // selang waktu VIDEO per frame
+  double wstep = step, dr = fps, twin = 0, pb0 = 0;    // VID_ADAPT_V1: selang waktu NYATA per frame; dr = laju decode terukur
+  unsigned pd0 = 0; int dr_ok = 0;
+  double pos = ss, t0 = now_s(), next = t0, tlog = t0, tprog = t0, tbuf = t0, t_pause = 0, t_eof = 0;
+  t_ok = t0;
+  unsigned frames = 0, f0 = 0, s0 = 0, m0 = 0, prevb = 0, rebufs = 0;
+  int paused = 0, eof = 0, got = 0, buffering = 1, initial = 1;
+  double spd = 1.0;
+  // VID_AUDIO_V1
+  double a_start = ss, a_wait = 0; int a_off_gen = 0, a_resync = 0; long a_ofs = -1;
+  if (!dump) {
+    va_start(ff, file); va_seek(ss);
+    char p[1100]; snprintf(p, sizeof p, "%s", file);
+    char* c = strrchr(p, '/'); snprintf(c ? c + 1 : p, 16, ".vid_aoff");   // opsional: koreksi jeda (ms)
+    FILE* f = fopen(p, "r"); if (f) { if (fscanf(f, "%ld", &a_ofs) != 1) a_ofs = -1; fclose(f); }
+  }
+  vtx_use_sparse = 0;   // VID_PANEL_V2: frame penuh, supaya area bekas panel langsung tergambar lagi
   while (!stop) {
+    st_pos = (uint32_t)(pos * 1000); st_dur = (uint32_t)(src_dur * 1000);
     const unsigned b = dump ? 0 : vtx_buttons, rise = b & ~prevb; prevb = b;
     const double t = now_s();
     if (b & BTN_QUIT) break;
@@ -262,44 +640,135 @@ int main(int argc, char** argv) {
     int seek = 0;
     if (rise & BTN_LEFT)  { pos = pos > 10 ? pos - 10 : 0; seek = 1; }
     if (rise & BTN_RIGHT) { pos += 10; seek = 1; }
+    if (rise & BTN_QSAVE) { pos = src_dur * vtx_s3_fps / 1000.0; seek = 1; }   // VID_LFX_MEWAH: geser progres
+    if (rise & BTN_QLOAD && vtx_s3_fps >= 25 && vtx_s3_fps <= 200) { const double o = spd; spd = vtx_s3_fps / 100.0; if (o != 1.0 && spd == 1.0) a_resync = 1; }
     if (rise & BTN_UP)    { rot = (rot + 90) % 360; rot_save(file); seek = 1; }   // VID_ROT_V1: putar manual
-    if (seek) {
-      pclose(dec); dec = open_decoder(ff, file, pos, fps);
-      if (!dec) { perror("ffmpeg"); break; }
-      eof = 0; t_eof = 0; paused = 0; next = now_s();
+    if (cache) {   // VID_CACHE_V2
+      pthread_mutex_lock(&rmu); const int failed = vc_fail; pthread_mutex_unlock(&rmu);
+      if ((rise & BTN_UP) && vc_start(ff, file, fps) != 0) vc_fail = 1;   // arah baru (tombol sudah memutar rot)
+      else if (failed) {   // konversi gagal: kembali decode langsung dari posisi sekarang
+        printf("cache gagal, decode langsung\n"); fflush(stdout);
+        vc_cancel(); cache = 0; adapt = adapt_live; wstep = step; seek = 1;
+        pthread_mutex_lock(&rmu); use_cache = 0; pthread_mutex_unlock(&rmu);
+      }
+    }
+    va_poll();
+    if (seek || a_resync) { va_pause = 1; va_seek(pos); a_start = pos; a_wait = 0; a_resync = 0; }
+    va_pause = paused || eof || buffering || spd != 1.0;
+    if (seek) {                                         // buang ring, thread decode membuka ulang di posisi baru
+      pthread_mutex_lock(&rmu);
+      r_head = 0; r_cnt = 0; p_eof = 0; ring_gen++; req_seek = 1; req_pos = pos;
+      pthread_cond_signal(&r_space);
+      pthread_mutex_unlock(&rmu);
+      eof = 0; t_eof = 0; paused = 0; next = now_s(); buffering = 1; tbuf = next; initial = 0;
+    }
+    int cnt, pe;
+    ring_stat(&cnt, &pe);
+    if (pe && cnt == 0 && buffering) {   // VID_EXTRA_V1: tidak ada frame untuk diputar
+      if (!got) { ui_error(dump != NULL, "VIDEO GAGAL"); break; }
+      buffering = 0; eof = 1; t_eof = t; continue;
+    }
+    if (!paused && !eof && !buffering && cnt == 0) {
+      if (pe) { eof = 1; t_eof = t; printf("selesai\n"); if (dump) break; }
+      else { buffering = 1; tbuf = t; rebufs++; printf("buffer habis, mengisi ulang (%u)\n", rebufs); fflush(stdout); }
     }
     if (paused || eof) {                               // tahan frame terakhir; kirim ulang supaya tombol tetap terbaca
-      if (got) queue_frame();
+      if (got) queue_frame(held_pix, held_pal);
       if (eof && !paused && (b & (BTN_FIRE | BTN_USE))) break;
       if (eof && !paused && t_eof > 0 && t - t_eof > 2.0) break;   // VID_POLISH_V1: keluar otomatis
       usleep(100000); continue;
     }
-    if (fread(buf, 1, SRC_BYTES, dec) != SRC_BYTES) { eof = 1; t_eof = now_s(); printf("selesai\n"); if (dump) break; continue; }
-    frames++; pos += step;
-    const double tn = now_s();
-    next += step;
-    // VID_FPS_SRC_V1: telat lebih dari 1 frame -> lewati konversi & kirim (maks 3 berturut-turut)
-    if (!dump && got && tn > next + step && skip < 3) { skip++; dropped++; }
-    else {
-      skip = 0;
-      rotate_frame((const uint16_t*)buf, (uint16_t*)turned); convert(turned); got = 1;
-      if (!dump) queue_frame();
+    if (buffering) {
+      double frac = 1, af = 1;   // VID_CACHE_V2: tunggu pembuat cache, tampilkan loading
+      const int vok = !cache || vc_ready(pos, fps, src_dur, &frac);
+      // VID_AUDLOAD_V1: audio (ffmpeg di latar belakang) juga ditunggu di loading yang sama, bukan di frame beku
+      const int aok = dump || !vtx_aud_out || spd != 1.0 || va_ready_enough(&af);
+      if (!vok || !aok) {
+        vc_loader(vok ? af : (aok ? frac : (frac < af ? frac : af)));
+        usleep(100000); tbuf = now_s(); continue;
+      }
+      const double el = t - tbuf, rate = el > 0.3 ? cnt / el : 0;
+      const int rb = (int)(fps * 8), need = initial || rb > ring_n ? ring_n : rb;   // isi ulang cukup ~8 dtk
+      if (cnt >= need || (cache && cnt >= (int)(fps * 2)) || pe || (dump && cnt > 0) || (cnt >= (int)(fps * 2) && rate >= fps * 1.3) || (el >= fillmax && cnt >= (int)fps)) {
+        buffering = 0; initial = 0; next = now_s();
+        if (p_busy > 0.2 && p_done > 0) { dr = p_done / p_busy; dr_ok = 1; }                // VID_ADAPT_V1
+        pb0 = p_busy; pd0 = p_done; twin = next;
+        printf("mulai putar, buffer %d frame, decode %.1f fps\n", cnt, rate); fflush(stdout);
+      } else {
+        if (got) queue_frame(held_pix, held_pal); else t_ok = t;   // sebelum frame pertama: jangan dianggap link putus
+        if (t - tprog >= 2.0) { printf("mengisi buffer %d/%d (decode %.1f fps)\n", cnt, need, rate); fflush(stdout); tprog = t; }
+        usleep(100000); continue;
+      }
     }
+    // VID_AUDIO_V1: jam audio HP = patokan. Video menunggu kalau mendahului, frame dibuang kalau tertinggal.
+    int sync = 0;
+    if (!dump && got && vtx_aud_out && !va_fail && spd == 1.0 && a_off_gen != (int)va_gen) {
+      const long clk = vtx_aud_gen == va_gen ? (long)vtx_aud_clock : 0;
+      const long lag = a_ofs >= 0 ? a_ofs : (vtx_aud_out == 1 ? 180 : 0);
+      if (va_eof && clk >= va_sent_ms() - 300) a_off_gen = (int)va_gen;       // audio lebih pendek dari video
+      else if (!clk) {
+        if (a_wait == 0) a_wait = t;
+        if (va_ready && t - a_wait > 5.0) { a_off_gen = (int)va_gen; printf("audio tidak mulai, lanjut tanpa sinkron\n"); }
+        else { if (got) queue_frame(held_pix, held_pal); usleep(40000); next = now_s(); continue; }
+      } else {
+        const double ahead = pos - (a_start + (clk - lag) / 1000.0);
+        if (ahead > step) { usleep(10000); if (got && t - t_ok > 0.2) queue_frame(held_pix, held_pal); next = now_s(); continue; }
+        if (ahead < -2 * step && cnt > 1) {                                   // tertinggal: lewati satu frame
+          pthread_mutex_lock(&rmu); r_head = (r_head + 1) % ring_n; r_cnt--; pthread_cond_signal(&r_space); pthread_mutex_unlock(&rmu);
+          pos += step; continue;
+        }
+        sync = 1;
+      }
+    }
+    pthread_mutex_lock(&rmu);                           // ambil satu frame dari ring
+    memcpy(held_pix, ring[r_head].pix, sizeof held_pix); memcpy(held_pal, ring[r_head].pal, sizeof held_pal);
+    r_head = (r_head + 1) % ring_n; r_cnt--;
+    pthread_cond_signal(&r_space);
+    pthread_mutex_unlock(&rmu);
+    if (adapt && !sync) {                               // VID_ADAPT_V1: laju putar mengikuti laju decode
+      if (t - twin >= 1.0) {                            // laju decode = frame jadi / waktu KERJA thread decode (bukan waktu menunggu ring)
+        const double db = p_busy - pb0; const unsigned dn = p_done - pd0;
+        if (db > 0.25 && dn > 0) { const double m = dn / db; dr = dr_ok ? 0.6 * dr + 0.4 * m : m; dr_ok = 1; pb0 = p_busy; pd0 = p_done; twin = t; }
+      }
+      double cur = dr * (0.8 + 0.4 * (double)cnt / ring_n);   // ring hampir kosong: lebih pelan; hampir penuh: lebih cepat
+      if (cur > fps) cur = fps;
+      if (cur < fps * 0.2) cur = fps * 0.2;
+      wstep = 1.0 / cur;
+    }
+    got = 1; frames++; pos += step; { double w = wstep / spd;   // VID_YT_V1: kalau hampir menyusul cache, pelankan (jangan berhenti)
+      if (cache) {
+        pthread_mutex_lock(&rmu); const unsigned n = vc_built; const int done = vc_done; pthread_mutex_unlock(&rmu);
+        const double el = now_s() - vc_t0, rate = el > 1 ? (n - vc_base) / el : 0;
+        if (!sync && !done && rate > 0 && n - pos * fps < 6 * fps) { double m = 1.0 / (rate * 0.95); if (m > 2.5 / fps) m = 2.5 / fps; if (m > w) w = m; }
+      }
+      next += w; }
+    if (!dump && frames % 100 == 0) pos_save(file, pos, src_dur);   // VID_EXTRA_V1
+    if (!dump) queue_frame(held_pix, held_pal);
     if (dump && (int)frames >= limit) break;
+    const double tn = now_s();
     if (!dump && tn - tlog >= 5.0) {
-      printf("%.0f dtk  baca=%.1f fps  kirim=%.1f fps  lewat=%u\n", pos, (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog), dropped); fflush(stdout);
-      f0 = frames; s0 = sent; tlog = tn;
+      int c2, e2; ring_stat(&c2, &e2);
+      printf("%.0f dtk  putar=%.1f fps  kirim=%.1f fps  decode=%.1f fps  buffer=%d/%d  isi_ulang=%u  laju=%.1f\n", pos,
+             (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog), (p_made - m0) / (tn - tlog), c2, ring_n, rebufs, 1.0 / wstep); fflush(stdout);
+      f0 = frames; s0 = sent; m0 = p_made; tlog = tn;
     }
     const double tw = now_s();
-    if (next > tw) usleep((useconds_t)((next - tw) * 1e6)); else if (tw - next > 0.5) next = tw;
+    if (sync) { usleep(5000); next = now_s(); }
+    else if (next > tw) usleep((useconds_t)((next - tw) * 1e6)); else if (tw - next > 0.5) next = tw;
   }
-  { const int st = pclose(dec);
+  if (frames && !dump) { if (eof) pos_save(file, 0, 0); else pos_save(file, pos, src_dur); }   // VID_EXTRA_V1
+  va_stop();
+  vc_cancel();   // VID_CACHE_V2: konversi yang belum selesai dibuang
+  pthread_mutex_lock(&rmu); p_stop = 1; pthread_cond_signal(&r_space); pthread_mutex_unlock(&rmu);
+  pthread_join(pth, NULL);
+  { const int st = dec ? pclose(dec) : 0;
     if (eof && st != 0) printf("peringatan: ffmpeg berhenti tidak normal (status %d), kemungkinan RAM habis\n", st); }
+  free(ring);
   if (dump) {
     FILE* f = fopen(dump, "wb");
     if (f) {
       fprintf(f, "P6\n%d %d\n255\n", VF_W, VF_H);
-      for (int i = 0; i < VF_W * VF_H; i++) { const uint16_t c = pal[out_pix[i]];
+      for (int i = 0; i < VF_W * VF_H; i++) { const uint16_t c = held_pal[held_pix[i]];
         const uint8_t rgb[3] = { (uint8_t)((c >> 11) * 255 / 31), (uint8_t)(((c >> 5) & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31) };
         fwrite(rgb, 1, 3, f); }
       fclose(f);
