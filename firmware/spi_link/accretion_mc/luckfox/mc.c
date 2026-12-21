@@ -6,28 +6,30 @@
 #include <time.h>
 #include <pthread.h>
 #include <sys/resource.h>
+#include <signal.h>
 #include "vtx.h"
 #include "mc3_core.h"
 
 static const char* opt_dev = "/dev/spidev0.0";
 static uint32_t opt_hz = 40000000;
-static int opt_gpio = 54, opt_scale = 1, opt_fps = 30, opt_auto = 1, opt_slot = 0, opt_perf = 0;   // MC_VIEW_ADAPT_V1: opt_auto dulu 0 dan tak pernah jadi 1 -> resolusi adaptif tidak pernah jalan
+static int opt_gpio = 54, opt_scale = 1, opt_fps = 30, opt_auto = 1, opt_slot = 0, opt_perf = 1;   // MC_VIEW_ADAPT_V1: opt_auto dulu 0 dan tak pernah jadi 1 -> resolusi adaptif tidak pernah jalan
 static float opt_look = 0.006f;                      // radian per piksel geseran jari
 static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
 
 static mc_game_t G; static mc_gfx_t GF;
 
-// MC_PERF_V1 (-perf, opsional): CPU governor "performance" selama mc jalan (ondemand terlambat menaikkan clock saat beban datang
+// MC_PERF_V1 (aktif default, -noperf mematikan): CPU governor "performance" selama mc jalan (ondemand terlambat menaikkan clock saat beban datang
 // per frame -> frame time naik turun) + prioritas sedikit lebih tinggi. Governor lama dikembalikan saat keluar.
 static char perf_old[32]; static int perf_on;
 static const char* GOV = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor";
 static void perf_restore(void) { if (!perf_on) return; FILE* f = fopen(GOV, "w"); if (f) { fputs(perf_old, f); fclose(f); } perf_on = 0; }
+static void perf_sig(int sg) { perf_restore(); signal(sg, SIG_DFL); raise(sg); }   // dimatikan updater (TERM) / Ctrl-C: governor tetap dikembalikan
 static void perf_enable(void) {
   FILE* f = fopen(GOV, "r"); if (!f) { printf("-perf: governor tidak ada, dilewati\n"); return; }
   if (!fgets(perf_old, sizeof perf_old, f)) perf_old[0] = 0; fclose(f);
   perf_old[strcspn(perf_old, "\r\n")] = 0; if (!perf_old[0]) return;
   f = fopen(GOV, "w"); if (!f) { printf("-perf: tak bisa menulis governor\n"); return; }
-  fputs("performance", f); fclose(f); perf_on = 1; atexit(perf_restore);
+  fputs("performance", f); fclose(f); perf_on = 1; atexit(perf_restore); signal(SIGTERM, perf_sig); signal(SIGINT, perf_sig); signal(SIGHUP, perf_sig);
   if (setpriority(PRIO_PROCESS, 0, -4) != 0) { /* tanpa hak: abaikan */ }
   printf("-perf: governor %s -> performance\n", perf_old);
 }
@@ -105,7 +107,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-slot")) opt_slot = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-mode")) mode = atoi(argv[i + 1]) ? 1 : 0;       // hanya untuk dunia baru: 0 survival, 1 kreatif
   }
-  for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0; if (!strcmp(argv[i], "-noauto")) opt_auto = 0; if (!strcmp(argv[i], "-perf")) opt_perf = 1; }
+  for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0; if (!strcmp(argv[i], "-noauto")) opt_auto = 0; if (!strcmp(argv[i], "-perf")) opt_perf = 1; if (!strcmp(argv[i], "-noperf")) opt_perf = 0; }
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
   if (opt_slot < 1 || opt_slot > MC_NWORLD) opt_slot = 1;
 
