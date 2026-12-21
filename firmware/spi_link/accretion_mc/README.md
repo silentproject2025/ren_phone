@@ -100,14 +100,14 @@ di sana. Jadi di Aether / ES3C35P / v1 / v2 Minecraft tetap V2.
 | Mob | Zombie muncul malam hari / di gua gelap (terbakar matahari, tidak muncul dekat obor), babi di siang hari. Pukul pakai tombol HANCURKAN. Zombie memukul 3 nyawa per detik |
 | Nyawa | 10 hati. Jatuh > 3 blok melukai, tenggelam melukai (gelembung napas). Pulih sendiri. Mati = layar merah, lahir kembali di titik awal 3 detik kemudian |
 | Inventaris + crafting | Mode **Survival**: blok yang dihancurkan masuk tas (rumput jadi tanah, batu jadi batu bulat), menaruh blok memakai stok. Resep: papan, obor, kaca, bata, batu, batu pasir. Mode **Kreatif**: semua blok tak terbatas, tanpa damage dan tanpa zombie |
-| 3 slot dunia | `.savegame/mcworld3_1..3.dat` (~800 KB). Pindah slot menyimpan dunia lama dulu. Simpanan V2 (`mcworld.dat`) tidak dimuat dan tidak disentuh |
+| 10 slot dunia | `.savegame/mcworld3_1..10.dat` (~800 KB). Di Pengaturan: **PILIH DUNIA** lalu **BUKA DUNIA**. Pindah slot menyimpan dunia lama dulu. Simpanan V2 (`mcworld.dat`) tidak dimuat dan tidak disentuh |
 | Render lebih cepat | Batas tinggi dunia (sinar ke langit berhenti lebih awal), `-ffast-math`, resolusi adaptif: *Tajam* turun sendiri ke 160x100 kalau render lebih lama dari jatah frame, naik lagi kalau lega (`-noauto` mematikan) |
 
 ### Menu (inventaris / crafting / pengaturan)
 Buka: **ketuk slot hotbar yang sedang aktif** (butuh HP dengan `MC3_V1`, lihat bawah), atau tekan tombol jeda dua kali cepat.
 Saat menu terbuka dunia berhenti. Stik: pilih. Ketuk layar: pasang blok ke slot aktif / buat barang / tukar. LOM: tab berikut
 (Inventaris, Crafting, Pengaturan). Tahan layar (atau HANCURKAN): tutup. Ketuk slot lain di hotbar = ganti slot tujuan.
-Pengaturan: tukar Survival/Kreatif, pindah ke dunia 1/2/3, dunia baru (acak, perlu ketuk dua kali), simpan sekarang.
+Pengaturan: tukar Survival/Kreatif, pindah ke dunia 1..10, dunia baru (acak, perlu ketuk dua kali), simpan sekarang.
 
 ### Sisi HP (MC3_V1, `mc_touch.h` + `doom_renphone.ino`)
 Dulu `mcSlotPick` tidak pernah dikosongkan, jadi slot terakhir yang diketuk terkirim terus dan menimpa tombol `<` `>`. Sekarang
