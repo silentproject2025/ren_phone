@@ -1574,6 +1574,21 @@ enum KbMode { KB_LOWER, KB_UPPER, KB_NUM, KB_EMO1, KB_EMO2 };
 #ifndef RP_PUSH_FULL_EVERY_MS
 #define RP_PUSH_FULL_EVERY_MS 2000   // kirim penuh paksa tiap N ms (jaring pengaman)
 #endif
+// PUSH_ASYNC_V1: lihat apply_push_async.py. Aktif hanya kalau diff-push aktif, panel bukan QSPI, SD tidak berbagi bus layar.
+#ifndef RP_PUSH_ASYNC
+#define RP_PUSH_ASYNC 1
+#endif
+#if RP_PUSH_ASYNC && RP_PUSH_DIFF && !RP_PANEL_ST77922 && !RP_SD_SPI
+#define RP_ASYNC_ON 1
+#else
+#define RP_ASYNC_ON 0
+#endif
+#if RP_ASYNC_ON
+volatile bool rpAsyncOpen = false;   // true = transaksi display terbuka & DMA frame terakhir mungkin masih jalan
+void rpAsyncFinish();                // tunggu DMA selesai + tutup transaksi (definisi dekat rpPushCanvas)
+#else
+static inline void rpAsyncFinish(){}
+#endif
 #if RP_PUSH_DIFF
 volatile bool     rpOwnPush   = false;   // true selama push() sendiri menulis ke panel
 volatile uint32_t rpForeignTx = 0;       // jumlah transaksi bus display yg BUKAN dari push()
@@ -1583,6 +1598,14 @@ public:
     if(!rpOwnPush) rpForeignTx = rpForeignTx + 1;
     lgfx::Bus_SPI::beginTransaction();
   }
+#if RP_ASYNC_ON
+  // PUSH_ASYNC_V1: perintah panel dari kode lain selagi transaksi async terbuka tidak memanggil beginTransaction()
+  // (transaksinya bersarang) -> hitung di sini supaya salinan isi panel (rpSh) dianggap basi.
+  auto writeCommand(uint32_t data, uint_fast8_t bit_length) -> decltype(lgfx::Bus_SPI::writeCommand(data, bit_length)) override {
+    if(rpAsyncOpen && !rpOwnPush) rpForeignTx = rpForeignTx + 1;
+    return lgfx::Bus_SPI::writeCommand(data, bit_length);
+  }
+#endif
 };
 #else
 typedef lgfx::Bus_SPI RpBusSPI;
@@ -1613,6 +1636,10 @@ class LGFX : public lgfx::LGFX_Device {
   lgfx::Touch_XPT2046 _touch_instance;
 #endif
 public:
+#if RP_ASYNC_ON
+  // PUSH_ASYNC_V1: semua display.startWrite() dari kode lain menunggu DMA frame sebelumnya dulu.
+  void startWrite(bool transaction = true) { rpAsyncFinish(); lgfx::LGFX_Device::startWrite(transaction); }
+#endif
   LGFX(void) {
     { auto cfg = _bus_instance.config();
       cfg.spi_host=SPI2_HOST; cfg.spi_mode=0;
@@ -4740,6 +4767,7 @@ void playNavTransition(NavAnim anim){
 
 void ownerStatsOpen(int); // Profil v2: hitung berapa kali app dibuka
 void navPush(Screen s){
+  rpAsyncFinish();   // PUSH_ASYNC_V1
   hwsLeave("navPush",1);   // HW_SCROLL_V1: canvas disinkronkan dulu (snapshot App Switcher & transisi menyalin canvas)
   swThumbCaptureCurrent(); // v133: simpan preview layar yg DITINGGALKAN utk App Switcher
   appOnExit(curScreen());
@@ -9424,8 +9452,8 @@ int appIndexForScreen(Screen s){
   for(int i=0;i<APP_COUNT;i++) if(apps[i].screen==s) return i;
   return -1;
 }
-void appOnEnter(Screen s){ int i=appIndexForScreen(s); if(i>=0 && apps[i].onEnter) apps[i].onEnter(); }
-void appOnExit(Screen s){  int i=appIndexForScreen(s); if(i>=0 && apps[i].onExit)  apps[i].onExit(); }
+void appOnEnter(Screen s){ rpAsyncFinish(); int i=appIndexForScreen(s); if(i>=0 && apps[i].onEnter) apps[i].onEnter(); }
+void appOnExit(Screen s){  rpAsyncFinish(); int i=appIndexForScreen(s); if(i>=0 && apps[i].onExit)  apps[i].onExit(); }
 
 // =============================================
 // APP MEMORY GUARD (v92) -- "batas aman RAM" spt yg diminta user: kalau
@@ -17387,7 +17415,34 @@ static uint32_t rpShTx=0, rpShFullMs=0, rpBypassUntil=0, rpStLogMs=0;
 static uint8_t  rpBusy=0;                  // frame berturut2 yg >=75% layar berubah
 static uint32_t rpStSkip=0, rpStBand=0, rpStFull=0, rpStByp=0, rpStRows=0;
 static void rpPlainPush(){ rpOwnPush=true; canvas.pushSprite(0,0); rpOwnPush=false; }
+#if RP_ASYNC_ON
+bool nesIsPlaying(); bool doomIsBusy();
+void rpAsyncFinish(){
+  if(!rpAsyncOpen) return;
+  display.waitDMA();
+  rpAsyncOpen=false;
+  display.endWrite();
+}
+// loop(): tutup transaksi bila DMA sudah selesai sendiri (tanpa menunggu, tidak menahan CPU).
+static void rpAsyncIdleTick(){ if(rpAsyncOpen && !display.dmaBusy()) rpAsyncFinish(); }
+static bool rpAsyncEligible(){
+  if(display.getStartCount()!=0) return false;   // ada transaksi lain terbuka -> jalur lama
+  if(curScreen()==SCR_NES || curScreen()==SCR_DOOM) return false;
+  if(nesIsPlaying() || doomIsBusy()) return false;
+  return true;
+}
+// Kirim baris y..y+h-1 dari rpSh (sudah berisi salinan canvas) lewat DMA, transaksi dibiarkan terbuka.
+static void rpAsyncKick(int y, int h){
+  if(h<=0 || !rpSh) return;
+  const int W=canvas.width(); const size_t rowB=(size_t)W*2;
+  rpOwnPush=true;
+  if(!rpAsyncOpen){ display.lgfx::LGFX_Device::startWrite(true); rpAsyncOpen=true; }
+  display.pushImageDMA(0, y, W, h, (const lgfx::swap565_t*)(rpSh+(size_t)y*rowB));
+  rpOwnPush=false;
+}
+#endif
 static void rpPushCanvas(){
+  rpAsyncFinish();   // PUSH_ASYNC_V1
   uint32_t now=millis();
   const int hLo=rpDirtyLo, hHi=rpDirtyHi; rpDirtyLo=rpDirtyHi=-1;   // RP_CC_REVEAL_V1: sekali pakai, tak boleh basi
   const int W=canvas.width(), H=canvas.height();
@@ -17408,12 +17463,23 @@ static void rpPushCanvas(){
     rpShBytes=rpSh?need:0; rpShValid=false;
     if(!rpSh){ rpShOff=true; Serial.println("[push-diff] alokasi PSRAM gagal -> fitur dimatikan, push biasa"); rpPlainPush(); return; }
   }
-  if((int32_t)(rpBypassUntil-now)>0){ rpShValid=false; rpStByp++; rpPlainPush(); return; }   // game/animasi penuh: tanpa overhead
+  if((int32_t)(rpBypassUntil-now)>0){
+#if RP_ASYNC_ON
+    if(rpAsyncEligible()){ memcpy(rpSh, src, need); rpAsyncKick(0,H); rpShValid=false; rpStByp++; return; }   // PUSH_ASYNC_V1
+#endif
+    rpShValid=false; rpStByp++; rpPlainPush(); return; }   // game/animasi penuh: tanpa overhead
   const bool clean = (display.getStartCount()==0);
   const bool trusted = rpShValid && clean && rpShW==W && rpShH==H && W==display.width() && H==display.height()
                     && rpShRot==(int)display.getRotation() && rpShTx==rpForeignTx
                     && (uint32_t)(now-rpShFullMs) < (uint32_t)RP_PUSH_FULL_EVERY_MS;
   if(!trusted){
+#if RP_ASYNC_ON
+    if(clean && rpAsyncEligible()){   // PUSH_ASYNC_V1
+      memcpy(rpSh, src, need); rpAsyncKick(0,H); rpStFull++;
+      rpShValid=true; rpShW=W; rpShH=H; rpShRot=(int)display.getRotation(); rpShTx=rpForeignTx; rpShFullMs=now; rpBusy=0;
+      return;
+    }
+#endif
     rpPlainPush(); rpStFull++;
     if(clean){
       memcpy(rpSh, src, need);
@@ -17442,6 +17508,17 @@ static void rpPushCanvas(){
   const int h=(g0>=0)?(ha+hb):(y1-y0+1);
   rpStBand++; rpStRows+=(uint32_t)h;
   if(h*100 >= H*75){ if(rpBusy<255) rpBusy++; } else rpBusy=0;
+#if RP_ASYNC_ON
+  if(rpAsyncEligible()){   // PUSH_ASYNC_V1: salin dulu ke rpSh, kirim dari sana lewat DMA, CPU langsung lanjut
+    if(g0>=0){
+      memcpy(rpSh+(size_t)y0*rowB,     src+(size_t)y0*rowB,     rowB*(size_t)ha);
+      memcpy(rpSh+(size_t)(g1+1)*rowB, src+(size_t)(g1+1)*rowB, rowB*(size_t)hb);
+      rpAsyncKick(y0, ha); rpAsyncKick(g1+1, hb);
+    } else { memcpy(rpSh+(size_t)y0*rowB, src+(size_t)y0*rowB, rowB*(size_t)h); rpAsyncKick(y0, h); }
+    if(rpBusy>=6){ rpBypassUntil=now+400; rpBusy=0; rpShValid=false; }
+    return;
+  }
+#endif
   rpOwnPush=true;
   if(g0>=0){
     display.setClipRect(0,y0,W,ha);   canvas.pushSprite(0,0);
@@ -17461,6 +17538,42 @@ static inline void rpPushCanvas(){ canvas.pushSprite(0,0); }
 #endif
 
 static unsigned long nyxPushLastUs = 0;
+// FRAME_PROF_V1: profiler frame. Satu "frame" = satu push() yang benar-benar mengirim piksel (push < 300 us dianggap dilewati).
+// Selang antar frame dihitung hanya selama gerakan berkelanjutan (jeda > 200 ms = gerakan baru, tidak dihitung).
+#ifndef RP_FRAME_PROF
+#define RP_FRAME_PROF 1
+#endif
+#if RP_FRAME_PROF
+static void rpFrameProf(uint32_t startUs, uint32_t pushUs){
+  static uint32_t lastStartUs=0, winStartMs=0;
+  static uint32_t n=0, skipped=0, j33=0, j50=0, j100=0;
+  static uint64_t sumGap=0, sumPush=0; static float sumGapSq=0.0f;
+  static uint32_t maxGap=0, maxPush=0;
+  if(pushUs<300){ skipped++; return; }
+  const uint32_t gap = startUs-lastStartUs; const bool had = lastStartUs!=0 && gap<200000UL;
+  lastStartUs=startUs;
+  if(had){
+    n++; sumGap+=gap; sumGapSq+=(float)gap*(float)gap; if(gap>maxGap) maxGap=gap;
+    if(gap>33000UL) j33++; if(gap>50000UL) j50++; if(gap>100000UL) j100++;
+  }
+  sumPush+=pushUs; if(pushUs>maxPush) maxPush=pushUs;
+  const uint32_t nowMs=millis();
+  if(winStartMs==0) winStartMs=nowMs;
+  if(nowMs-winStartMs<5000UL) return;
+  if(n>=10){
+    const float meanUs=(float)sumGap/(float)n;
+    float var=sumGapSq/(float)n-meanUs*meanUs; if(var<0) var=0;
+    Serial.printf("[frame] 5dtk layar=%d: %.1f fps | selang rata2 %.1f ms maks %.1f ms sd %.1f ms | push rata2 %.1f ms maks %.1f ms | patah >33ms:%lu >50ms:%lu >100ms:%lu | dilewati=%lu\n",
+      (int)curScreen(), 1e6f/meanUs, meanUs/1000.0f, maxGap/1000.0f, sqrtf(var)/1000.0f,
+      (float)sumPush/(float)(n+1)/1000.0f, maxPush/1000.0f,
+      (unsigned long)j33,(unsigned long)j50,(unsigned long)j100,(unsigned long)skipped);
+  }
+  n=skipped=j33=j50=j100=0; sumGap=sumPush=0; sumGapSq=0.0f; maxGap=maxPush=0; winStartMs=nowMs;
+}
+#else
+static inline void rpFrameProf(uint32_t,uint32_t){}
+#endif
+
 unsigned long getPushLastUs(){ return nyxPushLastUs; }
 // v110 DICABUT: sempat dicoba versi async (DMA) + double buffer, tapi
 // kebukti di HP fisik bikin layar korup/noise pas transisi ke NES/DOOM --
@@ -17474,10 +17587,11 @@ void push(){ if(nyxThFreezeFrame()) return;
 #if RP_TOUCH_CAPACITIVE
   display.touchPoll();   // TOUCH_RESP_V1: sampling lebih rapat di tengah putaran render
 #endif
-  unsigned long t0=micros(); if(!hpPushHook() && !hwsPushHook()) rpPushCanvas(); nyxPushLastUs=micros()-t0;   // ST7796_DIFFPUSH_V1 + HW_SCROLL_V1
+  unsigned long t0=micros(); rpAsyncFinish(); if(!hpPushHook() && !hwsPushHook()) rpPushCanvas(); nyxPushLastUs=micros()-t0;   // ST7796_DIFFPUSH_V1 + HW_SCROLL_V1
 #if RP_TOUCH_CAPACITIVE
   display.touchPoll();
 #endif
+  rpFrameProf((uint32_t)t0,(uint32_t)nyxPushLastUs);   // FRAME_PROF_V1
   rcFrameMark(); }
 // GHOST_FIX_V1: tandai salinan diff-push (isi panel) basi -> push() berikutnya mengirim layar PENUH.
 // Dipanggil saat App Switcher selesai ditutup supaya sisa kartu di panel pasti tertimpa frame Home/app.
@@ -27185,6 +27299,9 @@ void homeWarmMarkReady(){
 }
 
 void loop(){
+#if RP_ASYNC_ON
+  rpAsyncIdleTick();   // PUSH_ASYNC_V1
+#endif
   rpHLLoopPoll();
 #if RP_SD_REMOTE
   lfxTick();
