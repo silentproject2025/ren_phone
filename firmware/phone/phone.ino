@@ -478,6 +478,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <math.h>     // dipakai boot sequence (cosf/sinf utk animasi logo) + sensor 3D
 #include <Wire.h>     // I2C utk MPU6050 (accel+gyro)
 #include "display_conf.h"
+#include "smooth_core.h"   // SMOOTH_LVGL_V1
 #include "es8311_codec.h"   // ES3C35P_AUDIO_V1: kunci bus I2C bersama + codec ES8311 (kosong di board lain)
 #include "lgfx_st77922.h"   // ES3C35P_V1: Panel_ST77922 (QSPI); isinya aktif hanya bila RP_PANEL_ST77922 (tanpa #if di sini: blok ini di-hoist CI ke rp_types.h)
 #include "perf_conf.h"   // LIBS_PERF_UI_V1: RP_LIBS_PROFILE / tampilan high-performance
@@ -5360,7 +5361,10 @@ static void wpxFree(){
   if(wpxBuf){ heap_caps_free(wpxBuf); wpxBuf = nullptr; }
   wpxBw = wpxBh = 0;
 }
+static uint32_t wpbGen = 0;                // SMOOTH_LVGL_V1: naik tiap salinan buram dibuang
+static void bdCacheFree();
 void wpBlurFree(){
+  wpbGen++; bdCacheFree();
   wpbReady = false;
   if(wpbBuf){ heap_caps_free(wpbBuf); wpbBuf = nullptr; }
   wpbBw = wpbBh = 0;
@@ -5541,11 +5545,35 @@ static void kbGlassKey(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col
 #ifndef GLASS_BACKDROP_DIM
 #define GLASS_BACKDROP_DIM 130
 #endif
+// SMOOTH_LVGL_V1: latar buram tidak berubah antar frame -> disimpan (PSRAM) dan disalin, tidak dihitung ulang per piksel.
+static uint16_t* bdBuf = nullptr;
+static struct BdKey { const uint16_t* src; uint32_t gen, sum; int bw, bh, w, h; uint8_t dim; } bdKey;
+static void bdCacheFree(){ if(bdBuf){ heap_caps_free(bdBuf); bdBuf=nullptr; } }
 bool drawBlurBackdrop(LGFX_Sprite& s, uint8_t dim){
 #if WP_BLUR_CARD
   if(!wpbReady || SCR_W>WPB_MAX_W || s.width()!=SCR_W || s.height()!=SCR_H || hwsFlatBgNow()) return false;
   static uint16_t rowBE[WPB_MAX_W] EXT_RAM_BSS_ATTR;
   const uint32_t a5=((uint32_t)dim*32u+127u)/255u;
+#if RP_BACKDROP_CACHE
+  uint32_t sum=2166136261u;   // sidik isi: 64 titik (buffer bisa dipakai ulang di alamat yg sama)
+  { const size_t n=(size_t)wpbBw*(size_t)wpbBh; for(int i=0;i<64;i++) sum=(sum^wpbBuf[(n-1)*(size_t)i/63])*16777619u; }
+  const bool hit = bdBuf && bdKey.src==wpbBuf && bdKey.gen==wpbGen && bdKey.sum==sum && bdKey.bw==wpbBw && bdKey.bh==wpbBh
+                   && bdKey.w==SCR_W && bdKey.h==SCR_H && bdKey.dim==dim;
+  if(!hit){
+    if(bdBuf && (bdKey.w!=SCR_W || bdKey.h!=SCR_H)) bdCacheFree();
+    const size_t bytes=(size_t)SCR_W*(size_t)SCR_H*2u;
+    if(!bdBuf && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= bytes + 1500000UL)
+      bdBuf=(uint16_t*)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(bdBuf){
+      for(int y=0;y<SCR_H;y++){
+        wpbComposeSpan(wpbBuf,wpbBw,wpbBh,0,y,SCR_W,0,a5,rowBE);
+        memcpy(bdBuf+(size_t)y*(size_t)SCR_W, rowBE, (size_t)SCR_W*2u);
+      }
+      bdKey={wpbBuf,wpbGen,sum,wpbBw,wpbBh,SCR_W,SCR_H,dim};
+    }
+  }
+  if(bdBuf){ s.pushImage(0,0,SCR_W,SCR_H,(const lgfx::swap565_t*)bdBuf); uiGlassOn=true; return true; }
+#endif
   for(int y=0;y<SCR_H;y++){
     wpbComposeSpan(wpbBuf,wpbBw,wpbBh,0,y,SCR_W,0,a5,rowBE);   // cp=0 -> dicampur ke hitam
     s.pushImage(0,y,SCR_W,1,(const lgfx::swap565_t*)rowBE);
@@ -13073,6 +13101,7 @@ static void rpTouchEdgeWizard(){
   display.setFont(&lgfx::fonts::Font0); display.setTextSize(1); display.setTextDatum(lgfx::textdatum_t::top_left);
 }
 #endif
+RpVelHist rpTouchVel;   // SMOOTH_LVGL_V1
 unsigned long settTouchT0=0, settTcalArmUntil=0, settFactArmUntil=0;   // FACTORY_RESET_V1
 // SETT_UX_V1: sorotan baris yang ditekan + momentum scroll
 int settPressRow=-1;
@@ -14050,6 +14079,9 @@ void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
     settPressRow=-1;   // SETT_UX_V1
     if(settTouchMode==1 && millis()-settTouchT0<600) settTap(settTouchX0,settTouchY0);
     else if(settTouchMode==3 && millis()-settMoveT<90 && settMaxScroll()>0){
+#if RP_VEL_HIST
+      settVel=rpTouchVel.velocity(millis());   // SMOOTH_LVGL_V1
+#endif
       if(settVel>3.0f) settVel=3.0f;
       if(settVel<-3.0f) settVel=-3.0f;
       if(settVel>0.05f || settVel<-0.05f){ settGlide=true; settGlideT=millis(); }
@@ -17538,6 +17570,77 @@ static inline void rpPushCanvas(){ canvas.pushSprite(0,0); }
 #endif
 
 static unsigned long nyxPushLastUs = 0;
+// SMOOTH_LVGL_V1
+static RpPacer  rpPacer;
+static uint32_t rpLoopStartUs = 0;        // awal putaran loop() (setelah menunggu ritme)
+static bool     rpPaceArmed = false;      // putaran ini mengirim piksel -> tunggu sebelum frame berikutnya
+static uint32_t rpRenderLastUs = 0;       // awal putaran -> awal push (untuk log [frame])
+static void rpPaceWait(){
+#if RP_FRAME_PACE
+  if(rpPaceArmed){
+    rpPaceArmed=false;
+    const Screen sc=curScreen();
+    if(sc!=SCR_NES && sc!=SCR_DOOM && sc!=SCR_MC){
+      static uint32_t lastUs=0;
+      const uint32_t now=micros();
+      if((uint32_t)(now-lastUs)>200000UL) rpPacer.reset();   // gerakan baru
+      lastUs=now;
+      const uint32_t period=rpPacer.feed((uint32_t)(now-rpLoopStartUs));
+      while((uint32_t)(micros()-rpLoopStartUs) + 1000u <= period){
+        delay(1);
+#if RP_TOUCH_CAPACITIVE
+        display.touchPoll();
+#endif
+      }
+      const uint32_t el=(uint32_t)(micros()-rpLoopStartUs);
+      if(el<period) delayMicroseconds(period-el);
+    }
+  }
+#endif
+  rpLoopStartUs=micros();
+}
+#if RP_PIN_TE >= 0
+// Tunggu awal vertical blank (tepi naik TE). Batas 25 ms supaya kabel lepas tidak membekukan UI.
+static void rpTeWait(){
+  static bool init=false;
+  if(!init){
+    init=true;
+    pinMode(RP_PIN_TE, INPUT_PULLDOWN);
+#if RP_PUSH_DIFF
+    rpOwnPush=true;
+#endif
+    display.startWrite(); display.writeCommand(0x35); display.writeData(0x00); display.endWrite();   // TEON
+#if RP_PUSH_DIFF
+    rpOwnPush=false;
+#endif
+  }
+  if(display.getStartCount()!=0) return;
+  const uint32_t t0=micros();
+  while(digitalRead(RP_PIN_TE)==HIGH && (uint32_t)(micros()-t0)<25000u) {}
+  while(digitalRead(RP_PIN_TE)==LOW  && (uint32_t)(micros()-t0)<25000u) {}
+}
+#endif
+#if RP_RAM_BENCH
+// Jawaban terukur utk "perlukah menggambar di SRAM internal?": gambar isi yg sama ke canvas (PSRAM) dan ke strip SRAM.
+static void rpRamBench(){
+  const int W=canvas.width(), H=canvas.height(), SH=24;
+  if(!canvas.getBuffer() || H<SH) return;
+  LGFX_Sprite strip(&display);
+  strip.setPsram(false); strip.setColorDepth(16);
+  if(!strip.createSprite(W,SH)){ Serial.println("[ram-bench] SRAM internal tidak cukup, dilewati"); return; }
+  const int n=H/SH;
+  auto paint=[&](LGFX_Sprite& s,int y){
+    s.fillRect(0,y,W,SH,0x1234);
+    for(int x=4;x+40<W;x+=48) s.fillRoundRect(x,y+2,40,SH-4,6,0x7BEF);
+    s.setCursor(8,y+8); s.print("NyxOS frame benchmark 0123456789");
+  };
+  uint32_t t=micros(); for(int i=0;i<n;i++) paint(canvas,i*SH); const uint32_t ps=micros()-t;
+  t=micros(); for(int i=0;i<n;i++) paint(strip,0); const uint32_t in=micros()-t;
+  Serial.printf("[ram-bench] gambar %d baris: PSRAM %lu us | SRAM internal %lu us\n", n*SH, (unsigned long)ps, (unsigned long)in);
+  strip.deleteSprite();
+  canvas.fillSprite(0);
+}
+#endif
 // FRAME_PROF_V1: profiler frame. Satu "frame" = satu push() yang benar-benar mengirim piksel (push < 300 us dianggap dilewati).
 // Selang antar frame dihitung hanya selama gerakan berkelanjutan (jeda > 200 ms = gerakan baru, tidak dihitung).
 #ifndef RP_FRAME_PROF
@@ -17545,6 +17648,7 @@ static unsigned long nyxPushLastUs = 0;
 #endif
 #if RP_FRAME_PROF
 static void rpFrameProf(uint32_t startUs, uint32_t pushUs){
+  static uint64_t sumRender=0;
   static uint32_t lastStartUs=0, winStartMs=0;
   static uint32_t n=0, skipped=0, j33=0, j50=0, j100=0;
   static uint64_t sumGap=0, sumPush=0; static float sumGapSq=0.0f;
@@ -17557,6 +17661,7 @@ static void rpFrameProf(uint32_t startUs, uint32_t pushUs){
     if(gap>33000UL) j33++; if(gap>50000UL) j50++; if(gap>100000UL) j100++;
   }
   sumPush+=pushUs; if(pushUs>maxPush) maxPush=pushUs;
+  sumRender+=rpRenderLastUs;
   const uint32_t nowMs=millis();
   if(winStartMs==0) winStartMs=nowMs;
   if(nowMs-winStartMs<5000UL) return;
@@ -17567,7 +17672,10 @@ static void rpFrameProf(uint32_t startUs, uint32_t pushUs){
       (int)curScreen(), 1e6f/meanUs, meanUs/1000.0f, maxGap/1000.0f, sqrtf(var)/1000.0f,
       (float)sumPush/(float)(n+1)/1000.0f, maxPush/1000.0f,
       (unsigned long)j33,(unsigned long)j50,(unsigned long)j100,(unsigned long)skipped);
+    Serial.printf("[frame] render rata2 %.1f ms | ritme target %.0f ms\n",
+      (float)sumRender/(float)(n+1)/1000.0f, RpPacer::periodUs(rpPacer.level)/1000.0f);
   }
+  sumRender=0;
   n=skipped=j33=j50=j100=0; sumGap=sumPush=0; sumGapSq=0.0f; maxGap=maxPush=0; winStartMs=nowMs;
 }
 #else
@@ -17587,11 +17695,18 @@ void push(){ if(nyxThFreezeFrame()) return;
 #if RP_TOUCH_CAPACITIVE
   display.touchPoll();   // TOUCH_RESP_V1: sampling lebih rapat di tengah putaran render
 #endif
-  unsigned long t0=micros(); rpAsyncFinish(); if(!hpPushHook() && !hwsPushHook()) rpPushCanvas(); nyxPushLastUs=micros()-t0;   // ST7796_DIFFPUSH_V1 + HW_SCROLL_V1
+  rpRenderLastUs=(uint32_t)micros()-rpLoopStartUs;   // SMOOTH_LVGL_V1
+  unsigned long t0=micros(); rpAsyncFinish();
+#if RP_PIN_TE >= 0
+  rpTeWait();
+  t0=micros();   // waktu menunggu TE tidak dihitung sbg push
+#endif
+  if(!hpPushHook() && !hwsPushHook()) rpPushCanvas(); nyxPushLastUs=micros()-t0;   // ST7796_DIFFPUSH_V1 + HW_SCROLL_V1
 #if RP_TOUCH_CAPACITIVE
   display.touchPoll();
 #endif
   rpFrameProf((uint32_t)t0,(uint32_t)nyxPushLastUs);   // FRAME_PROF_V1
+  if(nyxPushLastUs>=300) rpPaceArmed=true;             // SMOOTH_LVGL_V1
   rcFrameMark(); }
 // GHOST_FIX_V1: tandai salinan diff-push (isi panel) basi -> push() berikutnya mengirim layar PENUH.
 // Dipanggil saat App Switcher selesai ditutup supaya sisa kartu di panel pasti tertimpa frame Home/app.
@@ -26834,6 +26949,9 @@ void setup(){
   canvas.setPsram(true);
   canvas.createSprite(display.width(),display.height());
   rpHL("setelah_canvas");
+#if RP_RAM_BENCH
+  rpRamBench();   // SMOOTH_LVGL_V1
+#endif
 
   rpHL("sebelum_boot_anim");
   runBootSequence(); // v116: "Event Horizon" -> logo OS "NyxOS" -> transisi ke UI (skrg ikut orientasi tersimpan)
@@ -27302,6 +27420,8 @@ void loop(){
 #if RP_ASYNC_ON
   rpAsyncIdleTick();   // PUSH_ASYNC_V1
 #endif
+  rpPaceWait();        // SMOOTH_LVGL_V1
+  if(curScreen()==SCR_NES || curScreen()==SCR_DOOM || curScreen()==SCR_MC) bdCacheFree();   // PSRAM utk game
   rpHLLoopPoll();
 #if RP_SD_REMOTE
   lfxTick();
@@ -27370,6 +27490,14 @@ void loop(){
   bool touched=getInputPoint(tp); // touchscreen fisik (lihat getInputPoint())
   int tx=touched?(int)tp.x:0,ty=touched?(int)tp.y:0;
   bool newT=touched&&!wasTouched;
+  {   // SMOOTH_LVGL_V1: riwayat gerak vertikal utk semua daftar
+    static int vy=0;
+    if(touched){
+      if(newT) rpTouchVel.reset(millis());
+      else rpTouchVel.add(millis(), (float)(vy-ty));
+      vy=ty;
+    }
+  }
   {   // PERF_MOVE_V1: jari bergeser >=3 px -> clock boost + kaca rata selama menggeser (berlaku utk semua layar/list)
     static int pmx=0, pmy=0;
     if(touched){
@@ -27799,6 +27927,9 @@ void loop(){
         // kurva rubber-band di titik itu (kecepatan TAMPIL != kecepatan jari
         // mentah), lalu pegas narik balik ke tepi dgn sisa kecepatannya.
         float maxS=(float)homeMaxScroll();
+#if RP_VEL_HIST
+        if(isSwiping) homeScrollVel=rpTouchVel.velocity(millis());   // SMOOTH_LVGL_V1
+#endif
         if(homeScrollVel> HOME_FLING_MAX) homeScrollVel= HOME_FLING_MAX;
         if(homeScrollVel<-HOME_FLING_MAX) homeScrollVel=-HOME_FLING_MAX;
         bool over = homeScrollY<0.0f || homeScrollY>maxS;
@@ -28048,6 +28179,14 @@ void loop(){
     // v12: momentum scroll halus utk teks (AI Chat & isi file di File
     // Explorer) selagi jari SUDAH dilepas -> gerakannya jalan terus lalu
     // melambat pelan-pelan, senada dgn gaya momentum scroll Home.
+#if RP_VEL_HIST
+    if(!touched && wasTouched){   // SMOOTH_LVGL_V1: saat lepas, kecepatan (px per 16 ms) dari riwayat
+      const float v16=constrain(rpTouchVel.velocity(millis())*16.0f, -40.0f, 40.0f);
+      if(curScreen()==SCR_AICHAT && aiRespScrollVel!=0) aiRespScrollVel=v16;
+      if(curScreen()==SCR_FILEEXPLORER && expViewScrollVel!=0) expViewScrollVel=v16;
+      if(curScreen()==SCR_APOD && apodTextScrollVel!=0) apodTextScrollVel=v16;
+    }
+#endif
     if(!touched){
       if(curScreen()==SCR_AICHAT && !kbVisible){
         if(fabsf(aiRespScrollVel)>0.3f){
