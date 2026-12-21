@@ -12,8 +12,6 @@
 // Catatan: nama di file ini berawalan mcl* supaya tidak bentrok dengan mcDetail/emuSys di doom_renphone.ino
 // (semua .ino digabung jadi satu unit kompilasi).
 // =====================================================================
-#if !RP_LFX_LINK
-
 #define MC_BSS_ATTR EXT_RAM_BSS_ATTR      // larik kerja renderer (6 KB) di PSRAM, bukan RAM internal
 #include "mc_core.h"
 
@@ -54,6 +52,10 @@ static uint32_t mclPlaceUntil = 0;
 static float    mclLookX = 0, mclLookY = 0;      // geseran jari yang belum diterapkan (piksel)
 
 bool mclActive(){ return mclPlaying; }
+static bool mclMp = false;            // MC_MP_V1
+void mpPanelShow(); bool mpPanel(); void mpPanelHide(); void mpPanelDraw(LGFX_Sprite&); bool mpPanelTap(int,int);
+bool mpBegin(); void mpStart(); void mpStop(); void mpSave(); uint32_t mpSeed(); void mpFrame(bool); void mpDraw(LGFX_Sprite&,int,int,int,int);
+static int mclMpY(){ return SCR_H - 124; }
 
 // ---------------------------------------------------------------- memori
 static void mclFree(){
@@ -86,6 +88,7 @@ static fs::FS* mclFs(){
 }
 
 static bool mclSave(){
+  if(mclMp){ mpSave(); return true; }   // MC_MP_V1: dunia bareng disimpan terpisah
   fs::FS* f = mclFs(); if(!f || !mclW) return false;
   const String tmpS = String(mclPath()) + ".tmp"; const char* tmp = tmpS.c_str();
   f->remove(tmp);
@@ -119,7 +122,8 @@ static bool mclLoad(){
 }
 
 // ---------------------------------------------------------------- siklus hidup
-void mcEnter(){
+void mclEnter(){
+  mclMp = false; mpPanelHide();
   mclPlaying = false; mclDown = false; mclSharp = false;
   memset(mclF, 0, sizeof mclF); mclPlaceUntil = 0; mclLookX = mclLookY = 0;
   { Preferences pr; if(pr.begin("ui", false)){ mclSharp = pr.getInt("mcdet", 0) != 0; mclSlot = constrain(pr.getInt("mcslot", 1), 1, 10); pr.end(); } }
@@ -127,9 +131,11 @@ void mcEnter(){
   needRedraw = true;
 }
 
-void mcExit(){
+void mclExit(){
   mclDown = false;
   if(mclPlaying){ mclPlaying = false; mclSave(); }
+  if(mclMp){ mpStop(); mclMp = false; }
+  mpPanelHide();
   memset(mclF, 0, sizeof mclF);
   mclFree();
 }
@@ -141,10 +147,11 @@ static void mclStart(){
   if(!mclReady){ showToast("Butuh PSRAM"); return; }
   if(!mclAlloc()){ showToast("Memori tidak cukup"); return; }
   mc_gfx_init(mclG);
-  if(!mclLoad()){
-    mc_world_gen(mclW, (esp_random() & 0xFFFFu) | 1u);
+  if(mclMp || !mclLoad()){
+    mc_world_gen(mclW, mclMp ? mpSeed() : ((esp_random() & 0xFFFFu) | 1u));
     mc_spawn(mclW, &mclP);
   }
+  if(mclMp) mpStart();
   memset(mclF, 0, sizeof mclF); mclPlaceUntil = 0; mclLookX = mclLookY = 0; mclMapDw = -1;
   mclGeomInit();
   mclPlaying = true; mclLast = millis(); mclSaveAt = mclLast + MCL_AUTOSAVE_MS;
@@ -176,7 +183,7 @@ static void mclDrawLauncher(LGFX_Sprite& s){
   s.setTextColor(mclReady ? T().subtext : T().danger);
   { const char* t = mclReady ? "Dunia blok - jalan di ESP32-S3" : "Butuh PSRAM"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
   y += 18;
-  if(SCR_H >= 300){
+  if(SCR_H >= 380){
     static const char* const HINT[4] = {
       "Stik kiri gerak (dorong penuh = lari)",
       "Geser layar untuk melihat sekeliling",
@@ -226,9 +233,9 @@ static void mclSlotTouch(int sl, int x, int y, bool held, bool isNew){
   }
 }
 
-void mcTouch2(int x, int y, bool held, bool isNew){ if(mclPlaying) mclSlotTouch(1, x, y, held, isNew); }
+void mclTouch2(int x, int y, bool held, bool isNew){ if(mclPlaying) mclSlotTouch(1, x, y, held, isNew); }
 
-void mcTouch(int x, int y, bool held, bool isNew){
+void mclTouch1(int x, int y, bool held, bool isNew){
   if(mclPlaying){ mclSlotTouch(0, x, y, held, isNew); return; }
   // peluncur: aksi dijalankan saat jari dilepas (geser tidak memicu tombol)
   if(isNew){
@@ -238,6 +245,14 @@ void mcTouch(int x, int y, bool held, bool isNew){
   }
   if(held || !mclDown) return;
   mclDown = false;
+  if(mpPanel()){
+    if(mpPanelTap(mclDX, mclDY)){
+      if(!mclAlloc()){ showToast("Memori tidak cukup"); return; }
+      if(mpBegin()){ mclMp = true; mpPanelHide(); mclStart(); }
+    }
+    return;
+  }
+  if(mclDY >= mclMpY() && mclDY < mclMpY() + 30){ mclReady = psramFound(); if(mclReady) mpPanelShow(); return; }
   if(mclDY >= mclPlayY() && mclDY < mclPlayY() + MCL_BTN_H){ mclStart(); return; }
   if(mclDY >= mclDetY() - 4 && mclDY < mclDetY() + 34){
     if(mclDX < SCR_W / 2) mclSharp = !mclSharp; else mclSlot = mclSlot % 10 + 1;
@@ -285,8 +300,14 @@ static void mclOverlay(LGFX_Sprite& s){
   s.drawLine(21, 11, 13, 21, 0x0000); s.drawLine(13, 21, 21, 31, 0x0000);
 }
 
-void drawMc(LGFX_Sprite& s){
-  if(!mclPlaying || !mclW){ mclDrawLauncher(s); return; }
+void mclDraw(LGFX_Sprite& s){
+  if(!mclPlaying || !mclW){
+    if(mpPanel()){ mpPanelDraw(s); needRedraw = true; return; }
+    mclDrawLauncher(s);
+    s.fillRoundRect(16, mclMpY(), SCR_W - 32, 30, 8, T().surface);
+    s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W / 2 - s.textWidth("Main Bareng") / 2, mclMpY() + 11); s.print("Main Bareng");
+    return;
+  }
 
   const uint32_t now = millis();
   float dt = (now - mclLast) / 1000.0f; mclLast = now;
@@ -309,11 +330,13 @@ void drawMc(LGFX_Sprite& s){
   mclLookX = mclLookY = 0;
 
   mc_update(mclW, &mclP, &in, dt);
+  if(mclMp) mpFrame(in.brk || in.place);
   mc_gfx_light(mclG, mclP.tod);
   int hit[3], prv[3];
   const int has = mc_pick(mclW, &mclP, hit, prv);
   mc_render(mclW, mclG, &mclP, mclFb, mclSharp ? 2 : 4, has ? hit[0] : 0, has ? hit[1] : -1, has ? hit[2] : 0);
   mclBlit(s);
+  if(mclMp) mpDraw(s, mclDx0, mclDy0, mclDw, mclDh);
   mclOverlay(s);
   drawToast(s);
 
@@ -322,4 +345,10 @@ void drawMc(LGFX_Sprite& s){
   delay(1);               // beri waktu task idle (watchdog)
 }
 
-#endif  // !RP_LFX_LINK
+#if !RP_LFX_LINK
+void mcEnter(){ mclEnter(); }
+void mcExit(){ mclExit(); }
+void drawMc(LGFX_Sprite& s){ mclDraw(s); }
+void mcTouch(int x, int y, bool held, bool isNew){ mclTouch1(x, y, held, isNew); }
+#endif
+void mcTouch2(int x, int y, bool held, bool isNew){ mclTouch2(x, y, held, isNew); }

@@ -2406,13 +2406,16 @@ static int mcDX = 0, mcDY = 0;
 static int mcPlayY(){ return SCR_H - 88; }
 static int mcDetY(){ return SCR_H - 38; }
 
+static bool mcMpMode = false;   // MC_MP_V1
+void mclEnter(); void mclExit(); void mclDraw(LGFX_Sprite&); void mclTouch1(int,int,bool,bool); void mpPanelShow();
 void mcEnter(){
+  mcMpMode = false;
   mcReady = false; mcDown = false; mcDetail = false;
   { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; pr.end(); } }
   if(sdReady && lfxSD.ping()) mcReady = lfxSD.exists("/.update/mc.ok");
   needRedraw = true;
 }
-void mcExit(){ mcDown = false; }
+void mcExit(){ mcDown = false; if(mcMpMode){ mcMpMode = false; mclExit(); } }
 
 static void mcStart(){
   if(!mcReady){ showToast("Jalankan Update Luckfox dulu"); return; }
@@ -2472,6 +2475,7 @@ bool webLfxStart(const char* url){
 }
 
 void drawMc(LGFX_Sprite& s){
+  if(mcMpMode){ mclDraw(s); return; }
   s.fillSprite(T().bg);
   drawStatusBar(s);
   // logo blok rumput 7x7 kotak
@@ -2492,7 +2496,7 @@ void drawMc(LGFX_Sprite& s){
   s.setTextColor(mcReady ? T().subtext : T().danger);
   { const char* t = mcReady ? "Dunia blok - jalan di Luckfox" : "Jalankan Update Luckfox dulu"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
   y += 18;
-  if(SCR_H >= 300){
+  if(SCR_H >= 380){
     static const char* const HINT[4] = {
       "Stik kiri gerak (dorong penuh = lari)",
       "Geser layar untuk melihat sekeliling",
@@ -2508,10 +2512,13 @@ void drawMc(LGFX_Sprite& s){
   s.fillRoundRect(16, dy, SCR_W - 32, 30, 8, T().surface);   // WEB_S3_V1: tombol Web uji pindah ke app Browser
   s.setTextSize(1); s.setTextColor(T().text);
   { const char* t = mcDetail ? "Detail: Tajam (berat)" : "Detail: Ringan (cepat)"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, dy + 11); s.print(t); }
+  s.fillRoundRect(16, SCR_H - 124, SCR_W - 32, 30, 8, T().surface);   // MC_MP_V1
+  s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W / 2 - s.textWidth("Main Bareng") / 2, SCR_H - 113); s.print("Main Bareng");
   drawBack(s); drawToast(s);
 }
 
 void mcTouch(int x, int y, bool held, bool isNew){
+  if(mcMpMode){ mclTouch1(x, y, held, isNew); return; }
   if(isNew){
     if(isBack(x, y)){ mcDown = false; navBack(); return; }
     mcDown = true; mcDX = x; mcDY = y;
@@ -2519,6 +2526,7 @@ void mcTouch(int x, int y, bool held, bool isNew){
   }
   if(held || !mcDown) return;                       // aksi dijalankan saat jari dilepas
   mcDown = false;
+  if(mcDY >= SCR_H - 124 && mcDY < SCR_H - 94){ mclEnter(); mcMpMode = true; mpPanelShow(); return; }
   if(mcDY >= mcPlayY() && mcDY < mcPlayY() + MC_BTN_H){ mcStart(); return; }
   if(mcDY >= mcDetY() - 4 && mcDY < mcDetY() + 34){
     mcDetail = !mcDetail;

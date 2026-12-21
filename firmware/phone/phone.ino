@@ -9101,6 +9101,7 @@ void drawInf(LGFX_Sprite&); void infTouch(int,int,bool,bool); void infTouch2(int
 // nes_video/nes_osd/nes_input/nes_app_renphone.ino terpisah)
 void nesEnter(); void nesExit();
 void drawNes(LGFX_Sprite&); void nesTouch(int,int,bool,bool);
+bool mclActive(); void mcTouch2(int,int,bool,bool);   // MC_MP_V1
 #if RP_LFX_LINK
 void emuEnter(); void emuExit(); void drawEmu(LGFX_Sprite&); void emuTouch(int,int,bool,bool);   // EMU_LFX_V1
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool);   // MC_APP_V1
@@ -27128,9 +27129,7 @@ bool dragCloseAllowed(){
   Screen sc=curScreen();
   if(sc==SCR_HOME||sc==SCR_NES||sc==SCR_DOOM||sc==SCR_CAMERA||sc==SCR_MJPEG||sc==SCR_CALL||sc==SCR_PPU) return false;
   if(gameModeActive||nesIsPlaying()) return false;
-#if !RP_LFX_LINK
   if(sc==SCR_MC && mclActive()) return false;   // MC_LOCAL_V1
-#endif
   if(navDepth<1) return false;
   if(notepadNeedsConfirm()) return false;
   if(appSwitcherOpen||controlCenterOpen||notifShadeOpen||locked||diMenuOpen) return false;
@@ -27704,9 +27703,7 @@ void loop(){
     // layar Pilih ROM/error tetap aman krn itu digambar normal via
     // canvas (nesIsPlaying() return false di kondisi itu).
     bool nesBlocksCC = (curScreen()==SCR_NES && nesIsPlaying()) || (curScreen()==SCR_DOOM && doomIsBusy());   // DOOM_RACE_FIX_V1
-#if !RP_LFX_LINK
     nesBlocksCC = nesBlocksCC || (curScreen()==SCR_MC && mclActive());   // MC_LOCAL_V1: geser dari atas = lihat, bukan buka Control Center
-#endif
     // v90: swipe-turun dari tepi atas SEKARANG dibagi 2 zona horizontal --
     // separuh KIRI = Notification Shade (histori notif), separuh KANAN =
     // Control Center (quick-toggle). Sebelumnya SELURUH tepi atas cuma
@@ -28134,9 +28131,7 @@ void loop(){
         int x2=d2?(int)p2.x:0, y2=d2?(int)p2.y:0;
         if(curScreen()==SCR_NES)       nesTouch2(x2,y2,held2,new2);   // dipanggil terus (utk melepas tombol)
         else if(curScreen()==SCR_DOOM) doomTouch2(x2,y2,held2,new2);  // idem
-#if !RP_LFX_LINK
         else if(curScreen()==SCR_MC)   mcTouch2(x2,y2,held2,new2);   // MC_LOCAL_V1: jari kedua (stik + geser-lihat bersamaan)
-#endif
         else if(curScreen()==SCR_INF){ if(new2) infTouch2(x2,y2,false,true); else if(held2) infTouch2(x2,y2,true,false); }
         else if(curScreen()==SCR_LANGIT) lngTouch2(x2,y2,held2,new2);   // LANGIT_PINCH_V1: cubit 2 jari = zoom
 
@@ -28151,9 +28146,7 @@ void loop(){
     if(curScreen()==SCR_TERM) termPoll();   // LFX_TERM_V1
 #endif
     if(curScreen()==SCR_MAPS && mapsPending) needRedraw=true;   // MAPS_V1
-#if !RP_LFX_LINK
     if(curScreen()==SCR_MC && mclActive()) needRedraw=true;      // MC_LOCAL_V1: game digambar terus
-#endif
     if(curScreen()==SCR_HWMON && millis()-hwmonLastPoll>500){ hwmonPoll(); needRedraw=true; hwmonLastPoll=millis(); }
     ownerLoopPoll(); // Profil: tutup Galeri setelah foto profil dipilih
     backupAutoPoll(); // simpan salinan otomatis seluruh NVS ke SD kalau ada yang berubah (tiap 10 mnt)

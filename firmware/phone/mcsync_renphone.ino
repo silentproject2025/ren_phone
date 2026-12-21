@@ -138,6 +138,7 @@ void mcSyncTick(){
 #else
   const bool playing = curScreen() == SCR_MC && mclPlaying;
 #endif
+  if(mclMp && mclActive()) return;   // MC_MP_V1: jangan rebutan RAM dengan main bareng
   if(playing){ wasPlaying = true; return; }
   if(wasPlaying){ wasPlaying = false; pending = true; due = millis() + 20000; }
   if(mcsRetry && !mcsBusy){ mcsRetry = false; pending = true; due = millis() + 60000; }
