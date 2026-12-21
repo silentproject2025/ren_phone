@@ -12,7 +12,7 @@
 
 static const char* opt_dev = "/dev/spidev0.0";
 static uint32_t opt_hz = 40000000;
-static int opt_gpio = 54, opt_scale = 1, opt_fps = 30, opt_auto = 1, opt_slot = 0, opt_perf = 1;   // MC_VIEW_ADAPT_V1: opt_auto dulu 0 dan tak pernah jadi 1 -> resolusi adaptif tidak pernah jalan
+static int opt_gpio = 54, opt_scale = 1, opt_fps = 30, opt_auto = 0, opt_slot = 0, opt_perf = 1;   // MC_VIEW_ADAPT_V1: adaptif mati secara default (sama dengan perilaku lama, yang tak pernah menyalakannya); -auto menyalakan
 static float opt_look = 0.006f;                      // radian per piksel geseran jari
 static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
 
@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-slot")) opt_slot = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-mode")) mode = atoi(argv[i + 1]) ? 1 : 0;       // hanya untuk dunia baru: 0 survival, 1 kreatif
   }
-  for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0; if (!strcmp(argv[i], "-noauto")) opt_auto = 0; if (!strcmp(argv[i], "-perf")) opt_perf = 1; if (!strcmp(argv[i], "-noperf")) opt_perf = 0; }
+  for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0; if (!strcmp(argv[i], "-auto")) opt_auto = 1; if (!strcmp(argv[i], "-noauto")) opt_auto = 0; if (!strcmp(argv[i], "-perf")) opt_perf = 1; if (!strcmp(argv[i], "-noperf")) opt_perf = 0; }
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
   if (opt_slot < 1 || opt_slot > MC_NWORLD) opt_slot = 1;
 
