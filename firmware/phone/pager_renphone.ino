@@ -701,6 +701,16 @@ void hpHomeCover(LGFX_Sprite& s){
 }
 // HOME-FIX: lepas 3 gambar halaman pager (~900 KB PSRAM) -- dipanggil DOOM sebelum cek blok kontigu; dibangun ulang otomatis saat Home dibuka lagi
 void hpFreeImages(){ hpImgFreeAll(); }
+// UNLOCK_CACHE_V1: dipakai unlockFollowBegin(). canvas := gambar halaman sekarang dari cache pager (memcpy, tanpa render).
+// Cache yang agak basi (jam beberapa detik) tidak apa-apa: unlockFollowFinish() merender frame Home segar di akhir.
+bool hpUnlockCopy(){
+  if(!hpGeomOk() || hpN < 2 || hpCur < 0 || hpCur >= hpN) return false;
+  LGFX_Sprite* im = hpImgGet(hpCur, false);
+  if(!im || !im->getBuffer() || !canvas.getBuffer()) return false;
+  memcpy(canvas.getBuffer(), im->getBuffer(), (size_t)SCR_W * (size_t)SCR_H * 2);
+  hpCanvasPg = -2;   // canvas bukan lagi 'halaman bersih': biar hpPrewarm menyusun ulang
+  return true;
+}
 
 // ---- LOCK_PREWARM_V1 ----
 // Selagi terkunci + diam: render halaman sekarang & tetangganya ke PSRAM (satu per loop) supaya sesudah unlock mode cepat
@@ -773,6 +783,7 @@ void hpHomeCover(LGFX_Sprite&){}
 void hpLoopGuard(){}
 void hpAfterUnlock(){}   // LOCK_PREWARM_V1
 void hpFlushImages(){}   // LOCK_PREWARM_V1
+bool hpUnlockCopy(){ return false; }   // UNLOCK_CACHE_V1
 int  hpWidgetCutY(){ return 0x7fffffff; }
 void hpFlickFixup(int,int){}
 void hpFreeImages(){}

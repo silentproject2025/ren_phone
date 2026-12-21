@@ -2046,7 +2046,7 @@ void creatorNetTick(); bool creatorNameIs(const char* nm); void creatorDrawBadge
 static bool uiIconDraw(LGFX_Sprite& s, int sym, int cx, int cy, int r, uint16_t ink);   // UI_ICONS_V1 (definisi dekat nyxIconDraw)
 static bool uiIconDrawAny(LGFX_Sprite& s, int symA, int symB, int cx, int cy, int r, uint16_t ink);
 void hpTouchHeld(bool,int,int); void hpRelease(); void hpStep(float); void hpDrawDots(LGFX_Sprite&); void hpHomeCover(LGFX_Sprite&); void hpLoopGuard(); void briLoad(); void briTick();   // BRI_NVS_V1
-void hpLeaveHook(const char*,int); int hpModeGet(); bool hpModeSet(int); void hpAfterUnlock(); void hpFlushImages();   // LOCK_PREWARM_V1
+void hpLeaveHook(const char*,int); int hpModeGet(); bool hpModeSet(int); void hpAfterUnlock(); void hpFlushImages(); bool hpUnlockCopy();   /* UNLOCK_CACHE_V1 */   // LOCK_PREWARM_V1
 void drawShotThumb(LGFX_Sprite&); bool nyxShotThumbTouch(bool,bool,int,int);
 bool nyxShotThumbAnimating(); void nyxShotThumbFastFrame(); bool nyxThFreezeFrame();   // NYX_TH_V4
 //   // NYX_TH_STRIP_V3
@@ -7096,7 +7096,7 @@ void unlockFollowBegin(){
   canvas.pushSprite(&transShot,0,0);                   // transShot = salinan lock screen
   bool sl=locked, sa=homeAodActive; int sd=navDepth;
   locked=false; homeAodActive=false; navDepth=0;
-  renderCurrentFrame();                                // canvas = Home
+  if(!hpUnlockCopy()) renderCurrentFrame();            // canvas = Home  (UNLOCK_CACHE_V1: cache pager dulu, render hanya kalau tak ada)
   locked=sl; homeAodActive=sa; navDepth=sd;
   const int sz=44;                                     // sama dgn asal zoom di unlockZoomHome()
   ufX=SCR_W/2-sz/2; ufY=SCR_H-sz-30; ufW=sz; ufH=sz; ufR=(sz*11)/20;
