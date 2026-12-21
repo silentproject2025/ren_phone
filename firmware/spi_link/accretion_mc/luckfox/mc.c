@@ -5,16 +5,39 @@
 #include <string.h>
 #include <time.h>
 #include <pthread.h>
+#include <sys/resource.h>
 #include "vtx.h"
 #include "mc3_core.h"
 
 static const char* opt_dev = "/dev/spidev0.0";
 static uint32_t opt_hz = 40000000;
-static int opt_gpio = 54, opt_scale = 1, opt_fps = 30, opt_auto = 0, opt_slot = 0;
+static int opt_gpio = 54, opt_scale = 1, opt_fps = 30, opt_auto = 1, opt_slot = 0, opt_perf = 0;   // MC_VIEW_ADAPT_V1: opt_auto dulu 0 dan tak pernah jadi 1 -> resolusi adaptif tidak pernah jalan
 static float opt_look = 0.006f;                      // radian per piksel geseran jari
 static float opt_tod = -1.0f;                        // -tod X: paksa waktu hari saat mulai (0 terbit, 0.25 siang, 0.5 senja, 0.75 malam)
 
 static mc_game_t G; static mc_gfx_t GF;
+
+// MC_PERF_V1 (-perf, opsional): CPU governor "performance" selama mc jalan (ondemand terlambat menaikkan clock saat beban datang
+// per frame -> frame time naik turun) + prioritas sedikit lebih tinggi. Governor lama dikembalikan saat keluar.
+static char perf_old[32]; static int perf_on;
+static const char* GOV = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor";
+static void perf_restore(void) { if (!perf_on) return; FILE* f = fopen(GOV, "w"); if (f) { fputs(perf_old, f); fclose(f); } perf_on = 0; }
+static void perf_enable(void) {
+  FILE* f = fopen(GOV, "r"); if (!f) { printf("-perf: governor tidak ada, dilewati\n"); return; }
+  if (!fgets(perf_old, sizeof perf_old, f)) perf_old[0] = 0; fclose(f);
+  perf_old[strcspn(perf_old, "\r\n")] = 0; if (!perf_old[0]) return;
+  f = fopen(GOV, "w"); if (!f) { printf("-perf: tak bisa menulis governor\n"); return; }
+  fputs("performance", f); fclose(f); perf_on = 1; atexit(perf_restore);
+  if (setpriority(PRIO_PROCESS, 0, -4) != 0) { /* tanpa hak: abaikan */ }
+  printf("-perf: governor %s -> performance\n", perf_old);
+}
+
+// MC_VIEW_ADAPT_V1: tangga kualitas. Turun satu anak tangga bila render lebih lama dari jatah frame; naik lagi bila ada ruang.
+// Jarak pandang dikurangi dulu (kabut menyembunyikannya), baru resolusi. cost = perkiraan biaya relatif (piksel x jarak).
+typedef struct { int scale; float maxt; float cost; } qlev_t;
+static qlev_t QL[] = { {1, 32.0f, 0}, {1, 24.0f, 0}, {1, 18.0f, 0}, {2, 32.0f, 0}, {2, 24.0f, 0}, {2, 18.0f, 0} };
+#define NQL ((int)(sizeof QL / sizeof QL[0]))
+static void ql_init(void) { for (int i = 0; i < NQL; i++) QL[i].cost = (QL[i].scale == 2 ? 0.3125f : 1.0f) * (0.4f + 0.6f * QL[i].maxt / 32.0f); }
 
 // ---- pengiriman di thread sendiri (waktu per frame = max(render, kirim)), sama seperti doom ----
 static pthread_t tx_thr;
@@ -82,10 +105,11 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-slot")) opt_slot = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-mode")) mode = atoi(argv[i + 1]) ? 1 : 0;       // hanya untuk dunia baru: 0 survival, 1 kreatif
   }
-  for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0; if (!strcmp(argv[i], "-noauto")) opt_auto = 0; }
+  for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-nosparse")) vtx_use_sparse = 0; if (!strcmp(argv[i], "-noauto")) opt_auto = 0; if (!strcmp(argv[i], "-perf")) opt_perf = 1; }
   if (opt_fps < 5) opt_fps = 5; if (opt_fps > 60) opt_fps = 60;
   if (opt_slot < 1 || opt_slot > MC_NWORLD) opt_slot = 1;
 
+  ql_init(); if (opt_perf) perf_enable();
   mc_gfx_init(&GF);
   open_world(opt_slot, mode, seed);
   if (opt_tod >= 0.0f && opt_tod < 1.0f) G.p.tod = opt_tod;
@@ -94,7 +118,8 @@ int main(int argc, char** argv) {
 
   static uint8_t fb[MC_OUT_W * MC_OUT_H];
   const double period = 1.0 / opt_fps;
-  int cur_scale = opt_scale;                        // -scale 1 = tajam, turun ke 2 sendiri kalau render tak kekejar (kecuali -noauto)
+  int cur_scale = opt_scale, lvl = opt_scale == 2 ? 3 : 0;   // -scale 1 = tajam, turun sendiri kalau render tak kekejar (kecuali -noauto)
+  double t_next = now_s();                          // tenggat frame absolut: irama tetap walau satu frame telat
   double t_prev = now_s(), t_stat = t_prev, t_save = t_prev, t_hold = 0, render_acc = 0, ema = 0; unsigned render_n = 0, sent0 = 0;
   uint16_t prev_btn = 0; uint8_t prev_wpn = 0, prev_slot = 0; double t_menu = -9, nx_u = 0, nx_d = 0, nx_l = 0, nx_r = 0; int fire_lock = 0;
   uint8_t tap_last = 255; double use_pend = -1, use_lock = 0, tap_t = -9;   // MC_TOUCHMENU_V1
@@ -208,20 +233,27 @@ int main(int argc, char** argv) {
     pthread_mutex_lock(&mu); ready = w; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
 
     const double t1 = now_s();
-    if (opt_auto && opt_scale == 1) {                // resolusi adaptif: tajam kalau kuat, ringan kalau render lebih lama dari jatah frame
-      if (cur_scale == 1 && ema > period * 0.85 && t1 > t_hold) { cur_scale = 2; t_hold = t1 + 6.0; ema = ema / 3.2; printf("render lambat -> scale 2\n"); }
-      else if (cur_scale == 2 && t1 > t_hold && ema * 3.2 < period * 0.6) { cur_scale = 1; t_hold = t1 + 6.0; ema = ema * 3.2; printf("render kuat -> scale 1\n"); }
+    const int lvl_min = opt_scale == 2 ? 3 : 0;      // -scale 2 (ringan) tak pernah naik ke resolusi penuh, tapi jarak pandangnya ikut menyesuaikan
+    if (opt_auto && t1 > t_hold) {   // tangga kualitas (lihat QL): turun cepat (2 dtk), naik hati-hati (6 dtk)
+      if (lvl < NQL - 1 && ema > period * 0.85) {
+        ema *= QL[lvl + 1].cost / QL[lvl].cost; lvl++; t_hold = t1 + 2.0;
+        cur_scale = QL[lvl].scale; mc_set_view(QL[lvl].maxt); printf("render lambat -> scale %d, jarak %.0f\n", cur_scale, QL[lvl].maxt);
+      } else if (lvl > lvl_min && ema * (QL[lvl - 1].cost / QL[lvl].cost) < period * 0.65) {
+        ema *= QL[lvl - 1].cost / QL[lvl].cost; lvl--; t_hold = t1 + 6.0;
+        cur_scale = QL[lvl].scale; mc_set_view(QL[lvl].maxt); printf("render kuat -> scale %d, jarak %.0f\n", cur_scale, QL[lvl].maxt);
+      }
     }
     if (t1 - t_save > 120.0) { t_save = t1; save_world(); }
     if (t1 - t_stat >= 2.0) {
       int nm = 0; for (int i = 0; i < MC_MAXMOB; i++) if (G.mob[i].type) nm++;
-      printf("render=%.1f ms (%u fps) scale=%d  kirim=%.1f fps  S3 tampil=%u fps  gagal=%u  pos=%.1f,%.1f,%.1f hari=%.2f hp=%.0f mob=%d %s%s%s%s\n",
-             render_n ? render_acc / render_n * 1000.0 : 0.0, (unsigned)(render_n / (t1 - t_stat)), cur_scale, (sent - sent0) / (t1 - t_stat),
+      printf("render=%.1f ms (%u fps) scale=%d jarak=%.0f  kirim=%.1f fps  S3 tampil=%u fps  gagal=%u  pos=%.1f,%.1f,%.1f hari=%.2f hp=%.0f mob=%d %s%s%s%s\n",
+             render_n ? render_acc / render_n * 1000.0 : 0.0, (unsigned)(render_n / (t1 - t_stat)), cur_scale, mc_view_maxt, (sent - sent0) / (t1 - t_stat),
              vtx_s3_fps, fail, G.p.x, G.p.y, G.p.z, G.p.tod, G.p.hp, nm, G.mode ? "[kreatif]" : "[survival]", G.p.swim ? " [air]" : "",
              (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
       fflush(stdout); t_stat = t1; render_acc = 0; render_n = 0; sent0 = sent;
     }
-    const double left = period - (t1 - t0);
-    if (left > 0.001) usleep((useconds_t)(left * 1e6));
+    t_next += period; if (t_next < t1 - period) t_next = t1;   // telat > 1 frame: mulai irama baru, jangan kejar-kejaran
+    const double left = t_next - now_s();
+    if (left > 0.0005) usleep((useconds_t)(left * 1e6));
   }
 }

@@ -327,6 +327,19 @@ int main(void) {
     CHECK(lit > dark * 3 / 2, "gua gelap, obor menerangi (%ld -> %ld)", dark, lit); }
   { G.menu = 1; G.mtab = 0; frame(1); ppm("out/m3_menu.ppm"); G.mtab = 1; frame(1); G.mtab = 2; frame(1); G.menu = 0; G.p.dead = 1; G.p.dead_t = 2; frame(1); ppm("out/m3_mati.ppm"); G.p.dead = 0; CHECK(1, "menu 3 tab + layar mati tergambar tanpa error"); }
 
+  { // MC_VIEW_ADAPT_V1: jarak pandang pendek = render lebih murah, gambar tetap sah; 32 = hasil lama persis
+    mc_game_new(&G, 1, 0); G.p.tod = 0.25f; G.spawn_t = 1e9f; G.p.yaw = 0.7f; mc_gfx_init(&GF); mc_gfx_light(&GF, G.p.tod);
+    static uint8_t a[MC_OUT_W * MC_OUT_H], b[MC_OUT_W * MC_OUT_H];
+    mc_set_view(MC_MAXT); mc_render(&G, &GF, a, 1, 0, -1, 0); mc_render(&G, &GF, b, 1, 0, -1, 0);
+    CHECK(!memcmp(a, b, sizeof a), "jarak pandang penuh: dua render identik");
+    double t0 = now(); for (int i = 0; i < 20; i++) { G.p.yaw += 0.2f; mc_render(&G, &GF, a, 1, 0, -1, 0); } const double tf = (now() - t0) / 20;
+    mc_set_view(18.0f); t0 = now(); for (int i = 0; i < 20; i++) { G.p.yaw += 0.2f; mc_render(&G, &GF, b, 1, 0, -1, 0); } const double ts = (now() - t0) / 20;
+    printf("      PC (build tes, ASan): jarak 32 = %.2f ms, jarak 18 = %.2f ms\n", tf * 1000, ts * 1000);   // waktu tidak diuji (ASan): ukur dengan build -O3
+    mc_render(&G, &GF, a, 1, 0, -1, 0); mc_set_view(MC_MAXT); mc_render(&G, &GF, b, 1, 0, -1, 0); mc_set_view(18.0f); mc_render(&G, &GF, a, 1, 0, -1, 0);
+    CHECK(memcmp(a, b, sizeof a) != 0, "jarak 18 menghasilkan gambar berbeda (kabut lebih dekat) tanpa error");
+    mc_set_view(1.0f); CHECK(mc_view_maxt >= 12.0f, "jarak pandang dibatasi bawah 12");
+    mc_set_view(999.0f); CHECK(mc_view_maxt == MC_MAXT, "jarak pandang dibatasi atas MC_MAXT"); }
+
   // ---- kecepatan (PC; di Luckfox kira-kira 10-20x lebih lambat) ----
   mc_game_new(&G, 1, 0); run(&in, 1.0f); mc_gfx_init(&GF); G.spawn_t = 1e9f;
   for (int sc = 1; sc <= 2; sc++) { double t0 = now(); const int n = 30; for (int i = 0; i < n; i++) { G.p.yaw += 0.2f; mc_render(&G, &GF, fb, sc, 0, -1, 0); } printf("      PC: scale %d = %.2f ms/frame\n", sc, (now() - t0) / n * 1000); }

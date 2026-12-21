@@ -26,6 +26,10 @@
 #define MC_REACH 5.0f      // jangkauan tangan (blok)
 #define MC_MAXT  32.0f     // jarak pandang (blok)
 #define MC_FOG0  12.0f     // kabut mulai di jarak ini (blok)
+// MC_VIEW_ADAPT_V1: jarak pandang yang berlaku saat ini (mc.c menurunkannya dulu sebelum resolusi, lalu menaikkannya lagi). Kabut ikut: mulai di 37,5% jarak.
+static float mc_view_maxt = MC_MAXT;
+static inline void mc_set_view(float maxt) { if (!(maxt >= 12.0f)) maxt = 12.0f; if (maxt > MC_MAXT) maxt = MC_MAXT; mc_view_maxt = maxt; }
+static inline float mc_view_fog0(void) { return mc_view_maxt * (MC_FOG0 / MC_MAXT); }
 #define MC_EYE   1.62f
 #define MC_BODY_H 1.8f
 #define MC_BODY_HW 0.3f
@@ -1233,7 +1237,7 @@ static void mc_render_mobs(const mc_game_t* g, const float A[][3], const float B
     mc_box_t bx[10]; const int nb = mc_mob_model(m, bx);
     const float mx = eye[0] + mc_wrapd(m->x - eye[0], MC_W), mz = eye[2] + mc_wrapd(m->z - eye[2], MC_D), my = m->y;
     float dx0 = mx - eye[0], dz0 = mz - eye[2];
-    if (dx0 * dx0 + dz0 * dz0 > MC_MAXT * MC_MAXT) continue;
+    if (dx0 * dx0 + dz0 * dz0 > mc_view_maxt * mc_view_maxt) continue;
     const float ys = sinf(m->yaw), yc = cosf(m->yaw);
     float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
     for (int i = 0; i < nb; i++) for (int k = 0; k < 3; k++) { if (bx[i].a[k] < lo[k]) lo[k] = bx[i].a[k]; if (bx[i].b[k] > hi[k]) hi[k] = bx[i].b[k]; }
@@ -1303,7 +1307,7 @@ static void mc_render(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int 
   const float TX = 0.70f, TY = TX * MC_OUT_H / MC_OUT_W;
   for (int x = 0; x < rw; x++) { const float c = ((x + 0.5f) / rw * 2 - 1) * TX; for (int k = 0; k < 3; k++) A[x][k] = f[k] + r[k] * c; }
   for (int y = 0; y < rh; y++) { const float c = -((y + 0.5f) / rh * 2 - 1) * TY; for (int k = 0; k < 3; k++) Bv[y][k] = u[k] * c; }
-  const float ox = p->x, oy = p->y + MC_EYE + p->camoff, oz = p->z, invf = 1.0f / (MC_MAXT - MC_FOG0);
+  const float ox = p->x, oy = p->y + MC_EYE + p->camoff, oz = p->z, fog0 = mc_view_fog0(), maxt = mc_view_maxt, invf = 1.0f / (maxt - fog0);
   const int cx0 = (int)floorf(ox), cy0 = (int)floorf(oy), cz0 = (int)floorf(oz);
   const int uw = mc_is_water(w, cx0, cy0, cz0);                     // mata di dalam air
   float sun[3]; mc_sun_dir(p->tod, sun);
@@ -1333,7 +1337,7 @@ static void mc_render(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int 
       for (;;) {
         if (tmx < tmy) { if (tmx < tmz) { axis = 0; t = tmx; ix += sx; tmx += ixv; } else { axis = 2; t = tmz; iz += sz; tmz += izv; } }
         else           { if (tmy < tmz) { axis = 1; t = tmy; iy += sy_; tmy += iyv; } else { axis = 2; t = tmz; iz += sz; tmz += izv; } }
-        if (t > MC_MAXT || (unsigned)iy >= (unsigned)MC_H) break;
+        if (t > maxt || (unsigned)iy >= (unsigned)MC_H) break;
         if (iy >= hmax && sy_ > 0) break;                                   // di atas semua blok: pasti langit
         blk = wb[MC_IDX(ix, iy, iz)];
         if (!blk) continue;
@@ -1414,8 +1418,8 @@ static void mc_render(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int 
           else s = l2;
           px = (uint8_t)(mat * MC_NS + s);
           if (uw) { if (t * 0.12f > bay) px = (uint8_t)(19 * MC_NS + 5); }
-          else if (sky && !lit && t > MC_FOG0) {                                 // kabut: dekat -> jauh (60% kabut) -> langit, dicampur dither
-            const float fq = (t - MC_FOG0) * invf;
+          else if (sky && !lit && t > fog0) {                                 // kabut: dekat -> jauh (60% kabut) -> langit, dicampur dither
+            const float fq = (t - fog0) * invf;
             if (fq < 0.5f) { if (fq * 2.0f > bay) px = (uint8_t)(mat * MC_NS + 3); }
             else px = (fq - 0.5f) * 2.0f > bay ? (uint8_t)MC_SKY0 : (uint8_t)(mat * MC_NS + 3);
           }
@@ -1429,9 +1433,9 @@ static void mc_render(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int 
         else { uu2 = hx - floorf(hx); vv2 = 1 - (hy - floorf(hy)); lv2 = 2; }
         const int wi = (int)(uu2 * 16) & 15, wv = (int)(vv2 * 16) & 15;
         const int wave = (((wi * 2 + wv + ph) & 15) < 2) != ((mc_hash((uint32_t)wi, (uint32_t)wv, 9u) & 15u) == 0u);
-        const int wf = wt > MC_FOG0 && (wt - MC_FOG0) * invf > bay;
+        const int wf = wt > fog0 && (wt - fog0) * invf > bay;
         const uint8_t wpx = (uint8_t)((wave ? 20 : 19) * MC_NS + (wf ? 3 : lv2));
-        const float depth_ = (blk ? t : MC_MAXT) - wt, thr = 0.5f + 0.5f * mc_clampf(depth_ * (1.0f / 3.0f), 0.0f, 1.0f);
+        const float depth_ = (blk ? t : maxt) - wt, thr = 0.5f + 0.5f * mc_clampf(depth_ * (1.0f / 3.0f), 0.0f, 1.0f);
         if (bay < thr) px = wpx;
       }
       R[y * rw + x] = px;
