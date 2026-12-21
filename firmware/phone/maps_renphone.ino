@@ -28,18 +28,28 @@ static uint8_t* lvBuf[2] = { nullptr, nullptr };   // dua buffer: yang tampil ti
 static int      lvShow = -1;                  // buffer yang tampil, -1 = belum ada
 static size_t   lvCap = 0, lvGot = 0, lvNeed = 0;
 static int      lvZ = -1, lvReqZ = 0, lvFails = 0;
-static long     lvLeft = 0, lvTop = 0, lvReqCx = 0, lvReqCy = 0;
+static long     lvLeft = 0, lvTop = 0, lvReqCx = 0, lvReqCy = 0;   // lvLeft/lvTop = pojok kiri-atas GAMBAR (piksel dunia)
+static int      lvM = 0, lvDW = 0, lvDH = 0, lvReqW = 0, lvReqH = 0;   // MAPS_OVERSCAN_V1: margin tiap sisi, ukuran gambar yang tampil / diminta
 static bool     lvDone = false, lvFound = false, lvStarted = false;
 static uint32_t lvT0 = 0, lvOff = 0;
 static uint32_t lvGen = 0, lvGenReq = 0, lvGenDone = 0;   // MAPS_SMOOTH_V1: lvGen naik tiap tile baru; gambar dianggap terkini bila lvGenDone == lvGen
 static File     lvFile;
 
+#define LV_PSRAM_KEEP (768UL * 1024UL)       // MAPS_OVERSCAN_V1: PSRAM yang harus tersisa bagi yang lain (unduhan tile, dll.)
 static void lvEnter() {
-  lvCap = (size_t)SCR_W * SCR_H * 2;
-  for (int i = 0; i < 2; i++) lvBuf[i] = (uint8_t*)ps_malloc(lvCap);
+  static const int tryM[4] = { 96, 64, 32, 0 };   // margin (px) tiap sisi; dipakai yang terbesar yang muat di PSRAM
+  lvBuf[0] = lvBuf[1] = nullptr; lvCap = 0; lvM = 0;
+  for (int k = 0; k < 4 && !lvBuf[0]; k++) {
+    const size_t cap = (size_t)(SCR_W + 2 * tryM[k]) * (size_t)(SCR_H + 2 * tryM[k]) * 2;
+    uint8_t* a = (uint8_t*)ps_malloc(cap);
+    uint8_t* b = a ? (uint8_t*)ps_malloc(cap) : nullptr;
+    if (a && b && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= LV_PSRAM_KEEP) { lvBuf[0] = a; lvBuf[1] = b; lvCap = cap; lvM = tryM[k]; }
+    else { free(a); free(b); }
+  }
   lvShow = -1; lvDone = false; lvFound = false; lvZ = -1; lvFails = 0; lvStarted = false; lvT0 = millis();
   lvGen = lvGenReq = lvGenDone = 0;
-  lvState = (lvBuf[0] && lvBuf[1]) ? LV_PROBE : LV_OFF;
+  lvDW = SCR_W + 2 * lvM; lvDH = SCR_H + 2 * lvM; lvReqW = lvDW; lvReqH = lvDH;
+  lvState = lvBuf[0] ? LV_PROBE : LV_OFF;
 }
 static void lvExit() {
   if (lvState == LV_RUN || (lvState == LV_PROBE && lvStarted)) lfxSD.termStop();
@@ -58,8 +68,12 @@ static int lvPoll(uint32_t* code) {
   *code = c; return 1;
 }
 static void lvFail() { lvFails++; lvState = lvFails >= 3 ? LV_OFF : LV_IDLE; }
+// MAPS_OVERSCAN_V1: seluruh layar (kiri-atas vl,vt dalam piksel dunia) masih tercakup gambar yang tampil, pada zoom yang sama?
+static bool lvCovers(long vl, long vt) {
+  return lvDone && lvZ == mapZ && vl >= lvLeft && vt >= lvTop && vl + SCR_W <= lvLeft + lvDW && vt + SCR_H <= lvTop + lvDH;
+}
 static bool lvCurrent() {
-  return lvDone && lvGenDone == lvGen && lvZ == mapZ && lvLeft == (long)mapCx - SCR_W / 2 && lvTop == (long)mapCy - SCR_H / 2;
+  return lvGenDone == lvGen && lvCovers((long)mapCx - SCR_W / 2, (long)mapCy - SCR_H / 2);
 }
 static void lvStep() {
   switch (lvState) {
@@ -76,23 +90,32 @@ static void lvStep() {
       return;
     }
     case LV_IDLE: {
-      if (lvCurrent()) return;
-      {   // MAPS_SMOOTH_V1: render juga selagi digeser; geseran kecil cukup pakai gambar lama yang digeser
-        const long ndx = (long)mapCx - SCR_W / 2 - lvLeft, ndy = (long)mapCy - SCR_H / 2 - lvTop;
-        const bool sameView = lvDone && lvZ == mapZ && ndx == 0 && ndy == 0;
-        if (sameView && mapNetBusy()) return;                        // tile baru masih berdatangan: tunggu habis, render sekali saja
-        if (mapDrag && lvDone && lvZ == mapZ && labs(ndx) + labs(ndy) < 48 && lvGenDone == lvGen) return;
+      const long vl = (long)mapCx - SCR_W / 2, vt = (long)mapCy - SCR_H / 2;   // MAPS_OVERSCAN_V1: pojok kiri-atas layar (piksel dunia)
+      const int bw = SCR_W + 2 * lvM, bh = SCR_H + 2 * lvM;                    // gambar yang diminta = layar + margin tiap sisi
+      {
+        bool want = true;
+        if (lvCovers(vl, vt)) {
+          const long ox = vl - lvLeft, oy = vt - lvTop;                          // posisi layar di dalam gambar
+          long e = ox;                                                           // sisa margin terkecil dari keempat sisi
+          if (oy < e) e = oy;
+          if (lvDW - SCR_W - ox < e) e = lvDW - SCR_W - ox;
+          if (lvDH - SCR_H - oy < e) e = lvDH - SCR_H - oy;
+          if (lvGenDone != lvGen) want = !mapNetBusy();                          // tile baru: tunggu unduhan habis, render sekali saja
+          else if (mapDrag) want = e < lvM / 2;                                  // digeser: render ulang hanya kalau margin mulai habis
+          else want = labs(ox - lvM) > 24 || labs(oy - lvM) > 24;                // jari lepas: pusatkan lagi supaya geseran berikutnya dapat margin penuh
+        }
+        if (!want) return;
       }
-      if ((size_t)SCR_W * SCR_H * 2 > lvCap) { lvState = LV_OFF; return; }
+      if ((size_t)bw * (size_t)bh * 2 > lvCap) { lvState = LV_OFF; return; }
       const long cx = (long)mapCx, cy = (long)mapCy;
       char cmd[250];
       const int n = snprintf(cmd, sizeof cmd,
         "/userdata/mapsrender -r \"$(cat /userdata/accretion.root 2>/dev/null || echo /userdata/accretion)\" -z %d -x %ld -y %ld -w %d -h %d -f %x -o maps/view.565",
-        mapZ, cx, cy, SCR_W, SCR_H, (unsigned)(uint16_t)T().surface2);
+        mapZ, cx, cy, bw, bh, (unsigned)(uint16_t)T().surface2);
       if (n <= 0 || n >= (int)sizeof cmd) { lvState = LV_OFF; return; }   // daemon menolak perintah >= 256 byte
       lvOff = 0;
       if (lfxSD.termStart(cmd) != FS_OK) { if (++lvFails > 40) lvState = LV_OFF; return; }   // terminal sibuk: coba lagi frame berikutnya
-      lvReqZ = mapZ; lvReqCx = cx; lvReqCy = cy; lvGenReq = lvGen; lvT0 = millis(); lvState = LV_RUN;
+      lvReqZ = mapZ; lvReqCx = cx; lvReqCy = cy; lvReqW = bw; lvReqH = bh; lvGenReq = lvGen; lvT0 = millis(); lvState = LV_RUN;
       return;
     }
     case LV_RUN: {
@@ -100,12 +123,12 @@ static void lvStep() {
       if (r == 0) { if (millis() - lvT0 > 8000) { lfxSD.termStop(); lvFail(); } return; }
       if (r < 0) { lvFail(); return; }
       if (code == 3) {                                               // tidak ada tile sama sekali di area ini (bukan kerusakan)
-        lvDone = true; lvFound = false; lvZ = lvReqZ; lvLeft = lvReqCx - SCR_W / 2; lvTop = lvReqCy - SCR_H / 2; lvFails = 0; lvGenDone = lvGenReq; lvState = LV_IDLE;
+        lvDone = true; lvFound = false; lvZ = lvReqZ; lvDW = lvReqW; lvDH = lvReqH; lvLeft = lvReqCx - lvReqW / 2; lvTop = lvReqCy - lvReqH / 2; lvFails = 0; lvGenDone = lvGenReq; lvState = LV_IDLE;
         needRedraw = true;
         return;
       }
       if (code != 0) { lvFail(); return; }
-      lvNeed = (size_t)SCR_W * SCR_H * 2;
+      lvNeed = (size_t)lvReqW * (size_t)lvReqH * 2;
       lvFile = SD_MMC.open("/maps/view.565", FILE_READ);
       if (lvFile && (size_t)lvFile.size() == lvNeed) { lvGot = 0; lvState = LV_READ; }
       else { if (lvFile) lvFile.close(); lvFail(); }
@@ -122,7 +145,7 @@ static void lvStep() {
       } while (lvGot < lvNeed && micros() - t0 < LV_BUDGET_US);
       if (lvGot >= lvNeed) {
         lvFile.close();
-        lvShow = dst; lvZ = lvReqZ; lvLeft = lvReqCx - SCR_W / 2; lvTop = lvReqCy - SCR_H / 2;
+        lvShow = dst; lvZ = lvReqZ; lvDW = lvReqW; lvDH = lvReqH; lvLeft = lvReqCx - lvReqW / 2; lvTop = lvReqCy - lvReqH / 2;
         lvDone = true; lvFound = true; lvFails = 0; lvGenDone = lvGenReq; lvState = LV_IDLE; needRedraw = true;
       }
       return;
@@ -137,11 +160,12 @@ static bool lvDraw(LGFX_Sprite& s, int left, int top, int* found) {
   // gambar ulang layar penuh tiap frame. Gambar lama tetap tampil selagi yang baru dirender; beda zoom: tampil apa
   // adanya di posisi semula sampai gambar baru jadi (tidak ada layar kosong / tulisan yang berkedip).
   if (lvShow >= 0 && lvFound) {
-    const bool sameZ = lvZ == mapZ;
-    s.pushImage(sameZ ? (int)(lvLeft - left) : 0, sameZ ? (int)(lvTop - top) : 0, SCR_W, SCR_H, (const lgfx::swap565_t*)lvBuf[lvShow]);
+    const bool sameZ = lvZ == mapZ;   // MAPS_OVERSCAN_V1: gambar lebih besar dari layar (clip otomatis); beda zoom: tampil di tengah layar
+    s.pushImage(sameZ ? (int)(lvLeft - left) : (SCR_W - lvDW) / 2, sameZ ? (int)(lvTop - top) : (SCR_H - lvDH) / 2, lvDW, lvDH, (const lgfx::swap565_t*)lvBuf[lvShow]);
     *found = 1;
   } else if (!lvCurrent()) {
     s.setTextSize(1); s.setTextColor(T().text); s.setCursor(20, SCR_H / 2); s.print("Luckfox merender peta...");
+    *found = 1;   // supaya "Tile gagal dimuat" tidak tercetak menimpa tulisan ini (jalur ini tidak lagi menyalakan mapsPending)
   }
   return true;
 }
@@ -428,7 +452,7 @@ static void mapFindTouch(int x, int y) {
 }
 
 void mapsEnter() {
-  for (int i = 0; i < MAP_SLOTS; i++) { mapSlot[i] = { -1, 0, 0, false, 0, (uint8_t*)ps_malloc(MAP_TBYTES) }; }
+  for (int i = 0; i < MAP_SLOTS; i++) { mapSlot[i] = { -1, 0, 0, false, 0, RP_LFX_LINK ? (uint8_t*)nullptr : (uint8_t*)ps_malloc(MAP_TBYTES) }; }   // MAPS_OVERSCAN_V1: di v3 slot (1,5 MB) baru dialokasi bila jalur tile lokal dipakai
   double lat = -0.2250, lon = 100.6310;    // Payakumbuh
   File f = SD_MMC.open("/maps/center.txt", FILE_READ);
   if (f) { double a = f.parseFloat(), o = f.parseFloat(); if (a != 0 || o != 0) { lat = a; lon = o; } f.close(); }
@@ -452,6 +476,9 @@ void mapsExit() {
   mapsPending = false;
 }
 
+#if RP_LFX_LINK
+static void mapSlotsEnsure() { for (int i = 0; i < MAP_SLOTS; i++) if (!mapSlot[i].px) mapSlot[i].px = (uint8_t*)ps_malloc(MAP_TBYTES); }   // MAPS_OVERSCAN_V1
+#endif
 // tile dari cache; kalau belum ada, muat paling banyak satu per frame supaya sentuhan tetap responsif
 static int mapTile(int x, int y, bool* budget) {   // indeks slot, -1 = tidak ada (hindari tipe MapSlot di signature: prototipe otomatis Arduino jatuh sebelum struct)
   int lru = 0;
@@ -482,6 +509,9 @@ void drawMaps(LGFX_Sprite& s) {
   bool viaLfx = false;
 #if RP_LFX_LINK
   viaLfx = lvDraw(s, left, top, &found);   // MAPS_LFX_V1: Luckfox merender; false -> jalur tile lokal di bawah
+#endif
+#if RP_LFX_LINK
+  if (!viaLfx) mapSlotsEnsure();   // MAPS_OVERSCAN_V1
 #endif
   if (!viaLfx)
   for (int ty = top >> 8; ty <= (top + SCR_H - 1) >> 8; ty++)

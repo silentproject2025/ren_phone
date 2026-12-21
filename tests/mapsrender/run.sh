@@ -43,6 +43,8 @@ PY
 check 700 700 480 320          # melintasi beberapa tile + tile hilang (4,4)
 check 100 100 320 240          # menjulur ke luar dunia (kiri/atas negatif)
 check 1900 1900 480 320        # menjulur ke luar dunia (kanan/bawah)
+check 1000 1000 672 512        # MAPS_OVERSCAN_V1: layar 480x320 + margin 96 tiap sisi
+check 1000 1000 512 672        # idem, portrait 320x480
 set +e
 "$L/firmware/spi_link/mapsrender/mapsrender" -r "$T" -z 3 -x 1150 -y 1150 -w 100 -h 100 -o maps/v2.565 >/dev/null; [ $? -eq 3 ] || { echo "GAGAL: harusnya kode 3 (hanya tile hilang)"; exit 1; }
 "$L/firmware/spi_link/mapsrender/mapsrender" -r "$T" -z 3 -x 700 -y 700 -w 100 -h 100 -o ../evil >/dev/null 2>&1; [ $? -eq 1 ] || { echo "GAGAL: path .. harus ditolak"; exit 1; }
