@@ -114,6 +114,24 @@ Dulu `mcSlotPick` tidak pernah dikosongkan, jadi slot terakhir yang diketuk terk
 ketukan hotbar menjadi pulsa 180 ms; Luckfox membaca ketukan BARU (tepi naik). Tanpa patch HP semuanya tetap jalan, hanya
 "ketuk slot aktif = buka inventaris" tidak tersedia (pakai tombol jeda dua kali, atau pasang patch HP dan flash ulang).
 
+### Menu sentuh langsung (MC_TOUCHMENU_V1)
+Selain stik dan geser jari, menu sekarang bisa dipakai hanya dengan mengetuk:
+
+| Ketuk | Hasil |
+|---|---|
+| Judul tab (INVENTARIS / CRAFTING / PENGATURAN) | pindah ke tab itu |
+| Sel di tab Inventaris | pasang blok itu ke slot hotbar aktif |
+| Baris di tab Crafting | langsung buat barang (bahan kurang = hanya terpilih, ada pesan) |
+| Baris di tab Pengaturan | jalankan: tukar mode, pindah dunia, dunia baru (ketuk dua kali), simpan |
+| Di luar panel | tutup menu |
+
+Geser jari (pindah kursor / ganti tab) dan tahan layar (tutup) tetap jalan. Cara kerjanya: HP mengirim koordinat ketukan terakhir di
+byte 22..25 paket INPUT (panjang paket 26, dulu 22; x, lalu y | nomor urut << 10). Luckfox hanya memakainya kalau menu terbuka dan
+mencocokkannya dengan tata letak `mc_draw_menu` di `mc_menu_tap` (`mc3_core.h`): kalau tata letak menu diubah, ubah juga fungsi itu
+dan tes `MC_TOUCHMENU_V1` di `test/mc3_pc.c`. Pulsa USE dari ketukan yang sama dibuang supaya tidak jadi dua aksi. Bagian kiri atas
+judul INVENTARIS (x < 56, y < 44 di layar HP) adalah tombol keluar app, jadi ketuk bagian kanannya.
+Butuh firmware HP baru DAN `mc` baru. HP baru + `mc` lama jalan seperti dulu; HP lama + `mc` baru juga (tanpa ketuk langsung).
+
 ### Batas yang diketahui
 - Cahaya obor tidak terhalang dinding (tembus ke sisi lain dinding tipis).
 - Air digambar sebagai sel penuh (tinggi tingkat aliran tidak divisualkan); sumber air tidak bisa dipungut (tidak ada ember), hanya ditimpa blok.

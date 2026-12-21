@@ -85,6 +85,10 @@ static volatile uint8_t  vtx_aud_gen, vtx_aud_out;   // out: 0 = tanpa suara, 1 
 static volatile uint16_t vtx_caps;      // kemampuan S3 terakhir yang terbaca (0 = S3 lama / belum tahu -> frame penuh)
 static int32_t  vtx_mouse_y_acc;                     // MC_TOUCH_V1: geser vertikal
 static volatile uint8_t  vtx_slot;                   // MC_TOUCH_V1: slot hotbar 1..6 (0 = tidak ada)
+// MC_TOUCHMENU_V1: ketukan terakhir di layar HP (480x320). Paket INPUT len >= 26: [22..23] x, [24..25] = y (bit 0..9) | seq << 10.
+// seq 1..63 naik tiap ketukan baru (0 = belum pernah). Pembaca membandingkan seq dengan nilai sebelumnya.
+static volatile uint16_t vtx_tapx, vtx_tapy;
+static volatile uint8_t  vtx_tapseq, vtx_tapcap;     // vtx_tapcap = 1 kalau HP mengirim len >= 26 (HP baru)
 static int32_t  vtx_mouse_acc;          // piksel geser yang belum diambil engine (atomic)
 static int      vtx_use_sparse = 1;     // -nosparse mematikan
 static unsigned vtx_pkts, vtx_frames;   // statistik: paket terkirim / frame selesai
@@ -157,6 +161,7 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
         vtx_caps = sl_get16(rx + SL_HDR + 10);
       } else vtx_caps = 0;                                         // S3 lama: selalu frame penuh, tanpa mouse
       if (h.len >= 22) { vtx_slot = rx[SL_HDR + 19]; __atomic_fetch_add(&vtx_mouse_y_acc, (int32_t)(int16_t)sl_get16(rx + SL_HDR + 20), __ATOMIC_RELAXED); }
+      if (h.len >= 26) { vtx_tapx = sl_get16(rx + SL_HDR + 22); const uint16_t tv = sl_get16(rx + SL_HDR + 24); vtx_tapy = tv & 0x3FF; vtx_tapcap = 1; __atomic_store_n(&vtx_tapseq, (uint8_t)(tv >> 10), __ATOMIC_RELEASE); }   // MC_TOUCHMENU_V1
       if (h.len >= 20) { vtx_aud_clock = sl_get32(rx + SL_HDR + 12); vtx_aud_gen = rx[SL_HDR + 16]; vtx_aud_out = rx[SL_HDR + 17]; vtx_wpn = rx[SL_HDR + 18]; rec_ctl(vtx_wpn); }   // REC_LFX_V1
 #ifdef VTX_RX_HOOK                                               // WEB_LFX_V1: webview.c membaca potongan halaman di ekor frame INPUT. Program lain tidak mendefinisikannya.
       VTX_RX_HOOK(rx + SL_HDR, h.len);

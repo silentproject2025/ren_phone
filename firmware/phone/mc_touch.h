@@ -11,6 +11,7 @@
 static uint8_t mcSlotPick = 0;
 static uint32_t mcSlotUntil = 0;     // MC3_V1: ketukan hotbar = pulsa 180 ms (dulu nilai tetap yang tak pernah dikosongkan)
 static int32_t mcLookY = 0;
+static volatile uint16_t mcTapX = 0, mcTapY = 0; static volatile uint8_t mcTapSeq = 0;   // MC_TOUCHMENU_V1: ketukan terakhir (layar 480x320), seq 1..63
 static struct { uint8_t role; int sx, sy, x, y, lx, ly; uint32_t t0; bool moved, breaking; } mcF[2];   // role: 1 joystick, 2 lihat, 3 lompat
 static uint32_t mcPlaceUntil = 0;
 
@@ -19,7 +20,11 @@ static inline bool mcFull(){ return emuSys == 4 && doomLfxMode && doomWide(); }
 static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
   auto &f = mcF[s];
   if(!held && !isNew){
-    if(f.role == 2 && !f.moved && !f.breaking && millis() - f.t0 < 300) mcPlaceUntil = millis() + 120;
+    if(f.role == 2 && !f.moved && !f.breaking && millis() - f.t0 < 300){
+      mcPlaceUntil = millis() + 120;
+      mcTapX = (uint16_t)constrain(f.x, 0, 511); mcTapY = (uint16_t)constrain(f.y, 0, 1023);   // MC_TOUCHMENU_V1: Luckfox memakai ini hanya kalau menu terbuka
+      __atomic_store_n(&mcTapSeq, (uint8_t)(mcTapSeq >= 63 ? 1 : mcTapSeq + 1), __ATOMIC_RELEASE);
+    }
     f.role = 0; return;
   }
   if(isNew){

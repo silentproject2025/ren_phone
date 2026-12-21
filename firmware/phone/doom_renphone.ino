@@ -1811,9 +1811,13 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
         | (((int32_t)(doomRecUntil - millis()) > 0) ? 4 : 0) | (((int32_t)(doomShotUntil - millis()) > 0) ? 8 : 0) | (doomLfxSwapRB ? 16 : 0)); }   // REC_LFX_V1
     lfxDtx[SL_HDR + 19] = emuSys == 5 ? (uint8_t)(j2meKey[0] ? j2meKey[0] : j2meKey[1]) : ((int32_t)(mcSlotUntil - millis()) > 0) ? mcSlotPick : 0;   /* J2ME_LFX_V1 */   // MC3_V1: pulsa, bukan nilai tetap
     { int32_t dy = __atomic_exchange_n(&mcLookY, 0, __ATOMIC_RELAXED); sl_put16(lfxDtx + SL_HDR + 20, (uint16_t)(int16_t)constrain(dy, -32768, 32767)); }
+    {   // MC_TOUCHMENU_V1: ketukan layar terakhir di byte 22..25 (x, y | seq << 10). Harus sebelum potongan web di bawah, yang memakai byte 22.. dan len-nya sendiri.
+      const uint8_t ts = __atomic_load_n(&mcTapSeq, __ATOMIC_ACQUIRE);
+      sl_put16(lfxDtx + SL_HDR + 22, mcTapX); sl_put16(lfxDtx + SL_HDR + 24, (uint16_t)((mcTapY & 0x3FF) | ((uint16_t)ts << 10)));
+    }
     uint16_t wl = 0;   // WEB_S3_V1: satu potongan halaman web di ekor frame INPUT (Luckfox lama hanya membaca 22 byte pertama)
     if(lfxWebOn){ lfxWebPoll(); wl = web_tx_next(&lfxWebTx, lfxDtx + SL_HDR); }
-    sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, wl ? wl : 22);
+    sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, wl ? wl : 26);   // MC_TOUCHMENU_V1: 26 (dulu 22); Luckfox lama hanya membaca 22 byte pertama
     memset(&t, 0, sizeof t);
     t.length = SL_FRAME * 8; t.tx_buffer = lfxDtx; t.rx_buffer = rx;
     if(spi_slave_queue_trans(SPI3_HOST, &t, 0) != ESP_OK) return false;

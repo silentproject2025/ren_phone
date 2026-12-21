@@ -887,6 +887,32 @@ static void mc_menu_event(mc_game_t* g, int ev) {
   }
 }
 
+// MC_TOUCHMENU_V1: ketukan langsung di menu. (fx, fy) = koordinat frame 320x200. Tata letak HARUS sama dengan mc_draw_menu:
+// panel 8..312 x 8..166, tab di y 10..25 (batas x 91 / 160 / 240; kanan = label mode, diabaikan), inventaris 9 kolom (sel 30x23, jarak 32x24),
+// resep 6 baris (jarak 21, mulai y 26), pengaturan MC_NSET baris (jarak 18, mulai y 27). Ketuk di luar panel = tutup. Mengembalikan 1 kalau menu terbuka.
+static int mc_menu_tap(mc_game_t* g, int fx, int fy) {
+  if (!g->menu) return 0;
+  if (fx < 8 || fx >= 312 || fy < 8 || fy >= 166) { mc_menu_event(g, MC_EV_CLOSE); return 1; }
+  if (fy < 26) {
+    const int t = fx < 91 ? 0 : (fx < 160 ? 1 : (fx < 240 ? 2 : -1));
+    if (t >= 0) while (g->mtab != t) mc_menu_event(g, MC_EV_TAB);
+    return 1;
+  }
+  int i = -1;
+  if (g->mtab == 0) {
+    const int col = (fx - 14) / 32, row = (fy - 27) / 24;
+    if (fx >= 14 && fy >= 27 && (fx - 14) % 32 < 30 && (fy - 27) % 24 < 23 && col < 9 && row * 9 + col < MC_NITEM) i = row * 9 + col;
+  } else if (g->mtab == 1) {
+    const int top = g->mcur >= 6 ? g->mcur - 5 : 0, n = (fy - 26) / 21;
+    if (n < 6 && top + n < MC_NREC) i = top + n;
+  } else {
+    const int n = (fy - 27) / 18;
+    if ((fy - 27) % 18 < 14 && n < MC_NSET) i = n;
+  }
+  if (i >= 0) { g->mcur = i; mc_menu_event(g, MC_EV_OK); }
+  return 1;
+}
+
 // ---------- grafis: palet + tekstur 16x16 ----------
 // Palet 256 entri. Tiap bahan (27) punya 8 tingkat cahaya:
 //   0..2 siang dekat (atas, sisi-X, sisi-Z) | 3 jauh (kabut) | 4..5 gua gelap (atas, sisi) | 6..7 terang obor (atas, sisi)

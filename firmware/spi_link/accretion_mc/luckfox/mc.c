@@ -97,6 +97,7 @@ int main(int argc, char** argv) {
   int cur_scale = opt_scale;                        // -scale 1 = tajam, turun ke 2 sendiri kalau render tak kekejar (kecuali -noauto)
   double t_prev = now_s(), t_stat = t_prev, t_save = t_prev, t_hold = 0, render_acc = 0, ema = 0; unsigned render_n = 0, sent0 = 0;
   uint16_t prev_btn = 0; uint8_t prev_wpn = 0, prev_slot = 0; double t_menu = -9, nx_u = 0, nx_d = 0, nx_l = 0, nx_r = 0; int fire_lock = 0;
+  uint8_t tap_last = 255; double use_pend = -1, use_lock = 0, tap_t = -9;   // MC_TOUCHMENU_V1
 
   for (;;) {
     const double t0 = now_s(); float dt = (float)(t0 - t_prev); t_prev = t0;
@@ -121,6 +122,17 @@ int main(int argc, char** argv) {
       else { G.p.sel = (G.p.sel + 1) % MC_HOT; t_menu = t0; }
     }
 
+    {   // MC_TOUCHMENU_V1: ketukan baru dari HP (layar 480x320 -> frame 320x200). Di luar menu ketukan tetap = taruh blok lewat BTN_USE.
+      const uint8_t ts = __atomic_load_n(&vtx_tapseq, __ATOMIC_ACQUIRE);
+      if (tap_last == 255) tap_last = ts;                                          // sinkron sekali: ketukan lama dari sesi sebelumnya tidak dijalankan
+      else if (ts != tap_last) {
+        tap_last = ts;
+        if (ts && G.menu) {
+          mc_menu_tap(&G, (int)vtx_tapx * 2 / 3, (int)vtx_tapy * 5 / 8);
+          tap_t = t0; if (!G.menu) use_lock = t0 + 0.4;                            // menu baru ditutup oleh ketukan: jangan taruh blok dari pulsa USE yang sama
+        }
+      }
+    }
     mc_input_t in; memset(&in, 0, sizeof in);
     if (G.menu) {
       if (nav_rep((b & (BTN_UP)) != 0, t0, &nx_u)) mc_menu_event(&G, MC_EV_UP);
@@ -129,7 +141,8 @@ int main(int argc, char** argv) {
       if (nav_rep((b & (BTN_SRIGHT | BTN_RIGHT)) != 0, t0, &nx_r)) mc_menu_event(&G, MC_EV_RIGHT);
       if (wrise & 1) mc_menu_event(&G, MC_EV_LEFT);
       if (wrise & 2) mc_menu_event(&G, MC_EV_RIGHT);
-      if (rise & BTN_USE) mc_menu_event(&G, MC_EV_OK);
+      if (rise & BTN_USE) { if (vtx_tapcap) use_pend = t0; else mc_menu_event(&G, MC_EV_OK); }   // MC_TOUCHMENU_V1: HP baru: USE dari ketukan layar ditunda 0,1 dtk dan dibuang kalau koordinatnya ikut datang
+      if (use_pend >= 0 && t0 - use_pend >= 0.1) { if (tap_t < use_pend - 0.3) mc_menu_event(&G, MC_EV_OK); use_pend = -1; }
       if (rise & BTN_OK) mc_menu_event(&G, MC_EV_TAB);
       if (rise & (BTN_FIRE | BTN_MENU)) { mc_menu_event(&G, MC_EV_CLOSE); fire_lock = 1; }
       {   // MC_MENU_DRAG_V1: geser jari di menu = pindah kursor / ganti tab (dulu geseran dibuang). Satuan = piksel layar HP (baris menu x 1,5).
@@ -161,7 +174,7 @@ int main(int argc, char** argv) {
       if (b & BTN_RIGHT) in.turn += 1;
       if (b & BTN_SLEFT) in.side -= 1;
       if (b & BTN_SRIGHT) in.side += 1;
-      in.jump = (b & BTN_OK) != 0; in.brk = (b & BTN_FIRE) != 0 && !fire_lock; in.place = (b & BTN_USE) != 0; in.sprint = (b & BTN_RUN) != 0;
+      in.jump = (b & BTN_OK) != 0; in.brk = (b & BTN_FIRE) != 0 && !fire_lock; in.place = (b & BTN_USE) != 0 && t0 >= use_lock; in.sprint = (b & BTN_RUN) != 0;
       int dx = __atomic_exchange_n(&vtx_mouse_acc, 0, __ATOMIC_RELAXED);
       if (dx > 4000) dx = 4000; else if (dx < -4000) dx = -4000;
       in.look_dx = dx * opt_look;

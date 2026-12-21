@@ -201,6 +201,24 @@ int main(void) {
   { mc_game_new(&G, 1, 0); G.inv[B_COBBLE] = 7; G.menu = 1; G.mtab = 1; for (int i = 0; i < MC_NREC; i++) { G.mcur = i; frame(1); }
     CHECK(G.mcur == MC_NREC - 1, "daftar resep bergulir sampai resep terakhir (%d/%d) tanpa error", G.mcur + 1, MC_NREC); G.menu = 0; }
   { mc_game_new(&G, 1, 0); G.inv[B_COBBLE] = 8; G.menu = 1; G.mtab = 1; G.mcur = 6; mc_menu_event(&G, MC_EV_OK); CHECK(G.inv[B_FURNACE] == 1 && G.inv[B_COBBLE] == 0, "tungku = 8 batu bulat"); G.menu = 0; }
+  { // MC_TOUCHMENU_V1: ketuk langsung di menu (koordinat frame 320x200)
+    mc_game_new(&G, 1, 0); CHECK(mc_menu_tap(&G, 100, 100) == 0, "ketukan menu diabaikan saat menu tertutup");
+    G.menu = 1; G.mtab = 0; G.mcur = 0;
+    mc_menu_tap(&G, 120, 14); CHECK(G.mtab == 1, "ketuk tab CRAFTING");
+    mc_menu_tap(&G, 200, 14); CHECK(G.mtab == 2, "ketuk tab PENGATURAN");
+    mc_menu_tap(&G, 40, 14); CHECK(G.mtab == 0, "ketuk tab INVENTARIS");
+    G.p.sel = 4; mc_menu_tap(&G, 14 + 3 * 32 + 5, 27 + 24 + 5); CHECK(G.mcur == 12 && G.hot[4] == mc_items[12], "inventaris: ketuk sel langsung memasang blok ke slot aktif");
+    mc_menu_tap(&G, 14 + 30, 27 + 5); CHECK(G.mcur == 12, "inventaris: celah antar sel tidak memilih apa pun");
+    mc_menu_tap(&G, 14 + 8 * 32 + 5, 27 + 3 * 24 + 5); CHECK(G.mcur == 35, "inventaris: sel terakhir (kolom 9, baris 4)");
+    G.mtab = 1; G.mcur = 0; G.inv[B_LOG] = 3;
+    mc_menu_tap(&G, 150, 28 + 5); CHECK(G.inv[B_PLANKS] == 4 && G.inv[B_LOG] == 2, "crafting: ketuk baris papan langsung membuat");
+    mc_menu_tap(&G, 150, 28 + 3 * 21 + 5); CHECK(G.mcur == 3 && G.inv[B_BRICK] == 0, "crafting: bahan kurang -> pilih saja, tak ada barang");
+    G.mcur = 10; mc_menu_tap(&G, 150, 28 + 5); CHECK(G.mcur == 5, "crafting: daftar bergulir, baris teratas = resep ke-6");
+    G.mcur = 2; mc_menu_tap(&G, 150, 160); CHECK(G.mcur == 2, "crafting: teks bawah tidak memilih apa pun");
+    G.mtab = 2; G.mode = 0; mc_menu_tap(&G, 100, 30 + 3); CHECK(G.mode == 1, "pengaturan: ketuk baris mode menukar Survival/Kreatif");
+    mc_menu_tap(&G, 100, 30 + 5 * 18 + 3); CHECK(G.req == MC_REQ_SAVE, "pengaturan: ketuk SIMPAN SEKARANG"); G.req = 0;
+    mc_menu_tap(&G, 100, 27 + 6 * 18); CHECK(G.req == 0, "pengaturan: di bawah baris terakhir tidak memilih apa pun");
+    mc_menu_tap(&G, 4, 100); CHECK(G.menu == 0, "ketuk di luar panel menutup menu"); }
 
   // ---- kasur: tidur malam hari ----
   mc_game_new(&G, 1, 0); run(&in, 1.0f); G.spawn_t = 1e9f;
