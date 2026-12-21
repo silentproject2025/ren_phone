@@ -27437,6 +27437,7 @@ void homeWarmMarkReady(){
   if(plain) homeBandReady = true;
 }
 
+void mcSyncTick();   // MC_SYNC_V1
 void loop(){
 #if RP_ASYNC_ON
   rpAsyncIdleTick();   // PUSH_ASYNC_V1
@@ -27463,6 +27464,7 @@ void loop(){
   briTick();        // BRI_NVS_V1
   hpLoopGuard();    // HOME_PAGER_V1
   nscCloudTick();   // NYXSCORE_CLOUD_V1: kirim skor Nyx Score yang menunggu (no-op kalau tak ada)
+  mcSyncTick();     // MC_SYNC_V1
   devRegTick();     // DEVREG_V1: daftar perangkat anonim sekali (no-op kalau sudah / tak dikonfigurasi)
   creatorNetTick(); // CREATOR_NET_V1: daftar kreator dari server (no-op kalau tak dikonfigurasi)
   avatarTick();     // AVATAR_NET_V1: sinkron foto profil ke database + foto orang lain (no-op kalau tak dikonfigurasi)
