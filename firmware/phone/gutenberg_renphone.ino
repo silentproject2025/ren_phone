@@ -1148,7 +1148,7 @@ static void gutDrawList(LGFX_Sprite& s) {
   bool busy = gutBusy && gutJob == GUT_JOB_SEARCH;
   if (n == 0) {
     int dots = (int)((millis() / 300) % 4);
-    if (busy) { char m[24]; snprintf(m, sizeof(m), "Memuat%.*s", dots, "..."); s.setTextColor(T().text); s.setCursor(12, top + 10); s.print(m); }
+    if (busy) { (void)dots; blLoad(s, SCR_W / 2, (top + bot) / 2 - 8, "Memuat...", T().text); }
     else if (WiFi.status() != WL_CONNECTED) {
       s.setTextColor(T().text);    s.setCursor(12, top + 10); s.print(RPTR("WiFi belum terhubung."));
       s.setTextColor(T().subtext); s.setCursor(12, top + 26); s.print(RPTR("Sambungkan lewat Setting, lalu"));

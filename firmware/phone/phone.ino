@@ -463,6 +463,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <time.h>
+#include "kb_key.h"   // KB_PHONE_V1
 #include "FS.h"
 #include "SD_MMC.h"
 #include <FFat.h> // v47: fallback penyimpanan wallpaper (flash internal) pas SD Card gak kedetek
@@ -4347,6 +4348,10 @@ void loadOrRunCalibration(){
 int brightness=200;
 bool needRedraw=true;
 void needRedrawNow(){ needRedraw=true; }
+void blLoad(LGFX_Sprite& s,int cx,int cy,const char* label,uint16_t textCol);   // BL_LOAD_V1
+static bool blLive=false; static uint32_t blLiveMs=0;                           // BL_LOAD_V1: ada loader di frame terakhir
+static uint32_t tapFxMs=0; static int tapFxX=0, tapFxY=0;                       // TAP_FX_V1
+#define TAP_FX_LEN 180
 bool locked = true;
 // LOCKCRED_V1: kunci layar PIN / pola (lockcred_renphone.ino)
 extern bool lcOpen;
@@ -4878,10 +4883,15 @@ const char* kbU[3][10]={
   {"Q","W","E","R","T","Y","U","I","O","P"},
   {"A","S","D","F","G","H","J","K","L",":"},
   {"Z","X","C","V","B","N","M","!","@","#"}};
-const char* kbN[3][10]={
+const char* kbN[3][10]={   // KB_PHONE_V1: hal. angka; baris 3 hanya 7 tuts
   {"1","2","3","4","5","6","7","8","9","0"},
-  {"-","=","[","]","/","'","\"","<",">","\\"},
-  {"_","!","@","#","$","%","^","&","*","("}};
+  {"@","#","$","_","&","-","+","(",")","/"},
+  {"*","\"","'",":",";","!","?","","",""}};
+const char* kbN2[3][10]={  // KB_PHONE_V1: simbol hal. 2 (tombol shift di hal. angka)
+  {"~","`","|","=","%","^","[","]","{","}"},
+  {"<",">","\\",",",".","@","#","$","&","/"},
+  {"*","+","-","_","!","?",":","","",""}};
+static bool kbSym2=false;
 const char* (*kbMaps[5])[10]={kbL,kbU,kbN,kbE1,kbE2};
 
 // KB-FIX: semua baris 10 tuts, grid rata & di-tengah.
@@ -4972,17 +4982,57 @@ static void kbUxNormalize(){
   kbAutoCapSync();
 }
 
-// KB_CAPS_V2: tuts tanda baca (; , . ?) TIDAK berubah saat caps lock, seperti keyboard HP.
-// Shift 1x tetap memakai peta kbU (: ! @ #) supaya simbol itu masih bisa diketik.
-static inline bool kbPunctKey(int r,int c){ return (r==1&&c==9) || (r==2&&c>=7); }
-static const char* kbKeyLabel(int r,int c){
-  if(kbMode==KB_UPPER && kbCaps && kbPunctKey(r,c)) return kbL[r][c];
+// KB_PHONE_V1: tata letak seperti keyboard HP (10 / 9 / shift+7+hapus / 123 , emoji spasi . enter).
+// Gambar dan sentuh memakai daftar kotak yang sama. Halaman emoji tetap grid 10x3.
+static bool kbIsEmo(){ return kbMode==KB_EMO1||kbMode==KB_EMO2; }
+static const char* kbCharAt(int r,int c){
+  if(kbMode==KB_NUM) return kbSym2 ? kbN2[r][c] : kbN[r][c];
   return kbMaps[(int)kbMode][r][c];
+}
+static int kbBuild(KbKey* k){
+  int n=0;
+  const int kw=kbKeyW(), kh=kbKeyH(), L=kbLeft(), W=10*kw+18, R=L+W, y0=kbKeysY(), cell=kh+2;
+  auto add=[&](int x,int y,int w,int code){ k[n].x=x; k[n].y=y; k[n].w=w; k[n].h=kh; k[n].code=code; n++; };
+  const bool emo=kbIsEmo();
+  for(int c=0;c<10;c++) add(L+c*(kw+2), y0, kw, c);
+  const int n1 = (emo || kbMode==KB_NUM) ? 10 : 9;
+  const int o1 = (W-(n1*kw+(n1-1)*2))/2;
+  for(int c=0;c<n1;c++) add(L+o1+c*(kw+2), y0+cell, kw, 10+c);
+  if(emo){ for(int c=0;c<10;c++) add(L+c*(kw+2), y0+2*cell, kw, 20+c); }
+  else {
+    const int x7=L+(W-(7*kw+12))/2, side=x7-L-4;
+    add(L, y0+2*cell, side, 100);
+    for(int c=0;c<7;c++) add(x7+c*(kw+2), y0+2*cell, kw, 20+c);
+    add(R-side, y0+2*cell, side, 103);
+  }
+  const int cy=y0+3*cell;
+  if(emo){
+    add(L,cy,40,100); add(L+44,cy,44,101); add(L+92,cy,34,104); add(R-84,cy,84,103);
+    add(L+130,cy,R-84-4-(L+130),102);
+  } else {
+    const int side=kw*3/2, sm=kw;
+    int x=L;
+    add(x,cy,side,101); x+=side+3;
+    add(x,cy,sm,105);   x+=sm+3;
+    add(x,cy,sm,104);   x+=sm+3;
+    add(R-side,cy,side,107); add(R-side-3-sm,cy,sm,106);
+    add(x,cy,R-side-3-sm-3-x,102);
+  }
+  return n;
+}
+// tuts di titik (x,y): kotak terdekat pada baris itu, jadi celah & tepi layar tetap kena
+static int kbHit(int x,int y,const KbKey* k,int n){
+  const int cell=kbKeyH()+2; int r=(y-kbKeysY())/cell; if(r<0) r=0; if(r>3) r=3;
+  const int ry=kbKeysY()+r*cell; int best=-1, bd=1<<20;
+  for(int i=0;i<n;i++){ if(k[i].y!=ry) continue;
+    const int d = x<k[i].x ? k[i].x-x : (x>=k[i].x+k[i].w ? x-(k[i].x+k[i].w-1) : 0);
+    if(d<bd){ bd=d; best=i; } }
+  return best;
 }
 
 int kbPressKey=-1;
 unsigned long kbPressUntil=0;
-#define KB_PRESS_MS 70   // KB_FASTPATH_V1 (dulu 130)
+#define KB_PRESS_MS 120  // KB_FASTPATH_V1 (dulu 130)
 uint32_t kbRelDue=0;   // KB_FASTPATH_V1: kapan efek tekan harus dilepas (dicek di loop())
 static void kbGlassPanel(LGFX_Sprite& s,int top);                                            // KB_GLASS_V1
 static void kbGlassKey(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col,uint8_t a);   // KB_GLASS_V1
@@ -5020,89 +5070,62 @@ void drawKb(LGFX_Sprite& s){
       }
     }
   }
-  auto* lay=kbMaps[(int)kbMode];
-  bool emo=(kbMode==KB_EMO1||kbMode==KB_EMO2);
+  const bool emo=kbIsEmo();
   if(emo) s.setFont(emjF(&lgfx::fonts::Font0));          // halaman emoji: Font0 + sprite (lihat emoji_renphone.ino)
-  int kw=kbKeyW(), kh=kbKeyH(), L=kbLeft(), R=SCR_W-L;
-  const int kr=9;                                              // radius tuts (dulu 6)
-  for(int r=0;r<3;r++){
-    int ry=y0+r*(kh+2), ox=kbOffCol(r);
-    for(int c=0;c<10;c++){
-      int kx=ox+c*(kw+2);
-      bool pr=(kbPressKey==r*10+c);
-      int in=pr?1:0;                                           // ditekan: mengecil 1px tiap sisi
-      kbGlassKey(s, kx+in,ry+in,kw-2*in,kh-2*in,kr, pr?(uint16_t)T().accent:(uint16_t)0xFFFF, pr?130:42);
-      const char* lb=(kbMode==KB_UPPER) ? kbKeyLabel(r,c) : lay[r][c];   // KB_CAPS_V2
-      char elb[4];
-      if(emo) lb = emjKbLabel(kbEmoPage, r*10+c, elb) ? elb : "";   // halaman emoji: dinamis dari set aktif
-      s.setTextSize(2); s.setTextColor(T().text);
-      int tw=s.textWidth(lb);
-      s.setCursor(kx+(kw-tw)/2,ry+(kh-16)/2+in);
-      s.print(lb);
+  const int kr=7;
+  const bool up=(kbMode==KB_UPPER);
+  const uint16_t inkAcc=appIconInk(T().accent);
+  KbKey k[40]; const int n=kbBuild(k);
+  int pop=-1; char popLb[8]={0};
+  for(int i=0;i<n;i++){
+    const KbKey& q=k[i];
+    const bool pr=(kbPressKey==q.code);
+    const bool fn=(q.code==100||q.code==101||q.code==103||q.code==104||q.code==107);
+    const bool solid=(q.code==100 && up && !emo) || (q.code==104 && emo) || (pr && q.code>=100);
+    if(solid) nyxAaRR(s,q.x,q.y,q.w,q.h,kr,T().accent);
+    else kbGlassKey(s,q.x,q.y,q.w,q.h,kr, fn?(uint16_t)T().accent:(uint16_t)0xFFFF, fn?60:(pr?130:42));
+    const uint16_t ic = solid ? inkAcc : (uint16_t)T().text;
+    const int mx=q.x+q.w/2, my=q.y+q.h/2;
+    if(q.code==100){
+      if(emo){ s.fillTriangle(q.x+8,my, q.x+14,my-5, q.x+14,my+5, ic); s.fillTriangle(q.x+q.w-8,my, q.x+q.w-14,my-5, q.x+q.w-14,my+5, ic); }
+      else if(kbMode==KB_NUM){ const char* t=kbSym2?"123":"=\\<"; s.setTextSize(1); s.setTextColor(ic); s.setCursor(mx-s.textWidth(t)/2,my-4); s.print(t); }
+      else if(up){ s.fillTriangle(mx,my-7, mx-7,my+1, mx+7,my+1, ic); s.fillRect(mx-3,my+1,7,5,ic); if(kbCaps) s.fillRect(mx-6,my+8,13,2,ic); }
+      else {
+        s.drawLine(mx,my-7, mx-7,my+1, ic); s.drawLine(mx-7,my+1, mx-3,my+1, ic); s.drawLine(mx-3,my+1, mx-3,my+6, ic);
+        s.drawLine(mx-3,my+6, mx+3,my+6, ic); s.drawLine(mx+3,my+6, mx+3,my+1, ic); s.drawLine(mx+3,my+1, mx+7,my+1, ic);
+        s.drawLine(mx+7,my+1, mx,my-7, ic);
+      }
+    } else if(q.code==103){
+      s.fillTriangle(mx-11,my, mx-4,my-7, mx-4,my+7, ic); s.fillRect(mx-4,my-7,14,15,ic);
+      const uint16_t x=solid?(uint16_t)T().accent:(uint16_t)T().bg;
+      s.drawLine(mx-2,my-3, mx+5,my+4, x); s.drawLine(mx+5,my-3, mx-2,my+4, x);
+    } else if(q.code==104){
+      s.drawCircle(mx,my,7,ic); s.fillCircle(mx-3,my-2,1,ic); s.fillCircle(mx+3,my-2,1,ic);
+      s.drawLine(mx-3,my+2,mx-1,my+4,ic); s.drawLine(mx-1,my+4,mx+1,my+4,ic); s.drawLine(mx+1,my+4,mx+3,my+2,ic);
+    } else if(q.code==107){
+      if(kbTarget==&noteText){ s.drawLine(mx+7,my-5,mx+7,my+1,ic); s.drawLine(mx+7,my+1,mx-6,my+1,ic); s.fillTriangle(mx-8,my+1, mx-3,my-3, mx-3,my+5, ic); }
+      else { s.drawLine(mx-6,my,mx-2,my+4,ic); s.drawLine(mx-2,my+4,mx+6,my-4,ic); s.drawLine(mx-6,my+1,mx-2,my+5,ic); s.drawLine(mx-2,my+5,mx+6,my-3,ic); }   // centang = selesai
+    } else {
+      char elb[8]; const char* lb; int size=2;
+      if(q.code==101) { lb=(kbMode==KB_NUM||emo)?"ABC":"?123"; size=1; }
+      else if(q.code==102){ if(emo) snprintf(elb,sizeof(elb),"%d/%d",kbEmoPage+1,emjKbPages()); else elb[0]=0; lb=emo?elb:"spasi"; size=1; }
+      else if(q.code==105) lb=",";
+      else if(q.code==106) lb=".";
+      else if(emo) lb = emjKbLabel(kbEmoPage,q.code,elb) ? elb : "";
+      else lb=kbCharAt(q.code/10,q.code%10);
+      s.setTextSize(size); s.setTextColor(ic);
+      s.setCursor(mx-s.textWidth(lb)/2, my-4*size); s.print(lb);
+      if(pr && q.code<100){ pop=i; strlcpy(popLb,lb,sizeof(popLb)); }
     }
+  }
+  if(pop>=0){   // balon huruf di atas jari, seperti keyboard HP (tertahan di tepi atas keyboard)
+    const KbKey& q=k[pop];
+    int bw=q.w+14, bh=q.h+8, bx=q.x-7, by=q.y-bh+4;
+    bx=constrain(bx,0,SCR_W-bw); if(by<yTop-3) by=yTop-3;
+    nyxAaRR(s,bx,by,bw,bh,8,T().accent);
+    s.setTextSize(3); s.setTextColor(inkAcc); s.setCursor(bx+(bw-s.textWidth(popLb))/2,by+(bh-24)/2); s.print(popLb);
   }
   s.setTextSize(1);
-  int cy=y0+3*(kh+2);
-  int shX=L, shW=40, nmX=shX+shW+4, nmW=44, emX=nmX+nmW+4, emW=34, spX=emX+emW+4;
-  int dlW=84, dlX=R-dlW;
-  int spW=max(40, dlX-4-spX);
-  bool up = (kbMode==KB_UPPER);
-  uint16_t inkAcc = appIconInk(T().accent);
-  { // shift: aksen penuh saat aktif, tonal saat mati
-    bool pr=(kbPressKey==100); int in=pr?1:0;
-    const uint16_t bg = T().accent;
-    uint16_t ic = up ? inkAcc : T().text;
-    if(up) nyxAaRR(s, shX+in,cy+in,shW-2*in,kh-2*in,kr,bg);
-    else kbGlassKey(s, shX+in,cy+in,shW-2*in,kh-2*in,kr, pr?(uint16_t)0xFFFF:(uint16_t)T().accent, pr?90:48);
-    int acx=shX+shW/2, acy=cy+kh/2;
-    if(emo){                                            // halaman emoji: tombol ini = ganti halaman
-      s.fillTriangle(shX+8,acy, shX+14,acy-5, shX+14,acy+5, T().text);                  // < halaman sebelumnya
-      s.fillTriangle(shX+shW-8,acy, shX+shW-14,acy-5, shX+shW-14,acy+5, T().text);      // > halaman berikutnya
-    } else {
-      if(up){                                                                 // KB_CAPS_V2: 1x / caps lock = panah penuh
-        s.fillTriangle(acx,acy-6, acx-6,acy+2, acx+6,acy+2, ic);
-        s.fillRect(acx-3,acy+2,6,4,ic);
-        if(kbCaps) s.fillRect(acx-6,acy+8,12,2,ic);                           // caps lock: + garis bawah
-      } else {                                                                // mati = panah kosong (garis tepi)
-        s.drawLine(acx,acy-6, acx-6,acy+2, ic);  s.drawLine(acx-6,acy+2, acx-3,acy+2, ic);
-        s.drawLine(acx-3,acy+2, acx-3,acy+6, ic); s.drawLine(acx-3,acy+6, acx+3,acy+6, ic);
-        s.drawLine(acx+3,acy+6, acx+3,acy+2, ic); s.drawLine(acx+3,acy+2, acx+6,acy+2, ic);
-        s.drawLine(acx+6,acy+2, acx,acy-6, ic);
-      }
-    }
-  }
-  { // 123 / ABC
-    bool pr=(kbPressKey==101); int in=pr?1:0;
-    kbGlassKey(s, nmX+in,cy+in,nmW-2*in,kh-2*in,kr, pr?(uint16_t)0xFFFF:(uint16_t)T().accent, pr?90:48);
-    const char* nl=(kbMode==KB_NUM||emo)?"ABC":"123";
-    s.setTextColor(T().text);
-    int nlw = emo ? (int)strlen(nl)*6 : s.textWidth(nl);   // KB_EMO_LABEL_FIX: di halaman emoji hitung lebar sendiri (Font0 = 6 px/karakter)
-    s.setCursor(nmX+(nmW-nlw)/2,cy+kh/2-4+in); s.print(nl);
-  }
-  { // emoji (wajah kecil digambar manual, tanpa font)
-    bool pr=(kbPressKey==104); int in=pr?1:0;
-    if(emo) nyxAaRR(s, emX+in,cy+in,emW-2*in,kh-2*in,kr,T().accent);
-    else kbGlassKey(s, emX+in,cy+in,emW-2*in,kh-2*in,kr, pr?(uint16_t)0xFFFF:(uint16_t)T().accent, pr?90:48);
-    uint16_t fc = emo ? inkAcc : (uint16_t)T().text;
-    int fx=emX+emW/2, fy=cy+kh/2;
-    s.drawCircle(fx,fy,7,fc); s.fillCircle(fx-3,fy-2,1,fc); s.fillCircle(fx+3,fy-2,1,fc);
-    s.drawLine(fx-3,fy+2,fx-1,fy+4,fc); s.drawLine(fx-1,fy+4,fx+1,fy+4,fc); s.drawLine(fx+1,fy+4,fx+3,fy+2,fc);
-  }
-  { // spasi (tuts huruf)
-    bool pr=(kbPressKey==102); int in=pr?1:0;
-    kbGlassKey(s, spX+in,cy+in,spW-2*in,kh-2*in,kr, pr?(uint16_t)T().accent:(uint16_t)0xFFFF, pr?130:42);
-    s.setTextColor(T().text);
-    char spl[24]; if(emo) snprintf(spl,sizeof(spl),"spasi %d/%d",kbEmoPage+1,emjKbPages()); else strcpy(spl,"spasi");
-    int splw = emo ? (int)strlen(spl)*6 : s.textWidth(spl);   // KB_EMO_LABEL_FIX
-    s.setCursor(spX+(spW-splw)/2,cy+kh/2-4+in); s.print(spl);
-  }
-  { // hapus
-    bool pr=(kbPressKey==103); int in=pr?1:0;
-    kbGlassKey(s, dlX+in,cy+in,dlW-2*in,kh-2*in,kr, pr?(uint16_t)0xFFFF:(uint16_t)T().accent, pr?90:48);
-    int acx=dlX+dlW/2-4, acy=cy+kh/2;
-    s.fillTriangle(acx-8,acy, acx,acy-6, acx,acy+6, T().text);
-    s.fillRect(acx,acy-3,10,6,T().text);
-  }
 }
 
 void kbTouch(int x,int y){
@@ -5113,16 +5136,17 @@ void kbTouch(int x,int y){
   if(y<yTop-2) return;
   { int fh=kbFloatH(); if(fh>0 && y<yTop+fh){ kbFloatTap(x,y); needRedraw=true; return; } }   // KB_FLOAT_V1
   if(y0>yTop && y<y0){ kbBarTouch(x,y); needRedraw=true; return; }   // baris saran kata (ketuk saran / ganti mode)
-  int kw=kbKeyW(), kh=kbKeyH(), L=kbLeft(), R=SCR_W-L;
-  int cell=kh+2;
-  int cy=y0+3*cell;
-  if(y>=cy){
-    int shX=L, shW=40, nmX=shX+shW+4, nmW=44, emX=nmX+nmW+4, emW=34, spX=emX+emW+4;
-    int dlX=R-84;
-    bool emo=(kbMode==KB_EMO1||kbMode==KB_EMO2);
-    if(x<nmX-2){
-      if(emo){ int np=emjKbPages(); kbEmoPage = (x<shX+shW/2) ? (kbEmoPage+np-1)%np : (kbEmoPage+1)%np; }   // < / >
-      else {                                                                  // KB_UX_V1: shift / caps lock
+  KbKey k[40]; const int n=kbBuild(k);
+  const int i=kbHit(x,y,k,n);
+  if(i<0) return;
+  const int code=k[i].code;
+  const bool emo=kbIsEmo();
+  kbPressKey=code; kbPressUntil=millis()+KB_PRESS_MS; needRedraw=true;
+  vibTap();                                          // KB_PHONE_V1: tiap tuts bergetar pendek
+  if(code==100){
+    if(emo){ const int np=emjKbPages(); kbEmoPage = (x<k[i].x+k[i].w/2) ? (kbEmoPage+np-1)%np : (kbEmoPage+1)%np; }
+    else if(kbMode==KB_NUM) kbSym2=!kbSym2;
+    else {                                           // KB_UX_V1: shift / caps lock
         uint32_t nm=kbEvtMs ? kbEvtMs : millis();                              // KB_CAPS_V2: waktu sentuh asli
         int32_t dt=(int32_t)(nm-kbShiftTapMs); if(dt<0) dt=0;
         if(kbCaps){ kbCaps=false; kbMode=KB_LOWER; kbAutoOffFor=kbTarget; kbAutoOffLen=(int)kbTarget->length(); }
@@ -5130,12 +5154,11 @@ void kbTouch(int x,int y){
         else if(kbMode==KB_UPPER){ kbMode=KB_LOWER; kbAutoOffFor=kbTarget; kbAutoOffLen=(int)kbTarget->length(); }
         else kbMode=KB_UPPER;
         kbShiftTapMs=nm;
-      }
-      kbPressKey=100;
     }
-    else if(x<emX-2){       kbMode=((kbMode==KB_NUM||emo)?KB_LOWER:KB_NUM); kbPressKey=101; }
-    else if(x<spX-2){       kbMode=(emo?KB_LOWER:KB_EMO1);               kbPressKey=104; }
-    else if(x<dlX-2){                                                         // KB_UX_V1: spasi (2x cepat -> ". ")
+  }
+  else if(code==101){ kbMode=((kbMode==KB_NUM||emo)?KB_LOWER:KB_NUM); kbSym2=false; }
+  else if(code==104){ kbMode=(emo?KB_LOWER:KB_EMO1); }
+  else if(code==102){                                // KB_UX_V1: spasi (2x cepat -> ". ")
       uint32_t nm=millis();
       bool dbl=false;
 #if KB_UX_DBLSPACE
@@ -5148,42 +5171,37 @@ void kbTouch(int x,int y){
 #endif
       if(dbl){ kbTarget->remove((unsigned int)(kbTarget->length()-1)); *kbTarget+=". "; }
       else   { kbSugOnChar(*kbTarget,' '); *kbTarget+=" "; }
-      kbSpaceTapMs=nm; kbPressKey=102;
-      kbAutoCapSync();
-    }
-    else {
-      if(!kbSugBackspace(*kbTarget))                           // tepat setelah autokoreksi: kembalikan ketikan asli
-        emjBackspace(*kbTarget);                               // hapus 1 karakter UTF-8 utuh (emoji = 3 byte)
-      kbPressKey=103;
-      kbAutoCapSync();                                         // KB_UX_V1
-#if KB_UX_HOLDDEL
-      kbRepArm=millis()+380; kbRepN=0;                         // KB_UX_V1: tahan hapus mulai berulang setelah 380 ms
-#endif
-    }
-    kbPressUntil=millis()+KB_PRESS_MS;
-    needRedraw=true;
-    return;
+      kbSpaceTapMs=nm;
+    kbAutoCapSync();
   }
-  int r=(y-y0)/cell;
-  if(r<0||r>2) return;
-  int c=(x-L)/(kw+2);
-  if(x<L||c<0||c>9) return;
-  auto* lay=kbMaps[(int)kbMode];
-  if(kbMode==KB_EMO1||kbMode==KB_EMO2){ char elb[4]; kbSugOnChar(*kbTarget,0); if(emjKbLabel(kbEmoPage,r*10+c,elb)) *kbTarget+=elb; }
-  else { const char* kc=(kbMode==KB_UPPER) ? kbKeyLabel(r,c) : lay[r][c];   // KB_CAPS_V2
-         kbSugOnChar(*kbTarget,kc[0]); *kbTarget+=kc; }
-  kbPressKey=r*10+c; kbPressUntil=millis()+KB_PRESS_MS;
-  if(kbMode==KB_UPPER && !kbCaps) kbMode=KB_LOWER;   // KB_UX_V1: caps lock tetap
-  kbAutoCapSync();                                    // KB_UX_V1
-  needRedraw=true;
+  else if(code==103){
+    if(!kbSugBackspace(*kbTarget)) emjBackspace(*kbTarget);
+    kbAutoCapSync();
+#if KB_UX_HOLDDEL
+    kbRepArm=millis()+380; kbRepN=0;
+#endif
+  }
+  else if(code==107){                                // enter: baris baru di Notepad, di kolom lain = selesai
+    kbSugOnChar(*kbTarget,0);
+    if(kbTarget==&noteText) *kbTarget+="\n"; else kbVisible=false;
+    kbAutoCapSync();
+  }
+  else {
+    if(code==105 || code==106){ const char* c=code==105?",":"."; kbSugOnChar(*kbTarget,c[0]); *kbTarget+=c; }
+    else if(emo){ char elb[8]; kbSugOnChar(*kbTarget,0); if(emjKbLabel(kbEmoPage,code,elb)) *kbTarget+=elb; }
+    else { const char* kc=kbCharAt(code/10,code%10); if(!*kc) return; kbSugOnChar(*kbTarget,kc[0]); *kbTarget+=kc; }
+    if(kbMode==KB_UPPER && !kbCaps) kbMode=KB_LOWER;
+    kbAutoCapSync();
+  }
 }
 
 // KB_UX_V1: tombol hapus (dipakai tahan-hapus di loop)
 bool kbBackspaceHit(int x,int y){
   if(!kbVisible||!kbTarget) return false;
-  int cell=kbKeyH()+2, cy=kbKeysY()+3*cell, R=SCR_W-kbLeft();
   y += kbTapDy;                                  // KB_TAPOFF_V1
-  return y>=cy && x>=R-84-2;
+  if(y<kbKeysY()) return false;
+  KbKey k[40]; const int n=kbBuild(k); const int i=kbHit(x,y,k,n);
+  return i>=0 && k[i].code==103;
 }
 void kbHoldDeleteStep(){
   if(!kbVisible||!kbTarget) return;
@@ -18014,6 +18032,10 @@ void renderCurrentFrame(){
   // v133: canvas sekarang = layar app polos? (syarat capture preview App Switcher)
   swLastFrameApp = !locked && !appSwitcherOpen && !callOverlayActive() && !powerMenuOpen && !lcOpen && !controlCenterOpen &&
                    !notifShadeOpen && !homeAodActive && !diMenuOpen && curScreen()!=SCR_HOME;
+  if(tapFxMs && !locked && curScreen()!=SCR_DOOM && curScreen()!=SCR_NES){   // TAP_FX_V1: cincin di titik sentuh
+    const uint32_t d=millis()-tapFxMs;
+    if(d<TAP_FX_LEN){ const int r=8+(int)(d*16/TAP_FX_LEN); canvas.drawCircle(tapFxX,tapFxY,r,T().accent); canvas.drawCircle(tapFxX,tapFxY,r-1,T().accent); }
+  }
   uiGlassOn=glassKeep;   // GLASS_PANEL_V1: gambar ulang sebagian milik layar tadi tetap kaca
   if(!controlCenterOpen && !notifShadeOpen && !powerMenuOpen && !ccWarmOk) ccBlurFree();   // CC_GLASS_V1/OVERLAY_GLASS_V1: tak ada overlay -> lepas snapshot blur
 #if RP_CC_REVEAL
@@ -20220,6 +20242,20 @@ void lrArc(LGFX_Sprite& s,int cx,int cy,int ri,int ro,float a0,float len,uint16_
   if(a1<=360.0f) nyxAaArc(s, cx,cy,ri,ro,a0,a1,col);
   else { nyxAaArc(s, cx,cy,ri,ro,a0,360.0f,col); nyxAaArc(s, cx,cy,ri,ro,0.0f,a1-360.0f,col); }
 }
+// BL_LOAD_V1: loading boot (3 komet) utk layar yg sebelumnya cuma tulisan. Digambar di atas latar yg sudah ada.
+// Animasi dijaga loop(): selama fungsi ini terus dipanggil, layar digambar ulang ~25 fps.
+#include "boot_loader_core.h"
+void blLoad(LGFX_Sprite& s,int cx,int cy,const char* label,uint16_t textCol){
+  BlParams p; blParams((float)millis()/1000.0f,p);
+  for(int y=-BL_EXT;y<=BL_EXT;y++) for(int x=-BL_EXT;x<=BL_EXT;x++){
+    float m; const float a=blPixel((float)x,(float)y,p,&m);
+    if(a<=0.01f) continue;
+    s.drawPixel(cx+x,cy+y,lerpColor565((uint16_t)s.readPixel(cx+x,cy+y),lerpColor565(0xF9E0,0xFE77,m),a));
+  }
+  if(label && *label){ s.setTextSize(1); s.setTextColor(textCol); s.setCursor(cx-s.textWidth(label)/2,cy+BL_EXT+2); s.print(label); }
+  blLive=true; blLiveMs=millis();
+}
+
 void drawLoadingRing(LGFX_Sprite& s,int cx,int cy,const char* label){
   const unsigned long ms=millis();
   float t=fmodf((float)ms,1600.0f)/1600.0f;
@@ -27558,6 +27594,11 @@ void loop(){
   }
   if(kbQueueDrain(newT,tx,ty)) newT=false;   // KB_FASTPATH_V1: ketukan tuts sudah diputar dari antrean
   kbFastTick();                              // KB_FASTPATH_V1: lepas efek tekan (area keyboard saja)
+  if(blLive && millis()-blLiveMs>=40){ blLive=false; needRedraw=true; }   // BL_LOAD_V1
+  if(newT && !locked && curScreen()!=SCR_DOOM && curScreen()!=SCR_NES && !(kbVisible && kbTarget && ty>=kbY()-2)){   // TAP_FX_V1
+    tapFxMs=millis()|1; tapFxX=tx; tapFxY=ty;
+  }
+  if(tapFxMs){ static uint32_t last=0; if(millis()-last>=30){ last=millis(); needRedraw=true; if(millis()-tapFxMs>=TAP_FX_LEN) tapFxMs=0; } }
   kbHoldTick(touched,tx,ty);                 // KB_UX_V1: tahan HAPUS = hapus berulang
 
   if(ccAnimating){

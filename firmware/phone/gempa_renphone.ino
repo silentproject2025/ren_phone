@@ -259,7 +259,8 @@ static void gmpDrawList(LGFX_Sprite& s) {
     char hb[24];
     if (gmpErrCode == 2) { snprintf(hb, sizeof(hb), "HTTP %d", (int)gmpHttp); m = hb; }
     s.setTextColor(col);
-    s.setCursor(gmpLx + (gmpLw - (int)s.textWidth(m)) / 2, gmpLy + gmpLh / 2 - 4); s.print(m);
+    if (gmpBusy && gmpErrCode == 0) blLoad(s, gmpLx + gmpLw / 2, gmpLy + gmpLh / 2 - 8, m, col);
+    else { s.setCursor(gmpLx + (gmpLw - (int)s.textWidth(m)) / 2, gmpLy + gmpLh / 2 - 4); s.print(m); }
     if (!gmpBusy && gmpErrCode == 2) {   // GMP_DIAG_V1: sebab asli kegagalan
       char d1[48], d2[48];
       snprintf(d1, sizeof(d1), "DNS %s  TLS %d", gmpDnsOk == 1 ? "ok" : (gmpDnsOk == 0 ? "GAGAL" : "?"), (int)gmpTlsErr);

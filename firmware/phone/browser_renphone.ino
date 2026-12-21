@@ -209,7 +209,7 @@ static void brwDrawPage(LGFX_Sprite& s) {
   const int top = BRW_TOP, bot = brwBot();
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   if (brwBusy) {
-    s.setTextColor(T().accent); s.setCursor(12, top + 8); s.print(RPTR("Memuat halaman..."));
+    blLoad(s, SCR_W / 2, (top + bot) / 2 - 8, RPTR("Memuat halaman..."), T().subtext);
     return;
   }
   if (brwErr[0] && brwLnN == 0) {

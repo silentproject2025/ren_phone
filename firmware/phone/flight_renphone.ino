@@ -239,7 +239,8 @@ static void fltDrawList(LGFX_Sprite& s) {
     char hb[24];
     if (fltErrCode == 2) { snprintf(hb, sizeof(hb), "HTTP %d", (int)fltHttp); m = hb; }   // tampilkan kode juga selagi mencoba cadangan
     s.setTextColor(col);
-    s.setCursor(fltLx + (fltLw - (int)s.textWidth(m)) / 2, fltLy + fltLh / 2 - 4); s.print(m);
+    if (fltBusy && fltErrCode == 0) blLoad(s, SCR_W / 2, SCR_H / 2 - 12, m, col);
+    else { s.setCursor(fltLx + (fltLw - (int)s.textWidth(m)) / 2, fltLy + fltLh / 2 - 4); s.print(m); }
     return;
   }
   fltClampScroll();

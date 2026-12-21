@@ -1704,11 +1704,7 @@ static void galDrawViewer(LGFX_Sprite& s) {
     s.setCursor(SCR_W / 2 - s.textWidth(m) / 2, SCR_H / 2 - 4); s.print(m);
   }
   if (galViewPending) {
-    const char* m = "Memuat...";
-    int mw = s.textWidth(m);
-    nyxAaRR(s, SCR_W / 2 - mw / 2 - 8, SCR_H / 2 - 12, mw + 16, 22, 8, 0x1082);
-    s.setTextColor(0xFFFF);
-    s.setCursor(SCR_W / 2 - mw / 2, SCR_H / 2 - 4); s.print(m);
+    blLoad(s, SCR_W / 2, SCR_H / 2 - 8, "Memuat...", 0xFFFF);
   }
   if (galViewOverlay) {
     s.fillRectAlpha(0, 0, SCR_W, 18, 130, 0x0841);

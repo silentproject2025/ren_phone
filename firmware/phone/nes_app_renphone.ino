@@ -299,9 +299,7 @@ void drawNes(LGFX_Sprite& s) {
 
   // Cuma kelihatan sekejap pas transisi list->game, sebelum task emulator
   // ambil alih layar langsung lewat SPI.
-  s.setTextColor(TFT_WHITE); s.setTextSize(2);
-  s.setCursor(SCR_W/2-60, SCR_H/2-10);
-  s.print(RPTR("Memuat NES..."));
+  blLoad(s, SCR_W/2, SCR_H/2-8, RPTR("Memuat NES..."), TFT_WHITE);
 }
 
 void nesTouch(int tx, int ty, bool held, bool newT) {

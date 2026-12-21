@@ -537,7 +537,7 @@ static void nsDrawWork(LGFX_Sprite& s) {
 
 static void nsDrawFetch(LGFX_Sprite& s) {
   nsDrawHeader(s);
-  s.setTextSize(1); s.setTextColor(T().subtext); s.setCursor(12, 56); s.print(RPTR("Memuat katalog..."));
+  blLoad(s, SCR_W / 2, SCR_H / 2 - 8, RPTR("Memuat katalog..."), T().subtext);
 }
 
 static void nsDrawErr(LGFX_Sprite& s) {

@@ -2577,7 +2577,7 @@ void drawDoom(LGFX_Sprite& s){
     }
     s.setCursor(SCR_W/2-60, ly+10); s.setTextColor(T().accent); s.print(RPTR("< Back utk kembali"));
   } else {
-    s.setCursor(SCR_W/2-40, SCR_H/2-10); s.print(RPTR("Memuat..."));
+    blLoad(s, SCR_W/2, SCR_H/2-12, RPTR("Memuat..."), TFT_WHITE);
   }
   drawBack(s);
 }

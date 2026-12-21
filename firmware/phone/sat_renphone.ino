@@ -298,7 +298,8 @@ static void satDrawList(LGFX_Sprite& s) {
     else if (satErr != 0) { satErrText(eb, sizeof(eb)); m = eb; hint = RPTR("Ketuk Muat untuk coba lagi"); col = T().danger; }
     else m = RPTR("Memuat satelit...");
     int my = (top + bot) / 2 - (hint ? 10 : 4);
-    s.setTextColor(col); s.setCursor((SCR_W - (int)s.textWidth(m)) / 2, my); s.print(m);
+    if (satBusy) blLoad(s, SCR_W / 2, my - 16, m, col);
+    else { s.setTextColor(col); s.setCursor((SCR_W - (int)s.textWidth(m)) / 2, my); s.print(m); }
     if (hint) { s.setTextColor(T().subtext); s.setCursor((SCR_W - (int)s.textWidth(hint)) / 2, my + 14); s.print(hint); }
     return;
   }

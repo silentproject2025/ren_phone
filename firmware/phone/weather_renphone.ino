@@ -198,8 +198,8 @@ static void wxaDrawHero(LGFX_Sprite& s, int hx, int hy, int hw, int hh) {
     if (wxFetching || wxaPending || wxTaskHandle != NULL) m = RPTR("Memuat cuaca...");
     else if (!wifiConnected) m = RPTR("WiFi belum terhubung");
     else m = RPTR("Gagal memuat cuaca");
-    s.setTextColor(T().subtext);
-    s.setCursor(hx + (hw - (int)s.textWidth(m)) / 2, hy + hh / 2 - 4); s.print(m);
+    if (wxFetching || wxaPending || wxTaskHandle != NULL) blLoad(s, hx + hw / 2, hy + hh / 2 - 8, m, T().subtext);
+    else { s.setTextColor(T().subtext); s.setCursor(hx + (hw - (int)s.textWidth(m)) / 2, hy + hh / 2 - 4); s.print(m); }
     return;
   }
   bool wide = hw >= 200;
