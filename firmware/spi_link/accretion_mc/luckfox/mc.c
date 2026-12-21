@@ -132,7 +132,24 @@ int main(int argc, char** argv) {
       if (rise & BTN_USE) mc_menu_event(&G, MC_EV_OK);
       if (rise & BTN_OK) mc_menu_event(&G, MC_EV_TAB);
       if (rise & (BTN_FIRE | BTN_MENU)) { mc_menu_event(&G, MC_EV_CLOSE); fire_lock = 1; }
-      (void)__atomic_exchange_n(&vtx_mouse_acc, 0, __ATOMIC_RELAXED); (void)__atomic_exchange_n(&vtx_mouse_y_acc, 0, __ATOMIC_RELAXED);
+      {   // MC_MENU_DRAG_V1: geser jari di menu = pindah kursor / ganti tab (dulu geseran dibuang). Satuan = piksel layar HP (baris menu x 1,5).
+        static double dgx = 0, dgy = 0, t_mv = 0;
+        const int mx = __atomic_exchange_n(&vtx_mouse_acc, 0, __ATOMIC_RELAXED), my = __atomic_exchange_n(&vtx_mouse_y_acc, 0, __ATOMIC_RELAXED);
+        if (mx || my) {
+          if (t0 - t_mv > 0.3) dgx = dgy = 0;                       // jari baru: buang sisa geseran lama
+          t_mv = t0; dgx += mx; dgy += my;
+          if (dgx > 400.0) dgx = 400.0; else if (dgx < -400.0) dgx = -400.0;
+          if (dgy > 400.0) dgy = 400.0; else if (dgy < -400.0) dgy = -400.0;
+        }
+        const double sy = G.mtab == 0 ? 36.0 : (G.mtab == 1 ? 32.0 : 27.0);
+        while (dgy <= -sy) { mc_menu_event(&G, MC_EV_DOWN); dgy += sy; }   // jari naik = kursor turun
+        while (dgy >=  sy) { mc_menu_event(&G, MC_EV_UP);   dgy -= sy; }
+        if (G.mtab == 0) {
+          while (dgx <= -48.0) { mc_menu_event(&G, MC_EV_RIGHT); dgx += 48.0; }
+          while (dgx >=  48.0) { mc_menu_event(&G, MC_EV_LEFT);  dgx -= 48.0; }
+        } else if (dgx <= -90.0) { mc_menu_event(&G, MC_EV_TAB);     dgx = dgy = 0; }
+        else if (dgx >=  90.0)   { mc_menu_event(&G, MC_EV_TABPREV); dgx = dgy = 0; }
+      }
     } else {
       nx_u = nx_d = nx_l = nx_r = 0;
       if (wrise & 2) G.p.sel = (G.p.sel + 1) % MC_HOT;

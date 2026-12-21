@@ -833,7 +833,7 @@ static const mc_recipe_t mc_rec[MC_NREC] = {
   { I_SWORD0, 1, B_PLANKS, 3, 0, 0, 0 }, { I_SWORD1, 1, B_COBBLE, 2, B_PLANKS, 1, 0 }, { I_SWORD2, 1, I_INGOT, 2, B_PLANKS, 1, 0 }, { I_SWORD3, 1, B_DIAMOND, 2, B_PLANKS, 1, 0 },
 };
 #define MC_NSET 6          // baris pengaturan: mode, dunia 1..3, dunia baru, simpan
-enum { MC_EV_UP, MC_EV_DOWN, MC_EV_LEFT, MC_EV_RIGHT, MC_EV_OK, MC_EV_TAB, MC_EV_CLOSE, MC_EV_TOGGLE };
+enum { MC_EV_UP, MC_EV_DOWN, MC_EV_LEFT, MC_EV_RIGHT, MC_EV_OK, MC_EV_TAB, MC_EV_CLOSE, MC_EV_TOGGLE, MC_EV_TABPREV };   // MC_CRAFT_UX_V1: +TABPREV
 
 static int mc_have_mats(const mc_game_t* g, int i) {
   const mc_recipe_t* r = &mc_rec[i];
@@ -843,13 +843,18 @@ static int mc_can_craft(const mc_game_t* g, int i) { return mc_have_mats(g, i) &
 static void mc_msg_item(mc_game_t* g, int b, int n) {
   char t[40]; snprintf(t, sizeof t, "%s X%d", mc_name[b], n); mc_msg(g, t);
 }
+// MC_CRAFT_UX_V1: tab Crafting dibuka -> kursor ke resep pertama yang bisa dibuat sekarang (Survival); kalau tak ada tetap di 0
+static void mc_menu_first_craft(mc_game_t* g) {
+  if (g->mtab == 1 && g->mode == 0) for (int i = 0; i < MC_NREC; i++) if (mc_can_craft(g, i)) { g->mcur = i; return; }
+}
 static void mc_menu_event(mc_game_t* g, int ev) {
-  if (ev == MC_EV_TOGGLE) { g->menu = !g->menu; g->mcur = 0; g->newconf = 0; return; }
+  if (ev == MC_EV_TOGGLE) { g->menu = !g->menu; g->mcur = 0; g->newconf = 0; if (g->menu) mc_menu_first_craft(g); return; }
   if (!g->menu) return;
   const int rows = g->mtab == 0 ? MC_NITEM : (g->mtab == 1 ? MC_NREC : MC_NSET);
   switch (ev) {
     case MC_EV_CLOSE: g->menu = 0; return;
-    case MC_EV_TAB: g->mtab = (g->mtab + 1) % 3; g->mcur = 0; g->newconf = 0; return;
+    case MC_EV_TAB: case MC_EV_TABPREV:   // MC_CRAFT_UX_V1
+      g->mtab = (g->mtab + (ev == MC_EV_TAB ? 1 : 2)) % 3; g->mcur = 0; g->newconf = 0; mc_menu_first_craft(g); return;
     case MC_EV_LEFT:  if (g->mtab == 0) g->mcur = (g->mcur + rows - 1) % rows; return;
     case MC_EV_RIGHT: if (g->mtab == 0) g->mcur = (g->mcur + 1) % rows; return;
     case MC_EV_UP:    if (g->mtab == 0) { if (g->mcur >= 9) g->mcur -= 9; else g->mcur = rows - 1; } else if (g->mcur > 0) g->mcur--; return;
@@ -1492,7 +1497,7 @@ static void mc_draw_menu(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
     mc_text(out, 14, 125, t, MC_UI_SEL, 1, 0);
     snprintf(t, sizeof t, "SLOT %d: %s", g->p.sel % MC_HOT + 1, mc_name[g->hot[g->p.sel % MC_HOT]]);
     mc_text(out, 14, 134, t, MC_UI_LGRAY, 1, 0);
-    mc_text(out, 14, 144, "JOYSTICK: PILIH   KETUK: PASANG DI SLOT", MC_UI_GRAY, 1, 0);
+    mc_text(out, 14, 144, "GESER / JOYSTICK: PILIH   KETUK: PASANG DI SLOT", MC_UI_GRAY, 1, 0);
     mc_text(out, 14, 151, "KETUK SLOT DI BAWAH = GANTI SLOT TUJUAN", MC_UI_GRAY, 1, 0);
     mc_text(out, 14, 158, "LOM: TAB BERIKUT   TAHAN LAYAR: TUTUP", MC_UI_GRAY, 1, 0);
   } else if (g->mtab == 1) {
@@ -1510,7 +1515,7 @@ static void mc_draw_menu(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
       if (i == g->mcur) for (int k = 12; k < 308; k++) { mc_px(out, k, cy - 2, MC_UI_SEL); mc_px(out, k, cy + 17, MC_UI_SEL); }
     }
     snprintf(t, sizeof t, "%d/%d", g->mcur + 1, MC_NREC); mc_text(out, 308 - mc_text_w(t, 1) - 2, 158, t, MC_UI_GRAY, 1, 0);
-    mc_text(out, 14, 158, g->mode ? "MODE KREATIF: SEMUA BLOK SUDAH ADA" : (mc_rec[g->mcur].st && !mc_near_furnace(g) ? "BUTUH TUNGKU DI DEKAT (3 BLOK)" : "KETUK: BUAT   JOYSTICK ATAS/BAWAH: PILIH"), MC_UI_GRAY, 1, 0);
+    mc_text(out, 14, 158, g->mode ? "MODE KREATIF: SEMUA BLOK SUDAH ADA" : (mc_rec[g->mcur].st && !mc_near_furnace(g) ? "BUTUH TUNGKU DI DEKAT (3 BLOK)" : "KETUK: BUAT   GESER ATAS BAWAH: PILIH   KIRI KANAN: TAB"), MC_UI_GRAY, 1, 0);
   } else {
     for (int i = 0; i < MC_NSET; i++) {
       const int cy = 30 + i * 18;

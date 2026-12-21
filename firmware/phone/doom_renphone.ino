@@ -1061,6 +1061,82 @@ static void j2meDrawPad(){
   }
 }
 
+// ---- J2ME_PORT_V1: J2ME portrait (game 240x320 / 128x160), digambar 1,5x; tombol + keypad di bawah ----
+#ifndef RP_J2ME_PORTRAIT
+#define RP_J2ME_PORTRAIT 1
+#endif
+#define JP_VW 320   // = VF_W (vframe.h di-include lebih bawah)
+static inline bool j2mePortSel(){   // true = emulator J2ME ini dibuka dalam portrait
+#if RP_J2ME_PORTRAIT && (RP_DISP_NATIVE_W >= 320) && (RP_DISP_NATIVE_H >= 480)
+  return emuSys == 5 && !strstr(emuRom, "320x240") && !strstr(emuRom, "176x208");
+#else
+  return false;
+#endif
+}
+static inline bool j2mePort(){ return j2mePortSel() && currentOrient == ORIENT_PORTRAIT && SCR_W == 320 && SCR_H >= 480; }
+static inline int jpDw(){ return strstr(emuRom, "128x160") ? 160 : 150; }   // lebar game di dalam frame 320x200 (emu.c menjaga rasio)
+static inline int jpCx0(){ return ((JP_VW - jpDw()) / 2) & ~1; }              // kolom pertama yang dipotong (genap: 2 px sumber -> 3 px)
+static inline int jpCw(){ return JP_VW - 2 * jpCx0(); }                       // 152 atau 160
+static inline int jpOw(){ return jpCw() * 3 / 2; }                            // 228 atau 240
+static inline int jpOx(){ return (SCR_W - jpOw()) / 2; }
+static inline int jpOy(){ return 14; }                                        // game: y 14..314
+#define JP_KX 94
+#define JP_KY 326
+#define JP_KW 44
+#define JP_KH 30
+static inline int jpStickCx(){ return 46; }
+static inline int jpStickCy(){ return 392; }
+static inline int jpSk1X(){ return 46; }
+static inline int jpSk1Y(){ return 336; }
+static inline int jpSk2X(){ return SCR_W - 46; }
+static inline int jpSk2Y(){ return 336; }
+static inline int jpOkX(){  return SCR_W - 46; }
+static inline int jpOkY(){  return 392; }
+static inline int jpClrX(){ return SCR_W - 24; }
+static inline int jpClrY(){ return 436; }
+static inline int jpGaX(){  return SCR_W - 68; }
+static inline int jpGaY(){  return 436; }
+static inline int jpPauseX(){ return SCR_W - 18; }
+static inline int jpPauseY(){ return 24; }
+static uint8_t jpKeyHit(int x, int y){
+  const int dx = x - JP_KX, dy = y - JP_KY;
+  if(dx < 0 || dx >= 3 * JP_KW || dy < 0 || dy >= 4 * JP_KH) return 0;
+  return (uint8_t)((dy / JP_KH) * 3 + dx / JP_KW + 1);   // 1..9, 10 = *, 11 = 0, 12 = #
+}
+static void j2mePortDraw(){
+  static const char* const L[12] = {"1","2","3","4","5","6","7","8","9","*","0","#"};
+  const uint16_t BG = 0x2104, EDGE = 0x7BEF, BTN = 0x4208;
+  auto lbl = [&](int cx, int cy, const char* t, uint16_t col){
+    display.setTextSize(1); display.setTextColor(col);
+    display.setCursor(cx - display.textWidth(t) / 2, cy - 3); display.print(t);
+  };
+  auto dot = [&](int cx, int cy, int r, uint16_t col, const char* t){
+    display.fillCircle(cx, cy, r, col); display.drawCircle(cx, cy, r, TFT_BLACK); lbl(cx, cy, t, TFT_WHITE);
+  };
+  for(int i = 0; i < 12; i++){
+    const int x = JP_KX + (i % 3) * JP_KW, y = JP_KY + (i / 3) * JP_KH;
+    display.fillRoundRect(x + 1, y + 1, JP_KW - 2, JP_KH - 2, 5, BTN);
+    lbl(x + JP_KW / 2, y + JP_KH / 2, L[i], TFT_WHITE);
+  }
+  const int cx = jpStickCx(), cy = jpStickCy();
+  display.fillCircle(cx, cy, 36, BG); display.drawCircle(cx, cy, 36, EDGE); display.drawCircle(cx, cy, 12, BTN);
+  display.fillTriangle(cx, cy - 30, cx - 6, cy - 20, cx + 6, cy - 20, TFT_WHITE);
+  display.fillTriangle(cx, cy + 30, cx - 6, cy + 20, cx + 6, cy + 20, TFT_WHITE);
+  display.fillTriangle(cx - 30, cy, cx - 20, cy - 6, cx - 20, cy + 6, TFT_WHITE);
+  display.fillTriangle(cx + 30, cy, cx + 20, cy - 6, cx + 20, cy + 6, TFT_WHITE);
+  dot(jpSk1X(), jpSk1Y(), 14, BTN, "SK1");
+  dot(jpSk2X(), jpSk2Y(), 14, BTN, "SK2");
+  dot(jpOkX(),  jpOkY(),  24, 0xF800, "OK");
+  dot(jpClrX(), jpClrY(), 14, 0x07E0, "CLR");
+  dot(jpGaX(),  jpGaY(),  12, 0x001F, "GA");
+  display.fillRoundRect(jpPauseX() - 16, jpPauseY() - 14, 32, 28, 4, BTN);
+  display.drawRoundRect(jpPauseX() - 16, jpPauseY() - 14, 32, 28, 4, TFT_BLACK);
+  display.fillRect(jpPauseX() - 6, jpPauseY() - 8, 4, 16, TFT_WHITE);
+  display.fillRect(jpPauseX() + 2, jpPauseY() - 8, 4, 16, TFT_WHITE);
+  lbl(jpPauseX(), jpPauseY() + 22, "GB", EDGE);
+}
+// ---- /J2ME_PORT_V1 ----
+
 // DOOM_LAYOUT_V2: gambar joystick + tombol baru di margin hitam (digambar langsung ke display, 3 frame pertama).
 static void doomDrawPadV2(){
   const uint16_t BG=0x2104, EDGE=0x7BEF, BTN=0x4208;
@@ -1117,6 +1193,7 @@ void doomDrawOverlay(){
   if(emuSys == 3 || mcFull()) return;   // VID_HUD_V1
   display.waitDMA();   // DMA frame terakhir harus selesai sebelum gambar langsung
   display.startWrite();
+  if(j2mePort()){ j2mePortDraw(); display.endWrite(); return; }   // J2ME_PORT_V1
   auto btn=[&](int cx,int cy,int r,const char* label,uint16_t col){
     display.fillCircle(cx,cy,r,col);
     display.drawCircle(cx,cy,r,TFT_BLACK);
@@ -1249,6 +1326,39 @@ bool doomExitGuard(){
   return false;
 }
 
+// J2ME_PORT_V1: sentuhan layout portrait J2ME. Menggantikan doomTouchSlot() sepenuhnya selagi j2mePort().
+static void j2mePortTouch(int s, int x, int y, bool held, bool isNew){
+  if(!held && !isNew){   // jari diangkat
+    j2meKey[s] = 0; doomSlotMask[s] = 0; doomSlotExt[s] = 0; doomSlotStick[s] = false; doomSlotBtn[s] = false;
+    doomApplyMasks(); return;
+  }
+  uint8_t &m = doomSlotMask[s];
+  if(isNew){
+    doomSlotStick[s] = false; doomSlotBtn[s] = false; j2meKey[s] = 0;
+    if(x < 70 && y >= SCR_H - 36){ if(doomExitGuard()) navBack(); return; }   // Back: pojok kiri bawah
+    const uint8_t k = jpKeyHit(x, y);
+    if(k){ j2meKey[s] = k; return; }
+    if(doomInCirc(x, y, jpStickCx(), jpStickCy(), 46)) doomSlotStick[s] = true;
+    else if(doomInCirc(x, y, jpSk1X(), jpSk1Y(), 20)){ doomSlotExt[s] = DEXT_STRAFE_L; doomSlotBtn[s] = true; }   // soft key kiri (ditahan)
+    else if(doomInCirc(x, y, jpSk2X(), jpSk2Y(), 20)){ doomSlotExt[s] = DEXT_STRAFE_R; doomSlotBtn[s] = true; }   // soft key kanan (ditahan)
+    else if(doomInCirc(x, y, jpOkX(),  jpOkY(),  30)){ m |= (1u << DBTN_FIRE);  doomSlotBtn[s] = true; }
+    else if(doomInCirc(x, y, jpClrX(), jpClrY(), 20)){ m |= (1u << DBTN_USE);   doomSlotBtn[s] = true; }
+    else if(doomInCirc(x, y, jpGaX(),  jpGaY(),  18)){ m |= (1u << DBTN_START); doomSlotBtn[s] = true; }
+    else if(x >= jpPauseX() - 16 && x <= jpPauseX() + 16 && y >= jpPauseY() - 14 && y <= jpPauseY() + 14){ m |= (1u << DBTN_SELECT); doomSlotBtn[s] = true; }
+    doomApplyMasks(); return;
+  }
+  if(j2meKey[s]) return;   // jari ini memegang tombol keypad
+  if(doomSlotStick[s]){
+    const int ox = x - jpStickCx(), oy = y - jpStickCy(), SD = 12;
+    m &= ~DOOM_DIR_MASK;
+    if(oy < -SD) m |= (1u << DBTN_UP);
+    if(oy >  SD) m |= (1u << DBTN_DOWN);
+    if(ox < -SD) m |= (1u << DBTN_LEFT);
+    if(ox >  SD) m |= (1u << DBTN_RIGHT);
+    doomApplyMasks();
+  }
+}
+
 static uint32_t doomRbHold[2] = {0,0};   // DOOM_RB_HOLD_V1: waktu mulai tahan (0 = tidak)
 static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
   if(mcFull()){ mcSlotTouch(s,x,y,held,isNew); return; }
@@ -1257,6 +1367,7 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
     if(!doomInCirc(x,y,doomRbCx(),doomRbCy(),16)) doomRbHold[s] = 0;            // jari geser keluar = batal
     else if(millis()-doomRbHold[s] >= 1000){ doomLfxSwapRB = !doomLfxSwapRB; doomRbDirty = true; doomRbHold[s] = 0; }
   }
+  if(j2mePort()){ j2mePortTouch(s, x, y, held, isNew); return; }   // J2ME_PORT_V1
   if(emuSys == 5 && doomWide()){   // J2ME_LFX_V1
     // keypad menutupi area home indicator, jadi pojok kiri bawah selalu jadi Back (juga saat tombolnya disembunyikan)
     if(isNew && x < 80 && y >= SCR_H-40){ j2meKey[s] = 0; if(doomExitGuard()) navBack(); return; }
@@ -1979,6 +2090,28 @@ static bool doomLfxRun(String& err){
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
       if(mcFull()){ mcBlit(fb, palx, y, n, dmab, c); }
+      else if(j2mePort()){   // J2ME_PORT_V1: potong kotak game dari frame 320x200, gambar 1,5x (4 baris sumber -> 6 baris, 2 px -> 3 px)
+        const int cx0 = jpCx0(), cw = jpCw(), ox = jpOx(), oy = jpOy(), ow = jpOw();
+        for(int r = 0; r + 4 <= n; r += 4){
+          const int dy = oy + (y + r) * 3 / 2;
+          const int h = min(6, oy + 300 - dy);
+          if(h <= 0) break;
+          uint16_t* o = dmab[c];
+          static const uint8_t ra[6] = { 0, 0, 1, 2, 2, 3 }, rb[6] = { 0, 1, 1, 2, 3, 3 };
+          for(int j = 0; j < 6; j++){
+            const uint8_t* la = src + (r + ra[j]) * VF_W + cx0;
+            const uint8_t* lb = src + (r + rb[j]) * VF_W + cx0;
+            for(int x = 0; x < cw; x += 2){
+              uint16_t a = __builtin_bswap16(palx[la[x]]), b = __builtin_bswap16(palx[la[x + 1]]);
+              if(la != lb){ a = vidAvg(a, __builtin_bswap16(palx[lb[x]])); b = vidAvg(b, __builtin_bswap16(palx[lb[x + 1]])); }
+              *o++ = __builtin_bswap16(a); *o++ = __builtin_bswap16(vidAvg(a, b)); *o++ = __builtin_bswap16(b);
+            }
+          }
+          display.waitDMA();
+          display.pushImageDMA(ox, dy, ow, h, (const lgfx::swap565_t*)dmab[c]);
+          c ^= 1;
+        }
+      }
       else {
       if(!vidBig) for(int i = 0; i < n * VF_W; i++) d[i] = palx[src[i]];   // VID_FIT_V1: mode besar tidak memakai hasil ini
       if(!vidBig){
@@ -2111,7 +2244,8 @@ static bool doomLfxEnter(){
   }
 
   doomPrevOrient = currentOrient;
-  if(currentOrient != ORIENT_LANDSCAPE) applyOrientation(ORIENT_LANDSCAPE, false);
+  { const Orientation want = j2mePortSel() ? ORIENT_PORTRAIT : ORIENT_LANDSCAPE;   // J2ME_PORT_V1
+    if(currentOrient != want) applyOrientation(want, false); }
   if(spiOcIdx != 0) display.setSpiFreqMHz(SPI_OC_OPTIONS[0]);
   if(!gameModeActive){ gameModeActive = true; setCpuFrequencyMhz(CPU_MHZ_GAME); }
 
