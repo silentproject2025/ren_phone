@@ -8470,7 +8470,48 @@ static bool nyxIconHas(char sym){
   for(int i=0;i<NYX_ICON_COUNT;i++) if(nyxIconTbl[i].sym==sym) return true;
   return false;
 }
+// IC3D_V1: ikon 3D berwarna (icons_data.h). Sisi gambar = 2*r; diperkecil dengan rata-rata beberapa sampel.
+static int ic3dFind(char sym){
+  for(int i=0;i<IC3D_COUNT;i++) if(ic3dTbl[i].sym==sym) return i;
+  return -1;
+}
+static void ic3dDraw(LGFX_Sprite& s, int k, int cx, int cy, int r){
+  const uint16_t* pal = ic3dTbl[k].p; const uint8_t* ix = ic3dTbl[k].i; const uint8_t* al = ic3dTbl[k].a;
+  int D = r*2; if(D<8) D=8;
+  int n = (IC3D_N + D - 1) / D; if(n>3) n=3;
+  const int x0 = cx - D/2, y0 = cy - D/2, sw = s.width(), sh = s.height();
+  for(int dy=0; dy<D; dy++){
+    int py = y0+dy; if(py<0 || py>=sh) continue;
+    for(int dx=0; dx<D; dx++){
+      int px = x0+dx; if(px<0 || px>=sw) continue;
+      uint32_t sa=0, sr=0, sg=0, sb=0;
+      for(int oy=0; oy<n; oy++){
+        int iy = ((2*n*dy + 2*oy + 1) * IC3D_N) / (2*n*D);
+        for(int ox=0; ox<n; ox++){
+          int j = iy*IC3D_N + ((2*n*dx + 2*ox + 1) * IC3D_N) / (2*n*D);
+          uint8_t b = pgm_read_byte(al + (j>>1));
+          uint32_t a = (j&1) ? (b&15) : (b>>4);
+          if(!a) continue;
+          uint16_t c = pgm_read_word(pal + pgm_read_byte(ix + j));
+          sa += a; sr += a*(c>>11); sg += a*((c>>5)&63); sb += a*(c&31);
+        }
+      }
+      if(!sa) continue;
+      uint16_t c = (uint16_t)(((sr/sa)<<11) | ((sg/sa)<<5) | (sb/sa));
+      uint32_t a = (sa*255u)/(15u*n*n);
+      if(a >= 246) s.drawPixel(px, py, c);
+      else if(a >= 10) s.drawPixel(px, py, blend565((uint16_t)s.readPixel(px,py), c, (uint8_t)a));
+    }
+  }
+}
 void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCircle){
+  { int k = icpLookup(sym) ? -1 : ic3dFind(sym);   // IC3D_V1: Icon Pack unduhan tetap menang
+    if(k >= 0){
+      int st = iconStyleGet();
+      if(st) modernIconBase(s,cx,cy,r,(st == 1) ? (uint16_t)0x1082 : (uint16_t)0xF7BE);
+      ic3dDraw(s, k, cx, cy, st ? (r*3)/4 : r);
+      return;
+    } }
   modernIconBase(s,cx,cy,r,bgCircle); // UI-MODERN: squircle (dulu s.fillCircle)
   { int st = iconStyleGet();   // ICONSTYLE_V1: paksa latar hitam / putih; glyph ikut otomatis lewat appIconInk()
     if(st != 0 && nyxIconHas(sym)) bgCircle = (st == 1) ? (uint16_t)0x1082 : (uint16_t)0xF7BE; }
