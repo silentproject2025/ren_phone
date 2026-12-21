@@ -36,16 +36,21 @@ static uint8_t cube_px(uint16_t c, int x, int y) {
 static void convert(void) {
   if (!fw || !fh) return;
   unsigned sy0 = 0, sh = fh;
+#ifdef EMU_J2ME
+  int dh = VF_H, dw = (int)(fw * VF_H / fh);                   // jaga rasio: 240x320 -> 150x200, 176x208 -> 169x200
+  if (dw > VF_W) { dw = VF_W; dh = (int)(fh * VF_W / fw); }
+#else
   if (fh >= 240) { sy0 = 8; sh = fh - 16; }                    // buang overscan NES
   const int dh = VF_H;
   int dw = (fw == 240) ? 300 : 267;
-  const int ox = (VF_W - dw) / 2;
+#endif
+  const int ox = (VF_W - dw) / 2, oy = (VF_H - dh) / 2;
   memset(out_pix, 0, sizeof out_pix);                          // indeks 0 = hitam di kedua mode
   for (int again = 0; again < 2; again++) {
     int over = 0;
     for (int y = 0; y < dh && !over; y++) {
       const uint16_t* s = frame + (sy0 + y * sh / dh) * 320;
-      uint8_t* d = out_pix + y * VF_W + ox;
+      uint8_t* d = out_pix + (oy + y) * VF_W + ox;
       for (int x = 0; x < dw; x++) {
         const uint16_t c = s[x * fw / dw];
         if (cube) { d[x] = cube_px(c, x, y); continue; }
@@ -134,6 +139,43 @@ static void* tx_thread(void* a) {
   return NULL;
 }
 
+// ---- J2ME_LFX_V1: core nano_j2me butuh opsi core, callback keyboard (keypad HP), dan SHUTDOWN ----
+#ifdef EMU_J2ME
+#include <malloc.h>
+// arena nano_j2me wajib kelipatan 16; malloc uClibc ARM32 cuma 8. Ditaut dengan -Wl,--wrap=malloc.
+// memalign uClibc memanggil malloc lagi, jadi panggilan dari dalamnya harus diteruskan ke malloc asli (tanpa penjaga: rekursi tak habis).
+void* __real_malloc(size_t n);
+void* __wrap_malloc(size_t n) {
+  static __thread volatile int inside;   // volatile: gcc menganggap memalign tak membaca flag lalu membuang penulisannya
+  if (inside) return __real_malloc(n);
+  inside = 1; void* p = memalign(16, n); inside = 0;
+  return p;
+}
+static retro_keyboard_event_t kb_cb;
+static const char* j2me_screen = "240x320";
+static const char* j2me_opt(const char* k) {
+  static const struct { const char *k, *v; } o[] = {
+    {"nano_j2me_heap", "16"}, {"nano_j2me_fps", "30"}, {"nano_j2me_pointer", "disabled"},
+    {"nano_j2me_btn_a", "FIRE"}, {"nano_j2me_btn_b", "CLEAR"}, {"nano_j2me_btn_l", "SOFT_LEFT"}, {"nano_j2me_btn_r", "SOFT_RIGHT"},
+    {"nano_j2me_btn_start", "GAME_A"}, {"nano_j2me_btn_select", "GAME_B"},
+  };
+  if (!strcmp(k, "nano_j2me_screen")) return j2me_screen;
+  for (size_t i = 0; i < sizeof o / sizeof o[0]; i++) if (!strcmp(k, o[i].k)) return o[i].v;
+  return NULL;
+}
+// Keypad dari HP: byte yang sama dengan slot hotbar Minecraft (vtx_slot). 1..9 = angka, 10 = *, 11 = 0, 12 = #.
+static void j2me_keypad(void) {
+  static const unsigned kc[13] = { 0, RETROK_1, RETROK_2, RETROK_3, RETROK_4, RETROK_5, RETROK_6, RETROK_7, RETROK_8, RETROK_9,
+                                   RETROK_ASTERISK, RETROK_0, RETROK_HASH };
+  static unsigned prev;
+  const unsigned cur = vtx_slot <= 12 ? vtx_slot : 0;
+  if (cur == prev || !kb_cb) return;
+  if (prev) kb_cb(false, kc[prev], 0, 0);
+  if (cur) kb_cb(true, kc[cur], 0, 0);
+  prev = cur;
+}
+#endif
+
 // ---- callback libretro ----
 static void cb_log(enum retro_log_level lv, const char* fmt, ...) {
   if (lv < RETRO_LOG_WARN) return;
@@ -146,6 +188,11 @@ static bool cb_env(unsigned cmd, void* data) {
     case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
     case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char**)data = dir; return true;
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((struct retro_log_callback*)data)->log = cb_log; return true;
+#ifdef EMU_J2ME
+    case RETRO_ENVIRONMENT_GET_VARIABLE: { struct retro_variable* v = (struct retro_variable*)data; v->value = j2me_opt(v->key); return v->value != NULL; }
+    case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: kb_cb = ((const struct retro_keyboard_callback*)data)->callback; return true;
+    case RETRO_ENVIRONMENT_SHUTDOWN: stop = 1; return true;   // MIDlet keluar sendiri
+#endif
     default: return false;
   }
 }
@@ -229,6 +276,10 @@ int main(int argc, char** argv) {
   { char* s = strrchr(dir, '/'); if (s) *s = 0; else snprintf(dir, sizeof dir, "."); }
   char sav[560], st[560];
   snprintf(sav, sizeof sav, "%s.sav", rom); snprintf(st, sizeof st, "%s.state", rom);
+#ifdef EMU_J2ME
+  { static const char* const sz[] = { "240x320", "176x208", "128x160", "320x240" };   // ambil ukuran dari nama file bila ada
+    for (int i = 0; i < 4; i++) if (strstr(rom, sz[i])) j2me_screen = sz[i]; }
+#endif
 
   retro_set_environment(cb_env);
   retro_init();
@@ -266,6 +317,9 @@ int main(int argc, char** argv) {
   t_ok = next;
   unsigned prevq = 0, f0 = 0, s0 = 0;
   while (!stop) {
+#ifdef EMU_J2ME
+    j2me_keypad();
+#endif
     retro_run();
     frames++;
     const double t = now_s();
