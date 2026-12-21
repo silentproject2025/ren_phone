@@ -9055,6 +9055,7 @@ extern bool micTranscribing;
 void hwmonEnter(); void hwmonExit();
 void drawHwmon(LGFX_Sprite&); void hwmonTouch(int,int,bool,bool);
 void mapsEnter(); void mapsExit(); void drawMaps(LGFX_Sprite&); void mapsTouch(int,int,bool,bool); extern bool mapsPending;   // MAPS_V1
+void mapsLoopPoll();   // MAPS_SMOOTH_V1
 // ---- MJPEG PLAYER: forward declarations ----
 void mjpegEnter(); void mjpegExit();
 void drawMjpegPlayer(LGFX_Sprite&); void mjpegTouch(int,int,bool,bool);
@@ -28173,7 +28174,7 @@ void loop(){
 #if RP_LFX_LINK
     if(curScreen()==SCR_TERM) termPoll();   // LFX_TERM_V1
 #endif
-    if(curScreen()==SCR_MAPS && mapsPending) needRedraw=true;   // MAPS_V1
+    if(curScreen()==SCR_MAPS){ if(mapsPending) needRedraw=true; mapsLoopPoll(); }   // MAPS_V1 + MAPS_SMOOTH_V1: link Luckfox dijalankan dari loop, tanpa gambar ulang
     if(curScreen()==SCR_MC && mclActive()) needRedraw=true;      // MC_LOCAL_V1: game digambar terus
     if(curScreen()==SCR_HWMON && millis()-hwmonLastPoll>500){ hwmonPoll(); needRedraw=true; hwmonLastPoll=millis(); }
     ownerLoopPoll(); // Profil: tutup Galeri setelah foto profil dipilih

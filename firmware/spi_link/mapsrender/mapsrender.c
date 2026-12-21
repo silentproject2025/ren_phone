@@ -16,6 +16,8 @@
 #include <unistd.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <fcntl.h>
 
 #define MR_TILE   256
 #define MR_TBYTES (MR_TILE * MR_TILE * 2)
@@ -48,8 +50,7 @@ int main(int argc, char** argv) {
 
   const size_t obytes = (size_t)w * (size_t)h * 2;
   uint8_t* out = (uint8_t*)malloc(obytes);
-  uint8_t* tile = (uint8_t*)malloc(MR_TBYTES);
-  if (!out || !tile) { fprintf(stderr, "RAM kurang\n"); return 2; }
+  if (!out) { fprintf(stderr, "RAM kurang\n"); return 2; }
   for (size_t i = 0; i < obytes; i += 2) { out[i] = (uint8_t)(fill >> 8); out[i + 1] = (uint8_t)fill; }
 
   const long left = cx - w / 2, top = cy - h / 2;
@@ -62,25 +63,26 @@ int main(int argc, char** argv) {
       need++;
       char p[640];
       snprintf(p, sizeof p, "%s/maps/%ld/%ld/%ld.565", root, z, tx, ty);
-      FILE* f = fopen(p, "rb");
-      if (!f) continue;
-      const size_t got = fread(tile, 1, MR_TBYTES, f);
-      fclose(f);
-      if (got != MR_TBYTES) continue;                          // tile rusak/terpotong: dianggap tidak ada
-      found++;
+      // MAPS_SMOOTH_V1: baca HANYA baris dan kolom tile yang kelihatan (pread langsung ke gambar hasil), bukan seluruh tile 128 KB
+      const int fd = open(p, O_RDONLY);
+      if (fd < 0) continue;
+      const off_t fsz = lseek(fd, 0, SEEK_END);
+      if (fsz < (off_t)MR_TBYTES) { close(fd); continue; }     // tile rusak/terpotong: dianggap tidak ada
       const long px0 = tx * MR_TILE - left, py0 = ty * MR_TILE - top;   // posisi pojok tile di layar
       long sx = 0, dx = px0, cw = MR_TILE;
       if (dx < 0) { sx = -dx; cw += dx; dx = 0; }
       if (dx + cw > w) cw = w - dx;
-      if (cw <= 0) continue;
-      for (long r = 0; r < MR_TILE; r++) {
+      int rok = cw > 0;
+      for (long r = 0; r < MR_TILE && rok; r++) {
         const long dy = py0 + r;
         if (dy < 0 || dy >= h) continue;
-        memcpy(out + ((size_t)dy * (size_t)w + (size_t)dx) * 2, tile + ((size_t)r * MR_TILE + (size_t)sx) * 2, (size_t)cw * 2);
+        rok = pread(fd, out + ((size_t)dy * (size_t)w + (size_t)dx) * 2, (size_t)cw * 2,
+                    (off_t)r * MR_TILE * 2 + (off_t)sx * 2) == (ssize_t)((size_t)cw * 2);
       }
+      close(fd);
+      if (rok) found++;
     }
   }
-  free(tile);
   if (!found) { printf("NONE need=%d\n", need); free(out); return 3; }
 
   char dst[700], tmp[710], dir[700];
@@ -93,7 +95,7 @@ int main(int argc, char** argv) {
   if (!o) { fprintf(stderr, "tidak bisa menulis %s: %s\n", tmp, strerror(errno)); free(out); return 2; }
   int ok = fwrite(out, 1, obytes, o) == obytes;
   ok = (fflush(o) == 0) && ok;
-  fsync(fileno(o));
+  // MAPS_SMOOTH_V1: tanpa fsync. view.565 hanya cache sementara yang langsung dibaca HP lewat page cache yang sama; fsync menunggu kartu SD menulis 307 KB tiap render.
   ok = (fclose(o) == 0) && ok;
   free(out);
   if (!ok || rename(tmp, dst) != 0) { unlink(tmp); fprintf(stderr, "gagal menulis hasil\n"); return 2; }

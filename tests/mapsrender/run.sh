@@ -48,4 +48,7 @@ set +e
 "$L/firmware/spi_link/mapsrender/mapsrender" -r "$T" -z 3 -x 700 -y 700 -w 100 -h 100 -o ../evil >/dev/null 2>&1; [ $? -eq 1 ] || { echo "GAGAL: path .. harus ditolak"; exit 1; }
 "$L/firmware/spi_link/mapsrender/mapsrender" -r "$T" -z 3 -x 700 -y 700 -w 4 -h 100 -o a >/dev/null 2>&1; [ $? -eq 1 ] || { echo "GAGAL: ukuran kecil harus ditolak"; exit 1; }
 [ ! -e "$T/maps/view.565.tmp" ] || { echo "GAGAL: .tmp tersisa"; exit 1; }
+# MAPS_SMOOTH_V1: tile terpotong (ukuran < 128 KB) tetap dianggap hilang walau sekarang dibaca per baris dengan pread
+head -c 1000 "$T/maps/3/6/6.565" > "$T/trunc.tmp" && mv "$T/trunc.tmp" "$T/maps/3/6/6.565"
+"$L/firmware/spi_link/mapsrender/mapsrender" -r "$T" -z 3 -x 1600 -y 1600 -w 100 -h 100 -o maps/v3.565 >/dev/null; [ $? -eq 3 ] || { echo "GAGAL: tile terpotong harus dianggap hilang"; exit 1; }
 echo "mapsrender: LULUS"
