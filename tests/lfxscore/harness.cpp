@@ -9,6 +9,7 @@
 #include "splfs_server.h"
 #include "splfs_client.h"
 #define RP_SD_REMOTE 1
+#define EXT_RAM_BSS_ATTR   // atribut PSRAM: tidak ada di PC
 #define NSC_BUDGET_US 280000UL
 #define NLF_PHASES 6
 #define ABOUT_VAL_LEN 44

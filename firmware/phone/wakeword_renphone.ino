@@ -135,7 +135,7 @@ volatile bool wkLfx = false;               // true = wake word dijalankan di Luc
 static bool wkLfxPref = false;             // terakhir kali aktif memakai mode Luckfox (disimpan di NVS)
 static int16_t* wkLfxRing = nullptr;       // WW_LFX_RING blok, dialokasi di PSRAM
 static volatile int wkLfxW = 0, wkLfxR = 0; // penulis = task mic, pembaca = loop() (counter berjalan, indeks = counter % RING)
-static int16_t wkLfxAcc[WW_LFX_BLK]; static int wkLfxAccN = 0;
+static int16_t wkLfxAcc[WW_LFX_BLK] EXT_RAM_BSS_ATTR; static int wkLfxAccN = 0;
 static float wkLfxDcx = 0.0f, wkLfxDcy = 0.0f;
 static volatile bool wkLfxResetReq = true; // minta Luckfox mengosongkan penyangga di blok berikutnya
 static unsigned long wkLfxProbeMs = 0;

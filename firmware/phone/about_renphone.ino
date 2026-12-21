@@ -391,7 +391,7 @@ static uint8_t  nlfRgaSt = 0;
 static unsigned long nlfRgaT0 = 0;
 static uint32_t nlfOff = 0;
 static uint16_t nlfOutN = 0;
-static char     nlfOut[256];
+static char     nlfOut[256] EXT_RAM_BSS_ATTR;
 
 static uint32_t nlfScoreOf(int ph, uint32_t raw) {
   if (!raw) return 0;

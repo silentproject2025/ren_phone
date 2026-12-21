@@ -34,7 +34,7 @@ static char* termBuf = nullptr;
 static size_t termLen = 0;
 static uint32_t termOff = 0, termLastMs = 0, termWarnMs = 0;
 static String termInput;
-static int termHx[32], termHy[32], termHw[32], termHid[32], termHn = 0;   // daerah sentuh, diisi saat menggambar
+static int termHx[32] EXT_RAM_BSS_ATTR, termHy[32] EXT_RAM_BSS_ATTR, termHw[32] EXT_RAM_BSS_ATTR, termHid[32] EXT_RAM_BSS_ATTR, termHn = 0;   // daerah sentuh, diisi saat menggambar
 
 static const char* termUser() { const char* u = devRegName(); return (u && u[0]) ? u : "ren"; }
 static void termAdd(const char* t, size_t n) {

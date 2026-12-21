@@ -17,7 +17,7 @@ static int       mpN = 0;
 static uint32_t  mpClock = 0;
 static SemaphoreHandle_t mpMux = nullptr;                 // melindungi log, peers, posisi sendiri
 static struct { char id[17]; float x, y, z, yaw; uint32_t seen; bool fresh;
-                float sx, sy, sz, syaw, walk, phase; bool init; } mpPeer[MP_PEERS];   // MC_MP_AVATAR_V2: s* = posisi yang digambar (dihaluskan)
+                float sx, sy, sz, syaw, walk, phase; bool init; } mpPeer[MP_PEERS] EXT_RAM_BSS_ATTR;   // MC_MP_AVATAR_V2: s* = posisi yang digambar (dihaluskan)
 static float mpMe[4];
 static volatile bool mpSaveDirty = false;        // MC_MP_SAVE_V2: simpan hanya bila log berubah
 static volatile bool mpOn = false, mpLinked = false, mpResend = false, mpHaveMe = false;
@@ -86,7 +86,7 @@ static void mpTaskFn(void*){
       if(mqtt.connect(cid, mpUser, mpPass, pub, 0, false, "B") && mqtt.subscribe(sub, 1)){
         mpLinked = true; mqtt.publish(pub, &hi, 1); mpResend = true;
         uint32_t tPos = 0; int rs = -1;
-        static uint8_t msg[1 + MP_PER_MSG * 9];
+        static uint8_t msg[1 + MP_PER_MSG * 9] EXT_RAM_BSS_ATTR;
         while(mpOn && mqtt.loop()){
           if(mpHaveMe && millis() - tPos >= 150){
             tPos = millis(); msg[0] = 'P';

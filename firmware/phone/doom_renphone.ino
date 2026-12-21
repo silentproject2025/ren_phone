@@ -1674,7 +1674,7 @@ static bool          lfxWebHaveLast = false;
 static uint16_t      lfxWebLastId = 0;         // id GET terakhir yang sudah ditangani: GET yang diulang Luckfox diabaikan
 static bool          lfxWebPend = false;
 static uint16_t      lfxWebPendId = 0;
-static char          lfxWebPendUrl[WEB_URLMAX + 1];
+static char          lfxWebPendUrl[WEB_URLMAX + 1] EXT_RAM_BSS_ATTR;
 static TaskHandle_t  lfxWebTaskH = NULL;
 static StackType_t*  lfxWebStack = nullptr;
 static StaticTask_t* lfxWebTCB = nullptr;

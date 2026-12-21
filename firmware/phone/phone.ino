@@ -10683,7 +10683,7 @@ static uint8_t wpOffTried = 0;         // bit per orientasi: sekali coba per boo
 static int  wpOffW = 0;
 static unsigned long wpOffT = 0, wpOffPoll = 0;
 static File wpOffIn, wpOffOut;
-static char wpOffSrc[48], wpOffRes[200];
+static char wpOffSrc[48], wpOffRes[200] EXT_RAM_BSS_ATTR;
 
 static void wpOffCleanup(){
   if(wpOffIn) wpOffIn.close();
@@ -10702,7 +10702,7 @@ static void wpOffCleanup(){
 }
 // 1 = selesai, 0 = lanjut, -1 = gagal
 static int wpOffCopy(){
-  static uint8_t b[4096];
+  static uint8_t b[4096] EXT_RAM_BSS_ATTR;
   for(int i=0;i<2;i++){
     const size_t r = wpOffIn.read(b, sizeof b);
     if(!r) return 1;

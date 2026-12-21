@@ -30,7 +30,7 @@ static bool      geSmart = false;             // Smart Crop dipakai di sesi edit
 static bool      geSavedSc = false;           // salinan yang sedang disimpan masuk ke folder Smart Crop
 
 #define GE_HIST  20
-static GeParams  geHist[GE_HIST];
+static GeParams  geHist[GE_HIST] EXT_RAM_BSS_ATTR;
 static int       geHN = 0, geHI = 0;
 
 static bool      geDown = false, geMoved = false;
@@ -124,7 +124,7 @@ static bool geSmartApply() {
 // ---------- thumbnail filter: pusat foto, persegi, tiap filter diterapkan SEKALI saat dibuka ----------
 static void geBuildThumbs() {
   if (!geThumb) return;
-  static uint8_t base[GE_TH * GE_TH * 3];
+  static uint8_t base[GE_TH * GE_TH * 3] EXT_RAM_BSS_ATTR;
   const int side = gePw < gePh ? gePw : gePh, ox = (gePw - side) / 2, oy = (gePh - side) / 2;
   for (int y = 0; y < GE_TH; y++) for (int x = 0; x < GE_TH; x++)
     geRgb(geSrc[(size_t)(oy + y * side / GE_TH) * gePw + ox + x * side / GE_TH], base + (y * GE_TH + x) * 3);
