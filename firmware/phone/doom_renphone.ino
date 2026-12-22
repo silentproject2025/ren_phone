@@ -1408,10 +1408,12 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
       const int SD=12;
       m &= ~DOOM_DIR_MASK;
       uint32_t e = 0;
-      if(oy < -SD) m |= (1u<<DBTN_UP);
-      if(oy >  SD) m |= (1u<<DBTN_DOWN);
-      if(ox < -SD){ if(EMU_PAD) m |= (1u<<DBTN_LEFT);  else e |= DEXT_STRAFE_L; }
-      if(ox >  SD){ if(EMU_PAD) m |= (1u<<DBTN_RIGHT); else e |= DEXT_STRAFE_R; }
+      // JOY8_V1: 8 arah berdasarkan sudut; serong baru aktif kalau miring > 22,5 derajat dari sumbu
+      const bool vy = abs(oy) * 12 > abs(ox) * 5, hx = abs(ox) * 12 > abs(oy) * 5;
+      if(vy && oy < -SD) m |= (1u<<DBTN_UP);
+      if(vy && oy >  SD) m |= (1u<<DBTN_DOWN);
+      if(hx && ox < -SD){ if(EMU_PAD) m |= (1u<<DBTN_LEFT);  else e |= DEXT_STRAFE_L; }
+      if(hx && ox >  SD){ if(EMU_PAD) m |= (1u<<DBTN_RIGHT); else e |= DEXT_STRAFE_R; }
       doomSlotExt[s] = (doomSlotExt[s] & ~(DEXT_STRAFE_L|DEXT_STRAFE_R)) | e;
       doomApplyMasks(); return;
     }
