@@ -214,6 +214,17 @@ jobs:
               arm-rockchip830-linux-uclibcgnueabihf-g++ $F $J -DWPP_NO_RGA firmware/spi_link/wpprep/wpprep.cpp $JL -o out/wpprep
             }
           fi
+      - name: Build mutool (pembaca PDF; boleh gagal, tidak menahan rilis lain)   # PDFLFX_OTA_V1
+        continue-on-error: true
+        run: |
+          P=arm-rockchip830-linux-uclibcgnueabihf
+          git clone -q --depth 1 --branch 1.26.3 --recurse-submodules --shallow-submodules https://github.com/ArtifexSoftware/mupdf /tmp/mupdf
+          # ZXINGCPP_LANGFLAGS: GCC toolchain Luckfox belum mengenal -std=c++20
+          make -C /tmp/mupdf -j"$(nproc)" build=small OUT=build/arm HAVE_X11=no HAVE_GLUT=no HAVE_CURL=no HAVE_LIBCRYPTO=no HAVE_OBJCOPY=no \
+            CC=$P-gcc CXX=$P-g++ AR=$P-ar LD=$P-ld RANLIB=$P-ranlib LDFLAGS=-static ZXINGCPP_LANGFLAGS=-std=c++2a \
+            XCFLAGS="-DTOFU -DTOFU_CJK -DFZ_ENABLE_JS=0" tools
+          $P-strip /tmp/mupdf/build/arm/mutool
+          cp /tmp/mupdf/build/arm/mutool out/
       - name: Publikasikan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,7 +238,7 @@ jobs:
           [ -f out/wpprep ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
           if [ -f out/lfxunzip ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/lfxunzip || rm -f out/lfxunzip; fi   # LFXUNZIP_V1
-          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me emups1:emups1 vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw lfxunzip:lfxunzip; do
+          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me emups1:emups1 vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw lfxunzip:lfxunzip mutool:mutool; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt

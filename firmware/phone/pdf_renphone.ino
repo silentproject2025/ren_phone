@@ -1,4 +1,4 @@
-// PDFLFX_V1: pembaca PDF. Halaman dirender Luckfox (mutool di folder data) jadi PNG, HP hanya menampilkan.
+// PDFLFX_V1: pembaca PDF. Halaman dirender Luckfox (mutool dari Update > Luckfox) jadi PNG, HP hanya menampilkan.
 // Ketuk .pdf di File Explorer. Khusus Accretion v3 (SD Luckfox).
 #if RP_LFX_LINK
 #define PDF_PNG_MAX (1536u * 1024u)
@@ -17,9 +17,9 @@ void pdfClose() {
 }
 
 static void pdfRender(int page) {
-  char cmd[256];
+  char cmd[512];
   snprintf(cmd, sizeof cmd,
-    "R=$(cat /userdata/accretion.root 2>/dev/null||echo /userdata/accretion);M=\"$R/mutool\";F=\"$R$(cat \"$R/.update/pdf.job\")\";"
+    "R=$(cat /userdata/accretion.root 2>/dev/null||echo /userdata/accretion);M=\"$R/.bin/mutool\";T=/tmp/x.mutool;[ -x \"$M\" ]||{ [ -x $T ]&&[ ! \"$M\" -nt $T ]||{ cp \"$M\" $T&&chmod +x $T; };M=$T; };F=\"$R$(cat \"$R/.update/pdf.job\")\";"
     "\"$M\" show \"$F\" trailer/Root/Pages/Count&&\"$M\" draw -q -w %d -h 2000 -o \"$R/.update/pdf.png\" \"$F\" %d",
     (SCR_W - 16) * pdf.zoom, page);
   lfxSD.remove("/.update/pdf.png");
@@ -29,7 +29,7 @@ static void pdfRender(int page) {
 
 bool pdfOpen(const String& path) {                               // false = bukan jalur Luckfox
   if (expUseFfat) return false;
-  if (!lfxSD.exists("/mutool")) { showToast(RPTR("mutool belum ada di Luckfox")); vibWarn(); return true; }
+  if (!lfxSD.exists("/.bin/mutool")) { showToast(RPTR("Jalankan Update Luckfox dulu")); vibWarn(); return true; }
   File j = lfxSD.open("/.update/pdf.job", FILE_WRITE);
   if (!j) { showToast(RPTR("Luckfox tidak menjawab")); return true; }
   j.print(path); j.close();
