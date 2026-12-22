@@ -15203,9 +15203,15 @@ bool expIsTextName(const String& lower){
   return false;
 }
 
+void expUnzip(const String& path);   // zip_renphone.ino
 void expOpenEntry(int ei){
   String path = expJoin(expCwd, expEntries[ei].name);
   String low = String(expEntries[ei].name); low.toLowerCase();
+  if(low.endsWith(".zip")){   // ZIPX_V1: ketuk dua kali dalam 3 detik
+    static String zipArm; static unsigned long zipArmAt = 0;
+    if(zipArm != path || millis() - zipArmAt > 3000){ zipArm = path; zipArmAt = millis(); showToast(RPTR("Ketuk lagi untuk ekstrak")); needRedraw = true; return; }
+    zipArm = ""; expUnzip(path); return;
+  }
 
   if(expUseFfat && ownerPickFfatActive()){   // AVATAR_FFAT_V1: mode pilih foto profil
     if(low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".bmp")){
