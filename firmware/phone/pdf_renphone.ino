@@ -118,7 +118,7 @@ void pdfPointer(bool touched, bool wasT, int x, int y) {
 #define PDFL_MAX 48
 static struct { String path[PDFL_MAX]; int n, top, sy, ly, acc; bool down, drag; } pdfl;
 static const int PDFL_Y = 44, PDFL_H = 40;
-static int pdflRows() { return (backY() - 6 - PDFL_Y) / PDFL_H; }
+static int pdflRows() { return (SCR_H - 10 - PDFL_Y) / PDFL_H; }
 
 static void pdflScan(const String& dir, int depth) {
   File d = lfxSD.open(dir.c_str());

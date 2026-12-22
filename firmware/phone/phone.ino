@@ -15152,9 +15152,17 @@ void scanSdFiles() {
 
 int expTotalRows(){ return expEntryCount + ((expCwd != "/") ? 1 : 0); }
 
+// EXP_FULL_V1: di v3 tidak ada tombol Kembali/Prev/Next, jadi daftar boleh sampai dekat home bar
+#if RP_LFX_LINK
+#define EXP_GAP 3
+static int expPageY(){ return SCR_H - 10; }
+#else
+#define EXP_GAP 4
+static int expPageY(){ return backY() - 2; }
+#endif
 int expItemsPerPage(){
-  int listY = 44, itemH = 26, gap = 4;
-  int pageY = backY() - 2;
+  int listY = 44, itemH = 26, gap = EXP_GAP;
+  int pageY = expPageY();
   int n = (pageY - 4 - listY) / (itemH + gap);
   return n < 1 ? 1 : n;
 }
@@ -15342,7 +15350,7 @@ void expDeleteEntry(int vi, int ei){
 
 // Ketuk baris daftar (dipanggil saat jari lepas tanpa menggeser)
 void fileExpTap(int x, int y){
-  int listY = 44, itemH = 26, gap = 4;
+  int listY = 44, itemH = 26, gap = EXP_GAP;
   int rel = y - listY;
   if(rel < 0) return;
   int row = rel / (itemH + gap);
@@ -15377,8 +15385,8 @@ void fileExpPointerTick(bool touched, bool wasT, int tx, int ty){
   if(pdfActive()){ expPtrDown = false; pdfPointer(touched, wasT, tx, ty); return; }   // PDFLFX_V1
 #endif
     // WEBPW_EDIT_V1
-  int listY = 44, itemH = 26, gap = 4;
-  int pageY = backY() - 2;
+  int listY = 44, itemH = 26, gap = EXP_GAP;
+  int pageY = expPageY();
   if(touched){
     if(!wasT){
       expPtrDown = (ty >= listY && ty < pageY - 4);
@@ -15630,7 +15638,7 @@ void drawFileExplorer(LGFX_Sprite& s){
   }
 
   expClampScroll();
-  int listY = 44, itemH = 26, gap = 4;
+  int listY = 44, itemH = 26, gap = EXP_GAP;
   int per = expItemsPerPage();
   int upRow = atRoot ? 0 : 1;
   int total = expEntryCount + upRow;
@@ -15680,7 +15688,7 @@ void drawFileExplorer(LGFX_Sprite& s){
     s.setTextColor(T().subtext);s.setCursor(12,listY + (itemH+gap) + 10);s.print(RPTR("Folder kosong"));
   }
 
-  int pageY = backY() - 2;
+  int pageY = expPageY();
 #if !RP_LFX_LINK   // GESTUR_V3: v3 cukup geser daftar
   if(expScrollItem > 0){
     iosRR(s,SCR_W-120,pageY,54,22,4,T().surface2);
@@ -15698,7 +15706,11 @@ void drawFileExplorer(LGFX_Sprite& s){
     int availW = (SCR_W - 124) - (backX() + BACK_W + 8);
     if(s.textWidth(pg) > availW) snprintf(pg,sizeof(pg),"%d",total);
     if(s.textWidth(pg) <= availW){
+#if RP_LFX_LINK
+      s.setTextColor(T().subtext);s.setCursor(SCR_W-8-s.textWidth(pg),26);s.print(pg);   // di header
+#else
       s.setTextColor(T().subtext);s.setCursor(backX()+BACK_W+8,pageY+7);s.print(pg);
+#endif
     }
   }
 
