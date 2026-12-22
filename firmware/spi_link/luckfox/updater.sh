@@ -141,6 +141,19 @@ resume_prep() {
   if [ -n "$PREP_W" ]; then [ -f "$UP/WPPREP" ] || echo "$PREP_W" >"$UP/WPPREP"; PREP_W=; fi
   if [ -n "$PREP_G" ]; then [ -f "$UP/GALPREP" ] || echo "$PREP_G" >"$UP/GALPREP"; PREP_G=; fi
 }
+# LFX_PERF_V1: clock CPU ditahan tinggi selama video/Doom/emulator (Minecraft sudah mengatur sendiri).
+GOV=/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
+GOV_OLD=
+perf_on() {
+  [ -w "$GOV" ] || return 0
+  GOV_OLD=$(cat "$GOV" 2>/dev/null)
+  echo performance 2>/dev/null >"$GOV"
+  echo "perf: governor $GOV_OLD -> $(cat "$GOV" 2>/dev/null)" >>"$LOG"
+}
+perf_off() {
+  [ -n "$GOV_OLD" ] && echo "$GOV_OLD" 2>/dev/null >"$GOV"
+  GOV_OLD=
+}
 play() {
   wad=$(tr -d '\r' <"$UP/PLAY" | head -n 1); rm -f "$UP/PLAY"
   case "$wad" in ''|*[!A-Za-z0-9._-]*) state playerr badname; return ;; esac
@@ -151,10 +164,12 @@ play() {
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
   stop_prep
   halt_d
+  perf_on
   ( cd "$ROOT" && exec "$d" -iwad "$ROOT/$wad" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
   DP=$!
   state playing "$wad"
   wait $DP; DP=
+  perf_off
   state play-ended "$wad"
   start_d
   recpost   # REC_LFX_V1
@@ -186,10 +201,12 @@ emurun() {
   stop_prep
   halt_d
   [ "$sys" = ps1 ] && freeram
+  perf_on
   "$x" -rom "$ROOT/$rom" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
   DP=$!
   state playing "$rom"
   wait $DP; DP=
+  perf_off
   [ "$x" = "$d" ] || rm -f "$x"
   state play-ended "$rom"
   start_d
@@ -214,10 +231,12 @@ mp4run() {
   stop_prep
   halt_d
   freeram
+  perf_on
   "$xv" -f "$ROOT/$vf" -ff "$xf" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
   DP=$!
   state playing "$vf"
   wait $DP; DP=
+  perf_off
   [ "$xv" = "$ROOT/.bin/vid" ] || rm -f "$xv"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || rm -f "$xf"
   state play-ended "$vf"
   start_d
@@ -395,7 +414,7 @@ swapup() {
     swapon "$sf" >/dev/null 2>&1 && echo "swap: aktif 128 MB di $sf" >>"$LOG"
   ) &
 }
-trap 'kdoom; halt_d; exit 0' TERM INT
+trap 'kdoom; perf_off; halt_d; exit 0' TERM INT
 # CODEC_KO_V1: modul kernel encoder hardware (VENC) dimuat tiap boot. Tanpa ini /dev/mpi tidak ada dan rechw gagal.
 # Urutan penting. rga3/rve/rknpu sudah ter-load sistem ("File exists" tidak apa-apa). KO bisa diganti: KO=/lokasi/ko
 codecmods() {
