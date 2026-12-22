@@ -37,9 +37,9 @@ static File     lvFile;
 
 #define LV_PSRAM_KEEP (768UL * 1024UL)       // MAPS_OVERSCAN_V1: PSRAM yang harus tersisa bagi yang lain (unduhan tile, dll.)
 static void lvEnter() {
-  static const int tryM[4] = { 96, 64, 32, 0 };   // margin (px) tiap sisi; dipakai yang terbesar yang muat di PSRAM
+  static const int tryM[6] = { 192, 144, 96, 64, 32, 0 };   // MAPS_WIDE_V1:   // margin (px) tiap sisi; dipakai yang terbesar yang muat di PSRAM
   lvBuf[0] = lvBuf[1] = nullptr; lvCap = 0; lvM = 0;
-  for (int k = 0; k < 4 && !lvBuf[0]; k++) {
+  for (int k = 0; k < 6 && !lvBuf[0]; k++) {
     const size_t cap = (size_t)(SCR_W + 2 * tryM[k]) * (size_t)(SCR_H + 2 * tryM[k]) * 2;
     uint8_t* a = (uint8_t*)ps_malloc(cap);
     uint8_t* b = a ? (uint8_t*)ps_malloc(cap) : nullptr;
