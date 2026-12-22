@@ -1,14 +1,14 @@
 // PDFLFX_V1: pembaca PDF. Halaman dirender Luckfox (mutool di folder data) jadi PNG, HP hanya menampilkan.
-// Ketuk .pdf di File Explorer. Geser = gulir, < > = ganti halaman, Zoom = 1x / 2x. Khusus Accretion v3 (SD Luckfox).
+// Ketuk .pdf di File Explorer. Khusus Accretion v3 (SD Luckfox).
 #if RP_LFX_LINK
 #define PDF_PNG_MAX (1536u * 1024u)
 static LGFX_Sprite EXT_RAM_BSS_ATTR pdfImg(&display);
 static struct {
-  bool on, busy; int page, pages, zoom, px, py, lx, ly; String path; unsigned long t0, poll; const char* msg;
+  bool on, busy; int page, pages, zoom, px, py, lx, ly, sx, sy; bool down, drag, atL, atR; unsigned long tapAt; String path; unsigned long t0, poll; const char* msg;
 } pdf;
 
 static int pdfViewTop() { return 44; }
-static int pdfViewH() { return backY() - 6 - 24 - 44; }        // 24 = baris tombol
+static int pdfViewH() { return backY() - 6 - 18 - 44; }        // 18 = nomor halaman
 bool pdfActive() { return pdf.on; }
 
 void pdfClose() {
@@ -68,10 +68,10 @@ void pdfTick() {                                                 // dipanggil ti
   pdfLoad();
 }
 
+// PDFLFX_GESTUR_V2: tanpa tombol. Geser kiri/kanan = ganti halaman, geser = gulir, ketuk dua kali = zoom,
+// geser dari tepi kiri = tutup (gestur sistem, lihat expBackStep).
 void pdfDraw(LGFX_Sprite& s) {
-  const int top = pdfViewTop(), h = pdfViewH(), by = top + h + 3;
-  iosRR(s, SCR_W - 64, 24, 58, 18, 4, T().surface2);
-  s.setTextColor(T().accent); s.setCursor(SCR_W - 54, 29); s.print(RPTR("Tutup"));
+  const int top = pdfViewTop(), h = pdfViewH();
   if (pdfImg.width() > 0) {
     pdf.px = constrain(pdf.px, 0, max(0, (int)pdfImg.width() - (SCR_W - 16)));
     pdf.py = constrain(pdf.py, 0, max(0, (int)pdfImg.height() - h));
@@ -80,28 +80,33 @@ void pdfDraw(LGFX_Sprite& s) {
     s.clearClipRect();
   }
   if (pdf.msg) { s.setTextColor(T().text, T().surface); s.setCursor(12, top + h / 2); s.print(pdf.msg); }
-  const int w = (SCR_W - 16) / 4;
-  char num[16]; snprintf(num, sizeof num, "%d/%d", pdf.page, pdf.pages);
-  const char* lbl[4] = { "<", num, ">", pdf.zoom == 1 ? "Zoom 2x" : "Zoom 1x" };
-  for (int i = 0; i < 4; i++) {
-    if (i != 1) iosRR(s, 8 + i * w + 2, by, w - 4, 20, 4, T().surface2);
-    s.setTextColor(T().text); s.setCursor(8 + i * w + (w - (int)strlen(lbl[i]) * 6) / 2, by + 6); s.print(lbl[i]);
+  if (pdf.pages > 0) {
+    char num[16]; snprintf(num, sizeof num, "%d / %d", pdf.page, pdf.pages);
+    s.setTextColor(T().subtext); s.setCursor((SCR_W - (int)strlen(num) * 6) / 2, top + h + 8); s.print(num);
   }
 }
 
-void pdfTouch(int x, int y, bool held, bool isNew) {
-  const int top = pdfViewTop(), h = pdfViewH(), by = top + h + 3;
-  if (isNew) {
+void pdfPointer(bool touched, bool wasT, int x, int y) {
+  if (touched && !wasT) {
+    pdf.down = x > 12 && y >= pdfViewTop() && y < backY();       // tepi kiri & home bar milik sistem
+    pdf.sx = pdf.lx = x; pdf.sy = pdf.ly = y; pdf.drag = false;
+    const int maxX = pdfImg.width() - (SCR_W - 16);
+    pdf.atL = pdf.px <= 0; pdf.atR = pdf.px >= maxX;             // saat zoom: ganti halaman hanya bila mulai dari tepi
+  } else if (touched && pdf.down) {
+    if (abs(x - pdf.sx) > 8 || abs(y - pdf.sy) > 8) pdf.drag = true;
+    if (pdf.drag) { pdf.px -= x - pdf.lx; pdf.py -= y - pdf.ly; needRedraw = true; }
     pdf.lx = x; pdf.ly = y;
-    if (isBack(x, y) || (x >= SCR_W - 64 && y >= 24 && y <= 42)) { pdfClose(); return; }
-    if (y >= by && y < by + 22 && !pdf.busy) {
-      int i = (x - 8) / ((SCR_W - 16) / 4);
-      if (i == 0 && pdf.page > 1) pdfRender(pdf.page - 1);
-      else if (i == 2 && pdf.page < pdf.pages) pdfRender(pdf.page + 1);
-      else if (i == 3) { pdf.zoom = 3 - pdf.zoom; pdfRender(pdf.page); }
+  } else if (!touched && wasT && pdf.down) {
+    pdf.down = false;
+    if (pdf.busy) return;
+    const int dx = pdf.lx - pdf.sx, dy = pdf.ly - pdf.sy;
+    if (!pdf.drag) {
+      if (millis() - pdf.tapAt < 350) { pdf.tapAt = 0; pdf.zoom = 3 - pdf.zoom; vibTap(); pdfRender(pdf.page); }
+      else pdf.tapAt = millis();
+    } else if (abs(dx) >= 60 && abs(dx) > abs(dy) * 3 / 2) {
+      if (dx < 0 && pdf.atR && pdf.page < pdf.pages) { vibTap(); pdfRender(pdf.page + 1); }
+      else if (dx > 0 && pdf.atL && pdf.page > 1) { vibTap(); pdfRender(pdf.page - 1); }
     }
-  } else if (held && pdf.ly >= top && pdf.ly < top + h) {
-    pdf.px -= x - pdf.lx; pdf.py -= y - pdf.ly; pdf.lx = x; pdf.ly = y; needRedraw = true;
   }
 }
 #endif

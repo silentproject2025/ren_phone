@@ -4858,6 +4858,9 @@ void unlockZoomHome(){
 }
 bool settSubBack(); bool ownerSubBack();   // UI-REVAMP: back/swipe-back keluar dari sub-menu dulu, baru keluar app
 void navBack(){
+#if RP_LFX_LINK
+  if(curScreen()==SCR_FILEEXPLORER && expBackStep()){ needRedraw=true; return; }   // GESTUR_V3
+#endif
   if(curScreen()==SCR_SETTINGS && settSubBack()){ needRedraw=true; return; }
   if(curScreen()==SCR_OWNER && ownerSubBack()){ needRedraw=true; return; }
   if(notepadNeedsConfirm()){ notepadRequestConfirm(1); return; }
@@ -15181,6 +15184,15 @@ static void webPwClose(){
   if(kbTarget == &webPwInput) kbTarget = nullptr;
   kbVisible = false; needRedraw = true;
 }
+#if RP_LFX_LINK
+// GESTUR_V3: geser dari tepi kiri di File Explorer mundur satu langkah dulu (PDF / pratinjau / folder), baru keluar app.
+bool expBackStep(){
+  if(pdfActive()){ pdfClose(); return true; }
+  if(webPwEditing || expUseFfat) return false;   // FFat (mis. pilih foto profil) tetap seperti dulu
+  if(expViewFileName.length() == 0 && expCwd == "/") return false;
+  expGoBack(); return true;
+}
+#endif
 void expGoBack(){
   if(webPwEditing){ webPwClose(); return; }   // WEBPW_EDIT_V1
   if(expViewFileName.length() > 0){
@@ -15207,7 +15219,8 @@ void expUnzip(const String& path);   // zip_renphone.ino
 void zipxTick();
 #if RP_LFX_LINK
 bool pdfOpen(const String& path); void pdfClose(); bool pdfActive(); void pdfTick();   // PDFLFX_V1: pdf_renphone.ino
-void pdfDraw(LGFX_Sprite& s); void pdfTouch(int x, int y, bool held, bool isNew);
+void pdfDraw(LGFX_Sprite& s); void pdfPointer(bool touched, bool wasT, int x, int y);
+bool expBackStep();   // GESTUR_V3
 #endif
 void expOpenEntry(int ei){
   String path = expJoin(expCwd, expEntries[ei].name);
@@ -15344,7 +15357,7 @@ void fileExpPointerTick(bool touched, bool wasT, int tx, int ty){
   if(webPwRevealUntil && (int32_t)(millis() - webPwRevealUntil) >= 0){ webPwRevealUntil = 0; needRedraw = true; }   // PWMASK_V1: sembunyikan lagi otomatis
   if(expViewFileName.length() > 0 || !expAvail() || webPwEditing){ expPtrDown = false; return; }   // WEBPW_EDIT_V1
 #if RP_LFX_LINK
-  if(pdfActive()){ expPtrDown = false; return; }   // PDFLFX_V1
+  if(pdfActive()){ expPtrDown = false; pdfPointer(touched, wasT, tx, ty); return; }   // PDFLFX_V1
 #endif
     // WEBPW_EDIT_V1
   int listY = 44, itemH = 26, gap = 4;
@@ -15649,6 +15662,7 @@ void drawFileExplorer(LGFX_Sprite& s){
   }
 
   int pageY = backY() - 2;
+#if !RP_LFX_LINK   // GESTUR_V3: v3 cukup geser daftar
   if(expScrollItem > 0){
     iosRR(s,SCR_W-120,pageY,54,22,4,T().surface2);
     s.setTextColor(T().text);s.setCursor(SCR_W-110,pageY+6);s.print(RPTR("< Prev"));
@@ -15657,6 +15671,7 @@ void drawFileExplorer(LGFX_Sprite& s){
     iosRR(s,SCR_W-60,pageY,54,22,4,T().surface2);
     s.setTextColor(T().text);s.setCursor(SCR_W-52,pageY+6);s.print(RPTR("Next >"));
   }
+#endif
   if(total > per){                             // indikator posisi "baris terakhir tampil / total"
     int last = expScrollItem + per; if(last > total) last = total;
     char pg[20];
@@ -15676,7 +15691,7 @@ void fileExpTouch(int x,int y,bool held,bool isNew){
   int viewTop=44, viewBot=backY()-6; // v12: sama dgn area kotak isi file di drawFileExplorer
   if(webPwEditing){ webPwTouch(x,y,isNew); return; }   // WEBPW_EDIT_V1
 #if RP_LFX_LINK
-  if(pdfActive()){ pdfTouch(x,y,held,isNew); return; }   // PDFLFX_V1
+  if(pdfActive()){ return; }   // PDFLFX_V1
 #endif
 
   if(isNew){
@@ -15717,6 +15732,7 @@ void fileExpTouch(int x,int y,bool held,bool isNew){
 
     if(!expAvail()) return;   // FM_FFAT_V1
 
+#if !RP_LFX_LINK
     // Prev/Next (tombol langsung). Ketuk baris & geser daftar: lihat fileExpPointerTick().
     int per = expItemsPerPage(), total = expTotalRows();
     int pageY = backY() - 2;
@@ -15726,6 +15742,7 @@ void fileExpTouch(int x,int y,bool held,bool isNew){
     if(expScrollItem + per < total && x>=SCR_W-60 && x<=SCR_W-6 && y>=pageY){
       expScrollItem += per; expClampScroll(); needRedraw = true; return;
     }
+#endif
     return;
   }
 
