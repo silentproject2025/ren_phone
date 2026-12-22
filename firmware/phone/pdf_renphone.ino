@@ -92,6 +92,8 @@ static void pdfLoad(const char* file) {
 void pdfDraw(LGFX_Sprite& s); void pdfPointer(bool touched, bool wasT, int x, int y);
 void pdfTick() {                                                 // dipanggil tiap loop()
   if (!pdf.on) return;
+  static unsigned long hb = 0;                                   // PDFDIAG
+  if (millis() - hb >= 1000) { hb = millis(); Serial.printf("[PDF] hidup busy=%d want=%d hal=%d img=%dx%d psram=%u\n", pdf.busy, pdf.want, pdf.page, (int)pdfImg.width(), (int)pdfImg.height(), (unsigned)ESP.getFreePsram()); }
   static unsigned long spinAt = 0;
   if ((pdf.busy || (pdf.want && !pdf.quiet)) && millis() - spinAt >= 33) { spinAt = millis(); needRedraw = true; }
   if (pdf.want) {
@@ -138,6 +140,7 @@ void pdfDraw(LGFX_Sprite& s) {
 }
 
 void pdfPointer(bool touched, bool wasT, int x, int y) {
+  if (touched != wasT) Serial.printf("[PDF] %s x=%d y=%d down=%d drag=%d py=%d\n", touched ? "tekan" : "lepas", x, y, pdf.down, pdf.drag, pdf.py);   // PDFDIAG
   if (touched && !wasT) {
     pdf.down = x > 12 && x < SCR_W - 12 && y >= 24 && y < SCR_H - 16;       // tepi kiri & home bar milik sistem
     pdf.sx = pdf.lx = x; pdf.sy = pdf.ly = y; pdf.drag = false;
