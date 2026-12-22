@@ -1,0 +1,28 @@
+name: Build mutool (PDF reader Luckfox)
+on:
+  workflow_dispatch:
+  push:
+    paths: [ ".github/workflows/build-mutool.yml" ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Toolchain Luckfox
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/LuckfoxTECH/luckfox-pico /tmp/sdk
+          git -C /tmp/sdk sparse-checkout set tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf
+      - name: Build
+        run: |
+          export PATH=/tmp/sdk/tools/linux/toolchain/arm-rockchip830-linux-uclibcgnueabihf/bin:$PATH
+          P=arm-rockchip830-linux-uclibcgnueabihf
+          git clone -q --depth 1 --branch 1.26.3 --recurse-submodules --shallow-submodules https://github.com/ArtifexSoftware/mupdf
+          cd mupdf
+          make -j$(nproc) build=small OUT=build/arm HAVE_X11=no HAVE_GLUT=no HAVE_CURL=no HAVE_LIBCRYPTO=no HAVE_OBJCOPY=no \
+            CC=$P-gcc CXX=$P-g++ AR=$P-ar LD=$P-ld RANLIB=$P-ranlib LDFLAGS=-static \
+            XCFLAGS="-DTOFU -DTOFU_CJK -DFZ_ENABLE_JS=0" tools
+          $P-strip build/arm/mutool
+          ls -l build/arm/mutool
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mutool-luckfox
+          path: mupdf/build/arm/mutool

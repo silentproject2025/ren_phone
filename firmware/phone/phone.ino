@@ -15205,6 +15205,10 @@ bool expIsTextName(const String& lower){
 
 void expUnzip(const String& path);   // zip_renphone.ino
 void zipxTick();
+#if RP_LFX_LINK
+bool pdfOpen(const String& path); void pdfClose(); bool pdfActive(); void pdfTick();   // PDFLFX_V1: pdf_renphone.ino
+void pdfDraw(LGFX_Sprite& s); void pdfTouch(int x, int y, bool held, bool isNew);
+#endif
 void expOpenEntry(int ei){
   String path = expJoin(expCwd, expEntries[ei].name);
   String low = String(expEntries[ei].name); low.toLowerCase();
@@ -15213,6 +15217,9 @@ void expOpenEntry(int ei){
     if(zipArm != path || millis() - zipArmAt > 3000){ zipArm = path; zipArmAt = millis(); showToast(RPTR("Ketuk lagi untuk ekstrak")); needRedraw = true; return; }
     zipArm = ""; expUnzip(path); return;
   }
+#if RP_LFX_LINK
+  if(low.endsWith(".pdf") && pdfOpen(path)) return;   // PDFLFX_V1
+#endif
 
   if(expUseFfat && ownerPickFfatActive()){   // AVATAR_FFAT_V1: mode pilih foto profil
     if(low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".bmp")){
@@ -15336,6 +15343,10 @@ int  expPtrSx = 0, expPtrSy = 0, expPtrLy = 0, expPtrAcc = 0;
 void fileExpPointerTick(bool touched, bool wasT, int tx, int ty){
   if(webPwRevealUntil && (int32_t)(millis() - webPwRevealUntil) >= 0){ webPwRevealUntil = 0; needRedraw = true; }   // PWMASK_V1: sembunyikan lagi otomatis
   if(expViewFileName.length() > 0 || !expAvail() || webPwEditing){ expPtrDown = false; return; }   // WEBPW_EDIT_V1
+#if RP_LFX_LINK
+  if(pdfActive()){ expPtrDown = false; return; }   // PDFLFX_V1
+#endif
+    // WEBPW_EDIT_V1
   int listY = 44, itemH = 26, gap = 4;
   int pageY = backY() - 2;
   if(touched){
@@ -15378,7 +15389,11 @@ void fileExpEnter(){
   scanSdFiles();
   expClampScroll();
 }
-void fileExpExit(){ ownerPickFfatReset(); /*AVATAR_FFAT_V1*/ expImgFree(); /*FM_FFAT_V1*/ webFmArm(); /*WEBFM_IDLE_V1*/ webPwRevealUntil = 0; if(webPwEditing) webPwClose(); }   // WEBPW_EDIT_V1
+void fileExpExit(){
+#if RP_LFX_LINK
+  pdfClose();   // PDFLFX_V1
+#endif
+  ownerPickFfatReset(); /*AVATAR_FFAT_V1*/ expImgFree(); /*FM_FFAT_V1*/ webFmArm(); /*WEBFM_IDLE_V1*/ webPwRevealUntil = 0; if(webPwEditing) webPwClose(); }   // WEBPW_EDIT_V1
 
 // FILEEXP_UI_V2: warna ubin menurut ekstensi
 static bool fxExtIn(const char* e, const char* csv) {   // csv "jpg,png,bmp"
@@ -15513,6 +15528,9 @@ void drawFileExplorer(LGFX_Sprite& s){
   }
 
   if(webPwEditing){ drawWebPwEdit(s); return; }   // WEBPW_EDIT_V1
+#if RP_LFX_LINK
+  if(pdfActive()){ pdfDraw(s); drawBack(s); drawToast(s); return; }   // PDFLFX_V1
+#endif
   if(expViewFileName.length() > 0){
     iosRR(s,SCR_W-64,24,58,18,4,T().surface2);
     s.setTextColor(T().accent);s.setCursor(SCR_W-54,29);s.print(RPTR("Tutup"));
@@ -15657,6 +15675,9 @@ void fileExpTouch(int x,int y,bool held,bool isNew){
   static int dragLastY=0;
   int viewTop=44, viewBot=backY()-6; // v12: sama dgn area kotak isi file di drawFileExplorer
   if(webPwEditing){ webPwTouch(x,y,isNew); return; }   // WEBPW_EDIT_V1
+#if RP_LFX_LINK
+  if(pdfActive()){ pdfTouch(x,y,held,isNew); return; }   // PDFLFX_V1
+#endif
 
   if(isNew){
     if(isBack(x,y)){ expGoBack(); return; }
@@ -27572,6 +27593,9 @@ void loop(){
   wakeLoopPoll(); // v115: urus hasil task wake word (simpan template, aksi pas terdeteksi) -- murah kalau gak ada kerjaan
   musicLoopPoll(); // Musik: toast/redraw/simpan prefs -- no-op kalau app belum pernah dibuka
   zipxTick();   // ZIPX_V2
+#if RP_LFX_LINK
+  pdfTick();   // PDFLFX_V1
+#endif
   mjpegThumbPoll(); // Daftar video: bikin thumbnail yg belum ada, 1 per putaran -- no-op di luar app MJPEG
   featuresLoopPoll(); // Stopwatch/Timer tick, screenshot, Voice Memo, cuaca (features_renphone.ino)
   nyxExtrasLoopPoll(); // NYX-EXTRAS-V1: log crash, energi per app, perintah suara, thumbnail SS
