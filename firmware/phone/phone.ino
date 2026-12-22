@@ -4858,6 +4858,7 @@ void unlockZoomHome(){
 }
 #if RP_LFX_LINK
 void uiGestureTick(bool, bool, int, int); void edgeGuard(bool&, bool&, int&, int&); extern bool uiReplay; bool brwBackStep();   // GESTUR_V4
+bool expBackStep(); bool pdfActive(); void pdfClose();   // FIX_PROTO_V1
 #endif
 bool settSubBack(); bool ownerSubBack();   // UI-REVAMP: back/swipe-back keluar dari sub-menu dulu, baru keluar app
 void navBack(){
