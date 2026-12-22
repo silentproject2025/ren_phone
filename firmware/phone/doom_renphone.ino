@@ -2577,7 +2577,15 @@ void drawDoom(LGFX_Sprite& s){
     }
     s.setCursor(SCR_W/2-60, ly+10); s.setTextColor(T().accent); s.print(RPTR("< Back utk kembali"));
   } else {
-    blLoad(s, SCR_W/2, SCR_H/2-12, RPTR("Memuat..."), TFT_WHITE);
+    // SPLASH_V2: frame ini hanya digambar sekali, jadi tanpa ring (diam). Judul + status di tengah, tidak bertumpuk.
+    const char* nama = emuSys == 6 ? "PS1" : emuSys == 5 ? "J2ME" : emuSys == 1 ? "GBA" : emuSys == 2 ? "NES" : emuSys == 3 ? "Video" : emuSys == 4 ? "Minecraft" : "Doom";
+    const char* st = RPTR("Memuat...");
+    s.fillSprite(TFT_BLACK);
+    s.setTextSize(3); s.setTextColor(TFT_WHITE);
+    s.setCursor((SCR_W - s.textWidth(nama)) / 2, SCR_H/2 - 30); s.print(nama);
+    s.fillRect(SCR_W/2 - 16, SCR_H/2 + 4, 32, 3, T().accent);
+    s.setTextSize(1); s.setTextColor(T().subtext);
+    s.setCursor((SCR_W - s.textWidth(st)) / 2, SCR_H/2 + 18); s.print(st);
   }
   drawBack(s);
 }
