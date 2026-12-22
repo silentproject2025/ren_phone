@@ -38,6 +38,91 @@ static uint8_t* vt_avi_frame(FILE* f, size_t* len, uint32_t* durMs) {
   *len = csz; return buf;
 }
 
+// VIDTH_LFX_V1: thumbnail + durasi mp4/m4v/mov/mkv lewat ffmpeg di <root>/.bin (tanpa shell, nama file aman)
+static size_t vt_run(const char* ff, char* const argv[], int want_fd, uint8_t* out, size_t cap) {
+  int fd[2]; if (pipe(fd)) return 0;
+  const pid_t p = fork();
+  if (p < 0) { close(fd[0]); close(fd[1]); return 0; }
+  if (p == 0) {
+    dup2(fd[1], want_fd); close(fd[0]); close(fd[1]);
+    alarm(30);                                   // ffmpeg macet: jangan menahan wpprep
+    execv(ff, argv); _exit(127);
+  }
+  close(fd[1]);
+  size_t n = 0; char junk[512]; ssize_t r;
+  for (;;) {
+    r = n < cap ? read(fd[0], out + n, cap - n) : read(fd[0], junk, sizeof junk);
+    if (r <= 0) break;
+    if (n < cap) n += (size_t)r;
+  }
+  close(fd[0]); waitpid(p, NULL, 0);
+  return n;
+}
+
+// kartu SD (FAT) sering tanpa izin eksekusi (NOEXEC_SD_V1): salin ffmpeg ke /tmp
+static bool vt_ffmpeg(const char* root, char* out, size_t cap, bool* copied) {
+  *copied = false;
+  snprintf(out, cap, "%s/.bin/ffmpeg", root);
+  if (access(out, X_OK) == 0) return true;
+  FILE* in = fopen(out, "rb"); if (!in) return false;
+  snprintf(out, cap, "/tmp/wpprep.ffmpeg.%d", (int)getpid());
+  FILE* o = fopen(out, "wb");
+  bool ok = o != NULL; static char b[65536]; size_t n;
+  while (ok && (n = fread(b, 1, sizeof b, in)) > 0) ok = fwrite(b, 1, n, o) == n;
+  fclose(in);
+  if (o) ok = (fclose(o) == 0) && ok;
+  if (ok) ok = chmod(out, 0700) == 0;
+  if (!ok) unlink(out);
+  *copied = ok;
+  return ok;
+}
+
+static void vt_lfx(const char* root, const char* name, const char* ff) {
+  char full[1100], out[1100]; uint32_t size;
+  snprintf(full, sizeof full, "%s/%s", root, name);
+  if (!file_size(full, &size)) return;
+  snprintf(out, sizeof out, "%s/.thumbs", root); mkdir(out, 0755);
+  snprintf(out, sizeof out, "%s/.thumbs/%08lx.th", root, (unsigned long)vt_key(name, size));
+  if (access(out, F_OK) == 0) return;
+
+  static char info[8192];
+  char* a1[] = { (char*)"ffmpeg", (char*)"-hide_banner", (char*)"-nostdin", (char*)"-i", full, NULL };
+  info[vt_run(ff, a1, 2, (uint8_t*)info, sizeof info - 1)] = 0;
+  unsigned h = 0, m = 0; double s = 0; uint32_t dur = 0;
+  const char* d = strstr(info, "Duration: ");
+  if (d && sscanf(d + 10, "%u:%u:%lf", &h, &m, &s) == 3) dur = (uint32_t)((h * 3600u + m * 60u + s) * 1000.0);
+
+  static uint16_t px[VT_W * VT_H];
+  char ss[32], vf[160];
+  snprintf(ss, sizeof ss, "%.2f", dur / 10000.0);          // frame di 10% durasi
+  snprintf(vf, sizeof vf, "scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", VT_W, VT_H, VT_W, VT_H);
+  char* a2[] = { (char*)"ffmpeg", (char*)"-v", (char*)"error", (char*)"-nostdin", (char*)"-threads", (char*)"1",
+                 (char*)"-ss", ss, (char*)"-i", full, (char*)"-an", (char*)"-sn", (char*)"-frames:v", (char*)"1",
+                 (char*)"-vf", vf, (char*)"-f", (char*)"rawvideo", (char*)"-pix_fmt", (char*)"rgb565le", (char*)"-", NULL };
+  if (vt_run(ff, a2, 1, (uint8_t*)px, sizeof px) != sizeof px) { LOG("%s: ffmpeg gagal mengambil frame", name); return; }
+  const uint8_t hd[12] = { 'N', 'T', 'H', '2', (uint8_t)dur, (uint8_t)(dur >> 8), (uint8_t)(dur >> 16), (uint8_t)(dur >> 24), VT_W, 0, VT_H, 0 };
+  gp_write(out, hd, 12, px, VT_W * VT_H);
+}
+
+static void vt_lfx_all(const char* root) {
+  char ff[1100]; bool copied;
+  if (!vt_ffmpeg(root, ff, sizeof ff, &copied)) return;
+  for (int k = 0; k < 2; k++) {                                // akar dan folder videos, sama dgn mjpegScanFiles()
+    char dir[1100]; snprintf(dir, sizeof dir, "%s%s", root, k ? "/videos" : "");
+    DIR* d = opendir(dir); if (!d) continue;
+    struct dirent* e;
+    while ((e = readdir(d)) != NULL) {
+      const char* x = strrchr(e->d_name, '.');
+      if (e->d_name[0] == '.' || !x) continue;
+      if (strcasecmp(x, ".mp4") && strcasecmp(x, ".m4v") && strcasecmp(x, ".mov") && strcasecmp(x, ".mkv")) continue;
+      char name[600]; snprintf(name, sizeof name, "%s%s", k ? "videos/" : "", e->d_name);
+      vt_lfx(root, name, ff);
+    }
+    closedir(d);
+  }
+  if (copied) unlink(ff);
+}
+
 static void vt_one(const char* root, const char* name, bool avi, bool useRga) {
   char full[1100], out[1100], tmp[1120]; uint32_t size, dur = 0;
   snprintf(full, sizeof full, "%s/%s", root, name);

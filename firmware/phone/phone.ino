@@ -15857,7 +15857,7 @@ void mjpegScanFiles(){
       if(!v.isDirectory() && !n.startsWith(".") && vidIsLfx(n)){
         mjpegFileList[mjpegFileCount] = p ? String("videos/") + n : n;
         mjpegFileSizes[mjpegFileCount] = v.size();
-        mjpegThumbSt[mjpegFileCount] = 2;      // tanpa thumbnail
+        mjpegThumbSt[mjpegFileCount] = 0;      // VIDTH_LFX_V1: dari cache Luckfox
         mjpegFileCount++;
       }
       v.close();

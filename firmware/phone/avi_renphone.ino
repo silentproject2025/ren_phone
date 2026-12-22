@@ -1820,6 +1820,7 @@ int aviThumbGet(const String& filename, uint32_t size, uint16_t* out, uint32_t* 
   // 2. ambil 1 frame JPEG dari file video
   String lower = filename; lower.toLowerCase();
   bool isAvi = lower.endsWith(".avi");
+  if (!isAvi && !lower.endsWith(".mjpeg")) return 0;   // VIDTH_LFX_V1: mp4/mkv/mov hanya dari cache wpprep
   File vf = SD_MMC.open(String("/") + filename, FILE_READ);
   if (!vf || vf.isDirectory()) { if (vf) vf.close(); return 0; }
   uint8_t* jbuf = nullptr; uint32_t jlen = 0, dur = 0;

@@ -513,7 +513,7 @@ int main(int argc, char** argv) {
       if (!gaModel)  { snprintf(mp, sizeof mp, "%s/.bin/gal_cls.rknn", root); gaModel = mp; }
       if (!gaLabels) { snprintf(lp, sizeof lp, "%s/.bin/gal_cls_labels.txt", root); gaLabels = lp; }
       ga_setup(root, gaModel, gaLabels);
-      printf("wpprep: VIDTH_V1\n"); vt_all(root, rga);   // video dulu (sedikit, ada yg menunggu)
+      printf("wpprep: VIDTH_V1\n"); vt_all(root, rga); vt_lfx_all(root);   // video dulu (sedikit, ada yg menunggu)
       int left = 1000; gp_walk(root, "", 0, &left, W, H, rga);
       bool complete = left > 0;
       if (g_gaOn) { g_gaForce = true; int left2 = 1000; gp_walk(root, "", 0, &left2, W, H, rga); complete = complete && left2 > 0; }   // putaran label
