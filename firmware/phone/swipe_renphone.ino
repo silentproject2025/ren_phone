@@ -10,7 +10,7 @@ void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
   static int sx, sy, lx, ly;
   static Screen sc;
   if (touched && !wasT) {
-    track = edgeBackScreenOk() && tx > 12 && ty < backY();   // tepi kiri = mundur, strip bawah = home
+    track = edgeBackScreenOk() && tx > 12 && tx < SCR_W - 12 && ty < backY();   // tepi kiri = mundur, strip bawah = home
     moved = false; sx = lx = tx; sy = ly = ty; sc = curScreen();
     return;
   }

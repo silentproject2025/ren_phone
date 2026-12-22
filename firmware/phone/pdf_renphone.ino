@@ -88,7 +88,7 @@ void pdfDraw(LGFX_Sprite& s) {
 
 void pdfPointer(bool touched, bool wasT, int x, int y) {
   if (touched && !wasT) {
-    pdf.down = x > 12 && y >= pdfViewTop() && y < backY();       // tepi kiri & home bar milik sistem
+    pdf.down = x > 12 && x < SCR_W - 12 && y >= pdfViewTop() && y < backY();       // tepi kiri & home bar milik sistem
     pdf.sx = pdf.lx = x; pdf.sy = pdf.ly = y; pdf.drag = false;
     const int maxX = pdfImg.width() - (SCR_W - 16);
     pdf.atL = pdf.px <= 0; pdf.atR = pdf.px >= maxX;             // saat zoom: ganti halaman hanya bila mulai dari tepi

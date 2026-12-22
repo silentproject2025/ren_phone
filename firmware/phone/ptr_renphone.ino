@@ -45,8 +45,32 @@ static void ptrFire() {
   }
 }
 
+// GESTUR_V5 (v3): kembali dari tepi kiri ATAU kanan, di semua app kecuali game, kanvas, dan kamera.
+static bool edgeRight = false;
+#if RP_LFX_LINK
+static bool edgeExtraScreen(Screen sc) {   // app yg baru dapat gestur: "kembali"-nya lewat logika app sendiri (sub-menu dulu)
+  switch (sc) {
+    case SCR_CALC: case SCR_WEATHER: case SCR_THEME: case SCR_TERM: case SCR_EBOOK: case SCR_MAPS: case SCR_AICHAT:
+    case SCR_VOICEAI: case SCR_DEVOPT: case SCR_GEMPA: case SCR_FLIGHT: case SCR_SAT: case SCR_WCSI: case SCR_CALL:
+    case SCR_TRIVIA: case SCR_MICLEVEL: case SCR_NEOPIXEL: case SCR_NOTEPAD: case SCR_NYX:
+      return true;
+    default: return false;
+  }
+}
+static void edgeExtraBack() {
+  const int x = SCR_W / 2, y = SCR_H - 4;               // sama dengan ketuk home indicator
+  if (curScreen() == SCR_EBOOK) { ebookPointerTick(true, false, x, y); ebookPointerTick(false, true, x, y); }
+  const int i = appIndexForScreen(curScreen());
+  if (i >= 0) apps[i].touch(x, y, false, true);
+  needRedraw = true;
+}
+#endif
+
 static bool edgeBackScreenOk() {
   if (locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || diMenuOpen || powerMenuOpen || kbVisible || updBusy) return false;
+#if RP_LFX_LINK
+  if (edgeExtraScreen(curScreen())) return true;
+#endif
   return screenHasEdgeBack(curScreen());
 }
 
@@ -64,15 +88,18 @@ void ptrPointerTick(bool touched, bool wasT, int tx, int ty) {
     if (edgeActive) { edgeActive = false; needRedraw = true; }
     edgeTracking = false;
   } else if (newT) {
-    edgeTracking = (tx <= 12);
+#if RP_LFX_LINK
+    edgeRight = tx >= SCR_W - 12;
+#endif
+    edgeTracking = (tx <= 12) || edgeRight;
     edgeActive = false; edgeSx = tx; edgeSy = ty; edgeLastX = tx; edgeLastMs = now; edgeDx = 0; edgeVel = 0;
   } else if (touched && edgeTracking) {
-    int dx = tx - edgeSx, dy = ty - edgeSy;
+    int dx = edgeRight ? edgeSx - tx : tx - edgeSx, dy = ty - edgeSy;   // positif = menjauh dari tepi
     if (!edgeActive && dx > 12 && dx * 10 > abs(dy) * 15) edgeActive = true;
     if (edgeActive) {
       edgeDx = (float)dx;
       unsigned long dt = now - edgeLastMs;
-      if (dt > 0) edgeVel = edgeVel * 0.6f + ((float)(tx - edgeLastX) / (float)dt) * 0.4f;
+      if (dt > 0) edgeVel = edgeVel * 0.6f + ((float)(edgeRight ? edgeLastX - tx : tx - edgeLastX) / (float)dt) * 0.4f;
       edgeLastX = tx; edgeLastMs = now;
       needRedraw = true;
     }
@@ -81,6 +108,9 @@ void ptrPointerTick(bool touched, bool wasT, int tx, int ty) {
     edgeTracking = false; edgeActive = false; needRedraw = true;
     if (go) {
       vibTap();
+#if RP_LFX_LINK
+      if (edgeExtraScreen(curScreen())) { edgeExtraBack(); return; }
+#endif
       if (curScreen() == SCR_GALLERY) galBack(); else navBack();
       return;
     }
@@ -130,9 +160,11 @@ void ptrDraw(LGFX_Sprite& s) {
     int cy = edgeSy; if (cy < 30) cy = 30; if (cy > SCR_H - 30) cy = SCR_H - 30;
     uint16_t bg = (p >= 1.0f) ? (uint16_t)T().accent : (uint16_t)T().surface2;
     uint16_t fg = (p >= 1.0f) ? (uint16_t)T().bg : (uint16_t)T().text;
+    if (edgeRight) cx = SCR_W - cx;
     nyxAaCircle(s, cx, cy, 15, bg);
-    s.drawLine(cx + 3, cy - 7, cx - 3, cy, fg); s.drawLine(cx - 3, cy, cx + 3, cy + 7, fg);
-    s.drawLine(cx + 4, cy - 7, cx - 2, cy, fg); s.drawLine(cx - 2, cy, cx + 4, cy + 7, fg);
+    const int m = edgeRight ? -1 : 1;   // panah dicerminkan di tepi kanan
+    s.drawLine(cx + 3 * m, cy - 7, cx - 3 * m, cy, fg); s.drawLine(cx - 3 * m, cy, cx + 3 * m, cy + 7, fg);
+    s.drawLine(cx + 4 * m, cy - 7, cx - 2 * m, cy, fg); s.drawLine(cx - 2 * m, cy, cx + 4 * m, cy + 7, fg);
   }
 }
 
