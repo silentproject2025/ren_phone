@@ -15204,6 +15204,7 @@ bool expIsTextName(const String& lower){
 }
 
 void expUnzip(const String& path);   // zip_renphone.ino
+void zipxTick();
 void expOpenEntry(int ei){
   String path = expJoin(expCwd, expEntries[ei].name);
   String low = String(expEntries[ei].name); low.toLowerCase();
@@ -27570,6 +27571,7 @@ void loop(){
   checkAiWatchdog();
   wakeLoopPoll(); // v115: urus hasil task wake word (simpan template, aksi pas terdeteksi) -- murah kalau gak ada kerjaan
   musicLoopPoll(); // Musik: toast/redraw/simpan prefs -- no-op kalau app belum pernah dibuka
+  zipxTick();   // ZIPX_V2
   mjpegThumbPoll(); // Daftar video: bikin thumbnail yg belum ada, 1 per putaran -- no-op di luar app MJPEG
   featuresLoopPoll(); // Stopwatch/Timer tick, screenshot, Voice Memo, cuaca (features_renphone.ino)
   nyxExtrasLoopPoll(); // NYX-EXTRAS-V1: log crash, energi per app, perintah suara, thumbnail SS
