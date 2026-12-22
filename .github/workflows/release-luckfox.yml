@@ -224,7 +224,11 @@ jobs:
             CC=$P-gcc CXX=$P-g++ AR=$P-ar LD=$P-ld RANLIB=$P-ranlib LDFLAGS=-static ZXINGCPP_LANGFLAGS=-std=c++2a \
             XCFLAGS="-DTOFU -DTOFU_CJK -DFZ_ENABLE_JS=0" tools
           $P-strip /tmp/mupdf/build/arm/mutool
-          cp /tmp/mupdf/build/arm/mutool out/
+          # PDFGZ_V1: mutool ~6 MB tidak muat di PSRAM HP, jadi dikirim terkompresi: skrip 4 baris + gzip
+          B=/tmp/mupdf/build/arm/mutool
+          ID=$(sha256sum $B | cut -c1-12)
+          printf '#!/bin/sh\nT=/tmp/mutool-%s\n[ -x $T ] || { tail -n +5 "$0" | gzip -dc >$T.$$ && chmod +x $T.$$ && mv $T.$$ $T; } || exit 126\nexec $T "$@"\n' "$ID" > out/mutool
+          gzip -9 -n -c $B >> out/mutool
       - name: Publikasikan
         env:
           GH_TOKEN: ${{ github.token }}
