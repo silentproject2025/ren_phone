@@ -1704,7 +1704,12 @@ static void galDrawViewer(LGFX_Sprite& s) {
     s.setCursor(SCR_W / 2 - s.textWidth(m) / 2, SCR_H / 2 - 4); s.print(m);
   }
   if (galViewPending) {
-    blLoad(s, SCR_W / 2, SCR_H / 2 - 8, "Memuat...", 0xFFFF);
+    // SPLASH_V2: decode memblokir loop, jadi pil teks saja (tanpa ring diam)
+    const char* st = RPTR("Memuat...");
+    s.setTextSize(1);
+    const int w = s.textWidth(st) + 28;
+    nyxAaRR(s, (SCR_W - w) / 2, SCR_H / 2 - 12, w, 24, 12, 0x18E3);
+    s.setTextColor(0xFFFF); s.setCursor((SCR_W - w) / 2 + 14, SCR_H / 2 - 4); s.print(st);
   }
   if (galViewOverlay) {
     s.fillRectAlpha(0, 0, SCR_W, 18, 130, 0x0841);

@@ -299,7 +299,14 @@ void drawNes(LGFX_Sprite& s) {
 
   // Cuma kelihatan sekejap pas transisi list->game, sebelum task emulator
   // ambil alih layar langsung lewat SPI.
-  blLoad(s, SCR_W/2, SCR_H/2-8, RPTR("Memuat NES..."), TFT_WHITE);
+  // SPLASH_V2: hanya tampil sekejap sebelum task mengambil alih layar, jadi tanpa ring
+  s.fillSprite(TFT_BLACK);
+  const char* st = RPTR("Memuat...");
+  s.setTextSize(3); s.setTextColor(TFT_WHITE);
+  s.setCursor((SCR_W - s.textWidth("NES")) / 2, SCR_H/2 - 30); s.print("NES");
+  s.fillRect(SCR_W/2 - 16, SCR_H/2 + 4, 32, 3, T().accent);
+  s.setTextSize(1); s.setTextColor(T().subtext);
+  s.setCursor((SCR_W - s.textWidth(st)) / 2, SCR_H/2 + 18); s.print(st);
 }
 
 void nesTouch(int tx, int ty, bool held, bool newT) {
