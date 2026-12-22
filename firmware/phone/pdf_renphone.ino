@@ -99,6 +99,13 @@ void pdfTick() {                                                 // dipanggil ti
       Serial.printf("[PDFT] sentuh=%d x=%d y=%d was=%d scr=%d lock=%d cc=%d notif=%d sw=%d di=%d kb=%d pwr=%d lc=%d pull=%d drag=%d va=%d call=%d\n",
         t, t ? (int)p.x : -1, t ? (int)p.y : -1, (int)wasTouched, (int)curScreen(), (int)locked, (int)controlCenterOpen, (int)notifShadeOpen, (int)appSwitcherOpen,
         (int)diMenuOpen, (int)kbVisible, (int)powerMenuOpen, (int)lcOpen, (int)panelPullActive, (int)dragCloseActive, (int)vaOvActive(), (int)callOverlayActive());
+#if !RP_TOUCH_ST77922
+      Wire.beginTransmission(RP_TOUCH_ADDR); Wire.write((uint8_t)0x02);   // PDFDIAG3: tanya chip sentuh langsung
+      const int err = Wire.endTransmission(false);
+      const int got = err ? 0 : (int)Wire.requestFrom((int)RP_TOUCH_ADDR, 1);
+      const int jari = got == 1 ? (Wire.read() & 0x0F) : -1;
+      Serial.printf("[PDFI] ok=%d err=%d jari=%d sda=%d scl=%d\n", (int)display.touchOk(), err, jari, digitalRead(rpPinV[DP_TCH_SDA]), digitalRead(rpPinV[DP_TCH_SCL]));
+#endif
     }
   }
   static unsigned long hb = 0;                                   // PDFDIAG
