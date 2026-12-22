@@ -1,3 +1,4 @@
+# LFX_NEON_V1
 name: Release Luckfox (update dari HP)
 
 on:
@@ -184,12 +185,12 @@ jobs:
             git clone https://github.com/airockchip/librga.git /tmp/librga
             git -C /tmp/librga checkout 562b2cd11b2e639b27a2a7f26f3798f77d17299f
           fi || true
-          F="-O2 -static -Wno-format-truncation -Ifirmware/phone"
+          F="-O3 -mcpu=cortex-a7 -mfpu=neon-vfpv4 -static -Wno-format-truncation -Ifirmware/phone"
           J=""; JL=""
           if git clone https://github.com/libjpeg-turbo/libjpeg-turbo /tmp/ljt &&
              git -C /tmp/ljt checkout f29eda648547b36aa594c4116c7764a6c8a079b9 &&
              cmake -S /tmp/ljt -B /tmp/ljt/build -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
-               -DCMAKE_C_COMPILER=arm-rockchip830-linux-uclibcgnueabihf-gcc -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=0 -DWITH_TURBOJPEG=0 -DWITH_SIMD=0 &&
+               -DCMAKE_C_COMPILER=arm-rockchip830-linux-uclibcgnueabihf-gcc -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=0 -DWITH_TURBOJPEG=0 -DWITH_SIMD=1 -DCMAKE_C_FLAGS="-mcpu=cortex-a7 -mfpu=neon-vfpv4" &&
              cmake --build /tmp/ljt/build --target jpeg-static -j4; then
             J="-DWPP_LIBJPEG -I/tmp/ljt -I/tmp/ljt/build"; JL=/tmp/ljt/build/libjpeg.a
           else
@@ -222,7 +223,7 @@ jobs:
           # ZXINGCPP_LANGFLAGS: GCC toolchain Luckfox belum mengenal -std=c++20
           make -C /tmp/mupdf -j"$(nproc)" build=small OUT=build/arm HAVE_X11=no HAVE_GLUT=no HAVE_CURL=no HAVE_LIBCRYPTO=no HAVE_OBJCOPY=no \
             CC=$P-gcc CXX=$P-g++ AR=$P-ar LD=$P-ld RANLIB=$P-ranlib LDFLAGS=-static ZXINGCPP_LANGFLAGS=-std=c++2a \
-            XCFLAGS="-DTOFU -DTOFU_CJK -DFZ_ENABLE_JS=0" tools
+            XCFLAGS="-DTOFU -DTOFU_CJK -DFZ_ENABLE_JS=0 -mcpu=cortex-a7 -mfpu=neon-vfpv4" tools
           $P-strip /tmp/mupdf/build/arm/mutool
           # PDFGZ_V1: mutool ~6 MB tidak muat di PSRAM HP, jadi dikirim terkompresi: skrip 4 baris + gzip
           B=/tmp/mupdf/build/arm/mutool

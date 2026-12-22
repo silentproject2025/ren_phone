@@ -1,3 +1,4 @@
+# LFX_NEON_V1
 name: Build mutool (PDF reader Luckfox)
 on:
   workflow_dispatch:
@@ -19,7 +20,7 @@ jobs:
           cd mupdf
           make -j$(nproc) build=small OUT=build/arm HAVE_X11=no HAVE_GLUT=no HAVE_CURL=no HAVE_LIBCRYPTO=no HAVE_OBJCOPY=no \
             CC=$P-gcc CXX=$P-g++ AR=$P-ar LD=$P-ld RANLIB=$P-ranlib LDFLAGS=-static ZXINGCPP_LANGFLAGS=-std=c++2a \
-            XCFLAGS="-DTOFU -DTOFU_CJK -DFZ_ENABLE_JS=0" tools
+            XCFLAGS="-DTOFU -DTOFU_CJK -DFZ_ENABLE_JS=0 -mcpu=cortex-a7 -mfpu=neon-vfpv4" tools
           $P-strip build/arm/mutool
           ls -l build/arm/mutool
       - uses: actions/upload-artifact@v4
