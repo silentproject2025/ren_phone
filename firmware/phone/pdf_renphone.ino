@@ -4,7 +4,7 @@
 #define PDF_PNG_MAX (1536u * 1024u)
 static LGFX_Sprite EXT_RAM_BSS_ATTR pdfImg(&display);
 static struct {
-  bool on, busy, want, quiet, fresh; int page, pages, zoom, px, py, lx, ly, sx, sy; bool down, drag, atL, atR; unsigned long tapAt; String path; unsigned long t0, poll; const char* msg;
+  bool on, busy, want, quiet, fresh; int page, pages, zoom, px, py, lx, ly, sx, sy; bool down, drag, atL, atR; unsigned long tapAt; String path; uint32_t key; unsigned long t0, poll; const char* msg;
 } pdf;
 
 static int pdfViewTop() { return 0; }                          // PDFAPP_V1: layar penuh
@@ -19,21 +19,25 @@ void pdfClose() {
   pdf.on = pdf.busy = pdf.want = false; pdfImg.deleteSprite(); pdfSpin.deleteSprite(); pdf.path = ""; needRedraw = true;
 }
 
-// PDFLFX_LFXCACHE_V1: cache halaman dibuat dan disimpan Luckfox (.update/pdfc/<lebar>_<hal>.png).
+// PDFLFX_LFXCACHE_V1: cache halaman dibuat dan disimpan Luckfox (.update/pdfc/<buku>/<lebar>_<hal>.png).
+// PDFLFX_KEEP_V1: cache tetap ada setelah ditutup. <buku> = hash jalur + ukuran file. Semua cache dihapus
+// kalau totalnya lewat 50 MB atau ruang kosong tinggal di bawah 10 MB.
 // Sesudah halaman yang diminta jadi, Luckfox sendiri lanjut merender 3 halaman ke depan + 1 ke belakang.
-static void pdfCachePath(char* out, size_t n, int page) { snprintf(out, n, "/.update/pdfc/%d_%d.png", SCR_W * pdf.zoom, page); }
+static void pdfCachePath(char* out, size_t n, int page) { snprintf(out, n, "/.update/pdfc/%08lx/%d_%d.png", (unsigned long)pdf.key, SCR_W * pdf.zoom, page); }
 
 static bool pdfStart() {
   char cmd[900];
   snprintf(cmd, sizeof cmd,
-    "R=$(cat /userdata/accretion.root 2>/dev/null||echo /userdata/accretion);C=\"$R/.update/pdfc\";"
+    "R=$(cat /userdata/accretion.root 2>/dev/null||echo /userdata/accretion);B=\"$R/.update/pdfc\";C=\"$B/%08lx\";"
     "M=/tmp/x.mutool;cmp -s \"$R/.bin/mutool\" $M||cp \"$R/.bin/mutool\" $M;chmod +x $M;"
-    "kill $(cat /tmp/pdf.pid 2>/dev/null) 2>/dev/null;%smkdir -p \"$C\";"
+    "kill $(cat /tmp/pdf.pid 2>/dev/null) 2>/dev/null;rm -f \"$B\"/*/t*.png;"
+    "U=$(du -sk \"$B\" 2>/dev/null|cut -f1);A=$(df -k \"$R\"|awk 'END{print $(NF-2)}');"
+    "[ ${U:-0} -gt 51200 -o ${A:-0} -lt 10240 ]&&rm -rf \"$B\";mkdir -p \"$C\";"
     "F=\"$R$(cat \"$R/.update/pdf.job\")\";W=%d;P=%d;"
     "N=$($M show \"$F\" trailer/Root/Pages/Count)||exit 1;echo $N;"
     "r(){ [ -f \"$C/${W}_$1.png\" ]||{ $M draw -q -w $W -h 2000 -o \"$C/t$$.png\" \"$F\" $1&&mv \"$C/t$$.png\" \"$C/${W}_$1.png\";};};"
     "r $P||exit 1;%s",
-    pdf.fresh ? "rm -rf \"$C\";" : "", SCR_W * pdf.zoom, pdf.page,
+    (unsigned long)pdf.key, SCR_W * pdf.zoom, pdf.page,
     pdf.zoom == 1 ? "(for i in $((P+1)) $((P+2)) $((P+3)) $((P-1));do [ $i -ge 1 ]&&[ $i -le $N ]&&r $i;done)>/dev/null 2>&1 & echo $! >/tmp/pdf.pid" : ":");
   const int st = lfxSD.termStart(cmd);
   if (st == FS_EBADOP) { pdf.want = false; pdf.msg = "Update Luckfox dulu"; needRedraw = true; }
@@ -59,6 +63,11 @@ bool pdfOpen(const String& path) {                               // false = buka
   File j = lfxSD.open("/.update/pdf.job", FILE_WRITE);
   if (!j) { showToast(RPTR("Luckfox tidak menjawab")); return true; }
   j.print(path); j.close();
+  uint32_t key = 2166136261u;                                    // FNV-1a: jalur + ukuran
+  for (size_t i = 0; i < path.length(); i++) key = (key ^ (uint8_t)path[i]) * 16777619u;
+  File src = lfxSD.open(path, FILE_READ);
+  if (src) { key = (key ^ (uint32_t)src.size()) * 16777619u; src.close(); }
+  pdf.key = key;
   pdf.on = true; pdf.path = path; pdf.pages = 0; pdf.zoom = 1; pdf.busy = false; pdf.fresh = true;
   pdfRender(1);
   return true;
