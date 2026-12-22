@@ -935,6 +935,8 @@ static int doomMapCy(){ return 92; }
 static volatile bool doomLfxMode = false;
 static volatile bool doomLfxSwapRB = true;
 static volatile bool doomRbDirty = false;
+// GAME_SIZE_V1: ukuran gambar game. true = 320 px lebar (mengisi ruang di antara tombol), false = 1:1 seperti dulu.
+static volatile bool gameBig = true, gameResize = false;
 static int doomRbCx(){ return 40; }
 static int doomRbCy(){ return 132; }
 // DOOM_QSAVE_V1: tombol simpan cepat (QS) dan muat cepat (QL), margin kiri atas, hanya mode Luckfox + panel lebar.
@@ -1216,14 +1218,13 @@ void doomDrawOverlay(){
   display.fillRect(doomPauseX()+2, doomPauseY()-8, 4, 16, TFT_WHITE);
   if(doomWide()) doomDrawPadV2();   // DOOM_LAYOUT_V2
   if(doomWide() && emuSys == 5) j2meDrawPad();   // J2ME_LFX_V1
-  if(doomLfxMode && doomWide()){    // DOOM_LFX_RB_TOGGLE_V1
+  if(doomLfxMode && doomWide() && emuSys != 5){    // GAME_SIZE_V1: tombol ukuran (menggantikan R/B)
     const int cx = doomRbCx(), cy = doomRbCy();
     display.fillCircle(cx, cy, 14, 0x4208);
     display.drawCircle(cx, cy, 14, TFT_BLACK);
     display.setTextSize(1); display.setTextColor(TFT_WHITE);
-    display.setCursor(cx - display.textWidth("R/B") / 2, cy - 3);
-    display.print("R/B");
-    display.fillCircle(cx, cy + 10, 2, doomLfxSwapRB ? 0x07E0 : 0x8410);   // titik: hijau = tukar aktif
+    display.setCursor(cx - display.textWidth("ZOOM") / 2, cy - 3);
+    display.print("ZOOM");
   }
   if(doomLfxMode && doomWide()){    // DOOM_QSAVE_V1
     for(int i=0;i<2;i++){
@@ -1367,10 +1368,6 @@ static uint32_t doomRbHold[2] = {0,0};   // DOOM_RB_HOLD_V1: waktu mulai tahan (
 static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
   if(mcFull()){ mcSlotTouch(s,x,y,held,isNew); return; }
   if(!held || isNew) doomRbHold[s] = 0;
-  else if(doomRbHold[s]){
-    if(!doomInCirc(x,y,doomRbCx(),doomRbCy(),16)) doomRbHold[s] = 0;            // jari geser keluar = batal
-    else if(millis()-doomRbHold[s] >= 1000){ doomLfxSwapRB = !doomLfxSwapRB; doomRbDirty = true; doomRbHold[s] = 0; }
-  }
   if(j2mePort()){ j2mePortTouch(s, x, y, held, isNew); return; }   // J2ME_PORT_V1
   if(emuSys == 5 && doomWide()){   // J2ME_LFX_V1
     // keypad menutupi area home indicator, jadi pojok kiri bawah selalu jadi Back (juga saat tombolnya disembunyikan)
@@ -1388,7 +1385,7 @@ static void doomTouchSlot(int s,int x,int y,bool held,bool isNew){
   if(doomWide()){
     if(isNew){
       doomSlotStick[s]=false; doomSlotBtn[s]=false;
-      if(doomLfxMode && doomInCirc(x,y,doomRbCx(),doomRbCy(),16)){ doomRbHold[s] = millis()|1; doomSlotBtn[s]=true; }   // DOOM_LFX_RB_TOGGLE_V1 + DOOM_RB_HOLD_V1
+      if(doomLfxMode && doomInCirc(x,y,doomRbCx(),doomRbCy(),16)){ gameBig = !gameBig; gameResize = true; doomRbDirty = true; doomSlotBtn[s]=true; }   // GAME_SIZE_V1
       else if(doomLfxMode && doomInCirc(x,y,doomQsCx(),doomQCy(),16)){ doomQsUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }   // DOOM_QSAVE_V1
       else if(doomLfxMode && doomInCirc(x,y,doomQlCx(),doomQCy(),16)){ doomQlUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }   // DOOM_QSAVE_V1
       else if(doomLfxMode && doomInCirc(x,y,doomRecCx(),doomRecCy(),15)){ doomRecUntil = millis()+DOOM_EXT_LATCH_MS; doomSlotBtn[s]=true; }    // REC_LFX_V1
@@ -1920,6 +1917,8 @@ static bool doomLfxRun(String& err){
   doomLfxSwapRB = (DOOM_LFX_SWAP_RB != 0);                 // DOOM_LFX_RB_TOGGLE_V1: bawaan build, lalu timpa dgn pilihan tersimpan
   doomLfxRecOn = false; doomShotOkUntil = 0; doomRecUntil = doomShotUntil = 0;   // REC_LFX_V1
   { Preferences pr; if(pr.begin("ui", true)){ int v = pr.getInt("doomrb", -1); pr.end(); if(v >= 0) doomLfxSwapRB = (v != 0); } }
+  { Preferences pr; if(pr.begin("ui", true)){ gameBig = pr.getInt("gamebig", 1) != 0; pr.end(); } }   // GAME_SIZE_V1
+  gameResize = false;
   doomRbDirty = false; doomLfxMode = true;
   // LFX_PIPE_V1: pipeline hanya bila file .update/pipe ada (dibaca SEBELUM perintah main ditulis, splfsd masih hidup).
   bool pipeOn = false; uint8_t* rxb[2] = { lfxDrx, nullptr }; int rcur = 0;
@@ -1979,6 +1978,7 @@ static bool doomLfxRun(String& err){
         { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("vidbig", vidBigPref ? 1 : 0); pr.end(); } }
         display.waitDMA(); display.fillScreen(TFT_BLACK); doomDrawOverlay();
       }
+      if(gameResize){ gameResize = false; display.waitDMA(); display.fillScreen(TFT_BLACK); doomDrawOverlay(); }   // GAME_SIZE_V1
       if(emuSys == 3){
         if(vidPendAt && (int32_t)(millis() - vidPendAt) >= 0){ vidPendAt = 0; vidHidden = false; vidHudUntil = millis() + 3500; vidDirty = true; }
         const bool want = !vidHidden && (vidPaused || (int32_t)(vidHudUntil - millis()) > 0);
@@ -2122,6 +2122,24 @@ static bool doomLfxRun(String& err){
           c ^= 1;
         }
       }
+      else if(gameBig && emuSys != 3 && doomWide()){   // GAME_SIZE_V1: skala ke 320 x 240 (GBA 320 x 213), tombol tidak tertimpa
+        const int cw = (emuSys == 0 || emuSys == 4) ? VF_W : emuSys == 1 ? 300 : 267;   // lebar isi di frame 320x200
+        const int cx0 = (VF_W - cw) / 2, gh = emuSys == 1 ? 213 : 240;
+        const int ox = (display.width() - VF_W) / 2, oy = (display.height() - gh) / 2;
+        const int end = ((y + n) * gh + VF_H - 1) / VF_H;
+        for(int dy = (y * gh + VF_H - 1) / VF_H; dy < end; ){
+          const int h = min(6, end - dy);
+          uint16_t* o = dmab[c];
+          for(int j = 0; j < h; j++){
+            const uint8_t* l = src + ((dy + j) * VF_H / gh - y) * VF_W + cx0;
+            for(int x = 0; x < VF_W; x++) *o++ = palx[l[x * cw / VF_W]];
+          }
+          display.waitDMA();
+          display.pushImageDMA(ox, oy + dy, VF_W, h, (const lgfx::swap565_t*)dmab[c]);
+          c ^= 1;
+          dy += h;
+        }
+      }
       else {
       if(!vidBig) for(int i = 0; i < n * VF_W; i++) d[i] = palx[src[i]];   // VID_FIT_V1: mode besar tidak memakai hasil ini
       if(!vidBig){
@@ -2228,7 +2246,7 @@ static void doomLfxTaskFunc(void*){
   lfxWebStop();   // WEB_S3_V1
   doomLfxMode = false;
   if(doomRbDirty){                                          // DOOM_LFX_RB_TOGGLE_V1: simpan di luar jalur frame (stack task di RAM internal)
-    Preferences pr; if(pr.begin("ui", false)){ pr.putInt("doomrb", doomLfxSwapRB ? 1 : 0); pr.end(); }
+    Preferences pr; if(pr.begin("ui", false)){ pr.putInt("gamebig", gameBig ? 1 : 0); pr.end(); }
     doomRbDirty = false;
   }
   if(err.length()) doomErrorMsg = err;
