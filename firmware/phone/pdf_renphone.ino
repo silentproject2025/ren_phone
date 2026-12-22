@@ -5,7 +5,7 @@
 // PDFLFX_PREFETCH_V1: halaman di depan dirender diam-diam selagi membaca. Dua lapis cache di PSRAM:
 // PNG mentah (hal-1 .. hal+3) dan 3 halaman siap tampil (sebelumnya, sekarang, berikutnya).
 #define PDF_NPNG 5
-#define PDF_AHEAD 3
+#define PDF_AHEAD 0
 static LGFX_Sprite EXT_RAM_BSS_ATTR pdfSp0(&display), pdfSp1(&display), pdfSp2(&display), pdfSpin(&display);
 static LGFX_Sprite* const pdfSp[3] = { &pdfSp0, &pdfSp1, &pdfSp2 };
 static int pdfSpPage[3];                                       // 0 = kosong
