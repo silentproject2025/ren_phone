@@ -27595,7 +27595,7 @@ void loop(){
   if(kbQueueDrain(newT,tx,ty)) newT=false;   // KB_FASTPATH_V1: ketukan tuts sudah diputar dari antrean
   kbFastTick();                              // KB_FASTPATH_V1: lepas efek tekan (area keyboard saja)
   if(blLive && millis()-blLiveMs>=40){ blLive=false; needRedraw=true; }   // BL_LOAD_V1
-  if(newT && !locked && curScreen()!=SCR_DOOM && curScreen()!=SCR_NES && !(kbVisible && kbTarget && ty>=kbY()-2)){   // TAP_FX_V1
+  if(false && newT && !locked && curScreen()!=SCR_DOOM && curScreen()!=SCR_NES && !(kbVisible && kbTarget && ty>=kbY()-2)){   // TAP_FX_V1 (dimatikan)
     tapFxMs=millis()|1; tapFxX=tx; tapFxY=ty;
   }
   if(tapFxMs){ static uint32_t last=0; if(millis()-last>=30){ last=millis(); needRedraw=true; if(millis()-tapFxMs>=TAP_FX_LEN) tapFxMs=0; } }
