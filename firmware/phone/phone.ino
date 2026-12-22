@@ -4856,10 +4856,14 @@ void unlockZoomHome(){
   hpAfterUnlock();   // LOCK_PREWARM_V1
   homeAodWake();
 }
+#if RP_LFX_LINK
+void uiGestureTick(bool, bool, int, int); extern bool uiReplay; bool brwBackStep();   // GESTUR_V4
+#endif
 bool settSubBack(); bool ownerSubBack();   // UI-REVAMP: back/swipe-back keluar dari sub-menu dulu, baru keluar app
 void navBack(){
 #if RP_LFX_LINK
   if(curScreen()==SCR_FILEEXPLORER && expBackStep()){ needRedraw=true; return; }   // GESTUR_V3
+  if(curScreen()==SCR_BROWSER && brwBackStep()){ needRedraw=true; return; }   // GESTUR_V4
 #endif
   if(curScreen()==SCR_SETTINGS && settSubBack()){ needRedraw=true; return; }
   if(curScreen()==SCR_OWNER && ownerSubBack()){ needRedraw=true; return; }
@@ -6504,6 +6508,9 @@ bool screenHasEdgeBack(Screen sc){
     case SCR_CHAT: case SCR_CLOCK: case SCR_SENSOR: case SCR_HWMON: case SCR_POMODORO:
     case SCR_WAKE: case SCR_MEMO: case SCR_STOPWATCH: case SCR_MUSIC: case SCR_GALLERY:
       return true;
+#if RP_LFX_LINK
+    case SCR_MJPEG: case SCR_BROWSER: return true;   // GESTUR_V4
+#endif
     default: return false;
   }
 }
@@ -15545,8 +15552,10 @@ void drawFileExplorer(LGFX_Sprite& s){
   if(pdfActive()){ pdfDraw(s); drawBack(s); drawToast(s); return; }   // PDFLFX_V1
 #endif
   if(expViewFileName.length() > 0){
+#if !RP_LFX_LINK
     iosRR(s,SCR_W-64,24,58,18,4,T().surface2);
     s.setTextColor(T().accent);s.setCursor(SCR_W-54,29);s.print(RPTR("Tutup"));
+#endif
 
     int viewTop=44, viewBot=backY()-6, viewH=viewBot-viewTop;
     iosRR(s,4,viewTop,SCR_W-8,viewH,6,T().surface);
@@ -15698,6 +15707,7 @@ void fileExpTouch(int x,int y,bool held,bool isNew){
     if(isBack(x,y)){ expGoBack(); return; }
 
     if(expViewFileName.length() > 0){
+#if !RP_LFX_LINK
       if(x>=SCR_W-64 && x<=SCR_W-4 && y>=24 && y<=42){
         expViewFileName = "";
         expViewContent = "";
@@ -15705,6 +15715,7 @@ void fileExpTouch(int x,int y,bool held,bool isNew){
         needRedraw = true;
         return;
       }
+#endif
       // v12: sentuh area isi file -> mulai drag utk scroll (spt AI Chat)
       if(y>=viewTop && y<=viewBot){
         dragLastY = y;
@@ -16334,6 +16345,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
   }
 
   int pageY = backY() - 2;
+#if !RP_LFX_LINK
   if(mjpegScrollPage > 0){
     nyxAaRR(s,SCR_W-120,pageY,54,22,11,T().surface2);
     nyxAaRRRing(s,SCR_W-120,pageY,54,22,11,blend565(T().surface2,0xFFFF,40));
@@ -16344,13 +16356,24 @@ void drawMjpegPlayer(LGFX_Sprite& s){
     nyxAaRRRing(s,SCR_W-60,pageY,54,22,11,blend565(T().surface2,0xFFFF,40));
     s.setTextColor(T().text);s.setCursor(SCR_W-52,pageY+7);s.print(RPTR("Next >"));
   }
+#endif
 
   drawBack(s);
   drawToast(s);
 }
 
+#if RP_LFX_LINK
+void mjpegSwipe(int dir){   // GESTUR_V4
+  int pg = mjpegScrollPage + dir;
+  if(pg < 0 || pg * mjpegItemsPerPage() >= mjpegFileCount) return;
+  mjpegScrollPage = pg; vibTap(); needRedraw = true;
+}
+#endif
 void mjpegTouch(int x,int y,bool held,bool isNew){
   if(!isNew) return;
+#if RP_LFX_LINK
+  if(!uiReplay) return;   // GESTUR_V4: aksi saat jari diangkat
+#endif
   if(isBack(x,y)){ navBack(); return; }
 
   if(x>=SCR_W-70 && x<=SCR_W-6 && y>=24 && y<=42){
@@ -16385,6 +16408,7 @@ void mjpegTouch(int x,int y,bool held,bool isNew){
     }
   }
 
+#if !RP_LFX_LINK
   int pageY = backY() - 2;
   if(mjpegScrollPage>0 && x>=SCR_W-120 && x<=SCR_W-66 && y>=pageY){
     mjpegScrollPage--; needRedraw=true; return;
@@ -16392,6 +16416,7 @@ void mjpegTouch(int x,int y,bool held,bool isNew){
   if((mjpegScrollPage+1)*itemsPerPage < mjpegFileCount && x>=SCR_W-60 && x<=SCR_W-6 && y>=pageY){
     mjpegScrollPage++; needRedraw=true; return;
   }
+#endif
 }
 
 // =============================================
@@ -24621,10 +24646,12 @@ void drawApod(LGFX_Sprite& s){
   int xLang=xPrev-gap-44;
   iosRR(s,xLang,24,44,btnH,4,T().surface2);
   s.setTextColor(T().accent); s.setCursor(xLang+4,29); s.print(apodShowEnglish?"Lihat ID":"Lihat EN");
+#if !RP_LFX_LINK
   iosRR(s,xPrev,24,btnW,btnH,4,T().surface2);
   s.setTextColor(T().accent); s.setCursor(xPrev+10,29); s.print("<");
   iosRR(s,xNext,24,btnW,btnH,4,T().surface2);
   s.setTextColor(T().accent); s.setCursor(xNext+10,29); s.print(">");
+#endif
 
   int imgTop=apodImgTop(), imgH=apodImgAreaH();
   nyxAaRR(s, 0,imgTop,SCR_W,imgH,0,T().surface2);
@@ -24691,6 +24718,12 @@ void drawApod(LGFX_Sprite& s){
   drawToast(s);
 }
 
+#if RP_LFX_LINK
+void apodSwipe(int dir){   // GESTUR_V4: geser = hari berikut / sebelumnya
+  if(apodPage==APOD_LOADING || apodPage==APOD_ERROR || kbVisible || numPadVisible) return;
+  vibTap(); apodLoadFromCacheOrFetch(apodShiftDate(apodCurDate, dir));
+}
+#endif
 void apodTouch(int x,int y,bool held,bool isNew){
   static int dragLastY=0;
   if(apodPage==APOD_LOADING) return;
@@ -24735,8 +24768,10 @@ void apodTouch(int x,int y,bool held,bool isNew){
     int xPrev=xNext-gap-btnW;
     int xLang=xPrev-gap-44;
     if(x>=xLang&&x<=xLang+44&&y>=24&&y<=24+btnH){ apodShowEnglish=!apodShowEnglish; apodTextScrollY=0; needRedraw=true; return; }
+#if !RP_LFX_LINK
     if(x>=xPrev&&x<=xPrev+btnW&&y>=24&&y<=24+btnH){ apodLoadFromCacheOrFetch(apodShiftDate(apodCurDate,-1)); return; }
     if(x>=xNext&&x<=xNext+btnW&&y>=24&&y<=24+btnH){ apodLoadFromCacheOrFetch(apodShiftDate(apodCurDate,1)); return; }
+#endif
     if(y>=textTop&&y<=textBot){ dragLastY=y; apodTextScrollVel=0; return; }
     return;
   }
@@ -28204,6 +28239,9 @@ void loop(){
     if(curScreen()==SCR_FILEEXPLORER) fileExpPointerTick(touched,wasTouched,tx,ty); // File Explorer: drag-scroll + ketuk saat lepas
     if(curScreen()==SCR_GALLERY) galPointerTick(touched,wasTouched,tx,ty);          // Galeri: scroll/ketuk + pemuat thumbnail
     ptrPointerTick(touched,wasTouched,tx,ty);                                        // pull-to-refresh + swipe-back tepi kiri
+#if RP_LFX_LINK
+    uiGestureTick(touched,wasTouched,tx,ty);   // GESTUR_V4
+#endif
     if(curScreen()==SCR_REMOTE) remotePointerTick(touched,wasTouched,tx,ty);        // Remote: geser daftar + ketuk saat lepas
     if(curScreen()==SCR_HOMEEDIT) homeEditPointerTick(touched,wasTouched,tx,ty);    // Atur Home: geser daftar + ketuk saat lepas
     if(curScreen()==SCR_EBOOK) ebookPointerTick(touched,wasTouched,tx,ty);          // Buku: geser daftar/halaman, ketuk saat lepas

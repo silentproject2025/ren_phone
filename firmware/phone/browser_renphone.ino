@@ -22,7 +22,7 @@
 #if RP_LFX_LINK
 #define BRW_NCHIPS 5
 bool webLfxStart(const char* url);
-static const uint8_t BRW_CHIP_WT[BRW_NCHIPS] = { 2, 4, 6, 4, 4 };   // lebar relatif: "<", Muat, Tautan N, Atas, Web uji
+static const uint8_t BRW_CHIP_WT[BRW_NCHIPS] = { 0, 4, 6, 4, 4 };   // lebar relatif: "<", Muat, Tautan N, Atas, Web uji
 #else
 #define BRW_NCHIPS 4
 static const uint8_t BRW_CHIP_WT[BRW_NCHIPS] = { 1, 1, 1, 1 };
@@ -199,6 +199,7 @@ static void brwDrawChips(LGFX_Sprite& s) {
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   for (int i = 0; i < BRW_NCHIPS; i++) {
     int x = brwChipX(i), cw = brwChipW(i);
+    if (!cw) continue;   // GESTUR_V4: "<" diganti geser dari tepi kiri
     nyxAaRR(s, x, BRW_CHIP_Y, cw, BRW_CHIP_H, 10, on[i] ? blend565(T().bg, T().accent, 90) : blend565(T().bg, T().text, 20));
     s.setTextColor(on[i] ? T().text : T().subtext);
     s.setCursor(x + (cw - (int)s.textWidth(lab[i])) / 2, BRW_CHIP_Y + 6); s.print(lab[i]);
@@ -251,11 +252,13 @@ static void brwDrawLinks(LGFX_Sprite& s) {
   if (brwLinkPage < 0) brwLinkPage = 0;
   char hd[40]; snprintf(hd, sizeof hd, "%s  %d/%d", RPTR("Tautan halaman"), brwLinkPage + 1, pages);
   s.setTextColor(T().subtext); s.setCursor(12, top + 2); s.print(hd);
+#if !RP_LFX_LINK
   nyxAaRR(s, SCR_W - 8 - 50, top - 2, 24, 18, 9, blend565(T().bg, T().accent, 90));
   nyxAaRR(s, SCR_W - 8 - 24, top - 2, 24, 18, 9, blend565(T().bg, T().accent, 90));
   s.setTextColor(T().text);
   s.setCursor(SCR_W - 8 - 50 + 9, top + 3); s.print("<");
   s.setCursor(SCR_W - 8 - 24 + 9, top + 3); s.print(">");
+#endif
   if (brwLinkN == 0) { s.setTextColor(T().subtext); s.setCursor(12, top + 24); s.print(RPTR("Tidak ada tautan")); return; }
   int rh = brwLinkRowH();
   for (int k = 0; k < per; k++) {
@@ -302,6 +305,20 @@ void drawBrowser(LGFX_Sprite& s) {
   drawBack(s); drawToast(s);
 }
 
+#if RP_LFX_LINK
+extern bool uiReplay;   // swipe_renphone.ino
+bool brwLinksOpen() { return brwMode == 2 && !kbVisible; }
+void brwSwipe(int dir) {
+  int p = brwLinkPage + dir;
+  if (p < 0 || p >= brwLinkPages()) return;
+  brwLinkPage = p; vibTap(); needRedraw = true;
+}
+bool brwBackStep() {   // geser dari tepi kiri: tutup daftar/ketik alamat, lalu riwayat, baru keluar
+  if (brwMode == 2 || (brwMode == 1 && brwLnN > 0)) { brwCloseKb(); brwMode = 0; return true; }
+  if (brwHistN > 1) { char prev[BRW_URL_LEN]; strlcpy(prev, brwHist[brwHistN - 2], sizeof prev); brwLoad(prev, BRW_H_BACK); return true; }
+  return false;
+}
+#endif
 void browserTouch(int x, int y, bool held, bool isNew) {
   if (!isNew) {                                               // jari ditahan = gulir halaman
     if (held && brwDrag && brwMode == 0) {
@@ -313,6 +330,9 @@ void browserTouch(int x, int y, bool held, bool isNew) {
     }
     return;
   }
+#if RP_LFX_LINK
+  if (brwLinksOpen() && !uiReplay) return;   // GESTUR_V4
+#endif
   brwDrag = false;
   bool kbOn = kbVisible && kbTarget == &brwInput;
   if (kbOn && y >= kbY() - 2) { kbTouch(x, y); needRedraw = true; return; }
@@ -350,10 +370,12 @@ void browserTouch(int x, int y, bool held, bool isNew) {
   }
   if (brwMode == 2) {
     int top = BRW_TOP, per = brwLinkPerPage(), pages = brwLinkPages();
+#if !RP_LFX_LINK
     if (y >= top - 4 && y < top + 18) {                       // < >  ganti halaman daftar
       if (x >= SCR_W - 8 - 50 && x < SCR_W - 8 - 24) { if (brwLinkPage > 0) brwLinkPage--; vibTap(); needRedraw = true; return; }
       if (x >= SCR_W - 8 - 24)                         { if (brwLinkPage < pages - 1) brwLinkPage++; vibTap(); needRedraw = true; return; }
     }
+#endif
     int k = (y - (top + 20)) / brwLinkRowH();
     if (y >= top + 20 && k >= 0 && k < per) {
       int i = brwLinkPage * per + k;

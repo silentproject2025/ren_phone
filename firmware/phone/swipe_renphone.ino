@@ -1,0 +1,38 @@
+// GESTUR_V4 (Accretion v3): geser kiri/kanan menggantikan tombol panah. Harus dikompilasi setelah ptr_renphone.ino.
+// Handler app bereaksi saat jari MENYENTUH; di layar yang itemnya bisa terpicu saat mulai menggeser (daftar video,
+// daftar tautan), sentuhan ditunda dan baru diputar ulang saat jari diangkat tanpa bergeser.
+#if RP_LFX_LINK
+bool uiReplay = false;
+void mjpegSwipe(int dir); void apodSwipe(int dir); void brwSwipe(int dir); bool brwLinksOpen();
+
+void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
+  static bool track = false, moved = false;
+  static int sx, sy, lx, ly;
+  static Screen sc;
+  if (touched && !wasT) {
+    track = edgeBackScreenOk() && tx > 12 && ty < backY();   // tepi kiri = mundur, strip bawah = home
+    moved = false; sx = lx = tx; sy = ly = ty; sc = curScreen();
+    return;
+  }
+  if (touched) {
+    lx = tx; ly = ty;
+    if (abs(tx - sx) > 8 || abs(ty - sy) > 8) moved = true;
+    return;
+  }
+  if (!wasT || !track) return;
+  track = false;
+  if (curScreen() != sc || !edgeBackScreenOk()) return;
+  const int dx = lx - sx, dy = ly - sy;
+  const bool swipe = abs(dx) >= 60 && abs(dx) > abs(dy) * 3 / 2;
+  const int dir = dx < 0 ? 1 : -1;                              // geser ke kiri = berikutnya
+  if (sc == SCR_MJPEG) {
+    if (swipe) mjpegSwipe(dir);
+    else if (!moved) { uiReplay = true; mjpegTouch(sx, sy, false, true); uiReplay = false; }
+  } else if (sc == SCR_APOD) {
+    if (swipe) apodSwipe(dir);
+  } else if (sc == SCR_BROWSER && brwLinksOpen()) {
+    if (swipe) brwSwipe(dir);
+    else if (!moved) { uiReplay = true; browserTouch(sx, sy, false, true); uiReplay = false; }
+  }
+}
+#endif
