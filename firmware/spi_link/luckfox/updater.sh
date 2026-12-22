@@ -118,6 +118,29 @@ galedit() {
 }
 # ESP32 menulis $UP/PLAY (isi: nama file WAD di $ROOT). Daemon file berhenti, doom memakai SPI yang sama,
 # lalu daemon file hidup lagi begitu doom selesai (HP keluar dari app, tombol keluar, atau link putus).
+# VID_STOPPREP_V1: wpprep latar (thumbnail) + ffmpeg anaknya dimatikan supaya RAM lega; edit (-E) dan zoom (-z) dibiarkan.
+PREP_W=; PREP_G=
+stop_prep() {
+  [ -f "$UP/wpp.run" ] || [ -f "$UP/gal.run" ] || return 0
+  for c in $(grep -l "$BASE/wpprep" /proc/[0-9]*/cmdline 2>/dev/null); do
+    a=$(tr '\0' ' ' 2>/dev/null <"$c")
+    case "$a" in "$BASE/wpprep "*) ;; *) continue ;; esac
+    case "$a" in *" -E "*|*" -z "*) continue ;; esac
+    p=${c#/proc/}; p=${p%/cmdline}
+    sz=$(echo "$a" | sed -n 's/.* -w \([0-9]*\) -h \([0-9]*\).*/\1 \2/p')
+    case "$a" in *" -g "*) PREP_G=$sz ;; *) PREP_W=$sz ;; esac
+    all=$p
+    for k in $(grep -l "^PPid:[[:space:]]*$p\$" /proc/[0-9]*/status 2>/dev/null); do k=${k#/proc/}; all="$all ${k%/status}"; done
+    kill $all 2>/dev/null
+    for k in $all; do kill -0 $k 2>/dev/null && { sleep 1; kill -9 $all 2>/dev/null; break; }; done
+    rm -f /tmp/wpprep.ffmpeg.$p
+    echo "stopprep: wpprep $p dihentikan" >>"$LOG"
+  done
+}
+resume_prep() {
+  if [ -n "$PREP_W" ]; then [ -f "$UP/WPPREP" ] || echo "$PREP_W" >"$UP/WPPREP"; PREP_W=; fi
+  if [ -n "$PREP_G" ]; then [ -f "$UP/GALPREP" ] || echo "$PREP_G" >"$UP/GALPREP"; PREP_G=; fi
+}
 play() {
   wad=$(tr -d '\r' <"$UP/PLAY" | head -n 1); rm -f "$UP/PLAY"
   case "$wad" in ''|*[!A-Za-z0-9._-]*) state playerr badname; return ;; esac
@@ -126,6 +149,7 @@ play() {
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
+  stop_prep
   halt_d
   ( cd "$ROOT" && exec "$d" -iwad "$ROOT/$wad" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
   DP=$!
@@ -159,6 +183,7 @@ emurun() {
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
+  stop_prep
   halt_d
   [ "$sys" = ps1 ] && freeram
   "$x" -rom "$ROOT/$rom" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
@@ -186,6 +211,7 @@ mp4run() {
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
+  stop_prep
   halt_d
   freeram
   "$xv" -f "$ROOT/$vf" -ff "$xf" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
@@ -230,6 +256,7 @@ mcrun() {
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
+  stop_prep
   halt_d
   if [ -n "$wu" ]; then   # WEB_S3_V1
     ( cd "$ROOT" && exec "$x" -u "$wu" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
@@ -405,6 +432,7 @@ while true; do
   [ -f "$UP/EMU" ] && emurun
   [ -f "$UP/MP4" ] && mp4run
   [ -f "$UP/MC" ] && mcrun
+  resume_prep
   [ -f "$UP/FREE" ] && mkroom
   [ -f "$UP/READY" ] && apply
   [ -f "$UP/WPPREP" ] && wppre
