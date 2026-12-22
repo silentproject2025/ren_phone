@@ -79,6 +79,30 @@ static int   edgeSx = 0, edgeSy = 0, edgeLastX = 0;
 static float edgeDx = 0, edgeVel = 0;
 static unsigned long edgeLastMs = 0;
 
+#if RP_LFX_LINK
+// GESTUR_TAHAN_V6: sentuhan yg MULAI di tepi disembunyikan dari app sampai jelas maksudnya, supaya tombol di tepi
+// tidak ikut tertekan saat menggeser "kembali". Ketuk biasa diputar ulang saat jari diangkat; geser vertikal diteruskan.
+void edgeGuard(bool& touched, bool& wasT, int& tx, int& ty) {
+  static uint8_t st = 0;                       // 0 biasa, 1 ditahan, 2 putar-tekan, 3 putar-lepas
+  static int sx, sy;
+  static bool moved;
+  if (st == 0) {
+    if (!(touched && !wasT && (tx <= 12 || tx >= SCR_W - 12) && ty < backY() && edgeBackScreenOk())) return;
+    st = 1; sx = tx; sy = ty; moved = false; touched = false;
+  } else if (st == 1) {
+    if (!touched) { st = moved ? 0 : 2; wasT = false; return; }
+    const int dx = abs(tx - sx), dy = abs(ty - sy);
+    if (dx > 8 || dy > 8) moved = true;
+    if (dy > 12 && dy > dx) { st = 0; tx = sx; ty = sy; wasT = false; return; }   // menggulir di tepi: teruskan ke app
+    touched = false; wasT = false;
+  } else if (st == 2) {
+    st = 3; touched = true; wasT = false; tx = sx; ty = sy;
+  } else {
+    st = 0; touched = false; wasT = true; tx = sx; ty = sy;
+  }
+}
+#endif
+
 void ptrPointerTick(bool touched, bool wasT, int tx, int ty) {
   bool newT = touched && !wasT;
   unsigned long now = millis();

@@ -4857,7 +4857,7 @@ void unlockZoomHome(){
   homeAodWake();
 }
 #if RP_LFX_LINK
-void uiGestureTick(bool, bool, int, int); extern bool uiReplay; bool brwBackStep();   // GESTUR_V4
+void uiGestureTick(bool, bool, int, int); void edgeGuard(bool&, bool&, int&, int&); extern bool uiReplay; bool brwBackStep();   // GESTUR_V4
 #endif
 bool settSubBack(); bool ownerSubBack();   // UI-REVAMP: back/swipe-back keluar dari sub-menu dulu, baru keluar app
 void navBack(){
@@ -28235,10 +28235,14 @@ void loop(){
     if(needRedraw){renderCurrentFrame();push();needRedraw=false;}
 
   } else {
+    ptrPointerTick(touched,wasTouched,tx,ty);                                        // pull-to-refresh + swipe-back tepi kiri
+#if RP_LFX_LINK
+    const bool rawT=touched, rawW=wasTouched, rawN=newT; const int rawX=tx, rawY=ty;   // GESTUR_TAHAN_V6
+    edgeGuard(touched,wasTouched,tx,ty); newT=touched&&!wasTouched;
+#endif
     if(curScreen()==SCR_SETTINGS && !kbVisible) settingsPointerTick(touched,wasTouched,tx,ty); // Pengaturan ala iOS: scroll + tap-saat-lepas
     if(curScreen()==SCR_FILEEXPLORER) fileExpPointerTick(touched,wasTouched,tx,ty); // File Explorer: drag-scroll + ketuk saat lepas
     if(curScreen()==SCR_GALLERY) galPointerTick(touched,wasTouched,tx,ty);          // Galeri: scroll/ketuk + pemuat thumbnail
-    ptrPointerTick(touched,wasTouched,tx,ty);                                        // pull-to-refresh + swipe-back tepi kiri
 #if RP_LFX_LINK
     uiGestureTick(touched,wasTouched,tx,ty);   // GESTUR_V4
 #endif
@@ -28295,6 +28299,9 @@ void loop(){
         prev2=d2; }
 #endif
     }
+#if RP_LFX_LINK
+    touched=rawT; wasTouched=rawW; newT=rawN; tx=rawX; ty=rawY;
+#endif
     if(curScreen()==SCR_CLOCK && millis()-lastClk>500){ needRedraw=true; lastClk=millis(); }
     if(curScreen()==SCR_SENSOR && millis()-lastSen>50){ needRedraw=true; lastSen=millis(); }
     // v31: HWmonitor -- sampling tiap 500ms (jendela sampel yg dipakai
