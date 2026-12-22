@@ -7,8 +7,8 @@ static struct {
   bool on, busy; int page, pages, zoom, px, py, lx, ly, sx, sy; bool down, drag, atL, atR; unsigned long tapAt; String path; unsigned long t0, poll; const char* msg;
 } pdf;
 
-static int pdfViewTop() { return 44; }
-static int pdfViewH() { return backY() - 6 - 18 - 44; }        // 18 = nomor halaman
+static int pdfViewTop() { return 0; }                          // PDFAPP_V1: layar penuh
+static int pdfViewH() { return SCR_H; }
 bool pdfActive() { return pdf.on; }
 
 void pdfClose() {
@@ -23,7 +23,7 @@ static void pdfRender(int page) {
     "M=/tmp/x.mutool;cmp -s \"$R/.bin/mutool\" $M||cp \"$R/.bin/mutool\" $M;chmod +x $M;"
     "F=\"$R$(cat \"$R/.update/pdf.job\")\";"
     "$M show \"$F\" trailer/Root/Pages/Count&&$M draw -q -w %d -h 2000 -o \"$R/.update/pdf.png\" \"$F\" %d",
-    (SCR_W - 16) * pdf.zoom, page);
+    SCR_W * pdf.zoom, page);
   lfxSD.remove("/.update/pdf.png");
   const int st = lfxSD.termStart(cmd);
   if (st != FS_OK) { pdf.msg = st == FS_EBADOP ? "Update Luckfox dulu" : "Luckfox sibuk, coba lagi"; needRedraw = true; return; }
@@ -57,6 +57,7 @@ static void pdfLoad() {
   free(b);
 }
 
+void pdfDraw(LGFX_Sprite& s); void pdfPointer(bool touched, bool wasT, int x, int y);
 void pdfTick() {                                                 // dipanggil tiap loop()
   if (!pdf.busy || millis() - pdf.poll < 250) return;
   pdf.poll = millis();
@@ -75,25 +76,26 @@ void pdfTick() {                                                 // dipanggil ti
 // geser dari tepi kiri = tutup (gestur sistem, lihat expBackStep).
 void pdfDraw(LGFX_Sprite& s) {
   const int top = pdfViewTop(), h = pdfViewH();
+  s.fillSprite(TFT_BLACK);
   if (pdfImg.width() > 0) {
-    pdf.px = constrain(pdf.px, 0, max(0, (int)pdfImg.width() - (SCR_W - 16)));
+    pdf.px = constrain(pdf.px, 0, max(0, (int)pdfImg.width() - SCR_W));
     pdf.py = constrain(pdf.py, 0, max(0, (int)pdfImg.height() - h));
-    s.setClipRect(8, top, SCR_W - 16, h);
-    pdfImg.pushSprite(&s, 8 - pdf.px, top - pdf.py);
-    s.clearClipRect();
+    pdfImg.pushSprite(&s, -pdf.px, top + max(0, (h - (int)pdfImg.height()) / 2) - pdf.py);
   }
   if (pdf.msg) { s.setTextColor(T().text, T().surface); s.setCursor(12, top + h / 2); s.print(pdf.msg); }
   if (pdf.pages > 0) {
     char num[16]; snprintf(num, sizeof num, "%d / %d", pdf.page, pdf.pages);
-    s.setTextColor(T().subtext); s.setCursor((SCR_W - (int)strlen(num) * 6) / 2, top + h + 8); s.print(num);
+    const int tw = (int)strlen(num) * 6, ny = SCR_H - 34;   // pil di atas home bar
+    s.fillRoundRect((SCR_W - tw) / 2 - 8, ny - 5, tw + 16, 18, 9, TFT_BLACK);
+    s.setTextColor(TFT_WHITE); s.setCursor((SCR_W - tw) / 2, ny); s.print(num);
   }
 }
 
 void pdfPointer(bool touched, bool wasT, int x, int y) {
   if (touched && !wasT) {
-    pdf.down = x > 12 && x < SCR_W - 12 && y >= pdfViewTop() && y < backY();       // tepi kiri & home bar milik sistem
+    pdf.down = x > 12 && x < SCR_W - 12 && y >= 24 && y < SCR_H - 16;       // tepi kiri & home bar milik sistem
     pdf.sx = pdf.lx = x; pdf.sy = pdf.ly = y; pdf.drag = false;
-    const int maxX = pdfImg.width() - (SCR_W - 16);
+    const int maxX = pdfImg.width() - SCR_W;
     pdf.atL = pdf.px <= 0; pdf.atR = pdf.px >= maxX;             // saat zoom: ganti halaman hanya bila mulai dari tepi
   } else if (touched && pdf.down) {
     if (abs(x - pdf.sx) > 8 || abs(y - pdf.sy) > 8) pdf.drag = true;
@@ -109,6 +111,66 @@ void pdfPointer(bool touched, bool wasT, int x, int y) {
     } else if (abs(dx) >= 60 && abs(dx) > abs(dy) * 3 / 2) {
       if (dx < 0 && pdf.atR && pdf.page < pdf.pages) { vibTap(); pdfRender(pdf.page + 1); }
       else if (dx > 0 && pdf.atL && pdf.page > 1) { vibTap(); pdfRender(pdf.page - 1); }
+    }
+  }
+}
+// PDFAPP_V1: app "PDF" = daftar semua .pdf (folder utama + dua tingkat subfolder), ketuk untuk membaca.
+#define PDFL_MAX 48
+static struct { String path[PDFL_MAX]; int n, top, sy, ly, acc; bool down, drag; } pdfl;
+static const int PDFL_Y = 44, PDFL_H = 40;
+static int pdflRows() { return (backY() - 6 - PDFL_Y) / PDFL_H; }
+
+static void pdflScan(const String& dir, int depth) {
+  File d = lfxSD.open(dir.c_str());
+  if (!d) return;
+  for (File f = d.openNextFile(); f && pdfl.n < PDFL_MAX; f = d.openNextFile()) {
+    String name = f.name();
+    if (name.startsWith(".")) continue;
+    String full = (dir == "/" ? dir : dir + "/") + name;
+    if (f.isDirectory()) { if (depth < 2) pdflScan(full, depth + 1); continue; }
+    String low = name; low.toLowerCase();
+    if (low.endsWith(".pdf")) pdfl.path[pdfl.n++] = full;
+  }
+  d.close();
+}
+
+void pdfAppEnter() { expUseFfat = false; pdfl.n = pdfl.top = 0; pdfl.down = false; if (lfxSD.ping()) pdflScan("/", 0); needRedraw = true; }
+void pdfAppExit() { pdfClose(); }
+
+void drawPdfApp(LGFX_Sprite& s) {
+  if (pdf.on) { pdfDraw(s); drawToast(s); return; }
+  s.fillSprite(T().bg); drawStatusBar(s);
+  s.setTextColor(T().text); s.setCursor(12, 28); s.print("PDF");
+  if (!pdfl.n) { s.setCursor(12, PDFL_Y + 20); s.print("Belum ada file PDF di kartu SD"); }
+  for (int i = 0; i < pdflRows() && pdfl.top + i < pdfl.n; i++) {
+    const String& p = pdfl.path[pdfl.top + i];
+    String name = p.substring(p.lastIndexOf('/') + 1);
+    const int maxC = (SCR_W - 40) / 6;
+    if ((int)name.length() > maxC) name = name.substring(0, maxC - 2) + "..";
+    const int y = PDFL_Y + i * PDFL_H;
+    s.fillRoundRect(8, y, SCR_W - 16, PDFL_H - 6, 8, T().surface);
+    s.setTextColor(T().text); s.setCursor(20, y + 13); s.print(name.c_str());
+  }
+  drawBack(s); drawToast(s);
+}
+
+void pdfAppTouch(int x, int y, bool held, bool isNew) {
+  if (pdf.on) { pdfPointer(held || isNew, !isNew, x, y); return; }
+  if (isNew) { pdfl.down = y >= PDFL_Y && y < PDFL_Y + pdflRows() * PDFL_H; pdfl.drag = false; pdfl.sy = pdfl.ly = y; pdfl.acc = 0; }
+  else if (held && pdfl.down) {
+    if (abs(y - pdfl.sy) > 8) pdfl.drag = true;
+    if (pdfl.drag) {
+      pdfl.acc += pdfl.ly - y;
+      const int step = pdfl.acc / PDFL_H;
+      if (step) { pdfl.top = constrain(pdfl.top + step, 0, max(0, pdfl.n - pdflRows())); pdfl.acc -= step * PDFL_H; needRedraw = true; }
+    }
+    pdfl.ly = y;
+  } else if (!held && pdfl.down) {
+    pdfl.down = false;
+    const int i = pdfl.top + (pdfl.sy - PDFL_Y) / PDFL_H;
+    if (!pdfl.drag && i < pdfl.n) {
+      if (!pdfOpen(pdfl.path[i])) showToast(RPTR("Butuh SD Luckfox"));
+      needRedraw = true;
     }
   }
 }
