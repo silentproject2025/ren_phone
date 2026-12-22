@@ -92,6 +92,15 @@ static void pdfLoad(const char* file) {
 void pdfDraw(LGFX_Sprite& s); void pdfPointer(bool touched, bool wasT, int x, int y);
 void pdfTick() {                                                 // dipanggil tiap loop()
   if (!pdf.on) return;
+  {                                                              // PDFDIAG2: sentuhan mentah + siapa yang menahannya
+    static unsigned long at = 0; lgfx::touch_point_t p; const bool t = display.getTouch(&p);
+    if (millis() - at >= (t ? 200UL : 2000UL)) {
+      at = millis();
+      Serial.printf("[PDFT] sentuh=%d x=%d y=%d was=%d scr=%d lock=%d cc=%d notif=%d sw=%d di=%d kb=%d pwr=%d lc=%d pull=%d drag=%d va=%d call=%d\n",
+        t, t ? (int)p.x : -1, t ? (int)p.y : -1, (int)wasTouched, (int)curScreen(), (int)locked, (int)controlCenterOpen, (int)notifShadeOpen, (int)appSwitcherOpen,
+        (int)diMenuOpen, (int)kbVisible, (int)powerMenuOpen, (int)lcOpen, (int)panelPullActive, (int)dragCloseActive, (int)vaOvActive(), (int)callOverlayActive());
+    }
+  }
   static unsigned long hb = 0;                                   // PDFDIAG
   if (millis() - hb >= 1000) { hb = millis(); Serial.printf("[PDF] hidup busy=%d want=%d hal=%d img=%dx%d psram=%u\n", pdf.busy, pdf.want, pdf.page, (int)pdfImg.width(), (int)pdfImg.height(), (unsigned)ESP.getFreePsram()); }
   static unsigned long spinAt = 0;
