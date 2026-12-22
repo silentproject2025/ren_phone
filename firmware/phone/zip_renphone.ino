@@ -32,8 +32,63 @@ static void zipxEnd(bool good) {        // selesai dengan satu entri
   zx.comp = zx.raw = nullptr; zx.to = ""; zx.st = 0; zx.i++;
 }
 
+#if RP_LFX_LINK
+// LFXUNZIP_V1: di Accretion v3 ZIP diekstrak oleh Luckfox (program lfxunzip), tanpa batas 3 MB dan tanpa lewat SPI.
+// Bila lfxunzip belum terpasang (Update > Luckfox), jalur lama di HP tetap dipakai.
+static struct { bool on; uint32_t id; unsigned long poll, seen, toastAt; String last; } zl;
+
+static bool zipLfxStart(const String& path) {
+  if (expUseFfat || !lfxSD.exists("/.update/ver.lfxunzip")) return false;
+  lfxSD.remove("/.update/unzip.st");
+  zl.id = esp_random();
+  File j = lfxSD.open("/.update/unzip.job", FILE_WRITE);
+  if (!j) { showToast(RPTR("Luckfox tidak menjawab")); return true; }
+  String job = String(zl.id) + "\n" + path + "\n" + path.substring(0, path.length() - 4) + "\n";
+  bool ok = j.print(job) == job.length();
+  j.close();
+  if (!ok || lfxSD.termStart("R=$(cat /userdata/accretion.root 2>/dev/null || echo /userdata/accretion); exec \"$R/.bin/lfxunzip\" -r \"$R\"") != FS_OK) {
+    showToast(RPTR("Luckfox sibuk, coba lagi")); vibWarn(); return true;
+  }
+  zl.on = true; zl.last = ""; zl.poll = zl.seen = millis(); zl.toastAt = 0;
+  showToast(RPTR("Luckfox mengekstrak..."));
+  return true;
+}
+
+static void zipLfxEnd(const char* msg, bool good) {
+  zl.on = false; scanSdFiles(); expClampScroll(); needRedraw = true; showToast(msg);
+  if (good) vibTap(); else vibWarn();
+}
+
+static void zipLfxTick() {
+  if (millis() - zl.poll < 1000) return;
+  zl.poll = millis();
+  String s;
+  File f = lfxSD.open("/.update/unzip.st", FILE_READ);
+  if (f) { s = f.readStringUntil('\n'); f.close(); }
+  unsigned long id = 0; char st = 0, msg[48] = ""; unsigned i = 0, n = 0, ok = 0, skip = 0;
+  if (sscanf(s.c_str(), "%lu %c %u %u %u %u %47[^\n]", &id, &st, &i, &n, &ok, &skip, msg) < 6 || id != zl.id) {
+    if (millis() - zl.seen > 30000) zipLfxEnd(RPTR("lfxunzip tidak menjawab"), false);
+    return;
+  }
+  if (s != zl.last) { zl.last = s; zl.seen = millis(); }
+  char b[64];
+  if (st == 'D') { snprintf(b, sizeof b, "%u diekstrak, %u dilewati", ok, skip); zipLfxEnd(b, true); }
+  else if (st == 'F') zipLfxEnd(msg, false);
+  else if (millis() - zl.seen > 30000) zipLfxEnd(RPTR("Ekstrak di Luckfox berhenti"), false);
+  else if (millis() - zl.toastAt > 1500) {
+    zl.toastAt = millis();
+    snprintf(b, sizeof b, "Luckfox mengekstrak %u/%u", i + 1 > n ? n : i + 1, n);
+    showToast(b); needRedraw = true;
+  }
+}
+#endif
+
 void expUnzip(const String& path) {
   if (zx.on) { showToast(RPTR("Masih mengekstrak...")); return; }
+#if RP_LFX_LINK
+  if (zl.on) { showToast(RPTR("Masih mengekstrak...")); return; }
+  if (zipLfxStart(path)) return;
+#endif
   zx.fs = &expFs();
   zx.in = zx.fs->open(path.c_str(), FILE_READ);
   if (!zx.in) { showToast(RPTR("ZIP gagal dibuka")); return; }
@@ -96,6 +151,9 @@ static void zipxStep() {
 }
 
 void zipxTick() {                                 // dipanggil tiap loop()
+#if RP_LFX_LINK
+  if (zl.on) zipLfxTick();
+#endif
   if (!zx.on) return;
   unsigned long t0 = millis();
   do { zipxStep(); } while (zx.on && zx.st != 2 && millis() - t0 < ZIPX_SLICE_MS);
