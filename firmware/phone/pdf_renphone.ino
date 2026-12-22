@@ -19,11 +19,14 @@ void pdfClose() {
 static void pdfRender(int page) {
   char cmd[512];
   snprintf(cmd, sizeof cmd,
-    "R=$(cat /userdata/accretion.root 2>/dev/null||echo /userdata/accretion);M=\"$R/.bin/mutool\";T=/tmp/x.mutool;[ -x \"$M\" ]||{ [ -x $T ]&&[ ! \"$M\" -nt $T ]||{ cp \"$M\" $T&&chmod +x $T; };M=$T; };F=\"$R$(cat \"$R/.update/pdf.job\")\";"
-    "\"$M\" show \"$F\" trailer/Root/Pages/Count&&\"$M\" draw -q -w %d -h 2000 -o \"$R/.update/pdf.png\" \"$F\" %d",
+    "R=$(cat /userdata/accretion.root 2>/dev/null||echo /userdata/accretion);"
+    "M=/tmp/x.mutool;cmp -s \"$R/.bin/mutool\" $M||cp \"$R/.bin/mutool\" $M;chmod +x $M;"
+    "F=\"$R$(cat \"$R/.update/pdf.job\")\";"
+    "$M show \"$F\" trailer/Root/Pages/Count&&$M draw -q -w %d -h 2000 -o \"$R/.update/pdf.png\" \"$F\" %d",
     (SCR_W - 16) * pdf.zoom, page);
   lfxSD.remove("/.update/pdf.png");
-  if (lfxSD.termStart(cmd) != FS_OK) { pdf.msg = "Luckfox sibuk, coba lagi"; needRedraw = true; return; }
+  const int st = lfxSD.termStart(cmd);
+  if (st != FS_OK) { pdf.msg = st == FS_EBADOP ? "Update Luckfox dulu" : "Luckfox sibuk, coba lagi"; needRedraw = true; return; }
   pdf.page = page; pdf.busy = true; pdf.msg = "Merender..."; pdf.t0 = pdf.poll = millis(); needRedraw = true;
 }
 

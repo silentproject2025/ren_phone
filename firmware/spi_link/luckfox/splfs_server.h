@@ -306,7 +306,7 @@ static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t in
 
   if (q.op == FS_EXEC) {                     // LFX_TERM_V1
     if (q.arg == 1) {
-      char cmd[256];
+      char cmd[1024];   // EXEC_LONG_V1
       if (!q.dlen || q.dlen >= sizeof cmd) r.status = FS_EBADOP;
       else {
         memcpy(cmd, q.data, q.dlen); cmd[q.dlen] = 0;
