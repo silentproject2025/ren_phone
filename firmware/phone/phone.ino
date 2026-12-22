@@ -17243,10 +17243,28 @@ static void updDrawHero(LGFX_Sprite& s){
 }
 
 // ---- tab [WiFi] [SD Card] ----
+// LFXU_APP_V1: tab Luckfox di app Update
+#if RP_LFX_LINK
+#define U4_NTAB 3
+void lfxUpdateTap();
+int lfxUpdatePending();
+static void updDrawLfxTab(LGFX_Sprite& s){
+  iosRR(s, U4_X, U4_BODY_Y, U4_W, 40, 10, T().surface);
+  s.setTextColor(T().text);    s.setCursor(U4_X+12, U4_BODY_Y+9);  s.print("Luckfox");
+  s.setTextColor(T().subtext); s.setCursor(U4_X+12, U4_BODY_Y+23); s.print(RPTR("Program & updater di SD Luckfox"));
+  const int n = lfxUpdatePending();
+  iosRR(s, U4_X, U4_CTA_Y, U4_W, U4_CTA_H, 10, T().accent);
+  s.setTextColor(T().bg);
+  String label = n ? String(RPTR("Pasang")) + " " + n + " update" : String(RPTR("Cek update"));
+  updCenterText(s, U4_X, U4_W, U4_CTA_Y+(U4_CTA_H-8)/2, label.c_str());
+}
+#else
+#define U4_NTAB 2
+#endif
 static void updDrawTabs(LGFX_Sprite& s){
-  int hw = (U4_W-4)/2;
-  const char* names[2] = { "WiFi", "SD Card" };
-  for(int i=0;i<2;i++){
+  int hw = (U4_W-4*(U4_NTAB-1))/U4_NTAB;
+  const char* names[3] = { "WiFi", "SD Card", "Luckfox" };
+  for(int i=0;i<U4_NTAB;i++){
     bool on = (updTab==i);
     updPill(s, U4_X+i*(hw+4), U4_TAB_Y, hw, U4_TAB_H, on ? T().accent : T().surface2, on ? T().bg : T().subtext, names[i]);
   }
@@ -17440,7 +17458,11 @@ void drawUpdate(LGFX_Sprite& s){
   } else {
     updDrawHero(s);
     updDrawTabs(s);
-    if(updTab == 0) updDrawWifiTab(s); else updDrawSdTab(s);
+    if(updTab == 0) updDrawWifiTab(s);
+#if RP_LFX_LINK
+    else if(updTab == 2) updDrawLfxTab(s);
+#endif
+    else updDrawSdTab(s);
   }
   if(otaNotesIsOpen()) updDrawNotes(s);
   if(kbVisible) drawKb(s); else drawBack(s);
@@ -17516,8 +17538,8 @@ void updTouch(int x,int y,bool held,bool isNew){
 
   // tab
   if(y>=U4_TAB_Y-2 && y<=U4_TAB_Y+U4_TAB_H+2){
-    int hw = (U4_W-4)/2;
-    int t = (x < U4_X+hw+2) ? 0 : 1;
+    int hw = (U4_W-4*(U4_NTAB-1))/U4_NTAB;
+    int t = constrain((x-U4_X)/(hw+4), 0, U4_NTAB-1);
     if(t != updTab){
       updTab = t;
       if(updTab == 1) updScanFiles();       // buka tab SD = daftar langsung segar
@@ -17549,6 +17571,13 @@ void updTouch(int x,int y,bool held,bool isNew){
     }
     return;
   }
+
+#if RP_LFX_LINK
+  if(updTab == 2){
+    if(y>=U4_CTA_Y-2 && y<=U4_CTA_Y+U4_CTA_H) lfxUpdateTap();
+    return;
+  }
+#endif
 
   // tab SD Card
   int per = updSdPer();
@@ -26819,11 +26848,10 @@ void drawHwmon(LGFX_Sprite& s) {
     nyxAaRR(s, SCR_W - 84, 24, 78, 18, 9, pc);
     s.setTextColor(T().accent); s.setCursor(SCR_W - 84 + (78 - (int)s.textWidth(rs)) / 2, 29); s.print(rs);
     const char* ts = RPTR("Tes Speaker");
-#if RP_LFX_LINK
-    if (hwmonTab == 1) ts = "Update";            // LFX_UPDATE_V1
-#endif
+    if (hwmonTab != 1) {   // LFXU_APP_V1: tab Luckfox tidak punya tombol ini lagi
     nyxAaRR(s, SCR_W - 168, 24, 78, 18, 9, pc);
     s.setTextColor(T().accent); s.setCursor(SCR_W - 168 + (78 - (int)s.textWidth(ts)) / 2, 29); s.print(ts);
+    }
   }
 
   const bool land = SCR_W > SCR_H;
@@ -26947,7 +26975,7 @@ void hwmonTouch(int x,int y,bool held,bool isNew){
   }
   if(x>=SCR_W-168 && x<=SCR_W-90 && y>=24 && y<=42){
 #if RP_LFX_LINK
-    if(hwmonTab==1){ lfxUpdateTap(); return; }   // LFX_UPDATE_V1
+    if(hwmonTab==1) return;   // LFXU_APP_V1: update pindah ke app Update
 #endif
     bool ok = hwmonPlayTestTone();
     showToast(ok ? RPTR("Nada uji selesai") : RPTR("Speaker gagal dibuka"));

@@ -1036,12 +1036,15 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   return nullptr;
 }
 
-// Ketuk 1: cek. Ketuk 2 (dalam 8 dtk): pasang semua yang berubah.
+// Ketuk 1: cek. Ketuk 2: pasang semua yang berubah.
+int lfxUpdatePending() {   // LFXU_APP_V1
+  int n = 0;
+  for (auto& it : lfxuItems) if (it.size) n++;
+  return n;
+}
 void lfxUpdateTap() {
-  static uint32_t until = 0;
   needRedraw = true;
-  if (until && millis() < until) {
-    until = 0;
+  if (lfxUpdatePending()) {
     const char* err = nullptr;
     // LFXU_PROGRESS_V1: dulu loop berhenti di i<5 padahal daftar punya 6 item -> item terakhir (wpprep) TIDAK PERNAH dipasang, tapi toast
     // tetap bilang "berhasil" (tanpa layar progres, <1 dtk). Sekarang batas dari ukuran daftar, dan "berhasil" hanya bila ada yg benar2 dipasang.
@@ -1055,7 +1058,6 @@ void lfxUpdateTap() {
     showToast(err ? RPTR(err) : done ? RPTR("Luckfox berhasil diupdate") : RPTR("Tidak ada yang dipasang"), 3800);
     return;
   }
-  until = 0;
   if (!wifiConnected) { showToast(RPTR("WiFi belum tersambung"), 2500); return; }
   if (lfxuRead("/.update/ver.updater").length() != 64) { showToast(RPTR("Updater di Luckfox belum terpasang"), 3500); return; }
   updDrawBusy("Cek update Luckfox...");
@@ -1079,7 +1081,6 @@ void lfxUpdateTap() {
     it.size = n; count++;
   }
   if (!count) { showToast(RPTR("Luckfox sudah terbaru"), 2500); return; }
-  until = millis() + 8000;
   showToast((String(count) + " update, ketuk lagi utk pasang").c_str(), 3500);
 }
 #endif
