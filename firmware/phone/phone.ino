@@ -18311,6 +18311,24 @@ static void homeWpPrewarm(){
   else blockUntil=now+2000UL;
 }
 
+// HOME_BAND_DMA_V1: kirim pita Home lewat DMA. canvas = buffer gambar, rpSh = buffer kirim.
+// CPU langsung lanjut menggambar frame berikutnya selagi DMA membaca rpSh.
+static void rpPushBand(int y, int h){
+#if RP_ASYNC_ON
+  rpAsyncFinish();   // tunggu kiriman sebelumnya SEBELUM rpSh ditimpa
+  if(!rpShOff && rpSh && rpAsyncEligible() && canvas.getBuffer() && canvas.getColorDepth()==16
+     && rpShBytes==(size_t)canvas.width()*(size_t)canvas.height()*2 && y>=0 && h>0 && y+h<=canvas.height()){
+    const size_t rowB=(size_t)canvas.width()*2;
+    memcpy(rpSh+(size_t)y*rowB, (const uint8_t*)canvas.getBuffer()+(size_t)y*rowB, rowB*(size_t)h);
+    rpAsyncKick(y, h);
+    return;
+  }
+#endif
+  display.setClipRect(0,y,SCR_W,h);
+  canvas.pushSprite(0,0);
+  display.clearClipRect();
+}
+
 void renderHomeBandFrame(){
   int bt=homeGridClipTop(), bh=(homeDockY()-4)-bt;
   if(hpBandRedirect()) return;   // HOME_PAGER_V1: ring pager aktif -> frame penuh lewat push()
@@ -18325,9 +18343,7 @@ void renderHomeBandFrame(){
       canvas.setClipRect(0,bt,SCR_W,bh);
       homeCacheBlit(homeScrollY);
       canvas.clearClipRect();
-      display.setClipRect(0,bt,SCR_W,bh);
-      canvas.pushSprite(0,0);
-      display.clearClipRect();
+      rpPushBand(bt,bh);   // HOME_BAND_DMA_V1
       rcFrameMark();
       return;
     }
@@ -18339,9 +18355,7 @@ void renderHomeBandFrame(){
   canvas.clearClipRect();
   homeBandMode=false;
   if(!hwsBandPush()){   // HW_SCROLL_V1: mode aktif -> pita dikirim lewat pemetaan scroll
-  display.setClipRect(0,bt,SCR_W,bh);
-  canvas.pushSprite(0,0);
-  display.clearClipRect();
+  rpPushBand(bt,bh);   // HOME_BAND_DMA_V1
   }
   rcFrameMark();
 }
