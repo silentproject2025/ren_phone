@@ -297,6 +297,7 @@ jobs:
           cp firmware/phone/MjpegClass.h build_sketch/
           cp firmware/phone/i18n.h build_sketch/        # I18N_V1: sistem 2 bahasa (English default + Indonesia)
           cp firmware/phone/i18n_dict.h build_sketch/
+          cp firmware/phone/home_alpha_core.h build_sketch/   # HOME_WP_CACHE_V1
           cp firmware/phone/phone_notif_center.ino build_sketch/
           cp firmware/phone/ppu_engine_renphone.ino build_sketch/
           cp firmware/phone/wakeword_renphone.ino build_sketch/

@@ -10326,7 +10326,9 @@ bool homeBandReady=false;
 LGFX_Sprite EXT_RAM_BSS_ATTR homeCache(&display);
 bool homeCacheValid=false;
 int  homeCacheW=0, homeCacheH=0;
-static void homeCacheFree(){ if(homeCache.getBuffer()) homeCache.deleteSprite(); homeCacheValid=false; homeCacheW=homeCacheH=0; }
+#include "home_alpha_core.h"   // HOME_WP_CACHE_V1
+static uint8_t* homeCacheA=nullptr;   // alpha per piksel; hanya ada saat cache dibuat untuk wallpaper
+static void homeCacheFree(){ if(homeCache.getBuffer()) homeCache.deleteSprite(); if(homeCacheA){ heap_caps_free(homeCacheA); homeCacheA=nullptr; } homeCacheValid=false; homeCacheW=homeCacheH=0; }
 float homePressAnim=0;        // v105: 0..1 animasi ikon ditekan
 int   homePressAnimIdx=-1;    // v105: ikon mana yg lagi dianimasikan (tetap ada selagi animasi balik)
 const int   HOME_DRAG_SLOP     = 10;      // px gerak jari sblm dianggap scroll (bukan tap)
@@ -18178,7 +18180,7 @@ void renderCurrentFrame(){
 // HOME_CACHE_V1: syarat cache boleh dipakai di frame ini (semua yg dinamis harus diam).
 static bool homeCacheUsable(){
 #if RP_HOME_CACHE
-  if(wallpaperReady || homeSearchActive() || homeJiggle || homeGoneIdx>=0 || homePressAnimIdx>=0 || homePressedIdx>=0) return false;
+  if(homeSearchActive() || homeJiggle || homeGoneIdx>=0 || homePressAnimIdx>=0 || homePressedIdx>=0) return false;
   bool dockOnly=false; if(appBounceAny(dockOnly)) return false;
   if(callOverlayActive() || callBannerActive() || vaOvActive() || nyxShotThumbActive() || powerMenuOpen || diMenuOpen) return false;
   return true;
@@ -18188,12 +18190,17 @@ static bool homeCacheUsable(){
 }
 
 // Gambar SELURUH konten Home (scroll 0, tanpa culling) ke homeCache. false = gagal/PSRAM tipis -> jalur lama.
+static void homeCachePaint(LGFX_Sprite& s, uint16_t bg, bool wp, int needH);
 static bool homeCacheBuild(){
   homeLayoutEnsure(); homeRecomputeFilter();
   const int cols=homeCols(), cw=homeCardW(), ch=homeCardH(), gap=10, gridTop=homeGridTop();
   const int rows=(homeShowN+cols-1)/cols;
   int needH = gridTop + rows*(ch+gap) + 8;
   if(needH<homeDockY()) needH=homeDockY();
+  const bool wp=wallpaperReady;   // HOME_WP_CACHE_V1
+  // animasi masuk Home masih jalan -> dua lintasan akan berbeda; pakai jalur lama dulu
+  if(wp && homeEnterMs && millis()-homeEnterMs<750UL) return false;
+  if(homeCache.getBuffer() && !wp && homeCacheA) homeCacheFree();
   if(homeCache.getBuffer() && (homeCacheW!=SCR_W || homeCacheH!=needH)) homeCacheFree();
   if(!homeCache.getBuffer()){
     const size_t bytes=(size_t)SCR_W*(size_t)needH*2;
@@ -18202,14 +18209,31 @@ static bool homeCacheBuild(){
     if(!homeCache.createSprite(SCR_W,needH)){ homeCacheFree(); return false; }
     homeCacheW=SCR_W; homeCacheH=needH;
   }
-  LGFX_Sprite& s=homeCache;
+  if(!wp){ homeCachePaint(homeCache, T().bg, false, needH); return true; }
+  const size_t n=(size_t)SCR_W*(size_t)needH;
+  if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < n*(homeCacheA?2:3) + 1500000UL){ homeCacheFree(); return false; }
+  if(!homeCacheA) homeCacheA=(uint8_t*)heap_caps_malloc(n, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+  LGFX_Sprite white(&display);
+  white.setColorDepth(16); white.setPsram(true);
+  if(!homeCacheA || !white.createSprite(SCR_W,needH)){ homeCacheFree(); return false; }
+  homeCachePaint(homeCache, 0x0000, true, needH);
+  homeCachePaint(white,     0xFFFF, true, needH);
+  const uint16_t* bk=(const uint16_t*)homeCache.getBuffer();
+  const uint16_t* wt=(const uint16_t*)white.getBuffer();
+  for(size_t i=0;i<n;i++) homeCacheA[i]=haAlpha(bk[i],wt[i]);
+  white.deleteSprite();
+  return true;
+}
+
+static void homeCachePaint(LGFX_Sprite& s, uint16_t bg, bool wp, int needH){
+  const int cols=homeCols(), cw=homeCardW(), ch=homeCardH(), gap=10, gridTop=homeGridTop();
   s.clearClipRect();
-  s.fillSprite(T().bg);
+  s.fillSprite(bg);
   int iconR = min(cw,ch-16)/2 - 2; if(iconR>24) iconR=24; if(iconR<14) iconR=14;
   s.setFont(emjF(&lgfx::fonts::Font0));
   s.setTextWrap(false);
   s.setTextSize(1);
-  uiText(s,14,STATUS_H+8,"Accretion",T().text,false,true);
+  uiText(s,14,STATUS_H+8,"Accretion",wp?(uint16_t)0xFFFF:T().text,wp,true);
   HomeRect rc=homeWClock();   if(rc.h>0) drawClockCard(s,rc.x,rc.y,rc.w,rc.h);
   HomeRect rb=homeWBatt();    if(rb.h>0) drawBattWidget(s,rb.x,rb.y,rb.w,rb.h);
   HomeRect rm=homeWMusic();   if(rm.h>0) drawMusicMini(s,rm.x,rm.y,rm.w,rm.h,true);
@@ -18218,8 +18242,8 @@ static bool homeCacheBuild(){
   {
     char ttl[28];
     if(homeCat==0) strcpy(ttl,RPTR("Semua App")); else snprintf(ttl,sizeof(ttl),"%s (%d)",HOME_CAT_NAME[homeCat],homeShowN);
-    uiText(s,14,gridTop-HOME_CAT_H-20,ttl,T().subtext,false,false);
-    homeCatDraw(s,homeCatChipTop(),false,0,needH);
+    uiText(s,14,gridTop-HOME_CAT_H-20,ttl,wp?(uint16_t)0xDEFB:T().subtext,wp,false);
+    homeCatDraw(s,homeCatChipTop(),wp,0,needH);
   }
   for(int k=0;k<homeShowN;k++){
     int i=homeShow[k];
@@ -18233,19 +18257,29 @@ static bool homeCacheBuild(){
   }
   if(homeShowN==0){
     const char* em=RPTR("Tidak ada app di kategori ini");
-    s.setTextColor(T().subtext); s.setTextSize(1);
+    s.setTextColor(wp?(uint16_t)0xDEFB:T().subtext); s.setTextSize(1);
     s.setCursor(SCR_W/2-s.textWidth(em)/2, gridTop+14); s.print(em);
   }
   s.setTextSize(1);
-  return true;
 }
 
 // Salin potongan cache ke canvas (canvas sudah di-clip ke pita) + gambar bagian murah yg tetap dinamis.
 static void homeCacheBlit(float sc){
   const int clipTop=homeGridClipTop(), contentBot=homeDockY()-4, contentH=contentBot-clipTop;
   const int scPx=homeScrollPx(sc);
-  if(scPx<0 || scPx+contentBot>homeCacheH) canvas.fillRect(0,clipTop,SCR_W,contentH,T().bg);   // overscroll / ujung bawah
-  homeCache.pushSprite(&canvas,0,-scPx);   // pushSprite menghormati clip canvas -> cuma pita yg tersalin
+  if(homeCacheA){   // HOME_WP_CACHE_V1: wallpaper diam, konten bergulir di atasnya
+    uint16_t* d=(uint16_t*)canvas.getBuffer();
+    const uint16_t* w=(const uint16_t*)wallpaperImg.getBuffer();
+    const uint16_t* f=(const uint16_t*)homeCache.getBuffer();
+    for(int y=clipTop;y<contentBot;y++){
+      const size_t row=(size_t)y*SCR_W; const int cy=y+scPx;
+      if(cy<0 || cy>=homeCacheH) memcpy(d+row,w+row,(size_t)SCR_W*2);
+      else haRow(d+row, w+row, f+(size_t)cy*SCR_W, homeCacheA+(size_t)cy*SCR_W, SCR_W);
+    }
+  } else {
+    if(scPx<0 || scPx+contentBot>homeCacheH) canvas.fillRect(0,clipTop,SCR_W,contentH,T().bg);   // overscroll / ujung bawah
+    homeCache.pushSprite(&canvas,0,-scPx);   // pushSprite menghormati clip canvas -> cuma pita yg tersalin
+  }
   int maxSc=homeMaxScroll();
   if(HOME_RAIL && maxSc>0){   // indikator scroll (sama dgn drawHome)
     int railX=SCR_W-5, railTop=clipTop+6, railH=contentBot-2-railTop;
@@ -18261,14 +18295,33 @@ static void homeCacheBlit(float sc){
   drawToast(canvas);
 }
 
+// HOME_WP_CACHE_V1: bangun cache saat Home diam, supaya jeda bangunnya tidak jatuh di awal usapan.
+extern bool wasTouched;   // definisinya di bawah
+static void homeWpPrewarm(){
+  static unsigned long since=0, blockUntil=0;
+  const unsigned long now=millis();
+  if(!wallpaperReady || currentOrient!=ORIENT_PORTRAIT || curScreen()!=SCR_HOME || !homeBandReady || homeCacheValid
+     || needRedraw || homeScrollSpringing || wasTouched || !homeCacheUsable()){ since=0; return; }
+  if((long)(blockUntil-now)>0) return;
+  if(!since){ since=now; return; }
+  if(now-since<300UL) return;
+  since=0;
+  homeCacheValid=homeCacheBuild();
+  if(homeCacheValid) Serial.printf("[home] cache wallpaper siap (%lu ms)\n",(unsigned long)(millis()-now));
+  else blockUntil=now+2000UL;
+}
+
 void renderHomeBandFrame(){
   int bt=homeGridClipTop(), bh=(homeDockY()-4)-bt;
   if(hpBandRedirect()) return;   // HOME_PAGER_V1: ring pager aktif -> frame penuh lewat push()
   if(hwsFrame()) return;   // HW_SCROLL_V1: scroll hardware (portrait); false = jalur cache/lama di bawah
 #if RP_HOME_CACHE
   if(homeCacheUsable() && !hwsIsActive()){   // HOME_CACHE_V1 (HW_SCROLL_V1: kalau mode aktif, pita wajib lewat pemetaan scroll)
+    if(homeCacheValid && (homeCacheA!=nullptr)!=wallpaperReady) homeCacheValid=false;   // HOME_WP_CACHE_V1
     if(!homeCacheValid) homeCacheValid=homeCacheBuild();
-    if(homeCacheValid){
+    const bool wpOk = !wallpaperReady || (canvas.width()==SCR_W && canvas.getColorDepth()==16
+                      && wallpaperImg.getBuffer() && wallpaperImg.width()==SCR_W && wallpaperImg.height()==SCR_H);
+    if(homeCacheValid && wpOk){
       canvas.setClipRect(0,bt,SCR_W,bh);
       homeCacheBlit(homeScrollY);
       canvas.clearClipRect();
@@ -27655,6 +27708,7 @@ void loop(){
   // "belum ada frame penuh" -> frame Home berikutnya DIPAKSA penuh dulu.
   if(curScreen()!=SCR_HOME || locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || homeAodActive || diMenuOpen){ homeBandReady=false; diStripOk=false; }   // DI_STRIP_READY_V1
   hwsLoopGuard();   // HW_SCROLL_V1
+  homeWpPrewarm();  // HOME_WP_CACHE_V1
   briTick();        // BRI_NVS_V1
   hpLoopGuard();    // HOME_PAGER_V1
   nscCloudTick();   // NYXSCORE_CLOUD_V1: kirim skor Nyx Score yang menunggu (no-op kalau tak ada)
