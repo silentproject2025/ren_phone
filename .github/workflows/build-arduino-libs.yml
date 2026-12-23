@@ -289,6 +289,11 @@ jobs:
               echo "CONFIG_LWIP_TCP_SND_BUF_DEFAULT=$W"
               echo "CONFIG_LWIP_TCP_RECVMBOX_SIZE=$MB"
             fi
+            # LIBS_O2_V1: library ESP-IDF di -O2 (bawaan lib-builder -Os). Profil hemat-ram tetap -Os.
+            if [ "${{ matrix.profile }}" != "hemat-ram" ]; then
+              echo 'CONFIG_COMPILER_OPTIMIZATION_SIZE=n'
+              echo 'CONFIG_COMPILER_OPTIMIZATION_PERF=y'
+            fi
           } >> "$F"
           tail -n 10 "$F"
 
@@ -342,6 +347,9 @@ jobs:
           for OPT in CONFIG_MBEDTLS_DYNAMIC_BUFFER CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP; do
             if grep -q "^$OPT=y" "$OUT/sdkconfig"; then echo "OK   $OPT=y"; else echo "::warning::$OPT tidak aktif di sdkconfig hasil build (dependensi Kconfig tidak terpenuhi atau dimatikan lewat input)"; fi
           done
+          if [ "${{ matrix.profile }}" != "hemat-ram" ]; then   # LIBS_O2_V1
+            grep -q '^CONFIG_COMPILER_OPTIMIZATION_PERF=y' "$OUT/sdkconfig" && echo "OK   library -O2" || echo "::warning::-O2 tidak masuk sdkconfig hasil"
+          fi
           echo "=== cache CPU di sdkconfig hasil (NYX-MAX) ==="
           if [ "${{ env.EFF_CACHE64 }}" = "true" ]; then
             grep -q '^CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y' "$OUT/sdkconfig" && echo "OK   CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y" || echo "::warning::DATA_CACHE_LINE_64B tidak aktif di sdkconfig hasil build"
