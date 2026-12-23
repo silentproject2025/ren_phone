@@ -173,6 +173,11 @@ for p in allpads:
 P+=[(dr,x,y) for n,x,y,d,dr in vias]
 drill("accretion_v3-PTH.drl",P); drill("accretion_v3-NPTH.drl",N)
 # ---- BOM & CPL
+# Nomor LCSC per designator (dipakai BOM JLCPCB). SW1-3 disolder tangan.
+LCSC={"C1":"C15849","C12":"C15849","C24":"C15849","C10":"C19702","C11":"C14663","C9":"C14663","C28":"C14663","C31":"C14663","C32":"C14663","C33":"C14663","C34":"C14663","C2":"C15850","C3":"C15850","C6":"C15850","C7":"C15850","C8":"C15850","C26":"C15850","C30":"C15850","C20":"C12891","C21":"C12891","C22":"C12891","C23":"C12891","C25":"C18203142","C27":"C45783","C29":"C45783","C4":"C1622","C5":"C1779","D1":"C19077497","D2":"C22452","D3":"C81598","D4":"C81598","D5":"C22466350","J1":"C165948","L1":"C112125","L2":"C408445","LED1":"C125099","LED2":"C2874885","Q1":"C15127","Q2":"C8545","Q3":"C20917","R1":"C23186","R2":"C23186","R10":"C25804","R7":"C25804","R14":"C25804","R34":"C25804","R35":"C25804","R38":"C25804","R39":"C25804","R6":"C25804","R11":"C2930090","R12":"C3152123","R13":"C25803","R15":"C25803","R18":"C25803","R16":"C22935","R17":"C22775","R20":"C23140","R21":"C23140","R22":"C23140","R23":"C23140","R24":"C23140","R3":"C22787","R30":"C23162","R31":"C23162","R32":"C23162","R33":"C23162","R36":"C21190","R37":"C21190","R4":"C23068","R5":"C137745","R8":"C21189","R9":"C4190","RS1":"C470050","U1":"C2913202","U2":"C165480","U3":"C2687446","U4":"C485517","U5":"C7519","U6":"C910544","U7":"C87469","U8":"C967633"}
+for c in C:
+    c["lcsc"]=LCSC.get(c["ref"],c["lcsc"])
+    if c["ref"].startswith("SW"): c["asm"]=False
 grp=collections.defaultdict(list)
 def spec(v,fp):
     if fp.startswith("C0") or fp.startswith("C1"): return v+" X5R/X7R, min "+("25V" if "25V" in v or v in("1uF","47nF","100nF") else "10V")
@@ -184,7 +189,7 @@ for c in C:
 with open("out/BOM_JLCPCB.csv","w",newline="") as f:
     w=csv.writer(f); w.writerow(["Comment","Designator","Footprint","LCSC Part #","Qty","MPN / spesifikasi"])
     for (v,fp,l,a),refs in sorted(grp.items(),key=lambda k:k[1][0]):
-        if a: w.writerow([v,",".join(refs),fp,"" if "BAT54C" in v else l,len(refs),spec(v,fp)])
+        if a: w.writerow([v,",".join(refs),fp,l,len(refs),spec(v,fp)])
 with open("out/BOM_modul_dan_solder_tangan.csv","w",newline="") as f:
     w=csv.writer(f); w.writerow(["Komponen","Designator","Qty","Catatan"])
     for (v,fp,l,a),refs in grp.items():

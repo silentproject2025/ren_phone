@@ -1,4 +1,5 @@
 Komponen,Designator,Qty,Catatan
+Tombol POWER/VOL+/VOL- (side push),"SW1,SW2,SW3",3,"BELUM DIPILIH: pad 1.6x1.2 mm, jarak pusat 4.5 mm"
 LCD 14p (pin male/female 2.54),J2,1,HDR-1x14-2.54
 RESET/BOOT pads,J9,1,HDR-1x3-2.54
 Luckfox Pico Mini B (header 2x11),J3,1,LUCKFOX-PICO-MINI

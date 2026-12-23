@@ -4,7 +4,7 @@
 
 **Status:** pemeriksa DRC buatan sendiri lolos (0 short, 0 putus, jarak min 0,112 mm). Belum pernah diproduksi atau diuji.
 Berkas KiCad dibuat otomatis dan belum pernah dibuka di KiCad. Patch firmware belum dikompilasi.
-BOM belum lengkap nomor LCSC dan saklar samping belum dipilih.
+BOM JLCPCB sudah berisi nomor LCSC (LED2 = C2874885, WS2812B-V5/W). Saklar samping belum dipilih dan tidak ikut PCBA.
 
 ## Isi folder
 
@@ -27,7 +27,7 @@ BOM belum lengkap nomor LCSC dan saklar samping belum dipilih.
 ## Order (JLCPCB)
 Upload produksi/gerber_accretion_v3_revB.zip. 4 layer, urutan: F_Cu (L1), In1_Cu_GND (L2), In2_Cu_PWR (L3), B_Cu (L4).
 Minimum: track 0,15 mm, via 0,3/0,6 mm. PCBA: sisi atas saja; BOM_JLCPCB.csv + CPL_JLCPCB.csv.
-Kolom LCSC yang kosong: cari berdasarkan MPN. Header, modul, baterai: solder sendiri.
+Cek stok semua part saat order. SW1-3, header, modul, baterai: solder sendiri.
 
 ## Daya
 - USB-C: data langsung ke USB native ESP32-S3 (GPIO19/20) sekaligus pengisian. CC 5,1k (tanpa USB-PD), input maks ~3 A bila adaptor mampu.
