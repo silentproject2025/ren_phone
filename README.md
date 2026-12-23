@@ -301,7 +301,7 @@ The link carries about 545 packets per second, so every extra packet costs frame
 
 A custom board for Accretion v3, the same size as the 3.5″ display module (55.5 × 98 mm, 4 layers).
 
-> **Status: not yet manufactured or tested.** It passes the generator's own clearance and connectivity check only. The KiCad file has not been opened in KiCad, some LCSC part numbers are missing, the side switches are not chosen yet, and the firmware patch has not been compiled.
+> **Status: not yet manufactured or tested.** It passes the generator's own clearance and connectivity check only. The KiCad file has not been opened in KiCad, the JLCPCB BOM has all LCSC part numbers (check stock when ordering), the side switches are not chosen yet, and the firmware patch has not been compiled.
 
 <img src="./hardware/accretion-v3-pcb/dokumen/preview.png" alt="Accretion v3 PCB rev B, front and back" width="640">
 

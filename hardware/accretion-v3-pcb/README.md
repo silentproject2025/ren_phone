@@ -4,7 +4,7 @@
 
 **Status:** pemeriksa DRC buatan sendiri lolos (0 short, 0 putus, jarak min 0,112 mm). Belum pernah diproduksi atau diuji.
 Berkas KiCad dibuat otomatis dan belum pernah dibuka di KiCad. Patch firmware belum dikompilasi.
-BOM JLCPCB sudah berisi nomor LCSC (LED2 = C2874885, WS2812B-V5/W). Saklar samping belum dipilih dan tidak ikut PCBA.
+Daftar komponen BOM JLCPCB sudah lengkap dengan nomor LCSC (LED2 = C2874885, WS2812B-V5/W). Saklar samping belum dipilih dan tidak ikut PCBA.
 
 ## Isi folder
 
