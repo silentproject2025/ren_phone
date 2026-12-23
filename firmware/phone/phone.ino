@@ -26901,7 +26901,10 @@ void drawHwmon(LGFX_Sprite& s) {
     nyxAaRR(s, SCR_W - 84, 24, 78, 18, 9, pc);
     s.setTextColor(T().accent); s.setCursor(SCR_W - 84 + (78 - (int)s.textWidth(rs)) / 2, 29); s.print(rs);
     const char* ts = RPTR("Tes Speaker");
-    if (hwmonTab != 1) {   // LFXU_APP_V1: tab Luckfox tidak punya tombol ini lagi
+#if RP_LFX_LINK
+    if (hwmonTab != 1)   // LFXU_APP_V1: tab Luckfox tidak punya tombol ini lagi
+#endif
+    {
     nyxAaRR(s, SCR_W - 168, 24, 78, 18, 9, pc);
     s.setTextColor(T().accent); s.setCursor(SCR_W - 168 + (78 - (int)s.textWidth(ts)) / 2, 29); s.print(ts);
     }
