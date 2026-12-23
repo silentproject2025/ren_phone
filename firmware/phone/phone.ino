@@ -5085,7 +5085,6 @@ void drawKb(LGFX_Sprite& s){
   const bool up=(kbMode==KB_UPPER);
   const uint16_t inkAcc=appIconInk(T().accent);
   KbKey k[40]; const int n=kbBuild(k);
-  int pop=-1; char popLb[8]={0};
   for(int i=0;i<n;i++){
     const KbKey& q=k[i];
     const bool pr=(kbPressKey==q.code);
@@ -5124,15 +5123,7 @@ void drawKb(LGFX_Sprite& s){
       else lb=kbCharAt(q.code/10,q.code%10);
       s.setTextSize(size); s.setTextColor(ic);
       s.setCursor(mx-s.textWidth(lb)/2, my-4*size); s.print(lb);
-      if(pr && q.code<100){ pop=i; strlcpy(popLb,lb,sizeof(popLb)); }
     }
-  }
-  if(pop>=0){   // balon huruf di atas jari, seperti keyboard HP (tertahan di tepi atas keyboard)
-    const KbKey& q=k[pop];
-    int bw=q.w+14, bh=q.h+8, bx=q.x-7, by=q.y-bh+4;
-    bx=constrain(bx,0,SCR_W-bw); if(by<yTop-3) by=yTop-3;
-    nyxAaRR(s,bx,by,bw,bh,8,T().accent);
-    s.setTextSize(3); s.setTextColor(inkAcc); s.setCursor(bx+(bw-s.textWidth(popLb))/2,by+(bh-24)/2); s.print(popLb);
   }
   s.setTextSize(1);
 }
@@ -27797,7 +27788,9 @@ void loop(){
       else if(abs(tx-pmx)+abs(ty-pmy)>=3){ pmx=tx; pmy=ty; glassMoveUntilMs=millis()+PERF_MOVE_HOLD_MS; uiBoostKick(); }
     }
   }
-  if(kbQueueDrain(newT,tx,ty)) newT=false;   // KB_FASTPATH_V1: ketukan tuts sudah diputar dari antrean
+  // KB_NODOUBLE_V1: wasTouched=true juga. edgeGuard (GESTUR_TAHAN_V6) menghitung ulang newT dari touched/wasTouched,
+  // jadi newT=false saja tidak cukup dan satu ketukan terketik 2x.
+  if(kbQueueDrain(newT,tx,ty)){ newT=false; wasTouched=true; }   // KB_FASTPATH_V1: ketukan tuts sudah diputar dari antrean
   kbFastTick();                              // KB_FASTPATH_V1: lepas efek tekan (area keyboard saja)
   if(blLive && millis()-blLiveMs>=40){ blLive=false; needRedraw=true; }   // BL_LOAD_V1
   if(false && newT && !locked && curScreen()!=SCR_DOOM && curScreen()!=SCR_NES && !(kbVisible && kbTarget && ty>=kbY()-2)){   // TAP_FX_V1 (dimatikan)
