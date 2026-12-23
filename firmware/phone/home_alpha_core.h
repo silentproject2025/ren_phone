@@ -3,6 +3,8 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
+#pragma GCC push_options
+#pragma GCC optimize ("O2")
 
 // Konten digambar 2x: di atas hitam (onBlack) dan putih (onWhite). Selisih kanal hijau = tembus pandang.
 static inline uint8_t haAlpha(uint16_t onBlack, uint16_t onWhite){
@@ -37,3 +39,4 @@ static inline void haRow(uint16_t* dst, const uint16_t* wp, const uint16_t* fg, 
     } else { dst[x] = haOver(fg[x], wp[x], v); x++; }
   }
 }
+#pragma GCC pop_options
