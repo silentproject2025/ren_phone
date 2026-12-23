@@ -395,9 +395,9 @@ The model passed the simulator on the first try. It then took many rounds to lea
 
 ### Train your own wake word (Colab)
 
-Two Colab notebooks sit at the repository root. Both train an openWakeWord head on a GPU: they install the dependencies (with fixes for Python 3.12 and torchaudio 2.x), generate synthetic clips with Piper TTS voices, mix in room impulse responses and background audio, use a 1.7 GB slice of ACAV100M features as negatives and a 173 MB slice for false-positive validation, train with a hand-written loop modelled on openWakeWord's `auto_train`, and export an ONNX file. Their introduction matches the community repository `alfiedennen/openwakeword-colab-2026`; check that project's license before redistributing them.
+Two Colab notebooks sit in `tools/nyxww/`. Both train an openWakeWord head on a GPU: they install the dependencies (with fixes for Python 3.12 and torchaudio 2.x), generate synthetic clips with Piper TTS voices, mix in room impulse responses and background audio, use a 1.7 GB slice of ACAV100M features as negatives and a 173 MB slice for false-positive validation, train with a hand-written loop modelled on openWakeWord's `auto_train`, and export an ONNX file. Their introduction matches the community repository `alfiedennen/openwakeword-colab-2026`; check that project's license before redistributing them.
 
-| | [`train_wakeword.ipynb`](./train_wakeword.ipynb) | [`train_wakeword_v2.ipynb`](./train_wakeword_v2.ipynb) |
+| | [`train_wakeword.ipynb`](./tools/nyxww/train_wakeword.ipynb) | [`train_wakeword_v2.ipynb`](./tools/nyxww/train_wakeword_v2.ipynb) |
 |---|---|---|
 | Status | **Trained the model in use** | Written, **not run yet**: the outputs saved in the file are the same as in the first notebook's run |
 | Positive phrases | `hey nyx`, `hei nix`, `hey nix`, `nyx`, `nix`, `hey`, `hei` | `hey nyx`, `hei nyx`, `hai nyx`, `hey nix`, `hei nix`, `hai nix`, `hey niks`, `hei niks`: no single words |
@@ -508,13 +508,11 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 .
 ├── .github/workflows/        CI: firmware, CAM, custom core libs, Nyx Apps (ELF), icon packs, SPI link, Luckfox release, Cardputer, web flasher, PC tests
 ├── docs/                     Documentation (architecture, hardware, features, ...)
+├── hardware/                 PCB for Accretion v3 (Gerber, BOM, CPL, KiCad, generator); see hardware/README.md
 ├── examples/
 │   └── native/               Example Nyx Apps (hello, bounce, memhog, notes, leaky, theme) and an ESP-IDF template
 ├── experimental/
 │   └── nyxvm/                Early design of a sandboxed app VM (not wired into the build)
-├── train_wakeword.ipynb      Colab notebook that trained the "hey nyx" wake word in use (openWakeWord, Piper TTS voices); see the wake word section
-├── train_wakeword_v2.ipynb   Second version: noise-robust presets, ESC-50 noise, babble and optional real recordings (not run yet)
-├── apply_*.py, ww_npu.patch  Recent idempotent patch scripts that still sit at the repository root (Minecraft, WebView, Luckfox loader, wake word NPU, ...); already applied
 ├── firmware/
 │   ├── phone/                NyxOS sketch for the ESP32-S3 (phone.ino + one .ino per feature)
 │   │   └── extras/           Sources the CI copies into the sketch's src/ folder
@@ -527,12 +525,12 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 ├── tests/                    Host-side (PC) tests: accent, avatar, backup, browser, camera, ccreveal, chess, creator, devpins, dictionary, ebook, es8311, flight, galai, galedit, gempa, gutenberg, iconpack, langit, lfxscore, mapsrender, nyxapp, nyxww, sat, security, smartcrop, splink, sysmem, tcbpool, vtx_sparse, wallpaper, webview, wificsi, wppal, wpprep
 ├── tools/                    Generators and helpers (emoji, fonts, dictionaries, i18n, icons and icon packs, RAM report, Nyx App packaging)
 │   ├── count_loc.sh          Count the lines of code exactly as the *Code size* table does
-│   ├── nyxww/                Wake word tools: `convert_emb_rknn.py` (embedding model to INT8 RKNN for the NPU), `export_ww.py` (mel + embedding + trained head to one `nyxww.bin`), `ref_stream.py` (reference stream)
+│   ├── nyxww/                Wake word tools: the two training notebooks (`train_wakeword.ipynb` is the one in use), `convert_emb_rknn.py` (embedding model to INT8 RKNN for the NPU), `export_ww.py` (mel + embedding + trained head to one `nyxww.bin`), `ref_stream.py` (reference stream)
 │   ├── pack_app.py           Lay out one app as <sd>/apps/<id>/{app.elf,manifest.txt,data/}
 │   ├── nyxapps_release.py    Zip built ELFs + build the nyxapps.json index for the web flasher
 │   ├── ota_keygen.sh         Create the ECDSA key pair for signed OTA updates (see docs/security.md)
 │   ├── ota_sign.sh           Sign an OTA info.txt (used by CI when the OTA_SIGNING_KEY secret is set)
-│   ├── patches/              Idempotent patch scripts for the firmware, all already applied (`--check` reports "sudah terpasang"); the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history. The newer ones sit in subfolders by area (boot, lock-and-control-center, dynamic-island-and-pager, music, icons, ai-voice, build-and-libs, debug, ui-and-misc, diffs, newer = the former root-level apply_*.py scripts for Gallery, glass UI, clock styles, Luckfox, DOOM, video, sound and docs); run any of them from the repository root
+│   ├── patches/              Idempotent patch scripts for the firmware, all already applied (`--check` reports "sudah terpasang"); the Nyx Apps and SysMem ones are still checked by CI, the rest are kept as history. The newer ones sit in subfolders by area (boot, lock-and-control-center, dynamic-island-and-pager, music, icons, ai-voice, build-and-libs, debug, ui-and-misc, diffs, newer = the former root-level apply_*.py scripts for Gallery, glass UI, clock styles, Luckfox, DOOM, video, sound and docs, plus the recent Minecraft, WebView, Luckfox loader and wake word ones); run any of them from the repository root
 │   ├── ci/                   Helper scripts used by the CI workflows
 │   └── legacy-patches/       Archived one-shot patch scripts, including elf_loader.patch (see its README)
 ├── CHANGELOG.md              Release notes; the *Unreleased* section (else the current version) is shown on the phone during an OTA update
@@ -558,7 +556,7 @@ Counted with `bash tools/count_loc.sh` (`wc -l`, so blank lines and comments are
 | Cardputer ADV lite firmware | 1,610 |
 | Host tests (`tests/`) | 9,453 |
 | Tools (`tools/`, without patch scripts) | 3,583 |
-| Patch scripts (`tools/patches/`, `tools/legacy-patches/` and `apply_*.py` at the root) | 53,121 |
+| Patch scripts (`tools/patches/` and `tools/legacy-patches/`) | 53,121 |
 | CI workflows (`.github/`) | 2,759 |
 | Supabase, `yt_server/`, examples, experimental | 3,187 |
 | **Total hand-written code** | **187,441** (134,320 without the patch scripts) |

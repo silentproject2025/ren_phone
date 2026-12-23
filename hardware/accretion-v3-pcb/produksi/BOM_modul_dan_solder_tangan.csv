@@ -1,0 +1,23 @@
+Komponen,Designator,Qty,Catatan
+LCD 14p (pin male/female 2.54),J2,1,HDR-1x14-2.54
+RESET/BOOT pads,J9,1,HDR-1x3-2.54
+Luckfox Pico Mini B (header 2x11),J3,1,LUCKFOX-PICO-MINI
+ESP32-CAM AI-Thinker (header 2x8),J4,1,ESP32-CAM
+CAM flash pads,J10,1,HDR-1x4-2.54
+"BAT+ (LiPo 1S, ada proteksi)",J5,1,SOLDERPAD
+BAT-,J6,1,SOLDERPAD
+Speaker 4-8R,J7,1,HDR-1x2-2.54
+Motor getar,J8,1,HDR-1x2-2.54
+INMP441 modul,J11,1,HDR-1x6-2.54
+Tombol luar (opsional),J12,1,HDR-1x4-2.54
+Modul layar MSP3526 3.5 ST7796 + FT6336,-,1,
+Header female 1x14 2.54 (layar),J2,1,sesuaikan tinggi
+Header female 1x8 2.54,J4,2,
+Header female 1x11 2.54,J3,2,
+ESP32-CAM AI-Thinker + OV2640,J4,1,
+Luckfox Pico Mini B,J3,1,
+Modul mikrofon INMP441,J11,1,
+Speaker 4-8 ohm 1-2W,J7,1,
+Motor getar koin 3V,J8,1,
+"Baterai LiPo 1S >=3000mAh, ADA proteksi, >=5A",J5/J6,1,
+Spacer M3 + baut,H1-H4,4,
