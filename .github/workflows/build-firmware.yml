@@ -655,6 +655,16 @@ jobs:
           [ "$VARIANT" = "es3c35p" ] && MERGED=ren_phone_s3_es3c35p_merged.bin
           MERGED="${MERGED%_merged.bin}${LIBS_SFX//-/_}_merged.bin"   # LIBS_PROFILE_BOTH_V1
           cp build/build_sketch.ino.merged.bin "$MERGED"
+          # TRIM_MERGED_V1: potong padding setelah app (app mulai di 0x10000)
+          python3 - "$MERGED" firmware.bin <<'PY'
+          import sys
+          m = open(sys.argv[1], 'rb').read(); a = open(sys.argv[2], 'rb').read()
+          end = 0x10000 + len(a)
+          assert m[0x10000:end] == a, "app tidak ada di 0x10000"
+          assert m[end:].count(0xFF) == len(m) - end, "ada data setelah app"
+          open(sys.argv[1], 'wb').write(m[:end])
+          print("merged:", len(m), "->", end, "byte")
+          PY
           echo "MERGED=$MERGED" >> "$GITHUB_ENV"
           VER=dev; [ -f VERSION ] && VER="$(tr -d ' \r\n' < VERSION)"; [ -n "$VER" ] || VER=dev
           MD5="$(md5sum firmware.bin | cut -d' ' -f1)"
