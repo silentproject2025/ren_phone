@@ -63,6 +63,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 - [Architecture at a glance](#architecture-at-a-glance)
 - [Hardware](#hardware)
 - [Accretion v3 (Luckfox) at a glance](#accretion-v3-luckfox-at-a-glance)
+- [Accretion v3 PCB (rev B)](#accretion-v3-pcb-rev-b)
 - [Wake word on the NPU: from 100% CPU to 5%](#wake-word-on-the-npu-from-100-cpu-to-5)
 - [Quick start](#quick-start)
 - [Repository layout](#repository-layout)
@@ -295,6 +296,31 @@ Accretion v3 adds a **Luckfox Pico Mini B** (RV1103, one Cortex-A7 core) next to
 | `RP_LOCK_PREWARM` | 1 | Warm the landscape Home pager while the screen is locked |
 
 The link carries about 545 packets per second, so every extra packet costs frame rate; the profiler lines (`gap`, `wait`, `dma`, `drw`, `unp`) show where the time goes, and an empty file `.update/pipe` in the Luckfox data folder switches on the optional pipeline. Details per program are in the READMEs under `firmware/spi_link/` and in the [Accretion v3 changelog](./CHANGELOG-accretion-v3.md).
+
+## Accretion v3 PCB (rev B)
+
+A custom board for Accretion v3, the same size as the 3.5″ display module (55.5 × 98 mm, 4 layers).
+
+> **Status: not yet manufactured or tested.** It passes the generator's own clearance and connectivity check only. The KiCad file has not been opened in KiCad, some LCSC part numbers are missing, the side switches are not chosen yet, and the firmware patch has not been compiled.
+
+<img src="./hardware/accretion-v3-pcb/dokumen/preview.png" alt="Accretion v3 PCB rev B, front and back" width="640">
+
+| Part | On the board |
+|---|---|
+| MCU | ESP32-S3-WROOM-1-N16R8; USB-C wired to its native USB (data and charging) |
+| Power | BQ25892 charger (USB input up to about 3 A, charge current 2 A), XR2981 5 V boost (2-3 A expected, not measured), 3V3 LDO, INA219 with a 10 mΩ shunt |
+| Luckfox | Pico Mini B on pin headers (back side), with a transistor power switch driven by the ESP32-S3 |
+| Camera | ESP32-CAM on pin headers (back side); flashed through its own pads, not through USB-C |
+| Audio and sensors | MAX98357A amplifier, LSM6DS3TR-C IMU; the INMP441 microphone is still a module on a header |
+| Buttons | VOL+ and VOL- on the upper right side, POWER in the middle |
+
+The board needs its own firmware changes (power button on GPIO1, volume on GPIO43/44, Luckfox power on GPIO3). Apply them only for a phone built on this PCB:
+
+```bash
+python3 hardware/accretion-v3-pcb/firmware/apply_v3_pcb.py
+```
+
+Gerber, BOM, placement file, a 1:1 print sheet, the pin tables and ordering notes are in [hardware/accretion-v3-pcb](./hardware/accretion-v3-pcb/README.md) (in Indonesian).
 
 ## Wake word on the NPU: from 100% CPU to 5%
 
