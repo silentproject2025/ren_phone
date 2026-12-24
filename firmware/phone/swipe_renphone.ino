@@ -4,12 +4,16 @@
 #if RP_LFX_LINK
 bool uiReplay = false;
 void mjpegSwipe(int dir); void apodSwipe(int dir); void brwSwipe(int dir); bool brwLinksOpen();
+void mjpegLongPress(int x, int y); void vidBgTick();   // VIDBG_V2
 
 void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
   static bool track = false, moved = false;
   static int sx, sy, lx, ly;
   static Screen sc;
+  static uint32_t t0;
+  vidBgTick();
   if (touched && !wasT) {
+    t0 = millis();
     track = edgeBackScreenOk() && tx > 12 && tx < SCR_W - 12 && ty < backY();   // tepi kiri = mundur, strip bawah = home
     moved = false; sx = lx = tx; sy = ly = ty; sc = curScreen();
     return;
@@ -17,6 +21,10 @@ void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
   if (touched) {
     lx = tx; ly = ty;
     if (abs(tx - sx) > 8 || abs(ty - sy) > 8) moved = true;
+    if (track && !moved && sc == SCR_MJPEG && curScreen() == sc && millis() - t0 >= 600) {   // VIDBG_V2: tekan lama
+      track = false;   // angkat jari sesudahnya tidak memutar video
+      mjpegLongPress(sx, sy);
+    }
     return;
   }
   if (!wasT || !track) return;

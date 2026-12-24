@@ -554,7 +554,7 @@ static double pos_load(const char* file, double dur) {
 
 int main(int argc, char** argv) {
   const char *file = NULL, *ff = "ffmpeg", *dev = "/dev/spidev0.0", *dump = NULL;
-  uint32_t hz = 40000000; int hs = 54, limit = 0, bufmb = VB_MB_DEF; double ss = 0, fps = 0, fillmax = VB_FILL_S; int adapt = 1, cache = 1, cacheonly = 0;   // VID_ADAPT_V1   // fps 0 = ikut video
+  uint32_t hz = 40000000; int hs = 54, limit = 0, bufmb = VB_MB_DEF; double ss = 0, fps = 0, fillmax = VB_FILL_S; int adapt = 1, cache = 1, cacheonly = 0; const char* prog = NULL;   // VID_ADAPT_V1   // fps 0 = ikut video
   for (int i = 1; i + 1 < argc; i += 2) {
     if (!strcmp(argv[i], "-f")) file = argv[i + 1];
     else if (!strcmp(argv[i], "-ff")) ff = argv[i + 1];
@@ -568,6 +568,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-adapt")) adapt = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-cache")) cache = atoi(argv[i + 1]);       // VID_CACHE_V1: 0 = matikan
     else if (!strcmp(argv[i], "-cacheonly")) cacheonly = atoi(argv[i + 1]);   // VIDBG_V1
+    else if (!strcmp(argv[i], "-prog")) prog = argv[i + 1];   // VIDBG_V2: berkas progres
     else if (!strcmp(argv[i], "-dump")) { dump = argv[i + 1]; limit = 45; }   // tes tanpa SPI: tulis frame terakhir sebagai PPM
   }
   if (!file || !safe_path(file) || !safe_path(ff)) { fprintf(stderr, "pakai: %s -f FILE (karakter: A-Z a-z 0-9 . _ - /)\n", argv[0]); return 1; }
@@ -589,9 +590,21 @@ int main(int argc, char** argv) {
   rot_load(file);
   if (cacheonly) {   // VIDBG_V1: buat cache saja di latar belakang, tanpa SPI dan tanpa ring
     const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
-    if (have_kb > 0 && need_kb > have_kb) { printf("VIDBG_V1: RAM kurang, cache dilewati\n"); return 2; }
+    if (have_kb > 0 && need_kb > have_kb) { printf("VIDBG_V2: RAM kurang, cache dilewati\n"); return 2; }
     if (fps > VC_FPS) fps = VC_FPS;
     if (vc_start(ff, file, fps) != 0) return 3;
+    for (int last = -1, t = 0; vc_running; t++) {   // VIDBG_V2: tulis "run <persen> <file>" tiap ~2 dtk
+      pthread_mutex_lock(&rmu); const unsigned n = vc_built; const int end = vc_done || vc_fail; pthread_mutex_unlock(&rmu);
+      if (end || stop) break;
+      int pct = src_dur > 0 ? (int)(n * 100.0 / (src_dur * fps)) : 0;
+      if (pct > 99) pct = 99;
+      if (prog && pct != last && t % 10 == 0) {
+        char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.tmp", prog);
+        FILE* f = fopen(tmp, "w");
+        if (f) { fprintf(f, "run %d %s\n", pct, file); fclose(f); if (rename(tmp, prog) == 0) last = pct; }
+      }
+      usleep(200000);
+    }
     if (vc_running) pthread_join(vc_th, NULL);
     return vc_done ? 0 : 3;
   }

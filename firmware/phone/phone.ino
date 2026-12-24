@@ -15893,6 +15893,67 @@ static bool vidIsLfx(String n){   // VIDEO_APP_V1
 }
 #if RP_LFX_LINK
 void vidPlayLfx(const String& path);
+// VIDBG_V2: tekan lama kartu video -> menu "Proses cache di latar"; progres dibaca dari /.update/vidbg.
+static int vidMenuIdx = -1;
+static String vidBgFile, vidBgState;
+static int vidBgPct = 0;
+void vidBgTick(){
+  static uint32_t last = 0;
+  if(curScreen() != SCR_MJPEG){ vidMenuIdx = -1; return; }
+  if(!sdReady || millis() - last < 2000) return;
+  last = millis();
+  File f = SD_MMC.open("/.update/vidbg");
+  if(!f) return;
+  String l = f.readStringUntil('\n'); f.close();
+  const int a = l.indexOf(' '), b = l.indexOf(' ', a + 1);
+  if(a < 0 || b < 0) return;
+  const String st = l.substring(0, a), name = l.substring(b + 1);
+  const int pct = l.substring(a + 1, b).toInt();
+  if(st != vidBgState || name != vidBgFile || pct != vidBgPct){ vidBgState = st; vidBgFile = name; vidBgPct = pct; needRedraw = true; }
+}
+void mjpegLongPress(int x, int y){
+  const int per = mjpegItemsPerPage();
+  for(int i = 0; i < per; i++){
+    const int idx = mjpegScrollPage * per + i, iy = 44 + i * MJ_CARD_P;
+    if(idx >= mjpegFileCount) break;
+    if(y >= iy && y <= iy + MJ_CARD_H){
+      if(!vidIsLfx(mjpegFileList[idx])) return;
+      vidMenuIdx = idx; vibTap(); needRedraw = true; return;
+    }
+  }
+}
+static int vidMenuY(){ return SCR_H - 130; }
+static void vidMenuDraw(LGFX_Sprite& s){
+  const int y = vidMenuY();
+  iosRR(s, 8, y, SCR_W - 16, 100, 12, T().surface2);
+  s.setTextSize(1); s.setTextColor(T().subtext);
+  String n = mjpegFileList[vidMenuIdx]; n = n.substring(n.lastIndexOf('/') + 1);
+  if(n.length() > 36) n = n.substring(0, 34) + "..";
+  s.setCursor(20, y + 10); s.print(n.c_str());
+  s.fillRoundRect(16, y + 26, SCR_W - 32, 32, 8, T().accent);
+  s.setTextColor(T().bg); s.setCursor(28, y + 38); s.print("Proses cache di latar");
+  s.fillRoundRect(16, y + 62, SCR_W - 32, 30, 8, T().surface);
+  s.setTextColor(T().text); s.setCursor(28, y + 73); s.print("Batal");
+}
+static void vidMenuTap(int x, int y){
+  const int top = vidMenuY(), idx = vidMenuIdx;
+  vidMenuIdx = -1; needRedraw = true;
+  if(y < top + 26 || y >= top + 60 || idx < 0 || idx >= mjpegFileCount) return;
+  const String path = mjpegFileList[idx];
+  if(!SD_MMC.exists("/.update/vcache.ok")){ showToast("Jalankan Update Luckfox dulu"); return; }
+  for(size_t i = 0; i < path.length(); i++){
+    const char c = path[i];
+    if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/')){ showToast("Nama file: hanya huruf, angka, . _ -"); return; }
+  }
+  SD_MMC.remove("/.update/VCACHE.tmp");
+  File w = SD_MMC.open("/.update/VCACHE.tmp", "w");
+  if(!w){ showToast("Gagal menghubungi Luckfox"); return; }
+  w.print(path); w.print("\n"); w.close();
+  SD_MMC.remove("/.update/VCACHE");
+  if(!SD_MMC.rename("/.update/VCACHE.tmp", "/.update/VCACHE")){ showToast("Gagal menghubungi Luckfox"); return; }
+  vidBgFile = path; vidBgState = "wait"; vidBgPct = 0;
+  showToast("Cache masuk antrean");
+}
 #endif
 void mjpegScanFiles(){
   mjpegFileCount = 0;
@@ -16335,7 +16396,23 @@ void drawMjpegPlayer(LGFX_Sprite& s){
       else           snprintf(info,sizeof(info),"%u KB",(unsigned)kb);
       s.setTextColor(T().subtext); s.setCursor(x0 + fbw + 6, itemY + 21); s.print(info);
 
-      if(res > 0){
+      bool bgLine = false;
+#if RP_LFX_LINK   // VIDBG_V2
+      if(vidBgState.length() && mjpegFileList[idx] == vidBgFile){
+        bgLine = true;
+        char cb[24];
+        if(vidBgState == "run") snprintf(cb, sizeof cb, "Cache %d%%", vidBgPct);
+        else strlcpy(cb, vidBgState == "done" ? "Cache siap" : vidBgState == "fail" ? "Cache gagal" : "Cache antre", sizeof cb);
+        s.setTextColor(T().accent); s.setCursor(x0, itemY + 36); s.print(cb);
+        const int bx = x0 + 70, bw = SCR_W - 40 - bx;
+        if(vidBgState == "run" && bw > 14){
+          s.fillRect(bx, itemY + 38, bw, 4, blend565(T().surface,0xFFFF,50));
+          s.fillRect(bx, itemY + 38, bw * constrain(vidBgPct, 0, 100) / 100, 4, T().accent);
+        }
+      }
+#endif
+      if(bgLine){}
+      else if(res > 0){
         uint32_t rs = res/1000;
         char rb[28]; snprintf(rb,sizeof(rb),"Lanjut %02u:%02u",(unsigned)(rs/60),(unsigned)(rs%60));
         s.setTextColor(T().accent); s.setCursor(x0, itemY + 36); s.print(rb);
@@ -16376,11 +16453,15 @@ void drawMjpegPlayer(LGFX_Sprite& s){
 #endif
 
   drawBack(s);
+#if RP_LFX_LINK   // VIDBG_V2
+  if(vidMenuIdx >= 0 && vidMenuIdx < mjpegFileCount) vidMenuDraw(s);
+#endif
   drawToast(s);
 }
 
 #if RP_LFX_LINK
 void mjpegSwipe(int dir){   // GESTUR_V4
+  if(vidMenuIdx >= 0) return;
   int pg = mjpegScrollPage + dir;
   if(pg < 0 || pg * mjpegItemsPerPage() >= mjpegFileCount) return;
   mjpegScrollPage = pg; vibTap(); needRedraw = true;
@@ -16390,6 +16471,7 @@ void mjpegTouch(int x,int y,bool held,bool isNew){
   if(!isNew) return;
 #if RP_LFX_LINK
   if(!uiReplay) return;   // GESTUR_V4: aksi saat jari diangkat
+  if(vidMenuIdx >= 0){ vidMenuTap(x, y); return; }   // VIDBG_V2
 #endif
   if(isBack(x,y)){ navBack(); return; }
 
