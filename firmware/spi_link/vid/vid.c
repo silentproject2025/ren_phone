@@ -554,7 +554,7 @@ static double pos_load(const char* file, double dur) {
 
 int main(int argc, char** argv) {
   const char *file = NULL, *ff = "ffmpeg", *dev = "/dev/spidev0.0", *dump = NULL;
-  uint32_t hz = 40000000; int hs = 54, limit = 0, bufmb = VB_MB_DEF; double ss = 0, fps = 0, fillmax = VB_FILL_S; int adapt = 1, cache = 1;   // VID_ADAPT_V1   // fps 0 = ikut video
+  uint32_t hz = 40000000; int hs = 54, limit = 0, bufmb = VB_MB_DEF; double ss = 0, fps = 0, fillmax = VB_FILL_S; int adapt = 1, cache = 1, cacheonly = 0;   // VID_ADAPT_V1   // fps 0 = ikut video
   for (int i = 1; i + 1 < argc; i += 2) {
     if (!strcmp(argv[i], "-f")) file = argv[i + 1];
     else if (!strcmp(argv[i], "-ff")) ff = argv[i + 1];
@@ -567,12 +567,13 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-fill")) fillmax = atof(argv[i + 1]);
     else if (!strcmp(argv[i], "-adapt")) adapt = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "-cache")) cache = atoi(argv[i + 1]);       // VID_CACHE_V1: 0 = matikan
+    else if (!strcmp(argv[i], "-cacheonly")) cacheonly = atoi(argv[i + 1]);   // VIDBG_V1
     else if (!strcmp(argv[i], "-dump")) { dump = argv[i + 1]; limit = 45; }   // tes tanpa SPI: tulis frame terakhir sebagai PPM
   }
   if (!file || !safe_path(file) || !safe_path(ff)) { fprintf(stderr, "pakai: %s -f FILE (karakter: A-Z a-z 0-9 . _ - /)\n", argv[0]); return 1; }
   signal(SIGTERM, on_signal); signal(SIGINT, on_signal); signal(SIGPIPE, SIG_IGN);
   pthread_t th;
-  if (!dump) {
+  if (!dump && !cacheonly) {   // VIDBG_V1: cache-only tidak menyentuh SPI
     if (vtx_open(dev, hz, hs) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
     pthread_create(&th, NULL, tx_thread, NULL);
   }
@@ -586,6 +587,14 @@ int main(int argc, char** argv) {
   if (cache && fps > VC_FPS) fps = VC_FPS;   // VID_CACHE_V1
   printf("target %.3f fps\n", fps);
   rot_load(file);
+  if (cacheonly) {   // VIDBG_V1: buat cache saja di latar belakang, tanpa SPI dan tanpa ring
+    const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
+    if (have_kb > 0 && need_kb > have_kb) { printf("VIDBG_V1: RAM kurang, cache dilewati\n"); return 2; }
+    if (fps > VC_FPS) fps = VC_FPS;
+    if (vc_start(ff, file, fps) != 0) return 3;
+    if (vc_running) pthread_join(vc_th, NULL);
+    return vc_done ? 0 : 3;
+  }
   {   // VID_LOWMEM_V1: perkiraan kasar: ~6 frame YUV420 (referensi + keluaran) + 6 MB program/buffer
     const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
     printf("RAM bebas %ld kB, perkiraan butuh %ld kB\n", have_kb, need_kb);
