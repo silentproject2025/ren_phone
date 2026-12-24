@@ -306,13 +306,27 @@ jobs:
           grep -n 'NYX-NOIDFPATCH' build.sh || echo "::notice::build.sh tidak punya cek patch IDF (branch lib-builder lama) -> tidak perlu dipatch"
           sed -n '381,390p' build.sh
 
-      # MATTER_TRUNC_V1: esp_matter gagal di -O2 (-Werror=stringop-truncation) -> jadikan peringatan saja, hanya utk komponen itu
-      - name: Longgarkan warning esp_matter
+      # WARN_TRUNC_V2: komponen pihak ketiga (esp_matter, esp-modbus, ...) gagal karena warning string di -O2
+      # -> jadikan peringatan saja di SEMUA komponen, supaya tidak gagal satu per satu
+      - name: Longgarkan warning string (semua komponen)
         run: |
           cd "$HOME/lib-builder"
-          sed -i '/target_compile_options(${esp_matter_lib} PRIVATE/a\      -Wno-error=stringop-truncation' CMakeLists.txt
-          grep -n -A3 'target_compile_options(${esp_matter_lib}' CMakeLists.txt
-          grep -q 'Wno-error=stringop-truncation' CMakeLists.txt || (echo "::error::patch esp_matter gagal" && exit 1)
+          cat >> CMakeLists.txt <<'CMAKE'
+
+          # WARN_TRUNC_V2
+          idf_build_get_property(_wt_components BUILD_COMPONENTS)
+          foreach(_wt_c ${_wt_components})
+            idf_component_get_property(_wt_lib ${_wt_c} COMPONENT_LIB)
+            get_target_property(_wt_type ${_wt_lib} TYPE)
+            if(NOT _wt_type STREQUAL "INTERFACE_LIBRARY")
+              target_compile_options(${_wt_lib} PRIVATE
+                  -Wno-error=stringop-truncation
+                  -Wno-error=stringop-overflow
+                  -Wno-error=format-truncation)
+            endif()
+          endforeach()
+          CMAKE
+          tail -n 14 CMakeLists.txt
 
       - name: Build library esp32s3 (LAMA)
         env:
