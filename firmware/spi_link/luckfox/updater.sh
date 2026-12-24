@@ -5,6 +5,7 @@
 BASE=${BASE:-/userdata}; ROOT=${ROOT:-$BASE/accretion}; UP=$ROOT/.update
 LOG=${LOG:-/tmp/splfsd.log}; TICK=${TICK:-2}; TRIES=${TRIES:-45}
 SELF=$BASE/updater.sh; BIN=$BASE/splfsd; CONF=$BASE/splfsd.conf
+PROG=$BASE   # PROG_SD_V1: folder program besar; pindah ke kartu SD setelah pickroot
 PID=
 
 # LFX_ROOT_V1: pilih folder data. Urutan: kartu SD yang ter-mount, pilihan sebelumnya, partisi NAND
@@ -69,7 +70,7 @@ sdcheck() {
 
 path_of() {
   case "$1" in
-    updater) echo "$SELF" ;; lfxguard) echo "$BASE/lfxguard" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;; mapsrender) echo "$BASE/mapsrender" ;;
+    updater) echo "$SELF" ;; lfxguard) echo "$BASE/lfxguard" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$PROG/doom" ;; rgatest) echo "$PROG/rga_test" ;; wpprep) echo "$PROG/wpprep" ;; mapsrender) echo "$PROG/mapsrender" ;;
     emugba|emunes|emuj2me|emups1|vid|ffmpeg|mc|webview|recmux|rechw|lfxunzip|mutool) echo "$ROOT/.bin/$1" ;;   # REC_LFX_V1   # WEB_PHONE_V1   # MC_LFX_V1:   # EMU_LFX_V1: di kartu SD, /userdata sempit
     *) return 1 ;;
   esac
@@ -78,10 +79,10 @@ sha()     { sha256sum "$1" | cut -d' ' -f1; }
 # SDWRITE_V1: tulis file status HANYA bila isinya berubah. Menimpa file kecil yang sama di kartu FAT tiap boot (potong + alokasi cluster)
 # merusak tabel FAT bila daya putus di tengah (chkdsk: "first allocation unit is not valid"), lalu kartu jadi read-only di boot berikutnya.
 put()     { [ "$(cat "$1" 2>/dev/null)" = "$2" ] || printf '%s\n' "$2" >"$1"; }
-galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/gal.ok" 1; else rm -f "$UP/gal.ok"; fi; }
-editcap() { if [ -x "$BASE/wpprep" ] && grep -q GALEDIT_V2 "$BASE/wpprep" 2>/dev/null; then put "$UP/edit.ok" 2; else rm -f "$UP/edit.ok"; fi; }
-palcap()  { if [ -x "$BASE/wpprep" ] && grep -q WPPAL_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/pal.ok" 1; else rm -f "$UP/pal.ok"; fi; }   # WPPAL_V1: wpprep membuat .wpx (palet + blur kuat)
-vidcap()  { if [ -x "$BASE/wpprep" ] && grep -q VIDTH_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/vid.ok" 1; else rm -f "$UP/vid.ok"; fi; }
+galcap()  { if [ -x "$PROG/wpprep" ] && grep -q GALRGA_V1 "$PROG/wpprep" 2>/dev/null; then put "$UP/gal.ok" 1; else rm -f "$UP/gal.ok"; fi; }
+editcap() { if [ -x "$PROG/wpprep" ] && grep -q GALEDIT_V2 "$PROG/wpprep" 2>/dev/null; then put "$UP/edit.ok" 2; else rm -f "$UP/edit.ok"; fi; }
+palcap()  { if [ -x "$PROG/wpprep" ] && grep -q WPPAL_V1 "$PROG/wpprep" 2>/dev/null; then put "$UP/pal.ok" 1; else rm -f "$UP/pal.ok"; fi; }   # WPPAL_V1: wpprep membuat .wpx (palet + blur kuat)
+vidcap()  { if [ -x "$PROG/wpprep" ] && grep -q VIDTH_V1 "$PROG/wpprep" 2>/dev/null; then put "$UP/vid.ok" 1; else rm -f "$UP/vid.ok"; fi; }
 vers()    { palcap; vidcap; galcap; editcap; for n in updater lfxguard splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes emuj2me emups1 vid ffmpeg recmux rechw lfxunzip mutool; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
@@ -91,22 +92,22 @@ kdoom()   { [ -n "$DP" ] && kill $DP 2>/dev/null; }
 # DOOM_PLAY_V1: tanda untuk ESP32 bahwa "main DOOM dari HP" siap (updater ini + program doom terpasang).
 # Ditulis hanya saat berubah, supaya flash tidak ditulis tiap TICK.
 playcap() {
-  if [ -x "$BASE/doom" ]; then [ -f "$UP/play.ok" ] || echo 1 >"$UP/play.ok"; else rm -f "$UP/play.ok"; fi
+  if [ -x "$PROG/doom" ]; then [ -f "$UP/play.ok" ] || echo 1 >"$UP/play.ok"; else rm -f "$UP/play.ok"; fi
 }
 # WPPREP_V1: tanda utk ESP32 bahwa program wpprep terpasang (/.update/wpp.ok), sama seperti playcap utk doom.
 wppcap() {
-  if [ -x "$BASE/wpprep" ]; then [ -f "$UP/wpp.ok" ] || echo 1 >"$UP/wpp.ok"; else rm -f "$UP/wpp.ok"; fi
+  if [ -x "$PROG/wpprep" ]; then [ -f "$UP/wpp.ok" ] || echo 1 >"$UP/wpp.ok"; else rm -f "$UP/wpp.ok"; fi
 }
 # ESP32 menulis $UP/WPPREP (isi: "<lebar> <tinggi>" layar). wpprep menyiapkan cache wallpaper ($ROOT/.wpc) di latar dgn prioritas
 # terendah dan TIDAK menghentikan daemon file. Satu proses pada satu waktu (kunci $UP/wpp.run). Double fork supaya tak ada zombie.
 wppre() {
   read -r tw th <"$UP/WPPREP"; rm -f "$UP/WPPREP"
   case "$tw$th" in ''|*[!0-9]*) return ;; esac
-  [ -x "$BASE/wpprep" ] || return
+  [ -x "$PROG/wpprep" ] || return
   [ -f "$UP/wpp.run" ] && return
   touch "$UP/wpp.run"
   N=; command -v nice >/dev/null 2>&1 && N="nice -n 19"
-  ( ( $N "$BASE/wpprep" -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/wpp.run" ) >>"$LOG" 2>&1 & )
+  ( ( $N "$PROG/wpprep" -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/wpp.run" ) >>"$LOG" 2>&1 & )
 }
 # GALRGA_V1: $UP/GALPREP = "<lebar> <tinggi>"; $UP/GALZOOM = baris 1 "<lebar> <tinggi>", baris 2 path foto.
 galre() {
@@ -117,7 +118,7 @@ galre() {
   [ -f "$UP/gal.ok" ] || return
   touch "$UP/gal.run"
   N=; command -v nice >/dev/null 2>&1 && N="nice -n 19"
-  ( ( $N "$BASE/wpprep" -g -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/gal.run" ) >>"$LOG" 2>&1 & )
+  ( ( $N "$PROG/wpprep" -g -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/gal.run" ) >>"$LOG" 2>&1 & )
 }
 galzoom() {
   { read -r tw th; IFS= read -r zp; } <"$UP/GALZOOM"; rm -f "$UP/GALZOOM"
@@ -125,7 +126,7 @@ galzoom() {
   case "$zp" in /*) ;; *) return ;; esac
   case "$zp" in *..*) return ;; esac
   [ -f "$UP/gal.ok" ] || return
-  ( "$BASE/wpprep" -z "$zp" -r "$ROOT" -w "$tw" -h "$th" >>"$LOG" 2>&1 & )
+  ( "$PROG/wpprep" -z "$zp" -r "$ROOT" -w "$tw" -h "$th" >>"$LOG" 2>&1 & )
 }
 # GALEDIT_V1: $UP/GALEDIT = permintaan edit foto (format: galedit_core.h). Hasil ditulis ke $UP/gedit.res.
 galedit() {
@@ -133,7 +134,7 @@ galedit() {
   [ -f "$UP/edit.ok" ] || { rm -f "$UP/GALEDIT"; return; }
   mv -f "$UP/GALEDIT" "$UP/gedit.job" || return
   touch "$UP/gedit.run"
-  ( ( "$BASE/wpprep" -E "$UP/gedit.job" -r "$ROOT"
+  ( ( "$PROG/wpprep" -E "$UP/gedit.job" -r "$ROOT"
       read -r id rest <"$UP/gedit.job"
       grep -q "^$id " "$UP/gedit.res" 2>/dev/null || echo "$id ERR proses" >"$UP/gedit.res"   # wpprep crash / dibunuh OOM
       rm -f "$UP/gedit.run" ) >>"$LOG" 2>&1 & )
@@ -144,9 +145,9 @@ galedit() {
 PREP_W=; PREP_G=
 stop_prep() {
   [ -f "$UP/wpp.run" ] || [ -f "$UP/gal.run" ] || return 0
-  for c in $(grep -l "$BASE/wpprep" /proc/[0-9]*/cmdline 2>/dev/null); do
+  for c in $(grep -l "$PROG/wpprep" /proc/[0-9]*/cmdline 2>/dev/null); do
     a=$(tr '\0' ' ' 2>/dev/null <"$c")
-    case "$a" in "$BASE/wpprep "*) ;; *) continue ;; esac
+    case "$a" in "$PROG/wpprep "*) ;; *) continue ;; esac
     case "$a" in *" -E "*|*" -z "*) continue ;; esac
     p=${c#/proc/}; p=${p%/cmdline}
     sz=$(echo "$a" | sed -n 's/.* -w \([0-9]*\) -h \([0-9]*\).*/\1 \2/p')
@@ -448,6 +449,18 @@ apply() {
 [ "$BASE" = /userdata ] && sdcheck    # SAFEWRITE_V1: sebelum folder data dipilih & swap dipakai
 { [ "$BASE" = /userdata ] || [ -n "${PICK:-}" ]; } && pickroot
 REC_ROOT=$ROOT; export REC_ROOT   # REC_LFX_V1: folder data untuk rekaman/screenshot (doom/emu/mc mewarisinya)
+# PROG_SD_V1: /userdata di sebagian image NAND cuma ~900 KB. Bila folder data ada di kartu SD, program besar
+# disimpan di sana, dan sisa salinan di NAND dipindah supaya ruangnya kosong.
+if [ "$ROOT" = "$SDDIR/accretion" ] && mkdir -p "$ROOT/.bin"; then
+  PROG=$ROOT/.bin
+  for n in doom wpprep mapsrender rga_test; do
+    [ -f "$BASE/$n" ] || continue
+    if [ -f "$PROG/$n" ] || { cp "$BASE/$n" "$PROG/$n.tmp" && mv -f "$PROG/$n.tmp" "$PROG/$n"; }; then
+      chmod +x "$PROG/$n" 2>/dev/null; rm -f "$BASE/$n"
+    else rm -f "$PROG/$n.tmp"; fi
+  done
+  sync
+fi
 LD_LIBRARY_PATH=/oem/usr/lib:/usr/lib:/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}; export LD_LIBRARY_PATH   # REC_LIB_V1: rechw dinamis terhadap librockit.so (bukan statis); tanpa ini "can't load library librockit.so"
 mkdir -p "$UP"
 rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
@@ -458,7 +471,7 @@ rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # 
 # dan cadangan *.old yang sudah tidak dipakai rollback (hanya bila tidak sedang uji coba).
 for f in "$BASE"/*.next; do [ -e "$f" ] && rm -f "$f"; done
 [ -f "$UP/READY" ] || rm -f "$UP"/*.new
-for f in "$SELF" "$BIN" "$CONF" "$BASE/doom" "$BASE/rga_test" "$BASE/wpprep" "$BASE/mapsrender"; do
+for f in "$SELF" "$BIN" "$CONF" "$PROG/doom" "$PROG/rga_test" "$PROG/wpprep" "$PROG/mapsrender"; do
   [ -f "$f.trial" ] || rm -f "$f.old"
 done
 # VID_SWAP_V1: swap 128 MB di SD, diaktifkan di latar belakang (pembuatan pertama ~1 menit; berikutnya langsung).

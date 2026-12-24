@@ -377,7 +377,7 @@ static void nscSave() {
 #define NLF_REF_RGA   25000UL     // frame/dtk x 100
 #define NLF_S_NOBIN   900         // status buatan: rga_test tidak terpasang
 #ifndef NLF_RGA_CMD
-#define NLF_RGA_CMD   "/userdata/rga_test 2>&1"   // dipasang updater.sh di $BASE (= /userdata)
+#define NLF_RGA_CMD   "P=$(cat /userdata/accretion.root)/.bin/rga_test;[ -x $P ]||P=/userdata/rga_test;$P 2>&1"   // PROG_SD_V1
 #endif
 enum { NLF_LINK = 0, NLF_PING, NLF_CPU, NLF_RAM, NLF_DISK, NLF_RGA };
 static const uint8_t nlfW[NLF_PHASES] = { 25, 10, 15, 10, 15, 25 };

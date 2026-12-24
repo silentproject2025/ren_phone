@@ -80,7 +80,7 @@ static void lvStep() {
     case LV_PROBE: {
       if (!lvStarted) {
         lvOff = 0;
-        if (lfxSD.termStart("test -x /userdata/mapsrender") == FS_OK) { lvStarted = true; lvT0 = millis(); }
+        if (lfxSD.termStart("test -x \"$(cat /userdata/accretion.root)/.bin/mapsrender\" || test -x /userdata/mapsrender") == FS_OK) { lvStarted = true; lvT0 = millis(); }
         else if (millis() - lvT0 > 3000) lvState = LV_OFF;          // terminal/link sibuk terus -> jalur tile lokal
         return;
       }
@@ -110,7 +110,7 @@ static void lvStep() {
       const long cx = (long)mapCx, cy = (long)mapCy;
       char cmd[250];
       const int n = snprintf(cmd, sizeof cmd,
-        "/userdata/mapsrender -r \"$(cat /userdata/accretion.root 2>/dev/null || echo /userdata/accretion)\" -z %d -x %ld -y %ld -w %d -h %d -f %x -o maps/view.565",
+        "R=$(cat /userdata/accretion.root);P=$R/.bin/mapsrender;[ -x $P ]||P=/userdata/mapsrender;$P -r \"$R\" -z %d -x %ld -y %ld -w %d -h %d -f %x -o maps/view.565",
         mapZ, cx, cy, bw, bh, (unsigned)(uint16_t)T().surface2);
       if (n <= 0 || n >= (int)sizeof cmd) { lvState = LV_OFF; return; }   // daemon menolak perintah >= 256 byte
       lvOff = 0;
