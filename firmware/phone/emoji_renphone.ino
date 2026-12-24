@@ -109,7 +109,12 @@ struct EmojiFont : public lgfx::IFont {
   static inline int unitE(const lgfx::FontMetrics& dm) { int h = dm.height < 6 ? 6 : dm.height; return h + 2; }
 
   bool updateFontMetric(lgfx::FontMetrics* m, uint16_t uniCode) const override {
-    if (!isEmoji(uniCode)) return base->updateFontMetric(m, uniCode);
+    if (!isEmoji(uniCode)) {
+      // EMJ_METRIC_FIX_V1: font tetap (Font0) tidak menulis ulang lebar, jadi lebar emoji (12px)
+      // yang tertinggal membuat textWidth() dobel -> ikon status bar & label tombol bergeser.
+      if (base->getType() != lgfx::IFont::ft_gfx) base->getDefaultMetric(m);
+      return base->updateFontMetric(m, uniCode);
+    }
     lgfx::FontMetrics dm; base->getDefaultMetric(&dm);
     int E = unitE(dm);
     m->width = (int16_t)(E + 2); m->x_advance = (int16_t)(E + 2); m->x_offset = 0;

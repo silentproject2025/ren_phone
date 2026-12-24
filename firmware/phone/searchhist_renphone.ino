@@ -55,7 +55,8 @@ void shDraw(LGFX_Sprite& s, int id, const char* filter, int top) {
   int idx[SH_MAX], hdr;
   int rows = shLayout(id, filter, top, idx, &hdr);
   if (rows <= 0) return;
-  s.fillRect(0, top, SCR_W, kbY() - 2 - top, T().bg);      // tutup isi di belakang
+  if (id == SH_JAM) s.fillRectAlpha(0, top, SCR_W, kbY() - 2 - top, 150, T().bg);   // SH_GLASS_V1: isi di belakang tembus samar
+  else              s.fillRect(0, top, SCR_W, kbY() - 2 - top, T().bg);             // tutup isi di belakang
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   if (hdr) {
     s.setTextColor(T().subtext); s.setCursor(12, top + 5); s.print(RPTR("Riwayat"));
@@ -66,7 +67,8 @@ void shDraw(LGFX_Sprite& s, int id, const char* filter, int top) {
   }
   for (int r = 0; r < rows; r++) {
     int y = top + hdr + r * SH_ROW;
-    nyxAaRR(s, 8, y + 1, SCR_W - 16, SH_ROW - 3, 8, T().surface);
+    if (id == SH_JAM) s.fillRectAlpha(8, y + 1, SCR_W - 16, SH_ROW - 3, 90, T().surface);   // SH_GLASS_V1
+    else              nyxAaRR(s, 8, y + 1, SCR_W - 16, SH_ROW - 3, 8, T().surface);
     char b[SH_LEN];
     strlcpy(b, shL.it[idx[r]], sizeof b);
     ccFitLabel(s, b, sizeof b, SCR_W - 24 - SH_X_W);
