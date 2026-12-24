@@ -19573,7 +19573,7 @@ void runBootSequence(){
 void bootToLockReveal(){
   const int cx=SCR_W/2, cy=SCR_H/2-16;
   const int yEnd=STATUS_H+12;
-  const unsigned long P1=bootSkipReq?220UL:380UL, P2=bootSkipReq?280UL:420UL;   // BOOT_LOGO_ISLAND2: P1 dilonggarkan // v125: dilewati -> transisi ke lock screen dipercepat
+  const unsigned long P1=bootSkipReq?200UL:320UL, P2=bootSkipReq?280UL:420UL;   // BOOT_LOGO_ISLAND2: P1 dilonggarkan // v125: dilewati -> transisi ke lock screen dipercepat
   const char* nm="NyxOS"; const char* tag="Beyond the Event Horizon";
   const int twTag=(int)strlen(tag)*6;
   display.setBrightness(255);
@@ -19586,20 +19586,23 @@ void bootToLockReveal(){
     int yc=(cy-2)+(int)((float)(yEnd-(cy-2))*e);
     float a=1.0f-0.55f*e;
     transShot.fillSprite(0x0000);
-    {   // BOOT_LOGO_ISLAND: wordmark diam & memudar; titik (api di build perf) melayang ke atas jadi "pulau" tempat lock screen membuka
+    {   // BOOT_EMBER_V1: wordmark memudar; api mengecil di tempat jadi bara lalu padam
       const BootLogo* LG=bootLogoPick(SCR_W);
       const int my0=cy-2; int fx,fy; bootLogoDotPos(LG,cx,my0,fx,fy);
-      float wa=1.0f-e*1.08f; if(wa<0.0f) wa=0.0f;   // BOOT_LOGO_ISLAND3: dulu 1.35 -> ada jeda gelap sebelum jendela membuka
+      float wa=1.0f-e*1.08f; if(wa<0.0f) wa=0.0f;
       bootDrawLogoMark(transShot,cx,my0,SCR_W,wa);
-      int px=fx+(int)((float)(cx-fx)*e), py=fy+(int)((float)(yEnd-fy)*e);
-      float gl=sinf(3.14159f*u);
+      float s=u/0.7f; if(s>1.0f) s=1.0f;              // 0..0.7: api -> bara
+      float d=(u-0.7f)/0.3f; if(d<0.0f) d=0.0f;       // 0.7..1: bara padam
 #if RP_PROF_ICON
-      int pr=(LG->dr+3)-(int)((float)(LG->dr+3-6)*e+0.5f);   // ikon api mengecil ke 6
-      bootDrawFlame(transShot,px,py,pr,1.0f,1.0f,gl);
+      const uint16_t ec=RP_PROF_COL;
+      int pr=(int)((float)(LG->dr+3)*(1.0f-0.75f*s)+0.5f);
+      bootDrawFlame(transShot,fx,fy,pr,1.0f-s,1.0f,0.0f);
 #else
-      int pr=LG->dr-(int)((float)(LG->dr-4)*e+0.5f);          // titik mengecil ke 4
-      bootDrawDot(transShot,px,py,pr,1.0f,gl);
+      const uint16_t ec=bootDotCol();
 #endif
+      int er=(int)((float)LG->dr*(0.8f-0.4f*d)+0.5f); if(er<2) er=2;
+      float ea=s*(1.0f-d);
+      if(ea>0.02f) nyxAaCircle(transShot,fx,fy,er,lerpColor565(0x0000,ec,ea));
     }
     (void)sz; (void)a; (void)nm; (void)yc;
     float ta=1.0f-u*3.0f;
