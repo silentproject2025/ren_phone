@@ -247,7 +247,7 @@ bg_stat() { echo "$1 $2 ${BGV#$ROOT/}" >"$UP/vidbg"; }
 bg_take() {
   [ -f "$UP/VCACHE" ] || return 0
   { IFS= read -r vq; } <"$UP/VCACHE"; rm -f "$UP/VCACHE"; vq=$(printf %s "$vq" | tr -d '\r')
-  case "$vq" in ''|/*|*..*|*[!A-Za-z0-9._/-]*) return 0 ;; esac
+  case "$vq" in ''|/*|*..*|*[!A-Za-z0-9._/\ \(\)-]*) return 0 ;; esac
   [ -f "$ROOT/$vq" ] || return 0
   bg_stop; BGV=$ROOT/$vq; BGM=1; bg_stat wait 0
 }
@@ -276,7 +276,7 @@ bg_req() { for r in PLAY EMU MP4 MC FREE READY WPPREP GALZOOM GALPREP GALEDIT; d
 mp4run() {
   { IFS= read -r vf; IFS= read -r ss; } <"$UP/MP4"; rm -f "$UP/MP4"
   vf=$(printf %s "$vf" | tr -d '\r'); ss=$(printf %s "$ss" | tr -d '\r')
-  case "$vf" in ''|/*|*..*|*[!A-Za-z0-9._/-]*) state playerr badname; return ;; esac
+  case "$vf" in ''|/*|*..*|*[!A-Za-z0-9._/\ \(\)-]*) state playerr badname; return ;; esac
   case "$ss" in ''|*[!0-9]*) ss=0 ;; esac
   if [ ! -f "$ROOT/.bin/vid" ] || [ ! -f "$ROOT/.bin/ffmpeg" ] || [ ! -f "$ROOT/$vf" ]; then state playerr nofile "$vf"; return; fi
   xv=$(xbin "$ROOT/.bin/vid") && xf=$(xbin "$ROOT/.bin/ffmpeg") || { state playerr noexec "$vf"; return; }

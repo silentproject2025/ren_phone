@@ -2320,7 +2320,7 @@ static int emuKind(const char* n){
 // Nama video yang dikirim ke updater.sh hanya boleh huruf, angka, . _ - dan / (updater menolak yang lain).
 static bool emuSafeName(const char* p){
   if(!*p || strstr(p, "..")) return false;
-  for(; *p; p++){ const char c = *p; if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/')) return false; }
+  for(; *p; p++){ const char c = *p; if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/' || c == ' ' || c == '(' || c == ')')) return false;   // VIDNAME_V1 }
   return true;
 }
 
@@ -2357,7 +2357,7 @@ void emuExit(){}
 
 void vidPlayLfx(const String& path){   // VIDEO_APP_V1
   if(!lfxAlive() || !lfxSD.exists("/.update/mp4.ok")){ showToast("Pasang vid + ffmpeg di Luckfox dulu"); return; }
-  if(path.length() >= sizeof emuRom || !emuSafeName(path.c_str())){ showToast("Nama file: hanya huruf, angka, . _ -"); return; }
+  if(path.length() >= sizeof emuRom || !emuSafeName(path.c_str())){ showToast("Nama file ada simbol yang tidak didukung"); return; }
   strlcpy(emuRom, path.c_str(), sizeof emuRom);
   emuSys = 3;
   vibTap();
@@ -2414,7 +2414,7 @@ void emuTouch(int x, int y, bool held, bool isNew){
   const int k = emuKind(emuList[i]);
   if(k == 3){                                         // VID_LFX_V1
     if(!emuVidReady){ showToast("Pasang vid + ffmpeg di Luckfox dulu"); return; }
-    if(!emuSafeName(emuList[i])){ showToast("Nama file: hanya huruf, angka, . _ -"); return; }
+    if(!emuSafeName(emuList[i])){ showToast("Nama file ada simbol yang tidak didukung"); return; }
   } else if(!emuReady){ showToast("Jalankan Update Luckfox dulu"); return; }
   strlcpy(emuRom, emuList[i], sizeof emuRom);
   emuSys = k == 1 ? 1 : k == 2 ? 2 : k == 4 ? 5 : k == 6 ? 6 : 3;

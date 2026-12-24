@@ -209,7 +209,7 @@ static void on_signal(int s) { (void)s; stop = 1; }
 // nama file hanya karakter aman (dipakai di perintah shell)
 static int safe_path(const char* p) {
   if (!*p || strstr(p, "..")) return 0;
-  for (; *p; p++) if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || strchr("._-/", *p))) return 0;
+  for (; *p; p++) if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || strchr("._-/ ()", *p))) return 0;
   return 1;
 }
 
@@ -571,7 +571,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "-prog")) prog = argv[i + 1];   // VIDBG_V2: berkas progres
     else if (!strcmp(argv[i], "-dump")) { dump = argv[i + 1]; limit = 45; }   // tes tanpa SPI: tulis frame terakhir sebagai PPM
   }
-  if (!file || !safe_path(file) || !safe_path(ff)) { fprintf(stderr, "pakai: %s -f FILE (karakter: A-Z a-z 0-9 . _ - /)\n", argv[0]); return 1; }
+  if (!file || !safe_path(file) || !safe_path(ff)) { fprintf(stderr, "pakai: %s -f FILE (karakter: A-Z a-z 0-9 spasi ( ) . _ - /)\n", argv[0]); return 1; }
   signal(SIGTERM, on_signal); signal(SIGINT, on_signal); signal(SIGPIPE, SIG_IGN);
   pthread_t th;
   if (!dump && !cacheonly) {   // VIDBG_V1: cache-only tidak menyentuh SPI

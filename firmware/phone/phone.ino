@@ -15943,7 +15943,7 @@ static void vidMenuTap(int x, int y){
   if(!SD_MMC.exists("/.update/vcache.ok")){ showToast("Jalankan Update Luckfox dulu"); return; }
   for(size_t i = 0; i < path.length(); i++){
     const char c = path[i];
-    if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/')){ showToast("Nama file: hanya huruf, angka, . _ -"); return; }
+    if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/' || c == ' ' || c == '(' || c == ')')){ showToast("Nama file ada simbol yang tidak didukung"); return; }
   }
   SD_MMC.remove("/.update/VCACHE.tmp");
   File w = SD_MMC.open("/.update/VCACHE.tmp", "w");
