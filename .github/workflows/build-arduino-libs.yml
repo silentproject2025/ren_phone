@@ -151,12 +151,11 @@ jobs:
           BRANCH="${{ inputs.lib_builder_branch }}"
           # auto = master (lib-builder tidak punya branch release/v5.5; yang ada release/v3.3, v4.4, v5.1, v5.3, v5.4, v6.0, v6.1).
           # Versi IDF dipilih lewat input idf_branch (build.sh -I), bukan lewat branch lib-builder.
-          [ "$BRANCH" = "auto" ] && BRANCH="master"
+          [ "$BRANCH" = "auto" ] && BRANCH="release/v5.5"
           echo "Branch: $BRANCH"
           git ls-remote --exit-code --heads https://github.com/espressif/esp32-arduino-lib-builder "$BRANCH" \
             || (echo "::error::branch $BRANCH tidak ada" && git ls-remote --heads https://github.com/espressif/esp32-arduino-lib-builder | grep release; exit 1)
-          git clone --branch "$BRANCH" https://github.com/espressif/esp32-arduino-lib-builder "$HOME/lib-builder"
-          git -C "$HOME/lib-builder" reset --hard "$(git -C "$HOME/lib-builder" rev-list -1 --before=2026-11-28 HEAD)"
+          git clone --depth 1 --branch "$BRANCH" https://github.com/espressif/esp32-arduino-lib-builder "$HOME/lib-builder"
           git -C "$HOME/lib-builder" log -1 --oneline
           echo "=== isi configs/ ==="
           ls "$HOME/lib-builder/configs" || echo "(tidak ada folder configs)"
@@ -306,6 +305,14 @@ jobs:
           sed -i 's|^if ! git -C "\$IDF_PATH" apply --3way .*; then$|if false; then  # NYX-NOIDFPATCH|' build.sh
           grep -n 'NYX-NOIDFPATCH' build.sh || echo "::notice::build.sh tidak punya cek patch IDF (branch lib-builder lama) -> tidak perlu dipatch"
           sed -n '381,390p' build.sh
+
+      # MATTER_TRUNC_V1: esp_matter gagal di -O2 (-Werror=stringop-truncation) -> jadikan peringatan saja, hanya utk komponen itu
+      - name: Longgarkan warning esp_matter
+        run: |
+          cd "$HOME/lib-builder"
+          sed -i '/target_compile_options(${esp_matter_lib} PRIVATE/a\      -Wno-error=stringop-truncation' CMakeLists.txt
+          grep -n -A3 'target_compile_options(${esp_matter_lib}' CMakeLists.txt
+          grep -q 'Wno-error=stringop-truncation' CMakeLists.txt || (echo "::error::patch esp_matter gagal" && exit 1)
 
       - name: Build library esp32s3 (LAMA)
         env:
