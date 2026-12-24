@@ -48,7 +48,7 @@ pickroot() {
 
 path_of() {
   case "$1" in
-    updater) echo "$SELF" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;; mapsrender) echo "$BASE/mapsrender" ;;
+    updater) echo "$SELF" ;; lfxguard) echo "$BASE/lfxguard" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;; mapsrender) echo "$BASE/mapsrender" ;;
     emugba|emunes|emuj2me|emups1|vid|ffmpeg|mc|webview|recmux|rechw|lfxunzip|mutool) echo "$ROOT/.bin/$1" ;;   # REC_LFX_V1   # WEB_PHONE_V1   # MC_LFX_V1:   # EMU_LFX_V1: di kartu SD, /userdata sempit
     *) return 1 ;;
   esac
@@ -61,9 +61,10 @@ galcap()  { if [ -x "$BASE/wpprep" ] && grep -q GALRGA_V1 "$BASE/wpprep" 2>/dev/
 editcap() { if [ -x "$BASE/wpprep" ] && grep -q GALEDIT_V2 "$BASE/wpprep" 2>/dev/null; then put "$UP/edit.ok" 2; else rm -f "$UP/edit.ok"; fi; }
 palcap()  { if [ -x "$BASE/wpprep" ] && grep -q WPPAL_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/pal.ok" 1; else rm -f "$UP/pal.ok"; fi; }   # WPPAL_V1: wpprep membuat .wpx (palet + blur kuat)
 vidcap()  { if [ -x "$BASE/wpprep" ] && grep -q VIDTH_V1 "$BASE/wpprep" 2>/dev/null; then put "$UP/vid.ok" 1; else rm -f "$UP/vid.ok"; fi; }
-vers()    { palcap; vidcap; galcap; editcap; for n in updater splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes emuj2me emups1 vid ffmpeg recmux rechw lfxunzip mutool; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
+vers()    { palcap; vidcap; galcap; editcap; for n in updater lfxguard splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes emuj2me emups1 vid ffmpeg recmux rechw lfxunzip mutool; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
+guardrun() { [ -x "$BASE/lfxguard" ] || return 0; pidof lfxguard >/dev/null 2>&1 || "$BASE/lfxguard"; }   # LFXGUARD_V1
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }
 kdoom()   { [ -n "$DP" ] && kill $DP 2>/dev/null; }
 # DOOM_PLAY_V1: tanda untuk ESP32 bahwa "main DOOM dari HP" siap (updater ini + program doom terpasang).
@@ -369,6 +370,9 @@ apply() {
   if [ "$name" = doom ] || [ "$name" = mc ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = emuj2me ] || [ "$name" = emups1 ] || [ "$name" = vid ] || [ "$name" = ffmpeg ] || [ "$name" = webview ] || [ "$name" = recmux ] || [ "$name" = rechw ] || [ "$name" = lfxunzip ] || [ "$name" = mutool ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
+  if [ "$name" = lfxguard ]; then        # LFXGUARD_V1: ganti penjaga lalu langsung nyalakan
+    killall lfxguard 2>/dev/null; mv -f "$dst.next" "$dst"; sync; guardrun; vers; state ok "$name" "$want"; return
+  fi
   if [ "$name" = rgatest ]; then         # RGA_OTA_V1: pasang, jalankan sekali, hasil terbaca di HP
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"
     "$dst" >"$ROOT/rga_test.txt" 2>&1 &
@@ -441,6 +445,7 @@ fi
 while true; do
   sleep $TICK
   alive || start_d
+  guardrun
   playcap
   emucap
   mp4cap

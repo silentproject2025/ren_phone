@@ -230,6 +230,10 @@ jobs:
           ID=$(sha256sum $B | cut -c1-12)
           printf '#!/bin/sh\nT=/tmp/mutool-%s\n[ -x $T ] || { tail -n +5 "$0" | gzip -dc >$T.$$ && chmod +x $T.$$ && mv $T.$$ $T; } || exit 126\nexec $T "$@"\n' "$ID" > out/mutool
           gzip -9 -n -c $B >> out/mutool
+      - name: Build lfxguard (penjaga anti macet; boleh gagal)   # LFXGUARD_V1
+        continue-on-error: true
+        run: |
+          arm-rockchip830-linux-uclibcgnueabihf-gcc -static -Os -s -Wall firmware/spi_link/luckfox/lfxguard.c -o out/lfxguard
       - name: Publikasikan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -243,7 +247,7 @@ jobs:
           [ -f out/wpprep ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
           if [ -f out/lfxunzip ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/lfxunzip || rm -f out/lfxunzip; fi   # LFXUNZIP_V1
-          for p in updater:updater.sh conf:splfsd.conf splfsd:splfsd doom:doom mc:mc webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me emups1:emups1 vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw lfxunzip:lfxunzip mutool:mutool; do
+          for p in updater:updater.sh lfxguard:lfxguard conf:splfsd.conf splfsd:splfsd doom:doom mc:mc webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me emups1:emups1 vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw lfxunzip:lfxunzip mutool:mutool; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt

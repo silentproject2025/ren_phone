@@ -952,6 +952,7 @@ struct LfxuItem { const char* name; const char* asset; String sha; int size; };
 static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "updater", "updater.sh",  "", 0 },
   { "conf",    "splfsd.conf", "", 0 },
+  { "lfxguard", "lfxguard",   "", 0 },   // LFXGUARD_V1: penjaga anti macet
   { "splfsd",  "splfsd",      "", 0 },
   { "doom",    "doom",        "", 0 },
   { "mc",      "mc",          "", 0 },   // MC_LFX_V1: Minecraft clone
@@ -1005,7 +1006,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   if (err) lfxSD.remove(newPath.c_str());
   if (err) return err;
   const String tail = String(it.name) + " " + it.sha;
-  if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "mc") == 0 || strcmp(it.name, "webview") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0 || strcmp(it.name, "vid") == 0 || strcmp(it.name, "ffmpeg") == 0 || strcmp(it.name, "recmux") == 0 || strcmp(it.name, "rechw") == 0 || strcmp(it.name, "lfxunzip") == 0 || strcmp(it.name, "mutool") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
+  if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "mc") == 0 || strcmp(it.name, "webview") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0 || strcmp(it.name, "vid") == 0 || strcmp(it.name, "ffmpeg") == 0 || strcmp(it.name, "recmux") == 0 || strcmp(it.name, "rechw") == 0 || strcmp(it.name, "lfxunzip") == 0 || strcmp(it.name, "mutool") == 0 || strcmp(it.name, "lfxguard") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
   if (!lfxuWait("trial", tail, 60000)) return "Luckfox tidak memasang versi baru";
   if (!lfxuWrite("/.update/ok", (const uint8_t*)it.sha.c_str(), it.sha.length()) || !lfxuWait("ok", tail, 30000))
     return "Versi baru gagal, Luckfox rollback";
