@@ -2320,7 +2320,7 @@ static int emuKind(const char* n){
 // Nama video yang dikirim ke updater.sh hanya boleh huruf, angka, . _ - dan / (updater menolak yang lain).
 static bool emuSafeName(const char* p){
   if(!*p || strstr(p, "..")) return false;
-  for(; *p; p++){ const char c = *p; if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/' || c == ' ' || c == '(' || c == ')')) return false;   // VIDNAME_V1 }
+  for(; *p; p++){ const char c = *p; if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/' || c == ' ' || c == '(' || c == ')')) return false; }   // VIDNAME_V1
   return true;
 }
 
