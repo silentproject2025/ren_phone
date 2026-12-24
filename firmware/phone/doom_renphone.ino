@@ -276,7 +276,7 @@ static int doomPickBuild(){
   const size_t n = sizeof(DOOM_WAD_CANDIDATES)/sizeof(DOOM_WAD_CANDIDATES[0]);
   bool lfx = false;
 #if RP_LFX_LINK
-  lfx = sdReady && lfxSD.ping() && lfxSD.exists("/.update/play.ok");
+  lfx = sdReady && lfxAlive() && lfxSD.exists("/.update/play.ok");
   if(lfx){
     for(size_t i = 0; i < n; i++) if(lfxSD.exists(DOOM_WAD_CANDIDATES[i])) doomPickAdd(DOOM_WAD_CANDIDATES[i], 2);
     if(doomPickN == 0) lfx = false;   // WAD tak ada di Luckfox -> jalur lokal, persis doomLfxEnter()
@@ -2263,7 +2263,7 @@ static void doomLfxTaskFunc(void*){
 
 // true = ditangani (task jalan, atau doomErrorMsg terisi). false = pakai mode lama (DOOM di ESP32).
 static bool doomLfxEnter(){
-  if(!sdReady || !lfxSD.ping()) return false;                 // bukan Accretion v3, atau Luckfox mati
+  if(!sdReady || !lfxAlive()) return false;                 // bukan Accretion v3, atau Luckfox mati
   if(!emuSys){
   if(!lfxSD.exists("/.update/play.ok")) return false;         // updater.sh lama, atau program doom belum dipasang
   doomWadSel = nullptr;
@@ -2341,7 +2341,7 @@ static void emuScan(const char* path, const char* prefix){
 void emuEnter(){
   emuN = 0; emuScroll = 0; emuDown = false; emuReady = false; emuVidReady = false;
   if(!emuList) emuList = (char(*)[96])ps_malloc(EMU_MAX * 96);
-  if(emuList && sdReady && lfxSD.ping()){
+  if(emuList && sdReady && lfxAlive()){
     emuReady = lfxSD.exists("/.update/emu.ok");
     emuVidReady = lfxSD.exists("/.update/mp4.ok");   // VID_LFX_V1
     lfxSD.mkdir("/roms");
@@ -2356,7 +2356,7 @@ void emuEnter(){
 void emuExit(){}
 
 void vidPlayLfx(const String& path){   // VIDEO_APP_V1
-  if(!lfxSD.ping() || !lfxSD.exists("/.update/mp4.ok")){ showToast("Pasang vid + ffmpeg di Luckfox dulu"); return; }
+  if(!lfxAlive() || !lfxSD.exists("/.update/mp4.ok")){ showToast("Pasang vid + ffmpeg di Luckfox dulu"); return; }
   if(path.length() >= sizeof emuRom || !emuSafeName(path.c_str())){ showToast("Nama file: hanya huruf, angka, . _ -"); return; }
   strlcpy(emuRom, path.c_str(), sizeof emuRom);
   emuSys = 3;
@@ -2439,7 +2439,7 @@ void mcEnter(){
   mcMpMode = false;
   mcReady = false; mcDown = false; mcDetail = false;
   { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; pr.end(); } }
-  if(sdReady && lfxSD.ping()) mcReady = lfxSD.exists("/.update/mc.ok");
+  if(sdReady && lfxAlive()) mcReady = lfxSD.exists("/.update/mc.ok");
   needRedraw = true;
 }
 void mcExit(){ mcDown = false; if(mcMpMode){ mcMpMode = false; mclExit(); } }
@@ -2476,7 +2476,7 @@ static bool webLfxUrlOk(const char* u){   // harus sama dengan filter di updater
 }
 // url kosong/NULL = halaman uji lokal. true = layar main dibuka (webview jalan di Luckfox).
 bool webLfxStart(const char* url){
-  if(!(sdReady && lfxSD.ping() && lfxSD.exists("/.update/web.ok"))){ showToast("Jalankan Update Luckfox dulu"); return false; }
+  if(!(sdReady && lfxAlive() && lfxSD.exists("/.update/web.ok"))){ showToast("Jalankan Update Luckfox dulu"); return false; }
   const bool useUrl = url && url[0];
   if(useUrl && !webLfxUrlOk(url)){ showToast("Alamat tidak didukung"); vibWarn(); return false; }
   if(useUrl && !wifiConnected){ showToast("WiFi belum terhubung"); vibWarn(); return false; }

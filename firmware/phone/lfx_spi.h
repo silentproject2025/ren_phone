@@ -50,6 +50,15 @@ static int lfxXfer(void*, const uint8_t* tx, uint8_t* rx) {
   return res;
 }
 
+// PING_NB_V1: ping berkala di task sendiri; UI cukup baca lfxAlive() (tidak pernah menunggu).
+static void lfxWatchTask(void*) {
+  for (;;) {
+    if (lfxLockMs(0)) { lfxOp(FS_PING, nullptr, 0, 0, nullptr, 0); lfxUnlock(); }   // link sedang dipakai (DOOM dll): lewati
+    vTaskDelay(pdMS_TO_TICKS(2000));
+  }
+}
+static bool lfxAlive() { return lfxUp; }
+
 static bool lfxHwInit(int clk, int mosi, int miso, int cs, int hs, int attn) {
   static bool ok = false;
   if (ok) return true;
@@ -73,6 +82,7 @@ static bool lfxHwInit(int clk, int mosi, int miso, int cs, int hs, int attn) {
   gpio_set_pull_mode((gpio_num_t)mosi, GPIO_PULLUP_ONLY);
   gpio_set_pull_mode((gpio_num_t)cs,   GPIO_PULLUP_ONLY);
   ok = spi_slave_initialize(SPI3_HOST, &bc, &sc, SPI_DMA_CH_AUTO) == ESP_OK;
+  if (ok) xTaskCreatePinnedToCore(lfxWatchTask, "lfxWatch", 4096, nullptr, 1, nullptr, 0);   // PING_NB_V1
   return ok;
 }
 
