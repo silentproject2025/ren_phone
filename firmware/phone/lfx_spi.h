@@ -33,7 +33,7 @@ static bool lfxReap(uint32_t ms) {
 // Tidak pernah menunggu selamanya: kalau Luckfox mati, gagal cepat dan HP tetap responsif.
 static int lfxXfer(void*, const uint8_t* tx, uint8_t* rx) {
   static spi_slave_transaction_t t;
-  const uint32_t wait = lfxUp ? 1000 : 40;
+  const uint32_t wait = lfxUp ? lfxWaitMs : 40;   // SAFEWRITE_V1
   if (lfxPinAttn >= 0) gpio_set_level((gpio_num_t)lfxPinAttn, 1);
   int res = -1;
   if (!lfxArmed || lfxReap(wait)) {                // buang transaksi basi dulu

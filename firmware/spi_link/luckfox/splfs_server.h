@@ -13,6 +13,20 @@
 #include <sys/wait.h>
 #include "splfs.h"
 
+// SAFEWRITE_V1: paksa isi file / folder turun ke penyimpanan. 0 = berhasil.
+static inline int fs_syncpath(const char* p) {
+  int fd = open(p, O_RDONLY);
+  if (fd < 0) return -1;
+  int rc = fsync(fd), e = errno;
+  close(fd); errno = e;
+  return rc;
+}
+static inline void fs_syncparent(const char* p) {
+  char d[700]; snprintf(d, sizeof d, "%s", p);
+  char* s = strrchr(d, '/');
+  if (s && s != d) { *s = 0; (void)fs_syncpath(d); }
+}
+
 static inline uint8_t fs_err(void) {
   return errno == ENOENT ? FS_ENOENT : (errno == ENOSPC ? FS_ENOSPC : FS_EIO);
 }
@@ -377,7 +391,8 @@ static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t in
     case FS_MKDIR:  if (mkdir(path, 0755) != 0 && errno != EEXIST) r.status = fs_err(); break;
     case FS_RENAME:
       if (fs_path(root, q.data, q.dlen, path2, sizeof path2) != 0) r.status = FS_EBADPATH;
-      else if (rename(path, path2) != 0) r.status = fs_err();
+      else if (fs_syncpath(path) != 0 || rename(path, path2) != 0) r.status = fs_err();   // SAFEWRITE_V1
+      else { fs_syncparent(path2); fs_syncparent(path); }
       break;
     default: r.status = FS_EBADOP;
   }

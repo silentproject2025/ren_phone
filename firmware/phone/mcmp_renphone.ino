@@ -184,7 +184,7 @@ void mpSave(){
     }
     o.close();
   }
-  if(ok){ f->remove(path); f->rename(tmp, path); mpSaveDirty = false; } else f->remove(tmp);
+  if(ok){ if(!f->rename(tmp, path)){ f->remove(path); f->rename(tmp, path); } mpSaveDirty = false; }   // SAFEWRITE_V1 else f->remove(tmp);
   free(buf);
   wakeResumeMic();
 }

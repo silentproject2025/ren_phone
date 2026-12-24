@@ -331,7 +331,7 @@ static void musRyneSave() {
     if (f) {
       size_t w = f.write(buf, sz);
       f.close();
-      if (w == sz) { SD_MMC.remove("/ryne2.bin"); SD_MMC.rename("/ryne2.tmp", "/ryne2.bin"); }
+      if (w == sz) { if (!SD_MMC.rename("/ryne2.tmp", "/ryne2.bin")) { SD_MMC.remove("/ryne2.bin"); SD_MMC.rename("/ryne2.tmp", "/ryne2.bin"); } }   // SAFEWRITE_V1
       else SD_MMC.remove("/ryne2.tmp");
     }
   }

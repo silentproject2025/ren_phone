@@ -46,6 +46,27 @@ pickroot() {
   echo "folder data: $ROOT ($(freekb "$ROOT") KB kosong)" >>"$LOG"
 }
 
+# SAFEWRITE_V1: periksa kartu SD sekali per boot, hanya bila sebelumnya TIDAK shutdown bersih.
+# Kartu tidak bisa di-unmount (sedang dipakai) atau alat fsck tidak ada -> dilewati, tidak dipaksa.
+sdcheck() {
+  seen=${SDSEEN:-/tmp/sdcheck.done}
+  [ -e "$seen" ] && return 0
+  : >"$seen"
+  if [ -e "$BASE/clean" ]; then rm -f "$BASE/clean"; sync; return 0; fi
+  set -- $(awk -v m="$SDDIR" '$2==m{print $1, $3, $4; exit}' "$MOUNTS" 2>/dev/null)
+  [ $# -eq 3 ] || return 0
+  dev=$1; type=$2; opts=$3
+  case $type in
+    vfat)  tool=$(command -v fsck.fat || command -v fsck.vfat || command -v dosfsck) ;;
+    exfat) tool=$(command -v fsck.exfat) ;;
+    *)     tool= ;;
+  esac
+  [ -n "$tool" ] || { echo "fsck: alat untuk $type tidak ada, dilewati" >>"$LOG"; return 0; }
+  umount "$SDDIR" 2>>"$LOG" || { echo "fsck: $SDDIR sedang dipakai, dilewati" >>"$LOG"; return 0; }
+  "$tool" -a "$dev" >>"$LOG" 2>&1; echo "fsck: $dev selesai (kode $?)" >>"$LOG"
+  mount -t "$type" -o "$opts" "$dev" "$SDDIR" >>"$LOG" 2>&1 || mount "$dev" "$SDDIR" >>"$LOG" 2>&1 || echo "fsck: GAGAL mount ulang $dev" >>"$LOG"
+}
+
 path_of() {
   case "$1" in
     updater) echo "$SELF" ;; lfxguard) echo "$BASE/lfxguard" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$BASE/doom" ;; rgatest) echo "$BASE/rga_test" ;; wpprep) echo "$BASE/wpprep" ;; mapsrender) echo "$BASE/mapsrender" ;;
@@ -390,6 +411,7 @@ apply() {
   fi
 }
 
+[ "$BASE" = /userdata ] && sdcheck    # SAFEWRITE_V1: sebelum folder data dipilih & swap dipakai
 { [ "$BASE" = /userdata ] || [ -n "${PICK:-}" ]; } && pickroot
 REC_ROOT=$ROOT; export REC_ROOT   # REC_LFX_V1: folder data untuk rekaman/screenshot (doom/emu/mc mewarisinya)
 LD_LIBRARY_PATH=/oem/usr/lib:/usr/lib:/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}; export LD_LIBRARY_PATH   # REC_LIB_V1: rechw dinamis terhadap librockit.so (bukan statis); tanpa ini "can't load library librockit.so"

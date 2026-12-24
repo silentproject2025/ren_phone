@@ -53,6 +53,12 @@ static void do_poweroff(void) {
   printf("splfsd: S3 minta shutdown -> sync + halt\n");
   fflush(stdout);
   sync();
+  { // SAFEWRITE_V1: tanda shutdown bersih -> boot berikutnya tidak perlu fsck
+    const char* m = getenv("BASE"); char f[300];
+    snprintf(f, sizeof f, "%s/clean", m ? m : "/userdata");
+    int fd = open(f, O_WRONLY | O_CREAT, 0644);
+    if (fd >= 0) { fsync(fd); close(fd); }
+  }
   // Urutan: halt (ada di semua busybox), lalu poweroff, lalu panggilan sistem langsung (tanpa unmount rapi).
   if (system("halt") != 0 && system("poweroff") != 0) { sync(); reboot(RB_HALT_SYSTEM); }
   for (;;) sleep(60);                    // jangan keluar: pembungkus S99splfsd akan menjalankan daemon lagi
