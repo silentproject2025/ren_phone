@@ -147,6 +147,7 @@ static void wxaSearch() {
   if (q.length() < 3) { showToast(RPTR("Ketik minimal 3 huruf")); vibWarn(); return; }
   if (!nasaHeapReadyForTask()) { showToast(RPTR("Memori belum cukup")); vibWarn(); return; }
   strlcpy(wxaQBuf, q.c_str(), sizeof(wxaQBuf));
+  shRecord(SH_WXA, wxaQBuf);   // SEARCH_HIST_V1
   wxaN = 0; wxaSearched = false; wxaErr[0] = 0; wxaBusy = true;
   BaseType_t res = createTaskPsramStack(wxaTaskFunc, "wxaTask", 12288, NULL, &wxaTaskStack, &wxaTaskTCB, &wxaTaskHandle, 1);
   if (res != pdPASS) { wxaBusy = false; wxaTaskHandle = NULL; wxaSearched = true; strlcpy(wxaErr, "Gagal memuat cuaca", sizeof(wxaErr)); }
@@ -375,7 +376,7 @@ static void wxaDrawSearch(LGFX_Sprite& s) {
     s.setTextColor(T().text);    s.setCursor(18, ry + 6);  s.print(a);
     s.setTextColor(T().subtext); s.setCursor(18, ry + 19); s.print(b);
   }
-  if (kbOn) drawKb(s);
+  if (kbOn) { shDraw(s, SH_WXA, wxaQuery.c_str(), 58); drawKb(s); }
 }
 
 // ---------------------------------------------------------------------
@@ -423,6 +424,11 @@ void wxaTouch(int x, int y, bool held, bool isNew) {
   wxaHDrag = false;
   bool kbOn = kbVisible && kbTarget == &wxaQuery;
   if (kbOn && y >= kbY() - 2) { kbTouch(x, y); needRedraw = true; return; }
+  if (kbOn && wxaMode == 1) {                                 // SEARCH_HIST_V1
+    int r = shTouch(SH_WXA, wxaQuery.c_str(), wxaQuery, x, y, 58);
+    if (r == 2) { wxaCloseKb(); wxaSearch(); }
+    if (r) { needRedraw = true; return; }
+  }
   if (isBack(x, y)) {
     if (wxaMode == 1) { wxaCloseKb(); wxaMode = 0; needRedraw = true; } else navBack();
     return;

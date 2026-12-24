@@ -3761,6 +3761,7 @@ static void musJamSubmit() {
   String q = musJamQuery; q.trim();
   if (q.length() == 0) { musJamTag = 0; musJamFetch("", ""); return; }
   musJamTag = -1;
+  if (WiFi.status() == WL_CONNECTED) shRecord(SH_JAM, q.c_str());   // SEARCH_HIST_V1
   musJamFetch(q.c_str(), "");
 }
 
@@ -5330,7 +5331,7 @@ void drawMusic(LGFX_Sprite& s) {
   else if (musSkin == 1) musWaDraw(s);           // WINAMP_SKIN_V1
   else if (musSkin == 2) musWaDrawM(s);          // WINAMP_MODERN_V1
   else                   musDrawPlayer(s);
-  if (musPage == 4 && musJamKbOn()) drawKb(s); else drawBack(s);
+  if (musPage == 4 && musJamKbOn()) { shDraw(s, SH_JAM, musJamQuery.c_str(), musJamBoxY() + 26); drawKb(s); } else drawBack(s);
   drawToast(s);
 }
 
@@ -5351,6 +5352,11 @@ void musicTouch(int x, int y, bool held, bool isNew) {
   if (!isNew) { musPtrMove(x, y); return; }          // MUS_UX_V1: geser
 
   if (musPage == 4 && musJamKbOn() && y >= kbY() - 2) { kbTouch(x, y); needRedraw = true; return; }   // JAM_UI_V1: keyboard dulu (area-nya menimpa tombol Kembali)
+  if (musPage == 4 && musJamKbOn()) {                          // SEARCH_HIST_V1
+    int r = shTouch(SH_JAM, musJamQuery.c_str(), musJamQuery, x, y, musJamBoxY() + 26);
+    if (r == 2) musJamSubmit();
+    if (r) { needRedraw = true; return; }
+  }
 
   if (isBack(x, y)) {
     if (musPage != 0) { if (musJamKbOn()) { kbVisible = false; kbTarget = nullptr; } musPage = 0; needRedraw = true; }

@@ -129,6 +129,11 @@ static void brwGo(const char* typed) {
   brwLoad(u, BRW_H_PUSH);
 }
 
+// SEARCH_HIST_V1
+#define BRW_SH_TOP 58
+static const char* brwShFilter() { return brwInput == brwUrl ? "" : brwInput.c_str(); }
+static void brwSubmit() { shRecord(SH_BRW, brwInput.c_str()); brwGo(brwInput.c_str()); }
+
 // dipanggil tiap putaran loop dari featuresLoopPoll()
 void brwPoll() {
   if (brwDone) { brwDone = false; needRedraw = true; }
@@ -301,7 +306,7 @@ void drawBrowser(LGFX_Sprite& s) {
   if (brwMode != 1) brwDrawChips(s);
   if (brwMode == 2) brwDrawLinks(s);
   else brwDrawPage(s);
-  if (brwMode == 1 && kbVisible && kbTarget == &brwInput) drawKb(s);
+  if (brwMode == 1 && kbVisible && kbTarget == &brwInput) { shDraw(s, SH_BRW, brwShFilter(), BRW_SH_TOP); drawKb(s); }
   drawBack(s); drawToast(s);
 }
 
@@ -336,6 +341,11 @@ void browserTouch(int x, int y, bool held, bool isNew) {
   brwDrag = false;
   bool kbOn = kbVisible && kbTarget == &brwInput;
   if (kbOn && y >= kbY() - 2) { kbTouch(x, y); needRedraw = true; return; }
+  if (kbOn) {                                                 // SEARCH_HIST_V1
+    int r = shTouch(SH_BRW, brwShFilter(), brwInput, x, y, BRW_SH_TOP);
+    if (r == 2) { brwCloseKb(); brwSubmit(); }
+    if (r) { needRedraw = true; return; }
+  }
   if (isBack(x, y)) {
     if (brwMode == 1 && brwLnN > 0) { brwCloseKb(); brwMode = 0; needRedraw = true; }
     else if (brwMode == 2) { brwMode = 0; needRedraw = true; }
@@ -345,7 +355,7 @@ void browserTouch(int x, int y, bool held, bool isNew) {
   if (brwHitGo(x, y)) {
     vibTap();
     brwCloseKb();
-    if (brwMode == 1) brwGo(brwInput.c_str());
+    if (brwMode == 1) brwSubmit();
     else if (brwUrl[0]) brwLoad(brwUrl, BRW_H_KEEP);
     return;
   }

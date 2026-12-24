@@ -464,6 +464,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #include <WiFiClientSecure.h>
 #include <time.h>
 #include "kb_key.h"   // KB_PHONE_V1
+#include "searchhist_core.h"   // SEARCH_HIST_V1
 #include "FS.h"
 #include "SD_MMC.h"
 #include <FFat.h> // v47: fallback penyimpanan wallpaper (flash internal) pas SD Card gak kedetek
@@ -9236,6 +9237,7 @@ void wxaEnter(); void wxaExit(); void drawWxa(LGFX_Sprite&); void wxaTouch(int,i
 void fltEnter(); void fltExit(); void drawFlt(LGFX_Sprite&); void fltTouch(int,int,bool,bool); void fltPoll();   // FLIGHT_APP_V1
 void gmpEnter(); void gmpExit(); void drawGmp(LGFX_Sprite&); void gmpTouch(int,int,bool,bool); void gmpPoll();   // GEMPA_APP_V1
 void brwEnter(); void brwExit(); void drawBrowser(LGFX_Sprite&); void browserTouch(int,int,bool,bool); void brwPoll();   // BROWSER_APP_V1
+void shRecord(int,const char*); bool shShown(int,const char*,int); void shDraw(LGFX_Sprite&,int,const char*,int); int shTouch(int,const char*,String&,int,int,int);   // SEARCH_HIST_V1
 void lngEnter(); void lngExit(); void drawLng(LGFX_Sprite&); void lngTouch(int,int,bool,bool); void lngTouch2(int,int,bool,bool); void lngPoll();   // LANGIT_V1
 void pdfAppEnter(); void pdfAppExit(); void drawPdfApp(LGFX_Sprite&); void pdfAppTouch(int,int,bool,bool);   // PDFAPP_V1
 void termEnter(); void termExit(); void drawTerm(LGFX_Sprite&); void termTouch(int,int,bool,bool); void termPoll();   // LFX_TERM_V1

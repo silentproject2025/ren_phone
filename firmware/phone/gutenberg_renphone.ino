@@ -974,6 +974,7 @@ static void gutStartSearch(bool append) {
 
 static void gutSubmit() {
   strncpy(gutQApplied, gutQuery.c_str(), sizeof(gutQApplied) - 1); gutQApplied[sizeof(gutQApplied) - 1] = 0;
+  if (!gutBusy && gutItems) shRecord(SH_GUT, gutQApplied);   // SEARCH_HIST_V1
   gutStartSearch(false);
 }
 
@@ -1276,7 +1277,7 @@ void gutDraw(LGFX_Sprite& s) {
   if (gutView == GUT_V_DETAIL) gutDrawDetail(s);
   else if (gutView == GUT_V_PROG) gutDrawProgress(s);
   else gutDrawList(s);
-  if (kbVisible && kbTarget == &gutQuery && gutView == GUT_V_LIST) drawKb(s); else drawBack(s);
+  if (kbVisible && kbTarget == &gutQuery && gutView == GUT_V_LIST) { shDraw(s, SH_GUT, gutQuery.c_str(), 52); drawKb(s); } else drawBack(s);
   drawToast(s);
 }
 
@@ -1290,6 +1291,11 @@ void gutTouch(int x, int y, bool held, bool isNew) {
   bool kbOn = kbVisible && kbTarget == &gutQuery;
   if (kbOn) {
     if (y >= kbY() - 2) { kbTouch(x, y); needRedraw = true; return; }
+    {                                                         // SEARCH_HIST_V1
+      int r = shTouch(SH_GUT, gutQuery.c_str(), gutQuery, x, y, 52);
+      if (r == 2) { kbVisible = false; kbTarget = nullptr; gutSubmit(); }
+      if (r) { needRedraw = true; return; }
+    }
     if (gutHitGo(x, y)) { kbVisible = false; kbTarget = nullptr; gutSubmit(); return; }
     if (gutHitBox(x, y)) { kbVisible = false; kbTarget = nullptr; needRedraw = true; }     // tutup keyboard
     return;
@@ -1339,7 +1345,7 @@ void gutPointerTick(bool touched, bool wasT, int tx, int ty) {
   if (touched) {
     if (!wasT) {
       gutSx = tx; gutSy = ty; gutPy = ty; gutMoved = false;
-      gutDown = !(kbVisible && kbTarget == &gutQuery && ty >= kbY() - 2);
+      gutDown = !(kbVisible && kbTarget == &gutQuery && (ty >= kbY() - 2 || (ty >= 52 && shShown(SH_GUT, gutQuery.c_str(), 52))));
     } else if (gutDown) {
       if (!gutMoved && abs(ty - gutSy) > 8) gutMoved = true;
       if (gutMoved && gutView == GUT_V_LIST) { gutScroll += (float)(gutPy - ty); gutPy = ty; needRedraw = true; }

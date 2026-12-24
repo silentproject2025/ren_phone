@@ -4,6 +4,8 @@ Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-ac
 
 ## Unreleased
 
+- New: search history (SEARCH_HIST_V1) in Browser, Maps, Weather, online Music and Gutenberg: last 5 searches, tap to search again, delete one or all.
+
 - Fixed: one tap on the keyboard typed two characters on Accretion v3, and `?123`, shift and the emoji key switched twice so they seemed not to open (KB_NODOUBLE_V1). The edge-swipe guard recomputed the new-touch flag after the fast keyboard path had already handled the tap. Not yet tested on a device.
 - Changed: the floating letter balloon above a pressed key is removed; the key still lights up.
 - New: **dirty rectangle push** for the ST7796 diff push (DIRTYRECT_V1, `dirtyrect_core.h`, `rpPushCanvas()` in `phone.ino`). The diff push used to send a full-width band of rows between the first and last changed row; inside that band it now also finds the leftmost and rightmost changed column and sends only that rectangle (a 120x120 icon that moves is 14,400 pixels over SPI instead of 57,600). A rectangle that would be 90% of the width or more still goes as the full band, so large changes behave as before. The panel shadow copy is updated for the rectangle only. The 5 s `[push-diff]` log now also prints the average sent area as a share of the screen (`luas N% layar`). `-DRP_DIRTY_RECT=0` goes back to bands. The column search is tested on a PC (`tests/dirtyrect/run.sh`, 3,000 random cases against a brute-force bounding box); the firmware itself was not compiled or run on a board.

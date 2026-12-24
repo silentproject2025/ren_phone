@@ -407,6 +407,7 @@ static void mapSearch() {
   strlcpy(mapQ, q.c_str(), sizeof mapQ);
   mapRN = 0; mapFound = false; mapErr[0] = 0; mapJob = MJ_FIND;
   if (!mapKick()) { mapJob = MJ_IDLE; showToast("Memori belum cukup"); return; }
+  shRecord(SH_MAP, mapQ);   // SEARCH_HIST_V1
   mapCloseKb(); mapsPending = true;
 }
 
@@ -429,7 +430,7 @@ static void mapDrawFind(LGFX_Sprite& s) {
     s.setTextColor(T().text); s.setCursor(16, y + 6); s.print(mapRName[i]);
     s.setTextColor(T().subtext); s.setCursor(16, y + 19); s.print(b);
   }
-  if (kbVisible && kbTarget == &mapQuery) drawKb(s);
+  if (kbVisible && kbTarget == &mapQuery) { shDraw(s, SH_MAP, mapQuery.c_str(), 58); drawKb(s); }
   drawBack(s); drawToast(s);
 }
 
@@ -437,6 +438,11 @@ static void mapFindTouch(int x, int y) {
   const bool kbOn = kbVisible && kbTarget == &mapQuery;
   needRedraw = true;
   if (kbOn && y >= kbY() - 2) { kbTouch(x, y); return; }
+  if (kbOn) {                                                 // SEARCH_HIST_V1
+    int r = shTouch(SH_MAP, mapQuery.c_str(), mapQuery, x, y, 58);
+    if (r == 2) mapSearch();
+    if (r) return;
+  }
   if (isBack(x, y)) { mapCloseKb(); mapFindMode = false; return; }
   if (y >= 24 && y < 56) {
     if (x >= SCR_W - 56) { mapSearch(); return; }
