@@ -155,7 +155,8 @@ jobs:
           echo "Branch: $BRANCH"
           git ls-remote --exit-code --heads https://github.com/espressif/esp32-arduino-lib-builder "$BRANCH" \
             || (echo "::error::branch $BRANCH tidak ada" && git ls-remote --heads https://github.com/espressif/esp32-arduino-lib-builder | grep release; exit 1)
-          git clone --depth 1 --branch "$BRANCH" https://github.com/espressif/esp32-arduino-lib-builder "$HOME/lib-builder"
+          git clone --branch "$BRANCH" https://github.com/espressif/esp32-arduino-lib-builder "$HOME/lib-builder"
+          git -C "$HOME/lib-builder" reset --hard "$(git -C "$HOME/lib-builder" rev-list -1 --before=2026-11-28 HEAD)"
           git -C "$HOME/lib-builder" log -1 --oneline
           echo "=== isi configs/ ==="
           ls "$HOME/lib-builder/configs" || echo "(tidak ada folder configs)"
