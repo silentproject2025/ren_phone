@@ -12408,78 +12408,62 @@ void brkTouch(int x,int y,bool held,bool isNew){
 // APP: JAM
 // =============================================
 void clockEnter(){} void clockExit(){}
-void drawClock(LGFX_Sprite& s){
-  // v110: Jam dirombak -- muka jam analog (kaca + tick + 3 jarum) + jam digital besar bergaya sama dgn lock screen.
-  // Landscape: analog di kiri, digital+tanggal di kanan. Portrait: analog di atas, digital di bawahnya.
+void drawClock(LGFX_Sprite& s){   // APPS_UI_V2: dial 60 garis + busur detik, kartu waktu, progres hari
   iosBackdrop(s); drawStatusBar(s);
   iosTitle(s,8,28,RPTR("Jam"));
-  struct tm t; bool ok=ntpSynced&&getLocalTime(&t);
+  struct tm t; const bool ok=ntpSynced&&getLocalTime(&t);
   const bool land=(SCR_W>=SCR_H);
-  const int top=STATUS_H+22, bot=backY()-6;
-  int avail=bot-top; if(avail<60) avail=60;
-  int R=avail/2-2; int rmax=land?72:84; if(R>rmax) R=rmax;
-  int cx,cy,x0,y0;
-  if(land){ cx=12+R+6; cy=top+avail/2; x0=cx+R+18; y0=cy-40; }
-  else    { cx=SCR_W/2; cy=top+R+4;   x0=12;       y0=cy+R+10; }
-
-  // muka jam
-  nyxAaCircle(s, cx,cy,R,T().surface);
-  nyxAaCircleRing(s, cx,cy,R,T().divider);
-  nyxAaCircleRing(s, cx,cy,R-1,T().divider);
-  for(int i=0;i<12;i++){
-    float a=i*30.0f*DEG_TO_RAD, sa=sinf(a), ca=cosf(a);
-    int r1=(i%3==0)?R-10:R-6, r2=R-3;
-    uint16_t tc=(i%3==0)?T().text:T().subtext;
-    s.drawLine(cx+(int)(sa*r1),cy-(int)(ca*r1),cx+(int)(sa*r2),cy-(int)(ca*r2),tc);
-    if(i%3==0) s.drawLine(cx+(int)(sa*r1)+1,cy-(int)(ca*r1),cx+(int)(sa*r2)+1,cy-(int)(ca*r2),tc); // tick 12/3/6/9 lebih tebal
+  const int top=STATUS_H+24, avail=max(60, backY()-6-top);
+  const int R = land ? min(avail/2-2, SCR_W/4-12) : min(SCR_W/2-24, avail*26/100);
+  const int cx = land ? R+14 : SCR_W/2;
+  const int cy = land ? top+avail/2 : top+R+4;
+  nyxAaCircle(s,cx,cy,R,T().surface);
+  nyxAaCircleRing(s,cx,cy,R,T().divider);
+  if(ok && t.tm_sec>0) s.fillArc(cx,cy,R-1,R-4,270,270+t.tm_sec*6,T().accent);
+  for(int i=0;i<60;i++){
+    const float a=i*6.0f*DEG_TO_RAD, sa=sinf(a), ca=cosf(a);
+    const bool big=(i%5==0);
+    const int r1=R-(big?12:9), r2=R-7;
+    s.drawLine(cx+(int)(sa*r1),cy-(int)(ca*r1),cx+(int)(sa*r2),cy-(int)(ca*r2), big?T().text:T().divider);
   }
-
-  if(ok){
-    float hA=((t.tm_hour%12)+t.tm_min/60.0f)*30.0f*DEG_TO_RAD;
-    float mA=(t.tm_min+t.tm_sec/60.0f)*6.0f*DEG_TO_RAD;
-    float sA=t.tm_sec*6.0f*DEG_TO_RAD;
-    auto hand=[&](float a,int len,int thick,uint16_t col){
-      int ex=cx+(int)(sinf(a)*len), ey=cy-(int)(cosf(a)*len);
-      for(int o=0;o<thick;o++){ s.drawLine(cx+o,cy,ex+o,ey,col); if(thick>1) s.drawLine(cx,cy+o,ex,ey+o,col); }
-    };
-    hand(hA,R*50/100,3,T().text);     // jarum jam
-    hand(mA,R*75/100,2,T().text);     // jarum menit
-    hand(sA,R*86/100,1,T().accent);   // jarum detik
-    nyxAaCircle(s, cx,cy,3,T().accent); nyxAaCircle(s, cx,cy,1,T().bg);
-
-    // jam digital besar (font sama dgn lock screen) -- ukuran dikecilkan otomatis sampai muat
-    const int wAvail = land ? (SCR_W-x0-8) : (SCR_W-24);
-    char hm[6]; sprintf(hm,"%02d:%02d",t.tm_hour,t.tm_min);
-    s.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b));
-    int sz=3; s.setTextSize(sz);
-    while(sz>1 && s.textWidth(hm)>wAvail){ sz--; s.setTextSize(sz); }
-    int tw=s.textWidth(hm), fh=s.fontHeight();
-    int tx = land ? x0 : (SCR_W/2-tw/2);
-    s.setTextColor(T().text); s.setCursor(tx,y0); s.print(hm);
-    s.setFont(emjF(&lgfx::fonts::Font0));
-    // detik kecil di kanan jam
-    char ss[4]; sprintf(ss,":%02d",t.tm_sec);
-    s.setTextSize(2); s.setTextColor(T().accent);
-    int sx=tx+tw+4;
-    if(sx+s.textWidth(ss)<=SCR_W-4){ s.setCursor(sx,y0+fh-22); s.print(ss); }
-    // tanggal lengkap
-    const char* days[]={RPTR("Minggu"),RPTR("Senin"),RPTR("Selasa"),RPTR("Rabu"),RPTR("Kamis"),RPTR("Jumat"),RPTR("Sabtu")};
-    const char* mons[]={"Jan","Feb","Mar","Apr",RPTR("Mei"),"Jun","Jul",RPTR("Agu"),"Sep",RPTR("Okt"),"Nov",RPTR("Des")};
-    char db[32]; snprintf(db,sizeof(db),"%s, %d %s %04d",days[t.tm_wday],t.tm_mday,mons[t.tm_mon],t.tm_year+1900);
-    int ds=2; s.setTextSize(ds);
-    if(s.textWidth(db)>wAvail){ ds=1; s.setTextSize(ds); }
-    int dw=s.textWidth(db);
-    s.setTextColor(T().subtext);
-    s.setCursor(land?x0:(SCR_W/2-dw/2), y0+fh+6); s.print(db);
-    s.setTextSize(1); s.setTextColor(T().good);
-    s.setCursor(land?x0:(SCR_W/2-s.textWidth(RPTR("NTP sinkron"))/2), y0+fh+6+(ds==2?20:12)); s.print(RPTR("NTP sinkron"));
-  } else {
-    s.setTextColor(T().danger); s.setTextSize(2);
-    s.setCursor(land?(cx+R+18):(SCR_W/2-60), land?cy-8:(cy+R+14)); s.print(RPTR("Tidak sync"));
-    s.setTextSize(1);
+  const int kx = land ? cx+R+12 : 12;
+  const int ky = land ? cy-52 : cy+R+10;
+  const int kw = SCR_W-kx-(land?8:12), kh=104;
+  drawGlassPanel(s,kx,ky,kw,kh,12,T().surface,190);
+  if(!ok){
+    s.setTextSize(2); s.setTextColor(T().danger);
+    const char* m=RPTR("Tidak sync");
+    s.setCursor(kx+(kw-s.textWidth(m))/2, ky+kh/2-8); s.print(m);
+    s.setTextSize(1); drawBack(s); drawToast(s); return;
   }
+  auto hand=[&](float deg,int len,int tail,int half,uint16_t col){
+    const float a=deg*DEG_TO_RAD, sa=sinf(a), ca=cosf(a);
+    const int ex=cx+(int)(sa*len), ey=cy-(int)(ca*len), bx=cx-(int)(sa*tail), by=cy+(int)(ca*tail);
+    const int ox=(int)lroundf(ca*half), oy=(int)lroundf(sa*half);
+    if(half){ s.fillTriangle(bx+ox,by+oy,bx-ox,by-oy,ex,ey,col); }
+    s.drawLine(bx,by,ex,ey,col);
+  };
+  hand(((t.tm_hour%12)+t.tm_min/60.0f)*30.0f, R*52/100, 8, 4, T().text);
+  hand((t.tm_min+t.tm_sec/60.0f)*6.0f,        R*74/100, 10, 3, T().text);
+  hand(t.tm_sec*6.0f,                         R*80/100, 14, 0, T().accent);
+  nyxAaCircle(s,cx,cy,4,T().accent); nyxAaCircle(s,cx,cy,1,T().bg);
+
+  char hm[6]; snprintf(hm,sizeof(hm),"%02d:%02d",t.tm_hour,t.tm_min);
+  s.setFont(emjF(&lgfx::fonts::FreeSansBold9pt7b));
+  int sz=3; s.setTextSize(sz);
+  while(sz>1 && s.textWidth(hm)>kw-20){ sz--; s.setTextSize(sz); }
+  s.setTextColor(T().text); s.setCursor(kx+(kw-s.textWidth(hm))/2, ky+6); s.print(hm);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
-  drawBack(s);drawToast(s);
+  const char* days[]={RPTR("Minggu"),RPTR("Senin"),RPTR("Selasa"),RPTR("Rabu"),RPTR("Kamis"),RPTR("Jumat"),RPTR("Sabtu")};
+  const char* mons[]={"Jan","Feb","Mar","Apr",RPTR("Mei"),"Jun","Jul",RPTR("Agu"),"Sep",RPTR("Okt"),"Nov",RPTR("Des")};
+  char db[32]; snprintf(db,sizeof(db),"%s, %d %s %04d",days[t.tm_wday],t.tm_mday,mons[t.tm_mon],t.tm_year+1900);
+  s.setTextColor(T().subtext); s.setCursor(kx+(kw-s.textWidth(db))/2, ky+66); s.print(db);
+  const int pct=(t.tm_hour*60+t.tm_min)*100/1440, bw=kw-24;
+  nyxAaRR(s,kx+12,ky+80,bw,5,2,T().divider);
+  nyxAaRR(s,kx+12,ky+80,max(5,bw*pct/100),5,2,T().accent);
+  char pc[32]; snprintf(pc,sizeof(pc),"%s %d%%", uiLang==LANG_ID?"Hari berjalan":"Day passed", pct);
+  s.setTextColor(T().subtext); s.setCursor(kx+(kw-s.textWidth(pc))/2, ky+90); s.print(pc);
+  drawBack(s); drawToast(s);
 }
 void clockTouch(int x,int y,bool held,bool isNew){
   if(isNew && isBack(x,y)) navBack();
@@ -12824,7 +12808,7 @@ String calcFormatFloat(float res){
 // v110: umpan balik tekan -- tombol yg barusan diketuk menyala lebih terang ~140 ms (drawCalc menjadwalkan redraw sendiri)
 int calcPressR=-1, calcPressC=-1; unsigned long calcPressMs=0;
 void calcBtnRect(int r,int c,int& x,int& y,int& w,int& h){
-  int top = STATUS_H + 34;
+  int top = STATUS_H + 40;   // APPS_UI_V2
   int bottom = backY() - 6;
   int gap = 4;
   int gridW = SCR_W - 8;
@@ -12849,17 +12833,18 @@ const char* calcLabelAt(int r,int c){
 
 void drawCalc(LGFX_Sprite& s){
   iosBackdrop(s); drawStatusBar(s);
-  iosTitle(s,8,25,RPTR("Kalkulator"));
-  iosRR(s,4,STATUS_H+8,SCR_W-8,22,4,T().surface);
-  s.setTextColor(T().text);s.setTextSize(2);
-  int tw2=calcInput.length()*12;
-  s.setCursor(max(8,SCR_W-12-tw2),STATUS_H+11);s.print(calcInput);
-  if(calcOp){ // v110: pratinjau operasi tertunda di kiri layar angka, mis. "12 +"
+  // APPS_UI_V2: layar hasil lebih besar; ketuk layar ini = hapus satu karakter
+  iosRR(s,4,STATUS_H+2,SCR_W-8,35,8,T().surface);
+  s.setTextSize(1); s.setTextColor(T().subtext);
+  if(calcOp){
     String pv=calcFormatFloat(calcA); pv+=' '; pv+=calcOp;
-    if(pv.length()>14) pv=pv.substring(0,14);
-    s.setTextSize(1); s.setTextColor(T().subtext); s.setCursor(10,STATUS_H+15); s.print(pv);
-    s.setTextColor(T().text); s.setTextSize(2);
+    s.setCursor(12,STATUS_H+6); s.print(pv);
   }
+  s.setCursor(12,STATUS_H+24); s.print("<x");
+  int ns=3; s.setTextSize(ns);
+  while(ns>1 && s.textWidth(calcInput.c_str())>SCR_W-60){ ns--; s.setTextSize(ns); }
+  s.setTextColor(T().text);
+  s.setCursor(SCR_W-12-s.textWidth(calcInput.c_str()), STATUS_H+20-s.fontHeight()/2); s.print(calcInput);
   for(int r=0;r<6;r++){
     for(int c=0;c<4;c++){
       int x,y,w,h; calcBtnRect(r,c,x,y,w,h);
@@ -12871,6 +12856,7 @@ void drawCalc(LGFX_Sprite& s){
       // v110: operator & "=" ikut warna aksen TEMA (bukan oranye tetap) -> di tema Full Dark jadi biru, tdk ada kuning
       uint16_t bg = (isEq||isOp)?T().accent:(isSci?T().surface2:T().surface);
       uint16_t fg = (isOp||isEq)?appIconInk(T().accent):T().text;
+      if(isOp && calcOp && calcNew && l[0]==calcOp){ bg=T().text; fg=T().bg; }   // APPS_UI_V2: operator aktif
       if(r==calcPressR && c==calcPressC && millis()-calcPressMs<140) bg=blend565(bg,0xFFFF,70);
       nyxAaRR(s, x,y,w,h,h/2,bg); // iOS: tombol pil/bulat penuh
       nyxAaRRRing(s, x,y,w,h,h/2, blend565(bg, (isOp||isEq) ? (uint16_t)0xFFFF : T().text, 50));   // GLASS_UI_V1: cincin tipis
@@ -12952,6 +12938,11 @@ void calcApplyLabel(const char* l){
 void calcTouch(int x,int y,bool held,bool isNew){
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
+  if(y>=STATUS_H+2 && y<STATUS_H+38){   // APPS_UI_V2: hapus satu karakter
+    if(calcInput=="Error" || calcNew || calcInput.length()<=1 || (calcInput.length()==2 && calcInput[0]=='-')){ calcInput="0"; calcNew=true; }
+    else calcInput.remove(calcInput.length()-1);
+    needRedraw=true; return;
+  }
   for(int r=0;r<6;r++){
     for(int c=0;c<4;c++){
       int bx,by,bw,bh; calcBtnRect(r,c,bx,by,bw,bh);
@@ -12981,6 +12972,8 @@ Vec3f rot3f(Vec3f v, float rxRad, float ryRad){
 
 // Gambar kotak wireframe 3D yg merepresentasikan bodi HP, berputar sesuai
 // rollDeg (miring kanan/kiri) & pitchDeg (nunduk/dongak). scale=1.0 -> ukuran dasar.
+static float ori3dR0 = 0, ori3dP0 = 0;   // APPS_UI_V2: titik nol
+static bool  ori3dZeroed = false;
 void draw3DPhoneBox(LGFX_Sprite& s,int cx,int cy,float rollDeg,float pitchDeg,float scale){
   float rx = pitchDeg * (PI/180.0f);
   float ry = rollDeg  * (PI/180.0f);
@@ -12989,26 +12982,33 @@ void draw3DPhoneBox(LGFX_Sprite& s,int cx,int cy,float rollDeg,float pitchDeg,fl
     {-w,-h,-d},{w,-h,-d},{w,h,-d},{-w,h,-d}, // sisi belakang (0-3)
     {-w,-h, d},{w,-h, d},{w,h, d},{-w,h, d}  // sisi depan / "layar" (4-7)
   };
-  float px[8], py[8];
+  // APPS_UI_V2: bodi padat. Sisi diurutkan dari jauh ke dekat lalu diberi bayangan
+  float px[8], py[8], pz[8];
   for(int i=0;i<8;i++){
     Vec3f r = rot3f(local[i], rx, ry);
     float persp = 240.0f/(240.0f+r.z);
-    px[i] = cx + r.x*persp;
-    py[i] = cy - r.y*persp;
+    px[i] = cx + r.x*persp; py[i] = cy - r.y*persp; pz[i] = r.z;
   }
-  // isi wajah "layar" (depan) dulu sblm gambar rangka, biar berasa solid
-  s.fillTriangle((int)px[4],(int)py[4],(int)px[5],(int)py[5],(int)px[6],(int)py[6], 0x10A2);
-  s.fillTriangle((int)px[4],(int)py[4],(int)px[6],(int)py[6],(int)px[7],(int)py[7], 0x10A2);
-
-  static const int edges[12][2] = {
-    {0,1},{1,2},{2,3},{3,0},   // rusuk belakang
-    {4,5},{5,6},{6,7},{7,4},   // rusuk depan (layar)
-    {0,4},{1,5},{2,6},{3,7}    // rusuk penghubung
+  static const uint8_t F[6][4] = { {4,5,6,7},{0,1,2,3},{0,1,5,4},{3,2,6,7},{0,3,7,4},{1,2,6,5} };
+  float fz[6]; int order[6];
+  for(int f=0;f<6;f++){ order[f]=f; fz[f]=pz[F[f][0]]+pz[F[f][1]]+pz[F[f][2]]+pz[F[f][3]]; }
+  for(int i=1;i<6;i++){ int v=order[i], j=i-1; while(j>=0 && fz[order[j]]<fz[v]){ order[j+1]=order[j]; j--; } order[j+1]=v; }
+  auto quad=[&](const float* X,const float* Y,uint16_t c){
+    s.fillTriangle((int)X[0],(int)Y[0],(int)X[1],(int)Y[1],(int)X[2],(int)Y[2],c);
+    s.fillTriangle((int)X[0],(int)Y[0],(int)X[2],(int)Y[2],(int)X[3],(int)Y[3],c);
   };
-  for(int i=0;i<12;i++){
-    s.drawLine((int)px[edges[i][0]],(int)py[edges[i][0]],(int)px[edges[i][1]],(int)py[edges[i][1]], T().accent);
+  for(int k=0;k<6;k++){
+    const int f=order[k];
+    float X[4],Y[4]; for(int i=0;i<4;i++){ X[i]=px[F[f][i]]; Y[i]=py[F[f][i]]; }
+    const uint16_t col = f==0 ? (uint16_t)T().surface2 : f==1 ? blend565(T().accent,0x0000,110) : blend565(T().accent,0x0000,f<4?60:160);
+    quad(X,Y,col);
+    if(f==0){   // layar di sisi depan
+      const float mx=(X[0]+X[1]+X[2]+X[3])/4, my=(Y[0]+Y[1]+Y[2]+Y[3])/4;
+      float SX[4],SY[4]; for(int i=0;i<4;i++){ SX[i]=mx+(X[i]-mx)*0.84f; SY[i]=my+(Y[i]-my)*0.86f; }
+      quad(SX,SY,blend565(T().accent,0x0000,190));
+    }
+    for(int i=0;i<4;i++) s.drawLine((int)X[i],(int)Y[i],(int)X[(i+1)&3],(int)Y[(i+1)&3],T().accent);
   }
-  for(int i=0;i<8;i++) nyxAaCircle(s, (int)px[i],(int)py[i],2, T().accent2);
 }
 
 void sensorEnter(){} void sensorExit(){}
@@ -13034,34 +13034,37 @@ void drawSensor(LGFX_Sprite& s){
     return;
   }
 
-  // Layout adaptif: bagian atas utk box 3D, bagian bawah utk angka2 sensor,
-  // dihitung dari tinggi layar yg tersedia biar muat di portrait & landscape.
-  int top = STATUS_H+4;
-  int bottom = backY()-4;
-  int avail = bottom-top;
-  int boxAreaH = (int)(avail*0.60f);
-  int cx = SCR_W/2;
-  int cy = top + boxAreaH/2 + 6;
-  float boxScale = constrain(boxAreaH/170.0f, 0.5f, 1.15f);
-
-  draw3DPhoneBox(s, cx, cy, smoothRoll, smoothPitch, boxScale);
-
-  int ty = top + boxAreaH + 8;
+  // APPS_UI_V2: model di kiri/atas, meter Roll/Pitch di kanan/bawah. Ketuk model = set/reset nol
+  const bool land=(SCR_W>=SCR_H);
+  const int top=STATUS_H+24, bottom=backY()-4;
+  const int areaW = land ? SCR_W/2 : SCR_W;
+  const int areaH = land ? bottom-top : (bottom-top)*46/100;
+  const float roll=smoothRoll-ori3dR0, pitch=smoothPitch-ori3dP0;
+  draw3DPhoneBox(s, areaW/2, top+areaH/2, roll, pitch, constrain(areaH/150.0f,0.5f,1.15f));
+  const int px0 = land ? areaW+4 : 10, pw = SCR_W-px0-8;
+  int y = land ? top : top+areaH+4;
+  auto meter=[&](const char* name,float v){
+    drawGlassPanel(s,px0,y,pw,40,10,T().surface,190);
+    s.setTextSize(1); s.setTextColor(T().subtext); s.setCursor(px0+10,y+8); s.print(name);
+    char b[16]; snprintf(b,sizeof(b),"%+.1f",v);
+    s.setTextSize(2); s.setTextColor(fabsf(v)<1.0f ? (uint16_t)T().good : (uint16_t)T().text);
+    s.setCursor(px0+pw-10-s.textWidth(b),y+5); s.print(b); s.setTextSize(1);
+    const int tx=px0+10, tw=pw-20, mid=tx+tw/2;
+    nyxAaRR(s,tx,y+28,tw,4,2,T().divider);
+    s.drawFastVLine(mid,y+25,10,T().subtext);
+    const int off=(int)(constrain(v,-90.0f,90.0f)/90.0f*(tw/2-5));
+    nyxAaCircle(s,mid+off,y+30,5,fabsf(v)<1.0f ? (uint16_t)T().good : (uint16_t)T().accent);
+    y+=44;
+  };
+  meter("Roll",roll); meter("Pitch",pitch);
   char buf[48];
-  s.setTextColor(T().text); s.setTextSize(1);
-  sprintf(buf,"Roll : %+.1f deg", smoothRoll);
-  s.setCursor(14, ty); s.print(buf);
-  sprintf(buf,"Pitch: %+.1f deg", smoothPitch);
-  s.setCursor(14, ty+12); s.print(buf);
-
-  s.setTextColor(T().subtext);
-  sprintf(buf,"Accel(g): X%.2f Y%.2f Z%.2f", mpuAx, mpuAy, mpuAz);
-  s.setCursor(14, ty+27); s.print(buf);
-  sprintf(buf,"Gyro(dps): X%.0f Y%.0f Z%.0f", mpuGx, mpuGy, mpuGz);
-  s.setCursor(14, ty+39); s.print(buf);
-  sprintf(buf,RPTR("Suhu MPU: %.1fC  Chip: %.1fC"), mpuTempC, temperatureRead());
-  s.setCursor(14, ty+51); s.print(buf);
-
+  s.setTextColor(T().subtext); s.setTextSize(1);
+  snprintf(buf,sizeof(buf),"Accel  %.2f  %.2f  %.2f g",mpuAx,mpuAy,mpuAz); s.setCursor(px0+4,y+2); s.print(buf);
+  snprintf(buf,sizeof(buf),"Gyro   %.0f  %.0f  %.0f dps",mpuGx,mpuGy,mpuGz); s.setCursor(px0+4,y+14); s.print(buf);
+  snprintf(buf,sizeof(buf),RPTR("Suhu MPU: %.1fC  Chip: %.1fC"),mpuTempC,temperatureRead()); s.setCursor(px0+4,y+26); s.print(buf);
+  const char* hint = ori3dZeroed ? (uiLang==LANG_ID?"Ketuk model: reset nol":"Tap model: reset zero")
+                                 : (uiLang==LANG_ID?"Ketuk model: set nol":"Tap model: set zero");
+  s.setCursor((areaW-s.textWidth(hint))/2, top+areaH-10); s.print(hint);
   drawBack(s); drawToast(s);
 }
 
@@ -13073,6 +13076,15 @@ void sensorTouch(int x,int y,bool held,bool isNew){
     if(x>=bx+10 && x<=bx+10+(bw-20) && y>=by+bh-30 && y<=by+bh-8){
       mpuInit();
       showToast(mpuReady?(devImuType==DP_IMU_LSM6DS3?RPTR("LSM6DS3 terhubung!"):RPTR("MPU6050 terhubung!")):RPTR("Masih gagal, cek wiring"));
+      needRedraw=true;
+    }
+  }
+  else {   // APPS_UI_V2: ketuk area model = set / reset titik nol
+    const bool land=(SCR_W>=SCR_H);
+    const int top=STATUS_H+24, bottom=backY()-4;
+    if(y>=top && y<(land?bottom:top+(bottom-top)*46/100) && x<(land?SCR_W/2:SCR_W)){
+      ori3dZeroed=!ori3dZeroed;
+      ori3dR0=ori3dZeroed?smoothRoll:0; ori3dP0=ori3dZeroed?smoothPitch:0;
       needRedraw=true;
     }
   }

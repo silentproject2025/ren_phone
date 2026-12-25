@@ -3,6 +3,7 @@
 Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-accretion-v3.md).
 
 ## Unreleased
+- Changed: new UI/UX for Clock, Calculator (tap the result to delete one character, active operator highlighted) and 3D Orientation (solid model, roll/pitch meters, set zero) (APPS_UI_V2). Not yet compiled or run on a device.
 - Fixed: Indonesian text still showing when the UI language is English (I18N_EN_FIX_V1): camera, chat, chess, gallery, control center, power menu, notifications, games, ebook, web file manager and more. Not yet compiled or run on a device.
 - New: **Wikipedia** app (WIKI_APP_V1; `wiki_renphone.ino`, `wiki_core.h`): search in Indonesian or English, read the full article, up to 8 images, saved copies on SD for offline reading. NOT yet run on a device.
 
