@@ -1667,7 +1667,7 @@ static bool dlpGapOn = false;
 #else
 #define DLP_T(x)
 #endif
-// LFX_PIPE_V1: buffer terima kedua untuk pipeline. Aktif bila file `.update/pipe` ada di folder data Luckfox (bawaan: mati).
+// LFX_PIPE_V1: buffer terima kedua untuk pipeline. Bawaan aktif; mati bila file `.update/nopipe` ada di folder data Luckfox.
 static uint8_t* lfxDrx2 = nullptr;
 
 // VID_DUAL_V1: layar hanya dipakai SATU core pada satu waktu. Core 1 wajib vdWait() sebelum menyentuh layar.
@@ -2015,7 +2015,7 @@ static bool doomLfxRun(String& err){
   // LFX_PIPE_V1: pipeline hanya bila file .update/pipe ada (dibaca SEBELUM perintah main ditulis, splfsd masih hidup).
   bool pipeOn = false; uint8_t* rxb[2] = { lfxDrx, nullptr }; int rcur = 0;
   const bool dualFlag = lfxSD.exists("/.update/dual");   // VID_DUAL_V1
-  if(lfxSD.exists("/.update/pipe")){
+  if(!lfxSD.exists("/.update/nopipe")){   // LFX_PIPE_DEF_V1: bawaan aktif
     if(!lfxDrx2) lfxDrx2 = (uint8_t*)heap_caps_calloc(1, SL_FRAME, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if(lfxDrx2){ rxb[1] = lfxDrx2; pipeOn = true; }
   }
