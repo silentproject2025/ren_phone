@@ -112,13 +112,13 @@ jobs:
         run: |
           mkdir -p out
           make -C firmware/spi_link/wikiprep clean
-          if [ ! -d /tmp/librga ]; then
-            git clone https://github.com/airockchip/librga.git /tmp/librga
-            git -C /tmp/librga checkout 562b2cd11b2e639b27a2a7f26f3798f77d17299f
+          if [ ! -d /tmp/librga-wiki ]; then
+            git clone https://github.com/airockchip/librga.git /tmp/librga-wiki
+            git -C /tmp/librga-wiki checkout 562b2cd11b2e639b27a2a7f26f3798f77d17299f
           fi || true
           # WIKI_RGA_V1: resize oleh RGA; gagal dibuild -> versi CPU
-          arm-rockchip830-linux-uclibcgnueabihf-g++ -O2 -mcpu=cortex-a7 -mfpu=neon-vfpv4 -static -DWIKI_RGA -I/tmp/librga/include \
-            -x c++ firmware/spi_link/wikiprep/wikiprep.c -x none /tmp/librga/libs/Linux/gcc-uclib-armhf/librga.a -lpthread \
+          arm-rockchip830-linux-uclibcgnueabihf-g++ -O2 -mcpu=cortex-a7 -mfpu=neon-vfpv4 -static -DWIKI_RGA -I/tmp/librga-wiki/include \
+            -x c++ firmware/spi_link/wikiprep/wikiprep.c -x none /tmp/librga-wiki/libs/Linux/gcc-uclib-armhf/librga.a -lpthread \
             -o firmware/spi_link/wikiprep/wikiprep || {
             echo "::warning::wikiprep dengan RGA gagal dibuild -> versi CPU saja"
             make -C firmware/spi_link/wikiprep CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
