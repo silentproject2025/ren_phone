@@ -25,7 +25,7 @@
 #define MC_OUT_H 200
 #define MC_REACH 5.0f      // jangkauan tangan (blok)
 #define MC_MAXT  32.0f     // jarak pandang (blok)
-#define MC_FOG0  12.0f     // kabut mulai di jarak ini (blok)
+#define MC_FOG0  24.0f     // kabut mulai di jarak ini (blok)
 // MC_VIEW_ADAPT_V1: jarak pandang yang berlaku saat ini (mc.c menurunkannya dulu sebelum resolusi, lalu menaikkannya lagi). Kabut ikut: mulai di 37,5% jarak.
 static float mc_view_maxt = MC_MAXT;
 static inline void mc_set_view(float maxt) { if (!(maxt >= 12.0f)) maxt = 12.0f; if (maxt > MC_MAXT) maxt = MC_MAXT; mc_view_maxt = maxt; }
