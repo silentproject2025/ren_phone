@@ -267,19 +267,20 @@ bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/
 bg_clean() { [ -z "$BGX" ] || [ "$BGX" = "$ROOT/.bin/vid" ] || rm -f "$BGX"; [ -z "$BGF" ] || [ "$BGF" = "$ROOT/.bin/ffmpeg" ] || rm -f "$BGF"; BGX=; BGF=; }
 bg_stop() {
   [ -n "$BGP" ] || return 0
-  kill "$BGP" 2>/dev/null; wait "$BGP" 2>/dev/null; BGP=; bg_clean
+  kill "$BGP" 2>/dev/null; wait "$BGP" 2>/dev/null; BGP=; bg_clean; perf_off   # VIDBG_PERF_V1
   echo "vidbg: jeda" >>"$LOG"
 }
 bg_poll() {
   if [ -n "$BGP" ]; then
     kill -0 "$BGP" 2>/dev/null && return 0
     if wait "$BGP" 2>/dev/null; then bg_stat done 100; else bg_stat fail 0; fi
-    BGP=; BGV=; BGM=; bg_clean; return 0   # selesai atau gagal: tidak diulang
+    BGP=; BGV=; BGM=; bg_clean; perf_off; return 0   # selesai atau gagal: tidak diulang
   fi
   [ -n "$BGV" ] && [ -f "$BGV" ] || return 0
   grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null || { BGV=; return 0; }   # vid lama akan membuka SPI
   pidof recmux >/dev/null 2>&1 && return 0
   BGX=$(xbin "$ROOT/.bin/vid") && BGF=$(xbin "$ROOT/.bin/ffmpeg") || { BGV=; return 0; }
+  perf_on   # VIDBG_PERF_V1
   ( cd "$ROOT" && exec nice -n 10 "$BGX" -f "${BGV#$ROOT/}" -ff "$BGF" -cacheonly 1 -prog "$UP/vidbg" ) >>"$LOG" 2>&1 &   # path relatif: sama dgn daftar di HP
   BGP=$!
   echo "vidbg: cache latar $BGV" >>"$LOG"
