@@ -1,6 +1,7 @@
 #include "hw_conf.h"   // RP_LFX_LINK
 // MAPS_V1: peta offline. Tile /maps/<z>/<x>/<y>.565 (256x256 RGB565 big-endian) dibuat tools/make_tiles.py
 #include <math.h>
+#include <Preferences.h>
 #define MAP_SLOTS 12   // layar bisa menampilkan sampai 3x3 = 9 tile; <9 slot = tile saling usir tiap frame (kedip)
 #define MAP_TBYTES (256 * 256 * 2)
 struct MapSlot { int z, x, y; bool ok; uint32_t used; uint8_t* px; };
@@ -380,7 +381,7 @@ static void mapNetStep(int left, int top) {
     if (!mapKick()) mapJob = MJ_IDLE;
     mapsPending = true; return;
   }
-  if (mapDrag || mapFindMode || !wifiConnected) return;
+  if (mapFindMode || !wifiConnected) return;   // MAPS_DRAGLOAD_V1: unduh juga selagi digeser
   for (int ty = top >> 8; ty <= (top + SCR_H - 1) >> 8; ty++)
     for (int tx = left >> 8; tx <= (left + SCR_W - 1) >> 8; tx++) {
       const uint64_t k = mapKey(mapZ, tx, ty);
@@ -457,6 +458,20 @@ static void mapFindTouch(int x, int y) {
   mapCloseKb();
 }
 
+#if RP_LFX_LINK
+// MAPS_MODE_V1: pilihan render Luckfox / ESP, disimpan di NVS
+static bool mapLoadMode() { Preferences p; p.begin("maps", true); const bool v = p.getBool("lfx", true); p.end(); return v; }
+static void mapToggleMode() {
+  const bool lfx = lvState == LV_OFF;          // sedang ESP (dipilih atau karena Luckfox gagal) -> coba Luckfox
+  Preferences p; p.begin("maps", false); p.putBool("lfx", lfx); p.end();
+  if (lfx) {
+    for (int i = 0; i < MAP_SLOTS; i++) { free(mapSlot[i].px); mapSlot[i].px = nullptr; mapSlot[i].z = -1; }   // beri ruang PSRAM
+    lvEnter();
+  } else lvExit();
+  needRedraw = true;
+}
+#endif
+
 void mapsEnter() {
   for (int i = 0; i < MAP_SLOTS; i++) { mapSlot[i] = { -1, 0, 0, false, 0, RP_LFX_LINK ? (uint8_t*)nullptr : (uint8_t*)ps_malloc(MAP_TBYTES) }; }   // MAPS_OVERSCAN_V1: di v3 slot (1,5 MB) baru dialokasi bila jalur tile lokal dipakai
   double lat = -0.2250, lon = 100.6310;    // Payakumbuh
@@ -470,7 +485,8 @@ void mapsEnter() {
   mapCx = (lon + 180.0) / 360.0 * n;
   mapCy = (1.0 - asinh(tan(lat * M_PI / 180.0)) / M_PI) / 2.0 * n;
 #if RP_LFX_LINK
-  lvEnter();   // MAPS_LFX_V1
+  if (mapLoadMode()) lvEnter();   // MAPS_LFX_V1 + MAPS_MODE_V1
+  else lvState = LV_OFF;
 #endif
 }
 void mapsExit() {
@@ -509,7 +525,7 @@ void drawMaps(LGFX_Sprite& s) {
   }
   s.fillSprite(T().surface2);
   mapsPending = false;
-  bool budget = !mapDrag;                  // selagi digeser cukup pakai cache
+  bool budget = true;                      // MAPS_DRAGLOAD_V1: tile SD juga dimuat selagi digeser (satu per frame)
   const int left = (int)mapCx - SCR_W / 2, top = (int)mapCy - SCR_H / 2;
   int found = 0;
   bool viaLfx = false;
@@ -546,6 +562,10 @@ void drawMaps(LGFX_Sprite& s) {
   }
   nyxAaRR(s, SCR_W - 44, 124, 36, 36, 18, T().surface);      // tombol cari
   s.drawCircle(SCR_W - 28, 140, 7, T().text); s.drawLine(SCR_W - 23, 145, SCR_W - 18, 150, T().text);
+#if RP_LFX_LINK
+  nyxAaRR(s, SCR_W - 44, 166, 36, 36, 18, T().surface);      // MAPS_MODE_V1: mode render
+  s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W - 35, 180); s.print(lvState == LV_OFF ? "ESP" : "LFX");
+#endif
   s.setTextSize(1);
   s.fillRect(0, SCR_H - 40, 132, 10, TFT_WHITE);
   s.setTextColor(TFT_BLACK); s.setCursor(3, SCR_H - 39); s.print("(c) OpenStreetMap");   // wajib (ODbL)
@@ -570,6 +590,9 @@ void mapsTouch(int x, int y, bool held, bool isNew) {
       mapFindMode = true; mapQuery = ""; mapRN = 0; mapFound = false;
       kbTarget = &mapQuery; kbVisible = true; kbMode = KB_LOWER; vibTap(); needRedraw = true; return;
     }
+#if RP_LFX_LINK
+    if (x >= SCR_W - 48 && y >= 164 && y < 206) { mapToggleMode(); vibTap(); return; }   // MAPS_MODE_V1
+#endif
     mapDrag = true; mapLastX = x; mapLastY = y; return;
   }
   if (mapDrag && (x != mapLastX || y != mapLastY)) {
