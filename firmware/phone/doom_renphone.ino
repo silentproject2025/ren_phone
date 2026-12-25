@@ -1670,6 +1670,57 @@ static bool dlpGapOn = false;
 // LFX_PIPE_V1: buffer terima kedua untuk pipeline. Aktif bila file `.update/pipe` ada di folder data Luckfox (bawaan: mati).
 static uint8_t* lfxDrx2 = nullptr;
 
+// VID_DUAL_V1: layar hanya dipakai SATU core pada satu waktu. Core 1 wajib vdWait() sebelum menyentuh layar.
+struct VidDual { TaskHandle_t task; uint8_t* fb; uint16_t* dma[2]; uint16_t pal[256]; volatile bool busy; };
+static VidDual vd;
+static void vdTask(void*){
+  static const uint8_t ra[6] = { 0, 0, 1, 2, 2, 3 }, rb[6] = { 0, 1, 1, 2, 3, 3 };
+  for(;;){
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    const int ox = (display.width() - 480) / 2, oy = (display.height() - 300) / 2;
+    int c = 0;
+    for(int y = 0; y + 4 <= VF_H; y += 4){
+      const uint8_t* src = vd.fb + (size_t)y * VF_W;
+      uint16_t* o = vd.dma[c];
+      for(int j = 0; j < 6; j++){
+        const uint8_t* la = src + ra[j] * VF_W;
+        const uint8_t* lb = src + rb[j] * VF_W;
+        for(int x = 0; x < VF_W; x += 2){
+          uint16_t a = __builtin_bswap16(vd.pal[la[x]]), b = __builtin_bswap16(vd.pal[la[x + 1]]);
+          if(la != lb){ a = vidAvg(a, __builtin_bswap16(vd.pal[lb[x]])); b = vidAvg(b, __builtin_bswap16(vd.pal[lb[x + 1]])); }
+          *o++ = __builtin_bswap16(a); *o++ = __builtin_bswap16(vidAvg(a, b)); *o++ = __builtin_bswap16(b);
+        }
+      }
+      display.waitDMA();
+      display.pushImageDMA(ox, oy + y * 3 / 2, 480, 6, (const lgfx::swap565_t*)vd.dma[c]);
+      c ^= 1;
+    }
+    display.waitDMA();
+    __atomic_store_n(&vd.busy, false, __ATOMIC_RELEASE);
+    vTaskDelay(1);   // beri napas IDLE0 (watchdog)
+  }
+}
+static void vdWait(){ while(__atomic_load_n(&vd.busy, __ATOMIC_ACQUIRE)) vTaskDelay(1); }
+static bool vdStart(uint16_t* d0, uint16_t* d1){
+  vd.busy = false; vd.dma[0] = d0; vd.dma[1] = d1;
+  vd.fb = (uint8_t*)heap_caps_malloc((size_t)VF_W * VF_H, MALLOC_CAP_SPIRAM);
+  if(!vd.fb) return false;
+  if(xTaskCreatePinnedToCore(vdTask, "vidDraw", 4096, NULL, 1, &vd.task, 0) != pdPASS){ heap_caps_free(vd.fb); vd.fb = nullptr; return false; }
+  return true;
+}
+static void vdSubmit(const uint8_t* fb, const uint16_t* pal){
+  vdWait();   // frame sebelumnya belum selesai: tunggu, jangan buang
+  display.clearClipRect();
+  memcpy(vd.fb, fb, (size_t)VF_W * VF_H); memcpy(vd.pal, pal, sizeof vd.pal);
+  __atomic_store_n(&vd.busy, true, __ATOMIC_RELEASE);
+  xTaskNotifyGive(vd.task);
+}
+static void vdStop(){
+  if(!vd.task) return;
+  vdWait(); vTaskDelete(vd.task); vd.task = nullptr;
+  heap_caps_free(vd.fb); vd.fb = nullptr;
+}
+
 #include "mc_touch.h"   // MC_TOUCH_V1
 static uint16_t doomLfxButtons(){
   if(mcFull()) return mcTouchButtons();
@@ -1963,6 +2014,7 @@ static bool doomLfxRun(String& err){
   doomRbDirty = false; doomLfxMode = true;
   // LFX_PIPE_V1: pipeline hanya bila file .update/pipe ada (dibaca SEBELUM perintah main ditulis, splfsd masih hidup).
   bool pipeOn = false; uint8_t* rxb[2] = { lfxDrx, nullptr }; int rcur = 0;
+  const bool dualFlag = lfxSD.exists("/.update/dual");   // VID_DUAL_V1
   if(lfxSD.exists("/.update/pipe")){
     if(!lfxDrx2) lfxDrx2 = (uint8_t*)heap_caps_calloc(1, SL_FRAME, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if(lfxDrx2){ rxb[1] = lfxDrx2; pipeOn = true; }
@@ -2013,10 +2065,11 @@ static bool doomLfxRun(String& err){
     vidFpsOk = false; vidFpsSel = vidFpsReal = vidFpsEff = 0; vidFpsHold = 0;
     LGFX_Sprite pnl(&display); pnl.setPsram(true); pnl.setColorDepth(16);
     const bool pnlOk = emuSys == 3 && pnl.createSprite(display.width(), VID_HUD_H);
+    const bool dualOn = vidCap && dualFlag && vdStart(dmab[0], dmab[1]);   // VID_DUAL_V1
     while(!doomStopRequested){
       const uint16_t btn = doomLfxButtons();
       if(vidResize){   // VID_FIT_V1: ganti ukuran tampilan video
-        vidResize = false; vidBig = vidCap && vidBigPref; hudOn = false;
+        vdWait(); vidResize = false; vidBig = vidCap && vidBigPref; hudOn = false;
         { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("vidbig", vidBigPref ? 1 : 0); pr.end(); } }
         display.waitDMA(); display.fillScreen(TFT_BLACK); doomDrawOverlay();
       }
@@ -2026,6 +2079,7 @@ static bool doomLfxRun(String& err){
         const bool want = !vidHidden && (vidPaused || (int32_t)(vidHudUntil - millis()) > 0);
         const bool redraw = want && (!hudOn || hudPause != vidPaused || vidDirty || hudSec != vidPosMs / 1000);
         if(redraw || (!want && hudOn)){
+          vdWait();   // VID_DUAL_V1
           const int hy = display.height() - VID_HUD_H;
           hudOn = want; hudPause = vidPaused; hudSec = vidPosMs / 1000; vidDirty = false;
           display.waitDMA();
@@ -2036,6 +2090,7 @@ static bool doomLfxRun(String& err){
       const bool armed = doomBackArmed();
       if(armed != toastOn && !mcFull()){                     // toast "Ketuk Back lagi" di margin atas
         toastOn = armed;
+        vdWait();   // VID_DUAL_V1
         const int tw = 196, th = 22, tx = (display.width() - tw) / 2;
         display.waitDMA();
         display.fillRect(tx, 8, tw, th, armed ? 0x4208 : TFT_BLACK);
@@ -2138,15 +2193,20 @@ static bool doomLfxRun(String& err){
       tLast = millis();
       if(!played){ played = true; doomPlaying = true; display.fillScreen(TFT_BLACK); doomDrawOverlay(); toastOn = false; }
       if(!havePal) continue;
+      const bool vdUse = dualOn && emuSys == 3 && vidBig && !hudOn;   // VID_DUAL_V1
+      if(!vdUse){
+      vdWait();
       if(hudOn) display.setClipRect(VID_SL_W, VID_TOP_H, display.width() - VID_SL_W, display.height() - VID_HUD_H - VID_TOP_H);
       else display.clearClipRect();
       // tampilkan 12 baris ini langsung (palet = dari frame sebelumnya bila belum datang; maks 1 frame telat)
+      }
       DLP_T(tq = micros();)
-      display.waitDMA();
+      if(!vdUse) display.waitDMA();
       DLP_T(const uint32_t tw = micros(); dlp.dma += tw - tq;)
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
-      if(mcFull()){ mcBlit(fb, palx, y, n, dmab, c); }
+      if(vdUse){ if(last) vdSubmit(fb, palx); }   // VID_DUAL_V1
+      else if(mcFull()){ mcBlit(fb, palx, y, n, dmab, c); }
       else if(j2mePort()){   // J2ME_PORT_V1: potong kotak game dari frame 320x200, gambar 1,5x (4 baris sumber -> 6 baris, 2 px -> 3 px)
         const int cx0 = jpCx0(), cw = jpCw(), ox = jpOx(), oy = jpOy(), ow = jpOw();
         for(int r = 0; r + 4 <= n; r += 4){
@@ -2221,7 +2281,7 @@ static bool doomLfxRun(String& err){
       if(last){
         frames++;
         const uint32_t now = millis();
-        if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; display.waitDMA(); doomDrawOverlay();
+        if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; vdWait(); display.waitDMA(); doomDrawOverlay();
 #if DOOM_LFX_FPS_HUD   // DOOM_LFX_FPS_V1
           if(emuSys != 3 && !mcFull()){ char fb2[16]; snprintf(fb2, sizeof fb2, "fps %u", (unsigned)shown);
             display.fillRect(4, 4, 56, 12, TFT_BLACK);
@@ -2256,6 +2316,7 @@ static bool doomLfxRun(String& err){
 
     // Minta doom berhenti: kirim BTN_QUIT sampai 3 transaksi terkirim, atau doom sudah hilang (timeout).
     // Kalau HP keluar sebelum doom sempat mulai, tunggu sebentar (maks DOOM_LFX_QUIT_MS) supaya doom yang baru mulai tetap dapat QUIT.
+    vdStop();   // VID_DUAL_V1
     if(pipeOn && lfxArmed) lfxReap(150);        // LFX_PIPE_V1: buang transaksi terpasang (tombol lama) supaya BTN_QUIT tidak telat satu paket
     display.waitDMA();
     const uint32_t q0 = millis();
