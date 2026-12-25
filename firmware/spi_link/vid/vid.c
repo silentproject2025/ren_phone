@@ -323,7 +323,7 @@ static uint8_t held_pix[VF_W * VF_H];
 static uint16_t held_pal[256];
 
 // VID_CACHE_V1: frame jadi (vslot_t berurutan) disimpan di <video>.r<rot>.f<fps>.vc
-#define VC_FPS 14.0
+#define VC_FPS 15   // VID_FPS15_V1
 static int use_cache;
 static char vc_path[1200], vc_tmp[1220];
 // VID_CACHE_V2: keadaan pembuat cache (dilindungi rmu)
