@@ -4511,7 +4511,8 @@ void navDrawLower(LGFX_Sprite& spr,int sx,int edge){
 // Kalau tidak di-arm (buka dari App Switcher, notifikasi, dll) -> tetap animasi geser lama.
 #ifndef NAV_ZOOM_MS
 #if RP_LFX_LINK
-#define NAV_ZOOM_MS 300UL
+#define NAV_ZOOM_MS 220UL
+#define NAV_ZOOM_CLOSE_MS 200UL
 #else
 #define NAV_ZOOM_MS 300UL
 #endif
