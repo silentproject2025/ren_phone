@@ -17752,6 +17752,58 @@ static void rpAsyncKick(int y, int h){
   rpOwnPush=false;
 }
 #endif
+#if defined(RP_BOARD_ACCRETION_V3) && RP_ASYNC_ON   // PUSH_BENCH_V1
+static void rpPushBenchTick(){
+  static bool done=false;
+  if(done || millis()<20000UL) return;
+  if(!rpSh || !rpShValid || !rpAsyncEligible()) return;
+  const int W=display.width(), H=display.height();
+  if(rpShBytes!=(size_t)W*H*2) return;
+  done=true;
+  rpAsyncFinish();
+  const size_t rowB=(size_t)W*2;
+  const int N=10;
+
+  uint32_t totA=0, cpuA=0;
+  for(int n=0;n<N;n++){
+    display.startWrite();
+    uint32_t t0=micros();
+    display.pushImageDMA(0,0,W,H,(const lgfx::swap565_t*)rpSh);
+    uint32_t t1=micros();
+    display.waitDMA();
+    totA+=micros()-t0; cpuA+=t1-t0;
+    display.endWrite();
+  }
+  Serial.printf("[bench] PSRAM langsung : total=%lu us, CPU tertahan=%lu us\n",
+                (unsigned long)(totA/N), (unsigned long)(cpuA/N));
+
+  for(int L=40; L>=10; L/=2){
+    uint8_t* b[2];
+    for(int i=0;i<2;i++) b[i]=(uint8_t*)heap_caps_malloc(rowB*L, MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL);
+    if(b[0] && b[1]){
+      uint32_t totB=0, cpuB=0;
+      for(int n=0;n<N;n++){
+        display.startWrite();
+        uint32_t t0=micros();
+        int i=0;
+        for(int y=0;y<H;y+=L){
+          const int h=(H-y<L)?(H-y):L;
+          memcpy(b[i], rpSh+(size_t)y*rowB, rowB*h);
+          display.pushImageDMA(0,y,W,h,(const lgfx::swap565_t*)b[i]);
+          i^=1;
+        }
+        uint32_t t1=micros();
+        display.waitDMA();
+        totB+=micros()-t0; cpuB+=t1-t0;
+        display.endWrite();
+      }
+      Serial.printf("[bench] 2 buffer x %d baris: total=%lu us, CPU tertahan=%lu us\n",
+                    L, (unsigned long)(totB/N), (unsigned long)(cpuB/N));
+    } else Serial.printf("[bench] alokasi %d baris gagal\n", L);
+    for(int i=0;i<2;i++) if(b[i]) heap_caps_free(b[i]);
+  }
+}
+#endif
 static void rpPushCanvas(){
   rpAsyncFinish();   // PUSH_ASYNC_V1
   uint32_t now=millis();
@@ -27796,6 +27848,9 @@ void mcSyncTick();   // MC_SYNC_V1
 void loop(){
 #if RP_ASYNC_ON
   rpAsyncIdleTick();   // PUSH_ASYNC_V1
+#if defined(RP_BOARD_ACCRETION_V3) && RP_ASYNC_ON
+  rpPushBenchTick();   // PUSH_BENCH_V1
+#endif
 #endif
   rpPaceWait();        // SMOOTH_LVGL_V1
   if(curScreen()==SCR_NES || curScreen()==SCR_DOOM || curScreen()==SCR_MC) bdCacheFree();   // PSRAM utk game
