@@ -225,6 +225,17 @@ static long mem_avail_kb(void) {
   while (fgets(l, sizeof l, f)) if (sscanf(l, "MemAvailable: %ld kB", &kb) == 1) break;
   fclose(f); return kb;
 }
+// VID_SWAPMEM_V1: swap kosong (kB). Decoder boleh meminjam swap, asal RAM asli masih >= 8 MB.
+static long swap_free_kb(void) {
+  FILE* f = fopen("/proc/meminfo", "r"); if (!f) return 0;
+  char l[128]; long kb = 0;
+  while (fgets(l, sizeof l, f)) if (sscanf(l, "SwapFree: %ld kB", &kb) == 1) break;
+  fclose(f); return kb;
+}
+static int mem_ok(long need_kb) {
+  const long a = mem_avail_kb();
+  return a <= 0 || a >= need_kb || (a >= 8192 && a + swap_free_kb() >= need_kb + 4096);
+}
 // VID_POLISH_V1: rotasi akhir (setelah tombol atas) diingat di <video>.rot
 static void rot_path(char* out, size_t n, const char* file) { snprintf(out, n, "%s.rot", file); }
 static void rot_load(const char* file) {
@@ -475,6 +486,13 @@ static void vc_cancel(void) {
   pthread_join(vc_th, NULL);
   vc_running = 0;
 }
+// VID_SWAPMEM_V1
+static int vc_full(const char* file, double fps) {
+  char p[1200]; struct stat sv, sc;
+  snprintf(p, sizeof p, "%s.r%d.f%d.vc", file, rot, (int)(fps * 1000 + 0.5));
+  return stat(file, &sv) == 0 && stat(p, &sc) == 0 && src_ok(p, &sv, &sc)
+      && sc.st_size > 0 && sc.st_size % (off_t)sizeof(vslot_t) == 0;
+}
 // 0 = cache siap atau sedang dibuat, -1 = tidak bisa
 static int vc_start(const char* ff, const char* file, double fps) {
   struct stat sv, sc;
@@ -616,7 +634,7 @@ int main(int argc, char** argv) {
   rot_load(file);
   if (cacheonly) {   // VIDBG_V1: buat cache saja di latar belakang, tanpa SPI dan tanpa ring
     const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
-    if (have_kb > 0 && need_kb > have_kb) { printf("VIDBG_V2: RAM kurang, cache dilewati\n"); return 2; }
+    if (!mem_ok(need_kb)) { printf("VIDBG_V2: RAM kurang (%ld kB, swap %ld kB), cache dilewati\n", have_kb, swap_free_kb()); return 2; }
     if (!fps_user && fps > VC_FPS) fps = VC_FPS;
     if (vc_start(ff, file, fps) != 0) return 3;
     for (int last = -1, t = 0; vc_running; t++) {   // VIDBG_V2: tulis "run <persen> <file>" tiap ~2 dtk
@@ -653,7 +671,7 @@ int main(int argc, char** argv) {
   {   // VID_LOWMEM_V1: perkiraan kasar: ~6 frame YUV420 (referensi + keluaran) + 6 MB program/buffer
     const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
     printf("RAM bebas %ld kB, perkiraan butuh %ld kB\n", have_kb, need_kb);
-    if (have_kb > 0 && need_kb > have_kb) {
+    if (!(cache && vc_full(file, fps)) && !mem_ok(need_kb)) {
       printf("playerr: RAM tidak cukup untuk video %dx%d; kecilkan video (<=480p) atau tutup program lain\n", vid_w, vid_h);
       ui_error(dump != NULL, "RAM KURANG");
       return 2;
