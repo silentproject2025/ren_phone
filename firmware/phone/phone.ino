@@ -4511,7 +4511,7 @@ void navDrawLower(LGFX_Sprite& spr,int sx,int edge){
 // Kalau tidak di-arm (buka dari App Switcher, notifikasi, dll) -> tetap animasi geser lama.
 #ifndef NAV_ZOOM_MS
 #if RP_LFX_LINK
-#define NAV_ZOOM_MS 340UL
+#define NAV_ZOOM_MS 300UL
 #else
 #define NAV_ZOOM_MS 300UL
 #endif
@@ -4602,18 +4602,20 @@ void navZoomCorners(bool fromShot,int x0,int y0,int w,int h,int rr,int bx0,int b
 #define UNLOCK_ZOOM_MS 280UL   // UNLOCK_FAST_V1: zoom buka-kunci (navZoomPlain) lebih singkat dari buka-app
 #endif
 // NAV_SPLASH_V1: kotak zoom menampilkan ikon app di tengah (gaya splash Android 12)
-#define NAV_SPLASH_TO 0.60f                 // buka: sampai sebesar ini kotak+ikon, sesudahnya isi app
+#define NAV_SPLASH_TO 0.50f                 // buka: sampai sebesar ini kotak+ikon, sesudahnya isi app
 #define NAV_SPLASH_CLOSE 0.40f              // tutup: kotak+ikon baru muncul saat sudah kecil
 int appIndexForScreen(Screen s);
 void navZoomSplash(int ai,int x,int y,int w,int h,int rr,uint16_t col);
 static int navZoomSAi=-1;
 // NAV_SCALE_V1 (v3 saja): isi app ikut mengecil/membesar ke ikon
+#define NAV_ZOOM_STYLE 0                    // 0 = mulus (ikon membesar lalu app tersingkap), 1 = mirip iPhone (app diskala)
 #define NAV_SCALE_FROM 0.22f               // di bawah ini tampil kotak+ikon
 #define NAV_SCALE_OPEN_MS  260UL           // NAV_SMOOTH_V1: lebih lama + gerak lebih rata = lebih banyak frame terlihat
 #define NAV_SCALE_CLOSE_MS 230UL
-#define NAV_SCALE_HALF 1                    // NAV_HALF_V1: gambar besar dikirim selang-seling baris (2x lebih ringan); 0 = matikan
+#define NAV_SCALE_HALF 0                    // NAV_HALF_V1: gambar besar dikirim selang-seling baris (2x lebih ringan); 0 = matikan
 static uint16_t* navScaleAlloc(){
 #if RP_LFX_LINK
+  if(!NAV_ZOOM_STYLE) return nullptr;       // mulus: app disingkap, tidak diskala
   if((canvas.getColorDepth()&0xFF)!=16 || canvas.width()!=SCR_W) return nullptr;
   return (uint16_t*)ps_malloc((size_t)SCR_W*SCR_H*2);
 #else
