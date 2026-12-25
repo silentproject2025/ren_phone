@@ -245,12 +245,29 @@ static fs::FS* doomWadFs = nullptr;   // FFAT_UPLOAD_V1: filesystem tempat WAD d
 static const char* doomForceWad = nullptr;
 static int  doomForceFs = -1;
 static bool doomPickActive = false, doomPickGo = false;
+// DOOM_WADCASE_V1: nama WAD tidak peka huruf besar/kecil (Doom1.WAD = doom1.wad).
+// Root dibaca sekali, hasilnya nama ASLI di kartu (0 = SD, 1 = FFat, 2 = Luckfox), urut sesuai prioritas kandidat.
+static char doomWadReal[3][7][24];
+static void doomScanWads(fs::FS& fs, int where){
+  memset(doomWadReal[where], 0, sizeof(doomWadReal[where]));
+  File root = fs.open("/");
+  if(!root) return;
+  for(File f = root.openNextFile(); f; f = root.openNextFile()){
+    if(f.isDirectory()) continue;
+    const char* nm = f.name();
+    const char* slash = strrchr(nm, '/');
+    if(slash) nm = slash + 1;
+    for(size_t i = 0; i < 7; i++)
+      if(!strcasecmp(nm, DOOM_WAD_CANDIDATES[i] + 1)) snprintf(doomWadReal[where][i], sizeof(doomWadReal[where][i]), "/%s", nm);
+  }
+  root.close();
+}
 static const char* doomFindWad(){
   const size_t n = sizeof(DOOM_WAD_CANDIDATES)/sizeof(DOOM_WAD_CANDIDATES[0]);
   if(doomForceWad && doomForceFs == 0 && sdReady && SD_MMC.exists(doomForceWad)){ doomWadFs = &SD_MMC; return doomForceWad; }   // DOOM_WADPICK_V1
   if(doomForceWad && doomForceFs == 1 && ffatReady && FFat.exists(doomForceWad)){ doomWadFs = &FFat; return doomForceWad; }
-  if(sdReady)   for(size_t i=0;i<n;i++) if(SD_MMC.exists(DOOM_WAD_CANDIDATES[i])){ doomWadFs=&SD_MMC; return DOOM_WAD_CANDIDATES[i]; }
-  if(ffatReady) for(size_t i=0;i<n;i++) if(FFat.exists(DOOM_WAD_CANDIDATES[i])){  doomWadFs=&FFat;   return DOOM_WAD_CANDIDATES[i]; }
+  if(sdReady){   doomScanWads(SD_MMC, 0); for(size_t i=0;i<n;i++) if(doomWadReal[0][i][0]){ doomWadFs=&SD_MMC; return doomWadReal[0][i]; } }
+  if(ffatReady){ doomScanWads(FFat, 1);   for(size_t i=0;i<n;i++) if(doomWadReal[1][i][0]){ doomWadFs=&FFat;   return doomWadReal[1][i]; } }
   return nullptr;
 }
 
@@ -278,15 +295,18 @@ static int doomPickBuild(){
 #if RP_LFX_LINK
   lfx = sdReady && lfxAlive() && lfxSD.exists("/.update/play.ok");
   if(lfx){
-    for(size_t i = 0; i < n; i++) if(lfxSD.exists(DOOM_WAD_CANDIDATES[i])) doomPickAdd(DOOM_WAD_CANDIDATES[i], 2);
+    doomScanWads(lfxSD, 2);
+    for(size_t i = 0; i < n; i++) if(doomWadReal[2][i][0]) doomPickAdd(doomWadReal[2][i], 2);
     if(doomPickN == 0) lfx = false;   // WAD tak ada di Luckfox -> jalur lokal, persis doomLfxEnter()
   }
 #endif
 #if RP_DOOM_LOCAL
   if(!lfx){
+    if(sdReady)   doomScanWads(SD_MMC, 0);
+    if(ffatReady) doomScanWads(FFat, 1);
     for(size_t i = 0; i < n; i++){
-      if(sdReady && SD_MMC.exists(DOOM_WAD_CANDIDATES[i])) doomPickAdd(DOOM_WAD_CANDIDATES[i], 0);
-      else if(ffatReady && FFat.exists(DOOM_WAD_CANDIDATES[i])) doomPickAdd(DOOM_WAD_CANDIDATES[i], 1);
+      if(sdReady && doomWadReal[0][i][0]) doomPickAdd(doomWadReal[0][i], 0);
+      else if(ffatReady && doomWadReal[1][i][0]) doomPickAdd(doomWadReal[1][i], 1);
     }
   }
 #endif
@@ -298,13 +318,13 @@ static int doomPickBuild(){
 #define DOOM_PICK_PITCH  (DOOM_PICK_CARD_W + 12)
 // Nama tampil, keterangan, dan huruf lencana per nama file WAD (nama file tetap yang dikenal engine).
 static const char* doomPickInfo(const char* nm, const char** sub, const char** badge){
-  if(!strcmp(nm, "/doom2.wad"))     { *sub = "Hell on Earth";   *badge = "II"; return "DOOM II"; }
-  if(!strcmp(nm, "/doom1.wad"))     { *sub = "Shareware Ep.1";  *badge = "I";  return "DOOM"; }
-  if(!strcmp(nm, "/doom.wad"))      { *sub = "Registered";      *badge = "I";  return "DOOM"; }
-  if(!strcmp(nm, "/freedoom2.wad")) { *sub = "Fase 2 (open)";   *badge = "F2"; return "Freedoom 2"; }
-  if(!strcmp(nm, "/freedoom1.wad")) { *sub = "Fase 1 (open)";   *badge = "F1"; return "Freedoom 1"; }
-  if(!strcmp(nm, "/plutonia.wad"))  { *sub = "Final DOOM";      *badge = "P";  return "Plutonia"; }
-  if(!strcmp(nm, "/tnt.wad"))       { *sub = "Final DOOM";      *badge = "T";  return "TNT Evilution"; }
+  if(!strcasecmp(nm, "/doom2.wad"))     { *sub = "Hell on Earth";   *badge = "II"; return "DOOM II"; }
+  if(!strcasecmp(nm, "/doom1.wad"))     { *sub = "Shareware Ep.1";  *badge = "I";  return "DOOM"; }
+  if(!strcasecmp(nm, "/doom.wad"))      { *sub = "Registered";      *badge = "I";  return "DOOM"; }
+  if(!strcasecmp(nm, "/freedoom2.wad")) { *sub = "Fase 2 (open)";   *badge = "F2"; return "Freedoom 2"; }
+  if(!strcasecmp(nm, "/freedoom1.wad")) { *sub = "Fase 1 (open)";   *badge = "F1"; return "Freedoom 1"; }
+  if(!strcasecmp(nm, "/plutonia.wad"))  { *sub = "Final DOOM";      *badge = "P";  return "Plutonia"; }
+  if(!strcasecmp(nm, "/tnt.wad"))       { *sub = "Final DOOM";      *badge = "T";  return "TNT Evilution"; }
   *sub = ""; *badge = "?"; return nm + 1;
 }
 static uint32_t doomPickSizeOf(const char* nm, uint8_t where){
@@ -2269,7 +2289,10 @@ static bool doomLfxEnter(){
   doomWadSel = nullptr;
   const size_t n = sizeof(DOOM_WAD_CANDIDATES)/sizeof(DOOM_WAD_CANDIDATES[0]);
   if(doomForceWad && doomForceFs == 2 && lfxSD.exists(doomForceWad)) doomWadSel = doomForceWad;   // DOOM_WADPICK_V1
-  if(!doomWadSel) for(size_t i = 0; i < n; i++) if(lfxSD.exists(DOOM_WAD_CANDIDATES[i])){ doomWadSel = DOOM_WAD_CANDIDATES[i]; break; }
+  if(!doomWadSel){
+    doomScanWads(lfxSD, 2);   // DOOM_WADCASE_V1
+    for(size_t i = 0; i < n; i++) if(doomWadReal[2][i][0]){ doomWadSel = doomWadReal[2][i]; break; }
+  }
   if(!doomWadSel) return false;                               // WAD tidak di folder Luckfox -> mode lama (mungkin di FFat)
   }
 
