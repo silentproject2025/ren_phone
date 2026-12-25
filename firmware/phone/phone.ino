@@ -18352,6 +18352,44 @@ static void homeCachePaint(LGFX_Sprite& s, uint16_t bg, bool wp, int needH){
 }
 
 // Salin potongan cache ke canvas (canvas sudah di-clip ke pita) + gambar bagian murah yg tetap dinamis.
+#if defined(RP_BOARD_ACCRETION_V3)   // HOME_2CORE_V1
+static struct { uint16_t* d; const uint16_t* w; const uint16_t* f; const uint8_t* a; int y0, y1, scPx, h; } hbJob;
+static SemaphoreHandle_t hbDone = nullptr;
+static TaskHandle_t hbTask = nullptr;
+static void homeBlitRows(int y0, int y1){
+  for(int y=y0;y<y1;y++){
+    const size_t row=(size_t)y*SCR_W; const int cy=y+hbJob.scPx;
+    if(cy<0 || cy>=hbJob.h) memcpy(hbJob.d+row, hbJob.w+row, (size_t)SCR_W*2);
+    else haRow(hbJob.d+row, hbJob.w+row, hbJob.f+(size_t)cy*SCR_W, hbJob.a+(size_t)cy*SCR_W, SCR_W);
+  }
+}
+static void homeBlitWorker(void*){
+  for(;;){
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    homeBlitRows(hbJob.y0, hbJob.y1);
+    xSemaphoreGive(hbDone);
+  }
+}
+static void homeBlit2(int top, int bot){
+  if(!hbDone) hbDone=xSemaphoreCreateBinary();
+  if(hbDone && !hbTask && xTaskCreatePinnedToCore(homeBlitWorker,"homeBlit",3072,nullptr,3,&hbTask,0)!=pdPASS) hbTask=nullptr;
+  static uint32_t n=0, sum[2]={0,0};
+  const int two=(int)((n/60)&1);            // 60 frame 1 core, 60 frame 2 core, bergantian
+  const uint32_t t0=micros();
+  if(two && hbTask){
+    const int mid=(top+bot)/2;
+    hbJob.y0=mid; hbJob.y1=bot;
+    xTaskNotifyGive(hbTask);
+    homeBlitRows(top, mid);
+    xSemaphoreTake(hbDone, portMAX_DELAY);
+  } else homeBlitRows(top, bot);
+  sum[two]+=micros()-t0;
+  if(++n%120==0){
+    Serial.printf("[blit] 1core=%lu us 2core=%lu us\n",(unsigned long)(sum[0]/60),(unsigned long)(sum[1]/60));
+    sum[0]=sum[1]=0;
+  }
+}
+#endif
 static void homeCacheBlit(float sc){
   const int clipTop=homeGridClipTop(), contentBot=homeDockY()-4, contentH=contentBot-clipTop;
   const int scPx=homeScrollPx(sc);
@@ -18359,11 +18397,16 @@ static void homeCacheBlit(float sc){
     uint16_t* d=(uint16_t*)canvas.getBuffer();
     const uint16_t* w=(const uint16_t*)wallpaperImg.getBuffer();
     const uint16_t* f=(const uint16_t*)homeCache.getBuffer();
+#if defined(RP_BOARD_ACCRETION_V3)
+    hbJob.d=d; hbJob.w=w; hbJob.f=f; hbJob.a=homeCacheA; hbJob.scPx=scPx; hbJob.h=homeCacheH;
+    homeBlit2(clipTop, contentBot);
+#else
     for(int y=clipTop;y<contentBot;y++){
       const size_t row=(size_t)y*SCR_W; const int cy=y+scPx;
       if(cy<0 || cy>=homeCacheH) memcpy(d+row,w+row,(size_t)SCR_W*2);
       else haRow(d+row, w+row, f+(size_t)cy*SCR_W, homeCacheA+(size_t)cy*SCR_W, SCR_W);
     }
+#endif
   } else {
     if(scPx<0 || scPx+contentBot>homeCacheH) canvas.fillRect(0,clipTop,SCR_W,contentH,T().bg);   // overscroll / ujung bawah
     homeCache.pushSprite(&canvas,0,-scPx);   // pushSprite menghormati clip canvas -> cuma pita yg tersalin
