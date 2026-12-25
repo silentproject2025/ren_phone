@@ -505,7 +505,7 @@ jobs:
           fi
           PD_FLAG=""
           case "$PUSH_DIFF_IN" in
-            0|1) if [ "$VARIANT" != "ili9341" ] && [ "$VARIANT" != "st7789" ]; then PD_FLAG=" -DRP_PUSH_DIFF=$PUSH_DIFF_IN"; fi ;;
+            0|1) PD_FLAG=" -DRP_PUSH_DIFF=$PUSH_DIFF_IN" ;;   # ILI_DIFFPUSH_V1
           esac
           JAM_FLAG=""   # JAM_SECRET_V1: hanya huruf/angka diterima (cegah injeksi flag); dikirim sbg token polos tanpa kutip
           if [ -n "$JAM_ID_SECRET" ]; then

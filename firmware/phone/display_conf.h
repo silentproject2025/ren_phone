@@ -403,7 +403,7 @@
   #define RP_CH_SUFFIX        ""
   #endif
   #ifndef RP_PUSH_DIFF
-  #define RP_PUSH_DIFF        0            // ST7796_DIFFPUSH_V1: ILI9341 = perilaku lama
+  #define RP_PUSH_DIFF        1            // ILI_DIFFPUSH_V1: hanya kirim baris berubah + async; 0 = perilaku lama
   #endif
   #define RP_DISP_SPI_FREQ    60000000
   #define RP_DOOM_PANEL_W     320
