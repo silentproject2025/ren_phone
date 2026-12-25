@@ -4,6 +4,7 @@
 // jadi mudah diganti/diupdate. Suara: lihat vaud.h (VID_AUDIO_V1). Tombol dari HP (vframe.h): OK = jeda, kiri/kanan = mundur/maju 10 dtk, atas = putar 90, QUIT = keluar.
 // Palet tetap (kubus 6x7x6 + dither Bayer) supaya palet tidak berubah antar-frame dan mode frame jarang tetap hemat.
 #define _GNU_SOURCE
+#define _FILE_OFFSET_BITS 64   // VID_LFS_V1: tanpa ini file cache mentok di 2 GB (~39 menit)
 #include <string.h>
 #include <signal.h>
 #include <pthread.h>
