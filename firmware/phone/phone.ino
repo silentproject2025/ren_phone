@@ -2911,9 +2911,9 @@ void handleWebRoot() {
       html += "</p>";
     }
   }
-  html += String("<p style='color:#aaa;font-size:13px;'>Upload JPG lewat form Upload di atas dgn nama file PERSIS <b>wallpaper1.jpg</b> (vertikal) dan/atau <b>wallpaper2.jpg</b> (horizontal). Wallpaper otomatis ikut orientasi layar. Kalau salah satunya kosong, dipakai <b>wallpaper.jpg</b> (kalau ada). Gaya \"cover\": tepinya dipotong biar nutup penuh layar. ") + String(uiLang==LANG_ID?"Ukuran":"Size") + String(" pas untuk layar ini: ");
+  html += String(uiLang==LANG_ID ? "<p style='color:#aaa;font-size:13px;'>Upload JPG lewat form Upload di atas dgn nama file PERSIS <b>wallpaper1.jpg</b> (vertikal) dan/atau <b>wallpaper2.jpg</b> (horizontal). Wallpaper otomatis ikut orientasi layar. Kalau salah satunya kosong, dipakai <b>wallpaper.jpg</b> (kalau ada). Gaya \"cover\": tepinya dipotong biar nutup penuh layar. Ukuran pas untuk layar ini: " : "<p style='color:#aaa;font-size:13px;'>Upload a JPG with the Upload form above, named EXACTLY <b>wallpaper1.jpg</b> (portrait) and/or <b>wallpaper2.jpg</b> (landscape). The wallpaper follows the screen orientation. If one is missing, <b>wallpaper.jpg</b> is used (if present). Size that fits this screen: ");
   { int lo = SCR_W < SCR_H ? SCR_W : SCR_H, hi = SCR_W < SCR_H ? SCR_H : SCR_W;
-    html += String(hi) + "x" + String(lo) + " (horizontal), " + String(lo) + "x" + String(hi) + " (vertikal). "; }
+    html += String(hi) + "x" + String(lo) + " (horizontal), " + String(lo) + "x" + String(hi) + (uiLang==LANG_ID ? " (vertikal). " : " (vertical). "); }
   html += sdReady ? RPTR("Akan disimpan ke SD Card.") : (ffatReady ? RPTR("SD Card tidak terdeteksi -- akan disimpan ke flash internal (FFat) sbg fallback.") : RPTR("SD Card & FFat sama2 tidak tersedia -- upload wallpaper belum bisa dipakai."));
   html += "</p>";
   html += "</div>\n\n";

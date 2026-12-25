@@ -589,7 +589,7 @@ paintHud();paint();open();
 </script></body></html>)PADPAGE";
 
 static void padHandlePage() {
-  if (!rcAllowedPublic()) { webServer.send(403, "text/plain", "403 - buka lewat WiFi Accretion (AP), atau nyalakan 'Izinkan via WiFi rumah'"); return; }
+  if (!rcAllowedPublic()) { webServer.send(403, "text/plain", (uiLang==LANG_ID ? "403 - buka lewat WiFi Accretion (AP), atau nyalakan 'Izinkan via WiFi rumah'" : "403 - open via the Accretion WiFi (AP), or enable 'Allow via home WiFi'")); return; }
   webServer.sendHeader("Cache-Control", "no-store");
   webServer.send_P(200, "text/html; charset=utf-8", PAD_PAGE);
 }

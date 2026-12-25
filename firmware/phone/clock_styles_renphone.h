@@ -262,6 +262,16 @@ static const char* clkHourWord(int h){
 static void clkKataText(int hh, int mm, char* l1, size_t n1, char* l2, size_t n2){
   int m5 = ((mm + 2) / 5) * 5, h = hh;
   if(m5 >= 60){ m5 = 0; h++; }
+  if(uiLang == LANG_EN){   // I18N_EN_FIX_V1: jam kata versi Inggris
+    static const char* const H[12] = { "twelve","one","two","three","four","five","six","seven","eight","nine","ten","eleven" };
+    if(m5 == 0){ snprintf(l1, n1, "%s", H[((h % 12) + 12) % 12]); snprintf(l2, n2, "o'clock"); return; }
+    const bool past = m5 <= 30;
+    const int d = past ? m5 : 60 - m5;
+    const char* w = d == 5 ? "five" : d == 10 ? "ten" : d == 15 ? "quarter" : d == 20 ? "twenty" : d == 25 ? "twenty-five" : "half";
+    snprintf(l1, n1, "%s", w);
+    snprintf(l2, n2, "%s %s", past ? "past" : "to", H[(((past ? h : h + 1) % 12) + 12) % 12]);
+    return;
+  }
   if(m5 == 0){ snprintf(l1, n1, "%s", clkHourWord(h)); snprintf(l2, n2, "tepat"); }
   else if(m5 <= 30){
     snprintf(l1, n1, "%s", clkHourWord(h));
