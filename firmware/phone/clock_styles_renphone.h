@@ -219,10 +219,10 @@ static void clkRingDraw(LGFX_Sprite& s, const char* tb, int tx, int ty, int tw, 
   const int cx = tx + tw/2, cy = ty + fh/2, R = fh/2 - 2;
   int th = fh/22; if(th < 4) th = 4;
   int hh, mm; const bool v = clkTbDigits(tb, hh, mm);
-  s.drawCircle(cx, cy, R - th/2, fg);                     // jalur tipis (satu putaran = 60 menit)
+  nyxAaCircleRing(s, cx, cy, R - th/2, fg);                     // jalur tipis (satu putaran = 60 menit)
   if(v){
     int deg = mm * 6; if(deg < 8) deg = 8;
-    s.fillArc(cx, cy, R, R - th, -90, -90 + deg, fg);
+    nyxAaArc(s, cx, cy, R - th, R, -90, -90 + deg, fg);
   }
   const int ri = R - th - 8;
   const float u2 = coMeasure("00");
@@ -332,7 +332,7 @@ static void clkAnaDraw(LGFX_Sprite& s, int st, bool ok, int tx, int ty, int tw, 
     s.drawWideLine(cx - sinf(m)*r*0.14f, cy + cosf(m)*r*0.14f, cx + sinf(m)*r*lm, cy - cosf(m)*r*lm, wm, fg);
   }
   int cr = r/14; if(cr < 4) cr = 4;
-  s.fillCircle(cx, cy, cr, CLK_HI);
+  nyxAaCircle(s, cx, cy, cr, CLK_HI);
 }
 
 // =====================================================================
@@ -355,7 +355,7 @@ static int clkStrokes(const char* tb, int tx, int ty, int tw, int fh, CoSeg*& sg
 }
 static inline bool clkIsDot(const CoSeg& g){ const float dx = g.x1-g.x0, dy = g.y1-g.y0; return dx*dx + dy*dy < 0.25f; }   // titik dua = segmen nol
 static void clkStroke(LGFX_Sprite& s, const CoSeg& g, float r, uint16_t c){
-  if(clkIsDot(g)){ s.fillCircle((int)(g.x0 + .5f), (int)(g.y0 + .5f), (int)(r + .5f), c); return; }
+  if(clkIsDot(g)){ nyxAaCircle(s, (int)(g.x0 + .5f), (int)(g.y0 + .5f), (int)(r + .5f), c); return; }
   s.drawWideLine(g.x0, g.y0, g.x1, g.y1, r, c);
 }
 
@@ -444,7 +444,7 @@ static void clkHandsDraw(LGFX_Sprite& s, int cx, int cy, int r, bool ok, float l
 }
 static void clkRomDraw(LGFX_Sprite& s, bool ok, int tx, int ty, int tw, int fh, uint16_t fg){
   const int cx = tx + tw/2, cy = ty + fh/2, r = fh/2 - 2;
-  s.drawCircle(cx, cy, r, fg);
+  nyxAaCircleRing(s, cx, cy, r, fg);
   for(int i=0;i<12;i++){
     const float a = i * (float)M_PI / 6.0f, sn = sinf(a), cs = cosf(a);
     const bool q = (i % 3) == 0;
@@ -460,7 +460,7 @@ static void clkRomDraw(LGFX_Sprite& s, bool ok, int tx, int ty, int tw, int fh, 
   }
   clkHandsDraw(s, cx, cy, r, ok, 0.46f, 0.70f, fg);
   int cr = r/14; if(cr < 4) cr = 4;
-  s.fillCircle(cx, cy, cr, CLK_HI);
+  nyxAaCircle(s, cx, cy, cr, CLK_HI);
 }
 
 // ---- Orbit: cincin 60 titik menit (menit sekarang menyala), titik jam mengorbit, digit tipis di tengah ----
@@ -521,7 +521,7 @@ static void clkSunDraw(LGFX_Sprite& s, const char* tb, int tx, int ty, int tw, i
   int R = fh/2 - 4; if(R > tw/2 - 4) R = tw/2 - 4;
   int hh, mm; const bool v = clkTbDigits(tb, hh, mm);
   s.drawWideLine(cx - R - 6, hy, cx + R + 6, hy, 1.0f, fg);        // cakrawala
-  s.fillArc(cx, hy, R, R - 2, 180, 360, fg);                         // busur langit
+  nyxAaArc(s, cx, hy, R - 2, R, 180, 360, fg);                         // busur langit
   for(int q=0;q<3;q++){                                              // tanda 06 / 12 / 18
     const float a = (float)M_PI + q * (float)M_PI / 2.0f;
     s.drawWideLine(cx + cosf(a)*(R-8), hy + sinf(a)*(R-8), cx + cosf(a)*(R+3), hy + sinf(a)*(R+3), 1.0f, fg);
@@ -625,7 +625,7 @@ static void clkStyleDraw(LGFX_Sprite& s, int st, const char* tb, bool ok,
       s.drawWideLine(cx, cy, cx+sinf(h)*r*0.52f, cy-cosf(h)*r*0.52f, 3.2f, fg);
       s.drawWideLine(cx, cy, cx+sinf(m)*r*0.80f, cy-cosf(m)*r*0.80f, 2.0f, fg);
     }
-    s.fillCircle(cx, cy, 5, hi);
+    nyxAaCircle(s, cx, cy, 5, hi);
     return;
   }
   if(st==CLK_TUMPUK){

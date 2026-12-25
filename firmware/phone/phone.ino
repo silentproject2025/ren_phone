@@ -1266,6 +1266,7 @@ bool ccNoShadow=false;   // SMOOTH_FX_V1: CC tanpa bayangan (konsisten saat berg
 unsigned long glassMoveUntilMs=0;   // PERF_MOVE_V1: sampai kapan jari dianggap 'sedang menggeser' (panel kaca -> rata)
 #define PERF_MOVE_HOLD_MS 220UL
 Screen curScreen();   // PERF_MOVE_V2: fwd-decl (enum Screen sudah ada di atas)
+bool rpBlurScroll = false;   // BLUR_SCROLL_V1: true = kaca buram tetap dipakai saat scroll
 extern bool rpFxLite;   // FX_LITE_V1 (definisi di hwscroll_renphone.ino)
 void shadowSoft(LGFX_Sprite& s, int x,int y,int w,int h,int radius){
   if(ccNoShadow || rpFxLite) return;
@@ -1300,7 +1301,7 @@ void drawGlassPanel(LGFX_Sprite& s, int x,int y,int w,int h,int radius, uint16_t
     }
     return;
   }
-  if(curScreen()!=SCR_HOME && (long)(glassMoveUntilMs-millis())>0){   // PERF_MOVE_V2 (Home dikecualikan, diurus hwscroll) / PERF_MOVE_V1: jari menggeser -> panel rata, tanpa bayangan/gradasi (jauh lebih ringan)
+  if(!rpBlurScroll && curScreen()!=SCR_HOME && (long)(glassMoveUntilMs-millis())>0){   // PERF_MOVE_V2 (Home dikecualikan, diurus hwscroll) / PERF_MOVE_V1: jari menggeser -> panel rata, tanpa bayangan/gradasi (jauh lebih ringan)
     if(w>2 && h>2){
       uint16_t gc = blend565(glassSampleAvg(s,x,y,w,h,3), tint, tintAlpha);
       nyxAaRR(s, x,y,w,h,radius, gc);
@@ -1532,6 +1533,8 @@ void saveFontPref(){ Preferences p; p.begin("ui",false); p.putInt("font",uiFontI
 #define RP_FX_LITE_DEFAULT 0
 #endif
 void saveFxLite(){ Preferences p; p.begin("ui",false); p.putBool("fxlite",rpFxLite); p.end(); }
+void saveBlurScroll(){ Preferences p; p.begin("ui",false); p.putBool("blurscr",rpBlurScroll); p.end(); }   // BLUR_SCROLL_V1
+void loadBlurScroll(){ Preferences p; p.begin("ui",true); rpBlurScroll=p.getBool("blurscr",false); p.end(); }
 void loadFxLite(){ Preferences p; p.begin("ui",true); rpFxLite=p.getBool("fxlite",RP_FX_LITE_DEFAULT); p.end(); }
 void loadFontPref(){
   Preferences p; p.begin("ui",true);
@@ -5778,7 +5781,7 @@ bool uiGlassPanelOk(LGFX_Sprite& s,int w,int h){
 #if WP_BLUR_CARD
   if(!uiGlassOn || !wpbReady || ccNoShadow) return false;
   if(w<=0 || h<=0 || w>WPB_MAX_W || s.width()!=SCR_W || s.height()!=SCR_H || hwsFlatBgNow()) return false;
-  if((long)(glassMoveUntilMs-millis())>0) return false;                  // jari menggeser: jalur ringan (PERF_MOVE_V1)
+  if(!rpBlurScroll && (long)(glassMoveUntilMs-millis())>0) return false;                  // jari menggeser: jalur ringan (PERF_MOVE_V1)
   if((long)w*(long)h > (long)SCR_W*(long)SCR_H*6/10) return false;       // panel nyaris layar penuh (peredup) tetap jalur lama
   return true;
 #else
@@ -12419,12 +12422,12 @@ void drawClock(LGFX_Sprite& s){   // APPS_UI_V2: dial 60 garis + busur detik, ka
   const int cy = land ? top+avail/2 : top+R+4;
   nyxAaCircle(s,cx,cy,R,T().surface);
   nyxAaCircleRing(s,cx,cy,R,T().divider);
-  if(ok && t.tm_sec>0) s.fillArc(cx,cy,R-1,R-4,270,270+t.tm_sec*6,T().accent);
+  if(ok && t.tm_sec>0) nyxAaArc(s,cx,cy,R-4,R-1,270,270+t.tm_sec*6,T().accent);
   for(int i=0;i<60;i++){
     const float a=i*6.0f*DEG_TO_RAD, sa=sinf(a), ca=cosf(a);
     const bool big=(i%5==0);
     const int r1=R-(big?12:9), r2=R-7;
-    s.drawLine(cx+(int)(sa*r1),cy-(int)(ca*r1),cx+(int)(sa*r2),cy-(int)(ca*r2), big?T().text:T().divider);
+    s.drawWideLine(cx+sa*r1,cy-ca*r1,cx+sa*r2,cy-ca*r2, big?1.0f:0.5f, big?(uint16_t)T().text:(uint16_t)T().divider);
   }
   const int kx = land ? cx+R+12 : 12;
   const int ky = land ? cy-52 : cy+R+10;
@@ -12439,9 +12442,7 @@ void drawClock(LGFX_Sprite& s){   // APPS_UI_V2: dial 60 garis + busur detik, ka
   auto hand=[&](float deg,int len,int tail,int half,uint16_t col){
     const float a=deg*DEG_TO_RAD, sa=sinf(a), ca=cosf(a);
     const int ex=cx+(int)(sa*len), ey=cy-(int)(ca*len), bx=cx-(int)(sa*tail), by=cy+(int)(ca*tail);
-    const int ox=(int)lroundf(ca*half), oy=(int)lroundf(sa*half);
-    if(half){ s.fillTriangle(bx+ox,by+oy,bx-ox,by-oy,ex,ey,col); }
-    s.drawLine(bx,by,ex,ey,col);
+    s.drawWideLine(bx,by,ex,ey, half ? half*0.6f : 0.8f, col);
   };
   hand(((t.tm_hour%12)+t.tm_min/60.0f)*30.0f, R*52/100, 8, 4, T().text);
   hand((t.tm_min+t.tm_sec/60.0f)*6.0f,        R*74/100, 10, 3, T().text);
@@ -13173,7 +13174,7 @@ void devoptSetOn(bool on){
 // PENGATURAN ala iOS -- state layout & sentuhan (daftar scroll, tap-saat-lepas)
 // =====================================================================
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
-       SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG,
+       SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG, SR_BLURSCR,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */, SR_KBSIZE /* KB_SIZE_V1 */,
        SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */, SR_ZOPEN, SR_ZCLOSE /* NAV_CFG_V1 */ };
 #define SETT_MAXROWS 56   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
@@ -13319,6 +13320,7 @@ const char* settKeys(int t){
     case SR_SPI:      return "spi overclock kecepatan speed";
     case SR_HWS:      return "scroll hardware gulir";
     case SR_HEAPLOG:  return "heaplog ram log";
+    case SR_BLURSCR:  return "blur scroll kaca buram gulir glass";
     case SR_FXLITE:   return "efek visual ringan light effects blur bayangan shadow lag performa";
     case SR_WSTAT: case SR_SCAN: case SR_SSID: case SR_PASS: case SR_CONNECT:
                       return "wifi wi-fi jaringan network ssid sandi password sambung connect";
@@ -13397,7 +13399,7 @@ void settBuildLayout(){
     if(sq || pg==2){   // KINERJA
       SADD(SR_SPI,38);
       if(spiOcPendingIdx!=spiOcIdx && (!sq || settMatch(SR_SPI))) settAddRow(SR_SPIAPPLY,g,34,0,nullptr,y);
-      SADD(SR_FXLITE,38); SADD(SR_HWS,38); SADD(SR_HEAPLOG,38);
+      SADD(SR_FXLITE,38); SADD(SR_BLURSCR,38); SADD(SR_HWS,38); SADD(SR_HEAPLOG,38);
       SGRP();
     }
     if(sq || pg==3){   // WI-FI
@@ -13462,7 +13464,7 @@ void settChevron(LGFX_Sprite& s,int cx,int cy,uint16_t col){ // ">" tipis
 // SETT_UX_V1: baris yang bereaksi pada ketukan (disorot selagi ditekan). Slider / segmen / judul tidak.
 bool settPressable(int t){
   switch(t){
-    case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_HEAPLOG: case SR_FXLITE: case SR_SPIAPPLY: case SR_WALL:
+    case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_HEAPLOG: case SR_FXLITE: case SR_BLURSCR: case SR_SPIAPPLY: case SR_WALL:
     case SR_SCAN: case SR_WIFI: case SR_SSID: case SR_PASS: case SR_CONNECT: case SR_MPU: case SR_TCAL:
     case SR_OWNER: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_FACTORY: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE:
       return true;
@@ -13472,7 +13474,7 @@ bool settPressable(int t){
 bool settHasChip(int t){
   switch(t){
     case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_ACCENT:
-    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FXLITE: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE: case SR_ZOPEN: case SR_ZCLOSE:
+    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FXLITE: case SR_BLURSCR: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE: case SR_ZOPEN: case SR_ZCLOSE:
       return true;
   }
   return false;
@@ -13499,6 +13501,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_ABOUT:    col=CHIP_GRAY;   break;
     case SR_BACKUP:   col=CHIP_TEAL;   break;
     case SR_HEAPLOG:  col=CHIP_GRAY;   break;
+    case SR_BLURSCR:  col=CHIP_TEAL;   break;   // BLUR_SCROLL_V1
     case SR_FXLITE:   col=CHIP_TEAL;   break;   // FX_LITE_V1
     case SR_HWS:      col=CHIP_TEAL;   break;   // HW_SCROLL_V1
     case SR_KBTAP:    col=CHIP_ORANGE; break;   // KB_TAPOFF_V1
@@ -13523,7 +13526,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       case SR_WALL:   us=UIC_IMAGE; break;    case SR_SPI: us=UIC_BOLT; break;        case SR_SCAN: us=UIC_WIFI_HI; break;
       case SR_SSID:   us=UIC_GLOBE; break;    case SR_PASS: us=UIC_LOCK; break;       case SR_MPU: us=UIC_CROSSHAIR; break;
       case SR_TCAL:   us=UIC_TAP; break;      case SR_BACKUP: us=UIC_CLOUD_UP; break; case SR_KBTAP: us=UIC_KEYBOARD; break; case SR_KBSIZE: us=UIC_KEYBOARD; break;
-      case SR_HWS:    us=UIC_ARROWS_UD; break; case SR_HEAPLOG: us=UIC_CHART; break;  case SR_FXLITE: us=UIC_BOLT; break;  case SR_ABOUT: us=UIC_INFO; break;
+      case SR_HWS:    us=UIC_ARROWS_UD; break; case SR_HEAPLOG: us=UIC_CHART; break;  case SR_FXLITE: us=UIC_BOLT; break; case SR_BLURSCR: us=UIC_BOLT; break;  case SR_ABOUT: us=UIC_INFO; break;
       case SR_FACTORY: us=UIC_TRASH; break;   case SR_DEVOPT: us=UIC_CODE; break;     case SR_POWER: us=UIC_POWER; break;
       case SR_LOCKSCR: case SR_CLKSTYLE: us=UIC_LOCK; break;   // LOCKCRED_V1
       case SR_ZOPEN: case SR_ZCLOSE: us=UIC_BOLT; break;
@@ -13885,6 +13888,11 @@ void drawSettings(LGFX_Sprite& s){
         s.setTextColor(T().accent); s.setCursor(sx+10,sy+7); s.print("-");
         s.setCursor(sx+sw-16,sy+7); s.print("+");
         } break;
+      case SR_BLURSCR:   // BLUR_SCROLL_V1
+        settPrintFit(s,xl,ty-4,uiLang==LANG_ID?"Blur saat scroll":"Blur while scrolling",xr-34-8-xl,T().text);
+        settPrintFit(s,xl,ty+6,uiLang==LANG_ID?"Bisa patah-patah":"May stutter",xr-34-8-xl,T().subtext);
+        iosSwitch(s,xr-34,ry+(rh-20)/2,rpBlurScroll);
+        break;
       case SR_FXLITE:   // FX_LITE_V1
         settPrintFit(s,xl,ty,RPTR("Efek Visual Ringan"),xr-34-8-xl,T().text);
         iosSwitch(s,xr-34,ry+(rh-20)/2,rpFxLite);
@@ -14147,6 +14155,11 @@ void settTap(int x,int y){
         }
       }
       } break;
+    case SR_BLURSCR:   // BLUR_SCROLL_V1
+      rpBlurScroll=!rpBlurScroll; saveBlurScroll();
+      ccCacheValid=false; ccBgValid=false; homeCacheValid=false;
+      showToast(uiLang==LANG_ID?(rpBlurScroll?"Blur saat scroll: nyala":"Blur saat scroll: mati"):(rpBlurScroll?"Blur while scrolling: on":"Blur while scrolling: off"));
+      needRedraw=true; break;
     case SR_FXLITE:   // FX_LITE_V1
       rpFxLite=!rpFxLite; saveFxLite();
       if(rpFxLite) wpBlurFree(); else if(wallpaperReady) wpBlurBake();
@@ -27492,6 +27505,7 @@ void setup(){
   loadTheme();
   loadFontPref();
   loadFxLite();   // FX_LITE_V1
+  loadBlurScroll();   // BLUR_SCROLL_V1
   clkStyleLoad();
   loadLangPref(); // I18N_V1: bahasa UI (default English)
   initAppColors();

@@ -37,7 +37,7 @@ bool rpScrollScreen(){
 }
 bool rpFxLite = false;   // FX_LITE_V1: diubah di Settings > Performance, disimpan di NVS ui/fxlite
 bool rpFlatLandscape(){
-  return currentOrient == ORIENT_LANDSCAPE && !locked && rpScrollScreen();
+  return !rpBlurScroll && currentOrient == ORIENT_LANDSCAPE && !locked && rpScrollScreen();
 }
 #ifndef RP_HW_SCROLL
 #define RP_HW_SCROLL 1
@@ -465,6 +465,7 @@ static bool hwsGenValid = false;     // hash S == isi panel sebenarnya
 static int  hwsGenScreen = -1;
 
 static bool hwsGenScreenOk(){
+  if(rpBlurScroll) return false;   // BLUR_SCROLL_V1: hardware scroll tidak bisa dipakai bersama blur
   switch(curScreen()){
     case SCR_SETTINGS: case SCR_NOTEPAD: case SCR_AICHAT: case SCR_FILEEXPLORER: case SCR_TRIVIA:
     case SCR_APOD: case SCR_NEOWS: case SCR_EPIC: case SCR_NASAIMG: case SCR_HOMEEDIT: case SCR_REMOTE:
