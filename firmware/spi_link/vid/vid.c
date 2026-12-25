@@ -597,8 +597,8 @@ int main(int argc, char** argv) {
     for (int last = -1, t = 0; vc_running; t++) {   // VIDBG_V2: tulis "run <persen> <file>" tiap ~2 dtk
       pthread_mutex_lock(&rmu); const unsigned n = vc_built; const int end = vc_done || vc_fail; pthread_mutex_unlock(&rmu);
       if (end || stop) break;
-      int pct = src_dur > 0 ? (int)(n * 100.0 / (src_dur * fps)) : 0;
-      if (pct > 99) pct = 99;
+      int pct = src_dur > 0 ? (int)(n * 90.0 / (src_dur * fps)) : 0;   // VIDBG_PCT_V1
+      if (pct > 90) pct = 90;
       if (prog && pct != last && t % 10 == 0) {
         char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.tmp", prog);
         FILE* f = fopen(tmp, "w");
@@ -609,7 +609,18 @@ int main(int argc, char** argv) {
     if (vc_running) pthread_join(vc_th, NULL);
     if (vc_done && !stop) {   // VIDBG_AUDIO_V1: suara ikut disiapkan, supaya saat diputar tidak menunggu lagi
       va_start(ff, file);
-      while (va_pid > 0 && !stop) { va_poll(); usleep(200000); }
+      for (int last = -1, t = 0; va_pid > 0 && !stop; t++) {   // VIDBG_PCT_V1: suara = 90..99
+        struct stat sa;
+        if (prog && t % 10 == 0) {
+          int pct = 90;
+          if (src_dur > 0 && stat(va_tmp, &sa) == 0) pct += (int)(sa.st_size * 9.0 / (src_dur * 1000.0 * VA_BPMS));
+          if (pct > 99) pct = 99;
+          char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.tmp", prog);
+          FILE* f = pct != last ? fopen(tmp, "w") : NULL;
+          if (f) { fprintf(f, "run %d %s\n", pct, file); fclose(f); if (rename(tmp, prog) == 0) last = pct; }
+        }
+        va_poll(); usleep(200000);
+      }
       va_stop();   // dihentikan di tengah: .tmp dibuang, diulang saat cache latar dilanjutkan
     }
     return vc_done ? 0 : 3;
