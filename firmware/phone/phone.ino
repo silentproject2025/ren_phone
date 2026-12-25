@@ -4510,7 +4510,7 @@ void navDrawLower(LGFX_Sprite& spr,int sx,int edge){
 // Home memanggil navZoomArm() sesaat sebelum navPush(); playNavTransition(PUSH) memakainya SEKALI.
 // Kalau tidak di-arm (buka dari App Switcher, notifikasi, dll) -> tetap animasi geser lama.
 #ifndef NAV_ZOOM_MS
-#define NAV_ZOOM_MS 400UL   // NAV_IOS_V1b   // NAV_IOS_V1: 340 -> 380   // SMOOTH-ZOOM: 300->340 (kurva quad + strip delta, lebih banyak frame antara)
+#define NAV_ZOOM_MS 340UL   // NAV_IOS_V1b   // NAV_IOS_V1: 340 -> 380   // SMOOTH-ZOOM: 300->340 (kurva quad + strip delta, lebih banyak frame antara)
 #endif
 bool navZoomArmed=false;
 unsigned long navZoomArmMs=0;
@@ -4598,7 +4598,8 @@ void navZoomCorners(bool fromShot,int x0,int y0,int w,int h,int rr,int bx0,int b
 #define UNLOCK_ZOOM_MS 280UL   // UNLOCK_FAST_V1: zoom buka-kunci (navZoomPlain) lebih singkat dari buka-app
 #endif
 // NAV_SPLASH_V1: kotak zoom menampilkan ikon app di tengah (gaya splash Android 12)
-#define NAV_SPLASH_TO 0.75f                 // sampai sebesar ini kotak+ikon, sesudahnya isi app
+#define NAV_SPLASH_TO 0.60f                 // buka: sampai sebesar ini kotak+ikon, sesudahnya isi app
+#define NAV_SPLASH_CLOSE 0.40f              // tutup: kotak+ikon baru muncul saat sudah kecil
 int appIndexForScreen(Screen s);
 void navZoomSplash(int ai,int x,int y,int w,int h,int rr,uint16_t col);
 static int navZoomSAi=-1;
@@ -4690,7 +4691,7 @@ void navPlayZoomClose(){
   }
   navTapWatchBegin(); bool cut=false;   // NAV_FAST_V1
   const int splashAi = navZoomPlain ? -1 : (navZoomCloseApp>=0 ? navZoomCloseApp : navZoomSAi);   // NAV_SPLASH_V1
-  const float splitAt = splashAi>=0 ? NAV_SPLASH_TO : 0.5f;
+  const float splitAt = splashAi>=0 ? NAV_SPLASH_CLOSE : 0.5f;
   const uint16_t col=navZoomSCol, dst=T().bg;
   const unsigned long t0=millis();
   int px0=0,py0=0,px1=SCR_W,py1=SCR_H;            // rect frame sebelumnya (selalu mengandung rect baru)
@@ -11472,7 +11473,7 @@ uint16_t zoomIconCol(int ai){   // ICONZOOM_V1: sama dgn aturan di drawAppIcon()
 // NAV_SPLASH_V1: kotak + ikon disusun di sprite dulu lalu dikirim sekali (tanpa kedip)
 void navZoomSplash(int ai,int x,int y,int w,int h,int rr,uint16_t col){
   static LGFX_Sprite sp(&display);
-  int r=min(w,h)/2; if(r>30) r=30;
+  int r=min(w,h)/2; if(r>20) r=20+(r-20)/3; if(r>44) r=44;   // ikon ikut membesar bersama kotak
   if(ai>=0 && r>=6){
     sp.setPsram(true); sp.setColorDepth(16);
     if(sp.createSprite(w,h)){
