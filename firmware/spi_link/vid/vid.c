@@ -728,7 +728,7 @@ int main(int argc, char** argv) {
     if (rise & BTN_UP)    { rot = (rot + 90) % 360; rot_save(file); seek = 1; }   // VID_ROT_V1: putar manual
     if (cache) {   // VID_CACHE_V2
       pthread_mutex_lock(&rmu); const int failed = vc_fail; pthread_mutex_unlock(&rmu);
-      if ((rise & BTN_UP) && vc_start(ff, file, fps) != 0) vc_fail = 1;   // arah baru (tombol sudah memutar rot)
+      if (rise & BTN_UP) { if (vc_start(ff, file, fps) != 0) vc_fail = 1; t_ok = now_s(); }   // VID_FPSLINK_V1   // arah baru (tombol sudah memutar rot)
       else if (failed) {   // konversi gagal: kembali decode langsung dari posisi sekarang
         printf("cache gagal, decode langsung\n"); fflush(stdout);
         vc_cancel(); cache = 0; adapt = adapt_live; wstep = step; seek = 1;
@@ -742,6 +742,7 @@ int main(int argc, char** argv) {
         pthread_mutex_lock(&rmu); fps = g_fps = nf; pthread_mutex_unlock(&rmu);
         step = wstep = 1.0 / fps; dr_ok = 0; seek = 1;
         if (cache && vc_start(ff, file, fps) != 0) vc_fail = 1;
+        t_ok = now_s();   // VID_FPSLINK_V1
         printf("target %.3f fps\n", fps); fflush(stdout);
       }
     }
