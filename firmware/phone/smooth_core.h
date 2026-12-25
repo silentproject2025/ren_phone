@@ -55,6 +55,16 @@ struct RpVelHist {
 
 // ---- Ritme frame tetap (ide: LV_DEF_REFR_PERIOD), periodenya menyesuaikan beban ----
 // Naik (lebih lambat) setelah 2 frame berturut tidak muat; turun setelah 40 frame muat di tingkat bawahnya.
+// PACER_V3_V1
+#if defined(RP_BOARD_ACCRETION_V3)
+#define RP_PACE_OVER   4    // frame berat berturut-turut sebelum turun
+#define RP_PACE_UNDER  8    // frame ringan berturut-turut sebelum naik
+#define RP_PACE_MAXLV  2    // paling lambat 33 ms (30 fps)
+#else
+#define RP_PACE_OVER   2
+#define RP_PACE_UNDER  40
+#define RP_PACE_MAXLV  3
+#endif
 struct RpPacer {
   int level = 0, over = 0, under = 0;
   static uint32_t periodUs(int lv) {
@@ -66,11 +76,11 @@ struct RpPacer {
   uint32_t feed(uint32_t workUs) {
     if (workUs > periodUs(level)) {
       under = 0;
-      if (++over >= 2) { while (level < 3 && workUs > periodUs(level)) level++; over = 0; }
+      if (++over >= RP_PACE_OVER) { while (level < RP_PACE_MAXLV && workUs > periodUs(level)) level++; over = 0; }
     } else {
       over = 0;
       if (level > 0 && workUs + 2000 <= periodUs(level - 1)) {
-        if (++under >= 40) { level--; under = 0; }
+        if (++under >= RP_PACE_UNDER) { level--; under = 0; }
       } else under = 0;
     }
     return periodUs(level);
