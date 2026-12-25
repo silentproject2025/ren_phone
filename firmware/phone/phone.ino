@@ -4609,6 +4609,8 @@ void navZoomSplash(int ai,int x,int y,int w,int h,int rr,uint16_t col);
 static int navZoomSAi=-1;
 // NAV_SCALE_V1 (v3 saja): isi app ikut mengecil/membesar ke ikon
 #define NAV_SCALE_FROM 0.22f               // di bawah ini tampil kotak+ikon
+#define NAV_SCALE_OPEN_MS  420UL           // NAV_SMOOTH_V1: lebih lama + gerak lebih rata = lebih banyak frame terlihat
+#define NAV_SCALE_CLOSE_MS 380UL
 static uint16_t* navScaleAlloc(){
 #if RP_LFX_LINK
   if((canvas.getColorDepth()&0xFF)!=16 || canvas.width()!=SCR_W) return nullptr;
@@ -4663,9 +4665,10 @@ void navPlayZoomOpen(){
     uiBoostKick();
     if(navTapWatch()){ cut=true; break; }   // NAV_FAST_V1
     unsigned long el=millis()-t0;
-    bool lastFrame = el>=zoomMs;
-    float lin = lastFrame ? 1.0f : (float)el/(float)zoomMs;
-    float ez=navSpringEase(lin,NAV_SPRING_W);   // NAV_IOS_V1 (dulu ease-out quad)
+    const unsigned long dur = sbuf ? NAV_SCALE_OPEN_MS : zoomMs;
+    bool lastFrame = el>=dur;
+    float lin = lastFrame ? 1.0f : (float)el/(float)dur;
+    float ez = sbuf ? 1.0f-(1.0f-lin)*(1.0f-lin) : navSpringEase(lin,NAV_SPRING_W);   // NAV_IOS_V1 (dulu ease-out quad)
     //                                // SMOOTH-ZOOM: ease-out quad (dulu cubic: frame pertama sudah loncat ~50%)
     int x0=(int)lroundf(ox*(1.0f-ez));
     int y0=(int)lroundf(oy*(1.0f-ez));
@@ -4743,9 +4746,10 @@ void navPlayZoomClose(){
     uiBoostKick();
     if(navTapWatch()){ cut=true; break; }   // NAV_FAST_V1
     unsigned long el=millis()-t0;
-    bool lastFrame = el>=NAV_ZOOM_CLOSE_MS;
-    float u = lastFrame ? 1.0f : (float)el/(float)NAV_ZOOM_CLOSE_MS;
-    float ez=1.0f-navSpringEase(u,NAV_SPRING_W+1.0f);   // NAV_IOS_V1 (dulu q*q)
+    const unsigned long dur = sbuf ? NAV_SCALE_CLOSE_MS : NAV_ZOOM_CLOSE_MS;
+    bool lastFrame = el>=dur;
+    float u = lastFrame ? 1.0f : (float)el/(float)dur;
+    float ez = sbuf ? (1.0f-u)*(1.0f-u) : 1.0f-navSpringEase(u,NAV_SPRING_W+1.0f);   // NAV_IOS_V1 (dulu q*q)
     //                                  // 1 -> 0, cepat di awal lalu melandai ke ikon
     int x0=(int)lroundf(ox*(1.0f-ez));
     int y0=(int)lroundf(oy*(1.0f-ez));
