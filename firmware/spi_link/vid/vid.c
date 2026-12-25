@@ -234,7 +234,7 @@ static long swap_free_kb(void) {
 }
 static int mem_ok(long need_kb) {
   const long a = mem_avail_kb();
-  return a <= 0 || a >= need_kb || (a >= 8192 && a + swap_free_kb() >= need_kb + 4096);
+  return a <= 0 || a >= need_kb;   // FFMPEG_NAND_V1: tanpa pinjam swap, link ke S3 sempat putus
 }
 // VID_POLISH_V1: rotasi akhir (setelah tombol atas) diingat di <video>.rot
 static void rot_path(char* out, size_t n, const char* file) { snprintf(out, n, "%s.rot", file); }
