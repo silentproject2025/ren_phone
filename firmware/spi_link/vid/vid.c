@@ -155,10 +155,12 @@ static uint8_t  q_pix[VF_W * VF_H], s_pix[VF_W * VF_H];
 static uint16_t q_pal[256], s_pal[256];   // VID_BUF_V1
 static int pending;
 static volatile uint32_t st_pos, st_dur;   // VID_PANEL_V2 (ms)
+static volatile uint16_t st_pref, st_real, st_eff;   // VID_FPS_PICK_V1: pilihan, fps nyata x10, target x10
 static void send_status(void) {            // hanya dari tx_thread
   static uint8_t tx[SL_FRAME], rx[SL_FRAME];
   sl_put32(tx + SL_HDR, st_pos); sl_put32(tx + SL_HDR + 4, st_dur);
-  sl_seal(tx, 'S', 0, ++vtx_seq, 0, 8);
+  sl_put16(tx + SL_HDR + 8, st_pref); sl_put16(tx + SL_HDR + 10, st_real); sl_put16(tx + SL_HDR + 12, st_eff);
+  sl_seal(tx, 'S', 0, ++vtx_seq, 0, 14);
   if (hs_wait(200) != 0) return;
   struct spi_ioc_transfer tr; memset(&tr, 0, sizeof tr);
   tr.tx_buf = (unsigned long)tx; tr.rx_buf = (unsigned long)rx;
@@ -554,6 +556,32 @@ static double pos_load(const char* file, double dur) {
   fclose(f); return v;
 }
 
+// VID_FPS_PICK_V1: pilihan disimpan di <folder video>/.vid_fps (0 = Auto)
+static void fpsp_path(char* out, size_t n, const char* file) {
+  const char* c = strrchr(file, '/');
+  snprintf(out, n, "%.*s.vid_fps", c ? (int)(c - file + 1) : 0, file);
+}
+static int fpsp_load(const char* file) {
+  char p[1100]; fpsp_path(p, sizeof p, file);
+  FILE* f = fopen(p, "r"); if (!f) return 0;
+  int v = 0; if (fscanf(f, "%d", &v) != 1 || v < 5 || v > 30) v = 0;
+  fclose(f); return v;
+}
+static void fpsp_save(const char* file, int v) {
+  char p[1100]; fpsp_path(p, sizeof p, file);
+  FILE* f = fopen(p, "w"); if (!f) return;
+  fprintf(f, "%d\n", v); fclose(f);
+}
+static double fps_pick(double arg, int user, int cache) {
+  double f = arg > 0 ? arg : src_fps > 0 ? src_fps : 24;
+  if (arg <= 0) while (f > 30.5) f /= 2;
+  if (user > 0 && user < f) f = user;              // tidak pernah melebihi fps asli video
+  if (f < 5) f = 5;
+  if (f > 30) f = 30;
+  if (!user && cache && f > VC_FPS) f = VC_FPS;    // Auto = perilaku lama
+  return f;
+}
+
 int main(int argc, char** argv) {
   const char *file = NULL, *ff = "ffmpeg", *dev = "/dev/spidev0.0", *dump = NULL;
   uint32_t hz = 40000000; int hs = 54, limit = 0, bufmb = VB_MB_DEF; double ss = 0, fps = 0, fillmax = VB_FILL_S; int adapt = 1, cache = 1, cacheonly = 0; const char* prog = NULL;   // VID_ADAPT_V1   // fps 0 = ikut video
@@ -581,19 +609,15 @@ int main(int argc, char** argv) {
     pthread_create(&th, NULL, tx_thread, NULL);
   }
   probe(ff, file);
-  if (fps <= 0) {                                       // VID_FPS_SRC_V1
-    fps = src_fps > 0 ? src_fps : 24;
-    while (fps > 30.5) fps /= 2;                        // 60 -> 30, 50 -> 25: jarak frame tetap rata
-  }
-  if (fps < 5) fps = 5;
-  if (fps > 30) fps = 30;
-  if (cache && fps > VC_FPS) fps = VC_FPS;   // VID_CACHE_V1
+  const double fps_arg = fps;
+  int fps_user = fpsp_load(file);                       // VID_FPS_PICK_V1
+  fps = fps_pick(fps_arg, fps_user, cache);
   printf("target %.3f fps\n", fps);
   rot_load(file);
   if (cacheonly) {   // VIDBG_V1: buat cache saja di latar belakang, tanpa SPI dan tanpa ring
     const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();
     if (have_kb > 0 && need_kb > have_kb) { printf("VIDBG_V2: RAM kurang, cache dilewati\n"); return 2; }
-    if (fps > VC_FPS) fps = VC_FPS;
+    if (!fps_user && fps > VC_FPS) fps = VC_FPS;
     if (vc_start(ff, file, fps) != 0) return 3;
     for (int last = -1, t = 0; vc_running; t++) {   // VIDBG_V2: tulis "run <persen> <file>" tiap ~2 dtk
       pthread_mutex_lock(&rmu); const unsigned n = vc_built; const int end = vc_done || vc_fail; pthread_mutex_unlock(&rmu);
@@ -653,7 +677,7 @@ int main(int argc, char** argv) {
   if (cache) { use_cache = vc_start(ff, file, fps) == 0; if (use_cache) adapt = 0; else cache = 0; }
   pthread_t pth;
   pthread_create(&pth, NULL, dec_thread, NULL);
-  const double step = 1.0 / fps;                       // selang waktu VIDEO per frame
+  double step = 1.0 / fps;                       // selang waktu VIDEO per frame
   double wstep = step, dr = fps, twin = 0, pb0 = 0;    // VID_ADAPT_V1: selang waktu NYATA per frame; dr = laju decode terukur
   unsigned pd0 = 0; int dr_ok = 0;
   double pos = ss, t0 = now_s(), next = t0, tlog = t0, tprog = t0, tbuf = t0, t_pause = 0, t_eof = 0;
@@ -661,6 +685,7 @@ int main(int argc, char** argv) {
   unsigned frames = 0, f0 = 0, s0 = 0, m0 = 0, prevb = 0, rebufs = 0;
   int paused = 0, eof = 0, got = 0, buffering = 1, initial = 1;
   double spd = 1.0;
+  double mt = t0; unsigned mf = 0;   // VID_FPS_PICK_V1: pengukur fps nyata
   // VID_AUDIO_V1
   double a_start = ss, a_wait = 0; int a_off_gen = 0, a_resync = 0; long a_ofs = -1;
   if (!dump) {
@@ -692,6 +717,19 @@ int main(int argc, char** argv) {
         pthread_mutex_lock(&rmu); use_cache = 0; pthread_mutex_unlock(&rmu);
       }
     }
+    if ((rise & BTN_QLOAD) && vtx_s3_fps >= 1000 && vtx_s3_fps <= 1030) {   // VID_FPS_PICK_V1: 1000 = Auto
+      fps_user = vtx_s3_fps - 1000; fpsp_save(file, fps_user);
+      const double nf = fps_pick(fps_arg, fps_user, cache);
+      if (nf != fps) {
+        pthread_mutex_lock(&rmu); fps = g_fps = nf; pthread_mutex_unlock(&rmu);
+        step = wstep = 1.0 / fps; dr_ok = 0; seek = 1;
+        if (cache && vc_start(ff, file, fps) != 0) vc_fail = 1;
+        printf("target %.3f fps\n", fps); fflush(stdout);
+      }
+    }
+    if (paused || buffering || eof || seek) { mt = t; mf = frames; st_real = 0; }
+    else if (t - mt >= 1.5) { st_real = (uint16_t)((frames - mf) * 10 / (t - mt) + 0.5); mt = t; mf = frames; }
+    st_pref = (uint16_t)fps_user; st_eff = (uint16_t)(fps * 10 + 0.5);
     va_poll();
     if (seek || a_resync) { va_pause = 1; va_seek(pos); a_start = pos; a_wait = 0; a_resync = 0; }
     va_pause = paused || eof || buffering || spd != 1.0;

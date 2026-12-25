@@ -71,6 +71,11 @@ static volatile bool vidPaused = false, vidDone = false;   // VID_END_V1
 #define VID_SL_W 44
 static volatile uint16_t vidVal = 0;       // nilai perintah: posisi (permil) / kecepatan (%)
 static int vidSpd = 2, vidDrag = -1, vidSlide = 0;
+// VID_FPS_PICK_V1
+static const uint8_t VID_FPS_OPT[7] = { 0, 10, 12, 14, 18, 24, 30 };   // 0 = Auto
+static volatile uint16_t vidFpsSel = 0, vidFpsReal = 0, vidFpsEff = 0;
+static volatile bool vidFpsOk = false;       // true kalau program vid di Luckfox sudah mendukung
+static volatile uint32_t vidFpsHold = 0;     // abaikan status lama sebentar setelah ganti
 static volatile uint32_t vidPendAt = 0;   // VID_YT_V1: panel muncul setelah jeda (menunggu ketukan ke-2)
 static volatile bool vidHidden = false;
 static const uint8_t VID_SPD[5] = { 50, 75, 100, 125, 150 };
@@ -1525,6 +1530,11 @@ static void vidTouch(int x, int y, bool held, bool isNew){   // VID_LFX_MEWAH
     if(x > W - 44){ void navBack(); navBack(); }
     else if(x > W - 88){ vidBigPref = !vidBigPref; vidResize = true; }
     else if(x > W - 132){ vidSend(1); vidPaused = false; }
+    else if(x > W - 176 && vidFpsOk){
+      int i = 0; while(i < 6 && VID_FPS_OPT[i] != vidFpsSel) i++;
+      vidFpsSel = VID_FPS_OPT[(i + 1) % 7]; vidFpsHold = now + 1200; vidFpsReal = 0;
+      vidVal = 1000 + vidFpsSel; vidSend(16384); vidPaused = false;
+    }
     return;
   }
   if(shown && x < VID_SL_W && y < by){ vidSlide = 1; return; }
@@ -1560,6 +1570,10 @@ static void vidPanelDraw(LGFX_Sprite& g){   // lembar bawah, sama gayanya dengan
   vidTime(a, sizeof a, vidDrag >= 0 ? (uint32_t)((uint64_t)vidDurMs * pm / 1000) : vidPosMs); vidTime(b, sizeof b, vidDurMs);
   g.setTextColor(TFT_WHITE); g.setCursor(16, 17); g.print(a);
   g.setTextColor(AVI_TXT2); g.setCursor(16 + bw - g.textWidth(b), 17); g.print(b);
+  if(vidFpsOk && vidFpsReal){
+    char r[24]; snprintf(r, sizeof r, "%u.%u / %u fps", vidFpsReal / 10, vidFpsReal % 10, (vidFpsEff + 5) / 10);
+    aviGText(g, r, m, 17, 1, AVI_ACC);
+  }
   const int fw = bw * pm / 1000;
   nyxAaRR(g, 16, ty - 3, bw, 6, 3, AVI_GLASS_H);
   if(fw > 5) nyxAaRR(g, 16, ty - 3, fw, 6, 3, AVI_ACC);
@@ -1583,10 +1597,15 @@ static void vidExtraDraw(){   // pil judul + tombol atas + slider cerah
   if(g.createSprite(W, VID_TOP_H)){
     g.fillScreen(0x0000);
     if(!vidLocked){
-      nyxAaRR(g, 8, 6, W - 148, 32, 16, AVI_PILL); nyxAaCircle(g, 22, 22, 3, AVI_ACC);
+      nyxAaRR(g, 8, 6, W - 192, 32, 16, AVI_PILL); nyxAaCircle(g, 22, 22, 3, AVI_ACC);
       const char* n = strrchr(emuRom, '/'); n = n ? n + 1 : emuRom;
-      char tt[40]; snprintf(tt, sizeof tt, "%.*s", min(38, (W - 180) / 6), n);
+      char tt[40]; snprintf(tt, sizeof tt, "%.*s", min(38, (W - 224) / 6), n);
       g.setTextColor(TFT_WHITE); g.setCursor(32, 18); g.print(tt);
+      if(vidFpsOk){
+        char f[8]; if(vidFpsSel) snprintf(f, sizeof f, "%u", (unsigned)vidFpsSel); else snprintf(f, sizeof f, "Auto");
+        nyxAaRR(g, W - 172, 9, 40, 26, 13, AVI_GLASS);
+        g.setTextColor(TFT_WHITE); g.setCursor(W - 152 - g.textWidth(f) / 2, 18); g.print(f);
+      }
       vidBtnDraw(g, W - 22, 22, 15); aviIcX(g, W - 22, 22, TFT_WHITE);
       vidBtnDraw(g, W - 66, 22, 15); g.drawRoundRect(W - 74, 16, 16, 12, 3, TFT_WHITE);
       vidBtnDraw(g, W - 110, 22, 15); g.drawArc(W - 110, 22, 8, 6, 320, 240, TFT_WHITE); g.fillTriangle(W - 119, 13, W - 111, 14, W - 117, 20, TFT_WHITE);
@@ -1991,6 +2010,7 @@ static bool doomLfxRun(String& err){
     bool hudOn = false, hudPause = false;
     vidPaused = false; vidDone = false; vidBtnUntil = 0; vidHudUntil = 0;
     vidLocked = false; vidHidden = false; vidPendAt = 0; vidSpd = 2; vidDrag = -1; vidSlide = 0; vidPosMs = 0; vidDurMs = 0; uint32_t hudSec = 0;
+    vidFpsOk = false; vidFpsSel = vidFpsReal = vidFpsEff = 0; vidFpsHold = 0;
     LGFX_Sprite pnl(&display); pnl.setPsram(true); pnl.setColorDepth(16);
     const bool pnlOk = emuSys == 3 && pnl.createSprite(display.width(), VID_HUD_H);
     while(!doomStopRequested){
@@ -2075,7 +2095,12 @@ static bool doomLfxRun(String& err){
       DLP_T(dlp.open += micros() - tq;)
       if(ropen == SL_OK && h.type == SL_T_WREQ){ if(lfxWebOn) lfxWebRequest(rxf + SL_HDR, h.len); tLast = millis(); continue; }   // WEB_S3_V1
       if(ropen == SL_OK && emuSys == 3 && h.type == 'S' && h.len >= 8){   // VID_PANEL_V2: posisi & durasi
-        vidPosMs = sl_get32(rxf + SL_HDR); vidDurMs = sl_get32(rxf + SL_HDR + 4); tLast = millis(); continue; }
+        vidPosMs = sl_get32(rxf + SL_HDR); vidDurMs = sl_get32(rxf + SL_HDR + 4); tLast = millis();
+        if(h.len >= 14){   // VID_FPS_PICK_V1
+          vidFpsOk = true;
+          if((int32_t)(millis() - vidFpsHold) >= 0){ vidFpsSel = sl_get16(rxf + SL_HDR + 8); vidFpsReal = sl_get16(rxf + SL_HDR + 10); vidFpsEff = sl_get16(rxf + SL_HDR + 12); }
+        }
+        continue; }
       if(ropen == SL_OK && emuSys != 3 && doomPcmOn && h.type == 'A' && h.len > 2 && rxf[SL_HDR + 1] == (emuSys ? 2 : 1)){   // LFX_SND_V1 + EMU_SND_V1: format 1 = Doom PCM s16 mono 11025 Hz, 2 = GBA/NES 22050 Hz
         doomPcmPush((const int16_t*)(rxf + SL_HDR + 2), (h.len - 2) / 2); tLast = millis(); continue; }
       if(ropen == SL_OK && emuSys == 3 && h.type == 'A' && h.len >= 2){   // VID_AUDIO_V1
