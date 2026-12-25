@@ -4609,8 +4609,8 @@ void navZoomSplash(int ai,int x,int y,int w,int h,int rr,uint16_t col);
 static int navZoomSAi=-1;
 // NAV_SCALE_V1 (v3 saja): isi app ikut mengecil/membesar ke ikon
 #define NAV_SCALE_FROM 0.22f               // di bawah ini tampil kotak+ikon
-#define NAV_SCALE_OPEN_MS  420UL           // NAV_SMOOTH_V1: lebih lama + gerak lebih rata = lebih banyak frame terlihat
-#define NAV_SCALE_CLOSE_MS 380UL
+#define NAV_SCALE_OPEN_MS  260UL           // NAV_SMOOTH_V1: lebih lama + gerak lebih rata = lebih banyak frame terlihat
+#define NAV_SCALE_CLOSE_MS 230UL
 static uint16_t* navScaleAlloc(){
 #if RP_LFX_LINK
   if((canvas.getColorDepth()&0xFF)!=16 || canvas.width()!=SCR_W) return nullptr;
