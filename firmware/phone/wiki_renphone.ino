@@ -503,7 +503,7 @@ void drawWiki(LGFX_Sprite& s) {
     drawBack(s); drawToast(s);
     return;
   }
-  if (!wallpaperBackdrop(s)) iosBackdrop(s);
+  if (!drawBlurBackdrop(s, 150)) iosBackdrop(s);   // latar buram, tanpa wallpaper tajam
   drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);

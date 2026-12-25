@@ -294,7 +294,7 @@ void brwExit() {
 }
 
 void drawBrowser(LGFX_Sprite& s) {
-  if (!wallpaperBackdrop(s)) iosBackdrop(s);
+  if (!drawBlurBackdrop(s, 150)) iosBackdrop(s);   // latar buram, tanpa wallpaper tajam
   drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   brwDrawBar(s);
