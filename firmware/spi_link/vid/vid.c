@@ -189,6 +189,7 @@ static void send_audio(void) {             // VID_AUDIO_V1: hanya dari tx_thread
 }
 static volatile double t_ok; static volatile int ever_ok;
 static volatile unsigned sent;
+static volatile unsigned tx_fail, tx_slow;   // VID_LINKDIAG_V1: gagal kirim; yang >= 0,4 dtk = S3 tidak siap (HS)
 static void* tx_thread(void* a) {
   (void)a;
   for (;;) {
@@ -196,7 +197,9 @@ static void* tx_thread(void* a) {
     while (!pending) pthread_cond_wait(&cv, &mu);
     pending = 0; memcpy(s_pix, q_pix, sizeof s_pix); memcpy(s_pal, q_pal, sizeof s_pal);
     pthread_mutex_unlock(&mu);
-    if (vtx_send(s_pix, s_pal) == 0) { t_ok = now_s(); ever_ok = 1; sent++; if (sent % 7 == 1) send_status(); send_audio(); }
+    const double ts = now_s();
+    if (vtx_send(s_pix, s_pal) == 0) { t_ok = now_s(); ever_ok = 1; sent++; tx_fail = tx_slow = 0; if (sent % 7 == 1) send_status(); send_audio(); }
+    else { tx_fail++; if (now_s() - ts >= 0.4) tx_slow++; }
   }
   return NULL;
 }
@@ -718,7 +721,14 @@ int main(int argc, char** argv) {
     const unsigned b = dump ? 0 : vtx_buttons, rise = b & ~prevb; prevb = b;
     const double t = now_s();
     if (b & BTN_QUIT) break;
-    if (!dump && t - t_ok > (ever_ok ? 4.0 : 25.0)) { printf("link ke S3 putus\n"); break; }
+    static double t_loop, gap_max;   // VID_LINKDIAG_V1
+    if (t_loop > 0 && t - t_loop > gap_max) gap_max = t - t_loop;
+    t_loop = t;
+    if (!dump && t - t_ok > (ever_ok ? 12.0 : 25.0)) {
+      printf("link ke S3 putus: %.1f dtk, gagal=%u (S3 tak siap=%u), loop terlama=%.1f dtk, RAM %ld kB, swap %ld kB\n",
+             t - t_ok, tx_fail, tx_slow, gap_max, mem_avail_kb(), swap_free_kb());
+      break;
+    }
     if (rise & BTN_OK) { paused = !paused; if (paused) t_pause = t; else next += t - t_pause; }
     int seek = 0;
     if (rise & BTN_LEFT)  { pos = pos > 10 ? pos - 10 : 0; seek = 1; }
