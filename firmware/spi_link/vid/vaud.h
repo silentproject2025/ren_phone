@@ -20,11 +20,29 @@ static double va_t0;                      // VID_AUDLOAD_V1: waktu segmen ini di
 #define VA_WAIT_MAX 40.0      // detik; lewat ini mulai saja (audio menyusul / tanpa suara)
 static pthread_mutex_t va_mu = PTHREAD_MUTEX_INITIALIZER;
 
+// VID_SRCMARK_V1: cache sah bila catatan <cache>.src cocok dengan video sumber (tidak bergantung jam Luckfox).
+static void src_mark(const char* cache, const char* video) {
+  struct stat sv; char p[1300];
+  if (stat(video, &sv) != 0) return;
+  snprintf(p, sizeof p, "%s.src", cache);
+  FILE* f = fopen(p, "w"); if (!f) return;
+  fprintf(f, "%lld %lld\n", (long long)sv.st_size, (long long)sv.st_mtime); fclose(f);
+}
+static int src_ok(const char* cache, const struct stat* sv, const struct stat* sc) {
+  char p[1300]; long long sz = 0, mt = 0;
+  snprintf(p, sizeof p, "%s.src", cache);
+  FILE* f = fopen(p, "r");
+  if (!f) return sc->st_mtime >= sv->st_mtime;   // cache lama tanpa catatan: cara lama
+  const int n = fscanf(f, "%lld %lld", &sz, &mt); fclose(f);
+  return n == 2 && sz == (long long)sv->st_size && mt == (long long)sv->st_mtime;
+}
+static char va_src[1200];
 static void va_start(const char* ff, const char* file) {
   struct stat sv, sa;
   snprintf(va_path, sizeof va_path, "%s.aud", file);
   snprintf(va_tmp, sizeof va_tmp, "%s.tmp", va_path);
-  if (stat(file, &sv) == 0 && stat(va_path, &sa) == 0 && sa.st_size > 0 && sa.st_mtime >= sv.st_mtime) { va_ready = 1; return; }
+  snprintf(va_src, sizeof va_src, "%s", file);
+  if (stat(file, &sv) == 0 && stat(va_path, &sa) == 0 && sa.st_size > 0 && src_ok(va_path, &sv, &sa)) { va_ready = 1; return; }
   remove(va_tmp);
   va_pid = fork();
   if (va_pid == 0) {
@@ -40,7 +58,7 @@ static void va_poll(void) {               // dipanggil dari loop utama
   if (va_pid <= 0 || waitpid(va_pid, &st, WNOHANG) != va_pid) return;
   va_pid = -1;
   pthread_mutex_lock(&va_mu);
-  if (WIFEXITED(st) && WEXITSTATUS(st) == 0 && rename(va_tmp, va_path) == 0) va_ready = 1;
+  if (WIFEXITED(st) && WEXITSTATUS(st) == 0 && rename(va_tmp, va_path) == 0) { va_ready = 1; src_mark(va_path, va_src); }
   else { remove(va_tmp); va_fail = 1; printf("audio tidak tersedia (video tanpa suara)\n"); }
   pthread_mutex_unlock(&va_mu);
 }

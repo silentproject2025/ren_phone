@@ -435,7 +435,7 @@ static void* vc_thread(void* a) {
   }
   npal = 0;
   pthread_mutex_lock(&rmu);
-  if (!quit && !bad && st == 0 && n && rename(vc_tmp, vc_path) == 0) vc_done = 1;
+  if (!quit && !bad && st == 0 && n && rename(vc_tmp, vc_path) == 0) { vc_done = 1; src_mark(vc_path, vc_job.file); }
   else if (!quit) { remove(vc_tmp); vc_fail = 1; }   // keluar di tengah: .tmp disimpan untuk dilanjutkan
   pthread_mutex_unlock(&rmu);
   if (vc_done) { sync(); printf("cache selesai: %u frame\n", n); fflush(stdout); }
@@ -480,7 +480,7 @@ static int vc_start(const char* ff, const char* file, double fps) {
   vc_built = 0; vc_done = vc_fail = vc_stop = 0; vc_t0 = now_s();
   snprintf(vc_path, sizeof vc_path, "%s.r%d.f%d.vc", file, rot, (int)(fps * 1000 + 0.5));
   snprintf(vc_tmp, sizeof vc_tmp, "%s.tmp", vc_path);
-  if (stat(file, &sv) == 0 && stat(vc_path, &sc) == 0 && sc.st_mtime >= sv.st_mtime
+  if (stat(file, &sv) == 0 && stat(vc_path, &sc) == 0 && src_ok(vc_path, &sv, &sc)
       && sc.st_size > 0 && sc.st_size % (off_t)sizeof(vslot_t) == 0) {
     vc_built = (unsigned)(sc.st_size / (off_t)sizeof(vslot_t)); vc_done = 1;
   }
@@ -489,7 +489,7 @@ static int vc_start(const char* ff, const char* file, double fps) {
   if (ready) { utime(vc_path, NULL); printf("cache siap\n"); fflush(stdout); return 0; }
   // VID_EXTRA_V1: lanjutkan konversi yang belum selesai
   unsigned have = 0;
-  if (stat(file, &sv) == 0 && stat(vc_tmp, &sc) == 0 && sc.st_mtime >= sv.st_mtime) {
+  if (stat(file, &sv) == 0 && stat(vc_tmp, &sc) == 0 && src_ok(vc_tmp, &sv, &sc)) {
     have = (unsigned)(sc.st_size / (off_t)sizeof(vslot_t));
     if (truncate(vc_tmp, (off_t)have * (off_t)sizeof(vslot_t)) != 0) have = 0;
   }
@@ -499,6 +499,7 @@ static int vc_start(const char* ff, const char* file, double fps) {
     const double todo = src_dur * fps - have;
     vc_room(file, (todo > 0 ? todo : 0) * sizeof(vslot_t) + 100e6);
   }
+  src_mark(vc_tmp, file);
   vc_job.ff = ff; vc_job.file = file; vc_job.fps = fps;
   printf("menyiapkan cache sambil putar\n"); fflush(stdout);
   if (pthread_create(&vc_th, NULL, vc_thread, NULL) != 0) return -1;
