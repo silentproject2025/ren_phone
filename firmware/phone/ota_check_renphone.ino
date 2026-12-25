@@ -92,12 +92,12 @@ static bool otaVerifySig(const uint8_t* hash32, const uint8_t* sig, size_t sl) {
 // true = tanda tangan sah. signedOut = bagian badan yg ditandatangani (hanya ini yg boleh dipercaya & di-parse).
 static bool otaVerifyInfo(const String& body, String& signedOut, const char*& why) {
   size_t sl; const char* sx; size_t xl;
-  if (!secInfoSplit(body.c_str(), body.length(), &sl, &sx, &xl)) { why = "Info channel tidak bertanda tangan. Dibatalkan"; return false; }
+  if (!secInfoSplit(body.c_str(), body.length(), &sl, &sx, &xl)) { why = RPTR("Info channel tidak bertanda tangan. Dibatalkan"); return false; }
   uint8_t sig[80];
   int n = secUnhex(sx, xl, sig, sizeof(sig));
-  if (n < 8) { why = "Tanda tangan info channel rusak. Dibatalkan"; return false; }
+  if (n < 8) { why = RPTR("Tanda tangan info channel rusak. Dibatalkan"); return false; }
   uint8_t h[32]; bkSha256((const uint8_t*)body.c_str(), sl, h);
-  if (!otaVerifySig(h, sig, (size_t)n)) { why = "Tanda tangan info channel TIDAK valid. Dibatalkan"; return false; }
+  if (!otaVerifySig(h, sig, (size_t)n)) { why = RPTR("Tanda tangan info channel TIDAK valid. Dibatalkan"); return false; }
   signedOut = body.substring(0, sl);
   return true;
 }
@@ -404,7 +404,7 @@ static void otaCheckLegacy() {
     http.setTimeout(15000);
     http.setConnectTimeout(15000);
     http.setUserAgent("RenPhone-OTA");
-    http.addHeader("Accept", "application/vnd.github+json");
+    http.addHeader(RPTR("Accept"), "application/vnd.github+json");
     { UpdSpin sp; code = http.GET(); }
     if (code == HTTP_CODE_OK) {
       String body = rpHttpBody(http);
@@ -910,17 +910,17 @@ static const char* lfxuDownload(const String& url, int size, const char* path, u
   nasaWaitForHeap();
   WiFiClientSecure client; client.setInsecure(); client.setTimeout(15000);
   HTTPClient http;
-  if (!http.begin(client, url)) return "Gagal terhubung";
+  if (!http.begin(client, url)) return RPTR("Gagal terhubung");
   http.setUserAgent("RenPhone-OTA");
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   const char* err = nullptr;
   int hcode; { UpdSpin sp; hcode = http.GET(); }   // LFXU_SPIN_V1: handshake TLS bisa beberapa detik, komet tetap berputar
-  if (hcode != HTTP_CODE_OK || http.getSize() != size) err = "Unduhan ditolak / ukuran beda";
+  if (hcode != HTTP_CODE_OK || http.getSize() != size) err = RPTR("Unduhan ditolak / ukuran beda");
   else {
     uint8_t* buf = (uint8_t*)ps_malloc(LFXU_CHUNK);
     File f = buf ? lfxSD.open(path, "w") : File();
-    if (!buf) err = "PSRAM tidak cukup";
-    else if (!f) err = "Gagal kirim ke Luckfox";
+    if (!buf) err = RPTR("PSRAM tidak cukup");
+    else if (!f) err = RPTR("Gagal kirim ke Luckfox");
     else {
       BkSha sh; bkShaInit(sh);
       WiFiClient* s = http.getStreamPtr();
@@ -933,12 +933,12 @@ static const char* lfxuDownload(const String& url, int size, const char* path, u
         got += r; fill += r; last = millis();
         if (fill == LFXU_CHUNK || got == size) {
           bkShaUpdate(sh, buf, fill);
-          if (f.write(buf, fill) != (size_t)fill) err = "Gagal kirim ke Luckfox";
+          if (f.write(buf, fill) != (size_t)fill) err = RPTR("Gagal kirim ke Luckfox");
           fill = 0; last = millis();
           lfxuShow(RPTR("Unduh + kirim"), (int)((int64_t)got * 10 / size) * 10, "%");
         }
       }
-      if (!err && got != size) err = "Unduhan terputus";
+      if (!err && got != size) err = RPTR("Unduhan terputus");
       bkShaFinal(sh, shaOut);
     }
     if (f) f.close();
@@ -997,20 +997,20 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   if (!err) {
     char hex[65];
     for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", h[i]);
-    if (it.sha != hex) err = "SHA-256 tidak cocok";
+    if (it.sha != hex) err = RPTR("SHA-256 tidak cocok");
   }
   if (!err) {
     const String ready = String(it.name) + " " + it.sha;
     if (!lfxuWrite("/.update/READY.tmp", (const uint8_t*)ready.c_str(), ready.length()) ||
-        !lfxSD.rename("/.update/READY.tmp", "/.update/READY")) err = "Gagal kirim ke Luckfox";
+        !lfxSD.rename("/.update/READY.tmp", "/.update/READY")) err = RPTR("Gagal kirim ke Luckfox");
   }
   if (err) lfxSD.remove(newPath.c_str());
   if (err) return err;
   const String tail = String(it.name) + " " + it.sha;
-  if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "mc") == 0 || strcmp(it.name, "webview") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0 || strcmp(it.name, "vid") == 0 || strcmp(it.name, "ffmpeg") == 0 || strcmp(it.name, "recmux") == 0 || strcmp(it.name, "rechw") == 0 || strcmp(it.name, "lfxunzip") == 0 || strcmp(it.name, "mutool") == 0 || strcmp(it.name, "wikiprep") == 0 || strcmp(it.name, "lfxguard") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
-  if (!lfxuWait("trial", tail, 60000)) return "Luckfox tidak memasang versi baru";
+  if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "mc") == 0 || strcmp(it.name, "webview") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0 || strcmp(it.name, "vid") == 0 || strcmp(it.name, "ffmpeg") == 0 || strcmp(it.name, "recmux") == 0 || strcmp(it.name, "rechw") == 0 || strcmp(it.name, "lfxunzip") == 0 || strcmp(it.name, "mutool") == 0 || strcmp(it.name, "wikiprep") == 0 || strcmp(it.name, "lfxguard") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : RPTR("Luckfox tidak memasang doom");
+  if (!lfxuWait("trial", tail, 60000)) return RPTR("Luckfox tidak memasang versi baru");
   if (!lfxuWrite("/.update/ok", (const uint8_t*)it.sha.c_str(), it.sha.length()) || !lfxuWait("ok", tail, 30000))
-    return "Versi baru gagal, Luckfox rollback";
+    return RPTR("Versi baru gagal, Luckfox rollback");
   return nullptr;
 }
 

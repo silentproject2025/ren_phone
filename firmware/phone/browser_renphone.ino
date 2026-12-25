@@ -76,7 +76,7 @@ static void brwTaskFunc(void* parameter) {
     HTTPClient http; http.setTimeout(15000); http.setConnectTimeout(12000);
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
     http.setUserAgent("Mozilla/5.0 (RenPhone; ESP32-S3) TextBrowser/1.0");
-    http.addHeader("Accept", "text/html,text/plain;q=0.9,*/*;q=0.5");
+    http.addHeader(RPTR("Accept"), "text/html,text/plain;q=0.9,*/*;q=0.5");
     http.addHeader("Accept-Language", "id,en;q=0.8");
     bool began = false;
     if (!strncasecmp(url, "https://", 8)) { sc.setInsecure(); sc.setTimeout(15000); began = http.begin(sc, url); }
@@ -95,7 +95,7 @@ static void brwTaskFunc(void* parameter) {
       else snprintf(brwErr, sizeof(brwErr), RPTR("Gagal tersambung"));
       http.end();
     } else snprintf(brwErr, sizeof(brwErr), RPTR("Alamat tidak valid"));
-  } else strlcpy(brwErr, "WiFi belum terhubung", sizeof(brwErr));
+  } else strlcpy(brwErr, RPTR("WiFi belum terhubung"), sizeof(brwErr));
   if (ok) {
     strlcpy(brwUrl, url, sizeof(brwUrl));
     brwScroll = 0; brwLinkPage = 0;
@@ -119,7 +119,7 @@ static void brwLoad(const char* url, uint8_t hmode) {
   strlcpy(brwReq, url, sizeof(brwReq));
   brwHMode = hmode; brwErr[0] = 0; brwBusy = true; brwMode = 0;
   BaseType_t res = createTaskPsramStack(brwTaskFunc, "brwTask", 16384, NULL, &brwTaskStack, &brwTaskTCB, &brwTaskHandle, 1);
-  if (res != pdPASS) { brwBusy = false; brwTaskHandle = NULL; strlcpy(brwErr, "Gagal memulai unduhan", sizeof(brwErr)); }
+  if (res != pdPASS) { brwBusy = false; brwTaskHandle = NULL; strlcpy(brwErr, RPTR("Gagal memulai unduhan"), sizeof(brwErr)); }
   needRedraw = true;
 }
 

@@ -1925,3 +1925,376 @@ tepi layar sampai mentok. ::: screen edge until it stops.\n
 tidak terhubung ::: not connected
 ukuran ELF tidak wajar ::: abnormal ELF size
 ukuran SD %u != %u ::: SD size %u != %u\n
+# --- Sinkronisasi bahasa tahap 2 ---
+File AVI rusak ::: Corrupted AVI file
+Bukan file AVI ::: Not an AVI file
+Header AVI rusak ::: Corrupted AVI header
+AVI tanpa video ::: AVI has no video
+Video harus MJPEG (MJPG) ::: Video must be MJPEG (MJPG)
+Resolusi video tdk valid ::: Invalid video resolution
+Audio tdk mulai: tanpa suara ::: Audio didn't start: no sound
+Audio bukan MP3: tanpa suara ::: Audio isn't MP3: no sound
+Bluetooth mati: tanpa suara ::: Bluetooth off: no sound
+Modul BT tdk terdeteksi ::: BT module not detected
+RAM audio kurang ::: Not enough audio RAM
+Gagal memulai unduhan ::: Failed to start download
+Modul BT (ESP32-CAM) tdk terdeteksi ::: BT module (ESP32-CAM) not detected
+RAM kurang utk audio ::: Not enough RAM for audio
+Audio dipakai pemutar lain ::: Audio used by another player
+Speaker gagal dibuka (cek wiring) ::: Speaker failed to open (check wiring)
+Lawan menolak audio ::: Peer rejected the audio
+SDP lawan tanpa audio ::: Peer SDP has no audio
+SDP lawan tanpa alamat IPv4 ::: Peer SDP has no IPv4 address
+Alamat media lawan tak valid ::: Invalid peer media address
+Lawan tdk dukung G.711 ::: Peer doesn't support G.711
+Via dipotong ::: Via truncated
+Lawan tdk cocok (media) ::: Peer mismatch (media)
+Panggilan:  ::: Call: 
+GERAK ::: MOTION
+ pesan baru :::  new messages
+terhubung ::: connected
+Gagal - ketuk utk kirim ulang ::: Failed - tap to resend
+Mengirim... ::: Sending...
+Skakmat! Hitam menang ::: Checkmate! Black wins
+Skakmat! Putih menang ::: Checkmate! White wins
+Seri: pat (stalemate) ::: Draw: stalemate
+Seri: aturan 50 langkah ::: Draw: 50-move rule
+Seri: bidak tidak cukup ::: Draw: insufficient material
+Seri: batas 280 langkah ::: Draw: 280-move limit
+Seri: ulangan tiga posisi ::: Draw: threefold repetition
+Seri ::: Draw
+Putih menang! ::: White wins!
+Hitam menang! ::: Black wins!
+Mesin menang! ::: Engine wins!
+Gemini menang ::: Gemini wins
+Kamu menang! ::: You win!
+Kamu kalah ::: You lose
+AFK mati ::: AFK off
+AI belajar gayamu saat main ::: AI learns your style as you play
+Giliran Putih ::: White's turn
+Giliran Hitam ::: Black's turn
+Terputus ::: Disconnected
+Cari kursi... ::: Finding a seat...
+Room penuh! ::: Room is full!
+Tunggu lawan... ::: Waiting for opponent...
+AI bermain utk kamu ::: AI is playing for you
+Giliran lawan ::: Opponent's turn
+skor ::: score
+Uji NPS ::: NPS Test
+Ketuk neuron (lingkaran tengah) utk detail ::: Tap a neuron (middle circle) for details
+Ketuk sel utk nilainya ::: Tap a cell for its value
+Ketuk petak utk nilainya ::: Tap a square for its value
+DOOM sebelumnya masih menutup.\nTunggu sebentar lalu buka lagi. ::: The previous DOOM is still closing.\nWait a moment, then reopen.
+Luckfox tidak menjawab. ::: Luckfox not responding.
+Kartu SD tidak terpasang\ndan FFat tidak tersedia.\nDOOM butuh WAD. ::: No SD card mounted\nand FFat unavailable.\nDOOM needs a WAD.
+WAD tidak ditemukan di SD/FFat.\nTaruh di root: doom2.wad, doom1.wad,\nfreedoom2.wad, plutonia.wad atau tnt.wad\n(nama persis; FFat via web upload). ::: WAD not found on SD/FFat.\nPut in root: doom2.wad, doom1.wad,\nfreedoom2.wad, plutonia.wad or tnt.wad\n(exact name; FFat via web upload).
+PSRAM kontigu tidak cukup utk DOOM\n(butuh ~4.5MB, tersedia  ::: Not enough contiguous PSRAM for DOOM\n(needs ~4.5MB, available 
+WAD di FFat gagal dimuat ke PSRAM\n(PSRAM kurang / WAD terlalu besar).\nPakai kartu SD utk WAD besar. ::: WAD on FFat failed to load into PSRAM\n(low PSRAM / WAD too large).\nUse an SD card for large WADs.
+Gagal membuat task DOOM (RAM internal habis). ::: Failed to create DOOM task (internal RAM full).
+DOOM berjalan di Luckfox.\nPastikan Luckfox menyala, updater &\nprogram doom terpasang, dan WAD\n(doom1.wad dst) ada di folder SD Luckfox. ::: DOOM runs on Luckfox.\nMake sure Luckfox is on, updater &\ndoom program installed, and WAD\n(doom1.wad etc.) is in the Luckfox SD folder.
+FOTO ::: PHOTO
+Terkunci, ketuk gembok ::: Locked, tap the padlock
+Gagal mengirim perintah ke Luckfox. ::: Failed to send command to Luckfox.
+Memuat video ::: Loading video
+Menjalankan di Luckfox ::: Running on Luckfox
+Minecraft tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\n(program mc terpasang), kabel SPI. ::: Minecraft sends no picture.\nCheck: Luckfox Update has been run\n(mc program installed), SPI cable.
+Emulator tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\ndan file ROM tidak rusak. ::: Emulator sends no picture.\nCheck: Luckfox Update has been run\nand the ROM file isn't corrupted.
+Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS. ::: Luckfox sends no picture.\nCheck: doom program is in /userdata,\nnew updater.sh, SPI/HS cable.
+Minecraft di Luckfox berhenti. ::: Minecraft on Luckfox stopped.
+Emulator di Luckfox berhenti. ::: Emulator on Luckfox stopped.
+DOOM di Luckfox sudah selesai. ::: DOOM on Luckfox has ended.
+Link ke Luckfox sedang dipakai.\nCoba lagi sebentar lagi. ::: Luckfox link is busy.\nTry again shortly.
+Dunia blok - jalan di Luckfox ::: Block world - running on Luckfox
+Main ::: Play
+Gambar tidak terbaca ::: Image unreadable
+PNG rusak ::: Corrupted PNG
+PNG terlalu besar ::: PNG too large
+JPEG tidak didukung ::: JPEG not supported
+Format gambar tidak didukung ::: Image format not supported
+Gagal membaca gambar ::: Failed to read image
+Gambar ::: Image
+Ketuk Lap untuk mencatat putaran ::: Tap Lap to record a lap
+SELESAI! ::: DONE!
+Gagal menulis ke SD (penuh?) ::: Failed to write to SD (full?)
+Belum ada rekaman ::: No recordings yet
+Cerah ::: Clear
+Cerah berawan ::: Partly cloudy
+Berawan ::: Cloudy
+Hujan lebat ::: Heavy rain
+Tanpa WiFi ::: No WiFi
+Cuaca: WiFi belum terhubung ::: Weather: WiFi not connected
+Gagal, ketuk ulang ::: Failed, tap to retry
+Gagal memuat cuaca - ketuk untuk coba lagi ::: Failed to load weather - tap to try again
+Ketuk utk muat ::: Tap to load
+Ketuk untuk memuat cuaca ::: Tap to load weather
+Pilih filter, lalu atur kekuatannya ::: Pick a filter, then set its strength
+Hasil: 1/2 ::: Result: 1/2
+Hasil: penuh ::: Result: full
+Reset potong ::: Reset crop
+PNG terlalu besar (maks 4 MB) ::: PNG too large (max 4 MB)
+PNG gagal dibaca ::: Failed to read PNG
+File PNG rusak ::: Corrupted PNG file
+PNG terlalu besar (resolusi) ::: PNG too large (resolution)
+PNG gagal didecode ::: Failed to decode PNG
+Gagal memuat gambar ::: Failed to load image
+Gagal terhubung. Cek WiFi. ::: Connection failed. Check WiFi.
+Dibatalkan. ::: Cancelled.
+Koneksi terputus / timeout. ::: Connection lost / timeout.
+Berkas terlalu besar. ::: File too large.
+Gagal menulis ke SD (penuh?). ::: Failed to write to SD (full?).
+Gagal menulis data (kode -10). ::: Failed to write data (code -10).
+Berkas tidak tersedia (404). ::: File not available (404).
+Ditolak server. Coba lagi nanti. ::: Rejected by server. Try again later.
+Balasan server tidak dikenali. ::: Unrecognized server reply.
+Buku tidak valid. ::: Invalid book.
+Memeriksa berkas... ::: Checking file...
+Tulis SD rusak 2x. Cek SD card. ::: SD write failed twice. Check SD card.
+Berkas dari server tidak utuh. ::: File from server is incomplete.
+Tersimpan di /books. ::: Saved to /books.
+Gagal menyimpan berkas. ::: Failed to save file.
+TXT > 3 MB: terlalu besar utk Buku. ::: TXT > 3 MB: too large for Books.
+Gagal sambung ulang. Coba lagi = lanjut. ::: Reconnect failed. Try again = resume.
+Terputus. Ketuk Coba lagi = lanjut. ::: Disconnected. Tap Try again = resume.
+Semua bhs ::: All langs
+Tanpa gbr ::: No images
+Populer ::: Popular
+Muat lebih banyak ::: Load more
+Buka di Buku ::: Open in Books
+Gagal ::: Failed
+Mengunduh ::: Downloading
+Besar ::: Large
+mode Mati ::: mode Off
+bukan portrait ::: not portrait
+pindah ke layar lain ::: moved to another screen
+terkunci ::: locked
+menu Dynamic Island ::: Dynamic Island menu
+menu Daya ::: Power menu
+layar panggilan ::: call screen
+wallpaper aktif ::: wallpaper active
+Remote Control aktif (butuh canvas) ::: Remote Control active (needs canvas)
+geometri layar tak cocok ::: screen geometry mismatch
+layar tidak didukung ::: screen not supported
+Cari app... ::: Search apps...
+Arus (mengisi) ::: Current (charging)
+Sesi keluar / masuk ::: Sessions out / in
+PERINGATAN ::: WARNING
+(tanpa judul) ::: (untitled)
+Gagal terhubung ::: Connection failed
+Dunia blok - jalan di ESP32-S3 ::: Block world - running on ESP32-S3
+Ketuk angka. Room harus sama di kedua board ::: Tap the number. Room must match on both boards
+Pilih lagu di Daftar ::: Pick a song in the List
+brownout (daya) ::: brownout (power)
+Modul BT mati ::: BT module off
+Ketuk titik utk detail lagu ::: Tap a dot for song details
+Lirik tidak ditemukan ::: Lyrics not found
+Ketuk untuk coba lagi, atau taruh file .lrc bernama sama di samping lagu ::: Tap to retry, or put a same-named .lrc file next to the song
+Gagal mengambil lirik ::: Failed to fetch lyrics
+Belum ada lagu diputar ::: No song played yet
+Gagal membaca file ROM (cek file/ruang RAM). ::: Failed to read ROM file (check file/RAM).
+SD card gak kedetek dan flash internal (FFat) juga gak tersedia. ::: SD card not detected and internal flash (FFat) is unavailable too.
+SD card gak kedetek, dan gak ada file .nes di flash internal (FFat).\n\nUpload ROM .nes ke root FFat lewat web uploader (pilih Flash internal), atau pasang SD card, terus buka lagi app NES ini. ::: SD card not detected, and no .nes files in internal flash (FFat).\n\nUpload a .nes ROM to the FFat root via the web uploader (choose Internal flash), or insert an SD card, then reopen this NES app.
+Gak ada file .nes ditemukan di root SD card.\n\nCopy ROM .nes ke root SD card (bukan di dalam folder), terus buka lagi app NES ini. ::: No .nes files found in the SD card root.\n\nCopy a .nes ROM to the SD card root (not inside a folder), then reopen this NES app.
+Nyala (power on) ::: Power on
+Restart software ::: Software restart
+Tombol reset ::: Reset button
+Bangun deep sleep ::: Woke from deep sleep
+Watchdog lain ::: Other watchdog
+header harus 16 byte ::: header must be 16 bytes
+Server tidak mengirim ukuran berkas ::: Server didn't send the file size
+Berkas terlalu besar ::: File too large
+Isi kosong / terlalu besar ::: Content empty / too large
+Berkas tidak ada di rilis (404). Build Nyx Apps belum terbit? ::: File not in the release (404). Nyx Apps build not published yet?
+Info channel tidak bertanda tangan. Dibatalkan ::: Channel info is unsigned. Cancelled
+Tanda tangan info channel rusak. Dibatalkan ::: Channel info signature corrupted. Cancelled
+Tanda tangan info channel TIDAK valid. Dibatalkan ::: Channel info signature INVALID. Cancelled
+Unduhan ditolak / ukuran beda ::: Download rejected / size differs
+Gagal kirim ke Luckfox ::: Failed to send to Luckfox
+Unduhan terputus ::: Download interrupted
+SHA-256 tidak cocok ::: SHA-256 mismatch
+Luckfox tidak memasang doom ::: Luckfox didn't install doom
+Luckfox tidak memasang versi baru ::: Luckfox didn't install the new version
+Versi baru gagal, Luckfox rollback ::: New version failed, Luckfox rolled back
+Aktif sesi ini ::: Active this session
+Total waktu aktif ::: Total active time
+Belum ada data -- buka beberapa app dulu ::: No data yet -- open a few apps first
+Ketuk di luar keyboard = simpan ::: Tap outside the keyboard = save
+bukan landscape / geometri tak cocok ::: not landscape / geometry mismatch
+pencarian ::: search
+mode atur Home ::: Home edit mode
+HW scroll tidak boleh (Remote Control / mode game) ::: HW scroll not allowed (Remote Control / game mode)
+halaman < 2 ::: pages < 2
+Update Luckfox dulu ::: Update Luckfox first
+Halaman gagal dimuat ::: Page failed to load
+Waktu habis ::: Time's up
+Halaman terlalu berat ::: Page too heavy
+PDF rusak / terkunci ::: PDF corrupted / locked
+ RAM internal HP lagi padat -- coba lagi sebentar (atau tutup app lain dulu). :::  Internal RAM is tight -- try again shortly (or close other apps first).
+Terlalu banyak percobaan. Coba lagi  ::: Too many attempts. Try again 
+Sandi saat ini salah. ::: Current password is wrong.
+Tidak ada yang diubah. ::: Nothing was changed.
+Konfirmasi sandi baru tidak cocok. ::: New password confirmation doesn't match.
+Tersimpan. Login ulang dgn data baru. ::: Saved. Log in again with the new details.
+Sudah diisi ::: Filled
+Belum diisi ::: Not filled
+Belum diset (pakai warna solid tema) ::: Not set (using theme solid color)
+ada ::: present
+Akan disimpan ke SD Card. ::: Will be saved to SD Card.
+SD Card tidak terdeteksi -- akan disimpan ke flash internal (FFat) sbg fallback. ::: SD Card not detected -- will be saved to internal flash (FFat) as fallback.
+SD Card & FFat sama2 tidak tersedia -- upload wallpaper belum bisa dipakai. ::: SD Card & FFat both unavailable -- wallpaper upload can't be used yet.
+(belum di-set) ::: (not set)
+(sudah diisi) ::: (already filled)
+file gemini_key.txt di SD Card ::: gemini_key.txt file on SD Card
+NVS (flash internal ESP32, karena SD Card tidak terdeteksi) ::: NVS (ESP32 internal flash, since no SD Card detected)
+Gagal inisialisasi HTTPClient (begin() gagal). ::: HTTPClient initialization failed (begin() failed).
+HTTP Error -1: TLS/koneksi gagal (RAM internal kurang atau DNS sesaat). Sudah dicoba beberapa kali; coba lagi sebentar atau tutup app lain. ::: HTTP Error -1: TLS/connection failed (low internal RAM or brief DNS issue). Retried several times; try again shortly or close other apps.
+Error: WiFi belum terhubung! ::: Error: WiFi not connected!
+Error: Isi API Key di /gemini_key.txt pada SD Card! ::: Error: Put your API Key in /gemini_key.txt on the SD Card!
+Error: DNS gagal resolve googleapis.com. Cek jaringan WiFi/DNS. ::: Error: DNS failed to resolve googleapis.com. Check WiFi/DNS.
+Error: Gagal membuat proses AI. Coba restart perangkat. ::: Error: Failed to create AI process. Try restarting the device.
+Error: Request timeout total. Coba lagi atau restart perangkat. ::: Error: Request timed out. Try again or restart the device.
+Ketik balasan... ::: Type a reply...
+Ketik pertanyaan... ::: Type a question...
+Ketik nama branch... ::: Type a branch name...
+Tempel/ketik API key... ::: Paste/type API key...
+Ketuk untuk membuka ::: Tap to open
+Sedang diputar ::: Now playing
+Terisi penuh ::: Fully charged
+Mengisi daya ::: Charging
+Skor: %d ::: Score: %d
+Ketuk layar utk mulai ::: Tap screen to start
+Mulai Main ::: Start Game
+Kamu Menang! ::: You Win!
+CPU Menang! ::: CPU Wins!
+X Menang! ::: X Wins!
+O Menang! ::: O Wins!
+%d menit ::: %d minutes
+Tetap fokus, kamu pasti bisa! ::: Stay focused, you can do it!
+Suhu MPU: %.1fC  Chip: %.1fC ::: MPU temp: %.1fC  Chip: %.1fC
+Gaya Ikon ::: Icon Style
+Durasi Buka ::: Open Duration
+Durasi Tutup ::: Close Duration
+Kecil = cepat ::: Small = fast
+Ketuk untuk isi ::: Tap to fill
+Format gambar tidak dikenal ::: Unknown image format
+Gagal decode PNG ::: PNG decode failed
+Gagal decode (JPG progresif?) ::: Decode failed (progressive JPG?)
+Gagal decode JPG ::: JPG decode failed
+BMP rusak / terlalu besar ::: BMP corrupted / too large
+Gagal decode BMP ::: BMP decode failed
+Gagal membaca isi file. ::: Failed to read file contents.
+\n\n... (dipotong, ukuran file  ::: \n\n... (truncated, file size 
+(tersimpan) ::: (saved)
+Cache gagal ::: Cache failed
+Coba lagi. Kalau terus gagal, periksa file atau koneksinya. ::: Try again. If it keeps failing, check the file or connection.
+Tabel partisi yg terpasang tidak punya slot OTA. Flash ulang SEKALI lewat USB dgn skema partisi app3M_fat9M_16MB; setelah itu update lewat SD/WiFi bisa dipakai. ::: The installed partition table has no OTA slot. Reflash ONCE via USB with partition scheme app3M_fat9M_16MB; after that SD/WiFi updates work.
+Coba lagi. Kalau berulang, flash mungkin bermasalah atau daya kurang (colok charger). ::: Try again. If it repeats, the flash may be faulty or power is low (plug in charger).
+Dekatkan ke WiFi / pastikan sinyal stabil, lalu coba lagi. ::: Move closer to WiFi / make sure signal is stable, then try again.
+File rusak atau tidak lengkap. Unduh ulang berkasnya. ::: File corrupted or incomplete. Download it again.
+bukan image ::: not an image
+Pastikan memilih file .bin hasil build firmware ini. ::: Make sure you pick a .bin built from this firmware.
+HTTP GET gagal ::: HTTP GET failed
+Server menolak permintaan (HTTP  ::: Server rejected the request (HTTP 
+Periksa URL firmware / channel yg dipilih, lalu coba lagi. ::: Check the firmware URL / selected channel, then try again.
+Pakai tautan unduhan langsung (mis. GitHub Release). ::: Use a direct download link (e.g. GitHub Release).
+Perangkat restart otomatis... ::: Device restarts automatically...
+Update Gagal ::: Update Failed
+Firmware lama tetap aman, perangkat tidak berubah. ::: Old firmware is safe, device unchanged.
+Menulis ke flash ::: Writing to flash
+Menyiapkan penyimpanan ::: Preparing storage
+File .bin bukan image ESP32-S3 yg valid. Dibatalkan, firmware lama aman. ::: .bin file isn't a valid ESP32-S3 image. Cancelled, old firmware is safe.
+Gagal inisialisasi koneksi HTTP(S) ::: Failed to initialize HTTP(S) connection
+HTTP GET gagal, kode:  ::: HTTP GET failed, code: 
+Server tidak mengirim Content-Length ::: Server didn't send Content-Length
+Mengunduh & menulis ke flash ::: Downloading & writing to flash
+Header bukan image ESP32-S3 yg valid. Dibatalkan, firmware lama aman. ::: Header isn't a valid ESP32-S3 image. Cancelled, old firmware is safe.
+Timeout, tidak ada data > 15 detik ::: Timeout, no data > 15 s
+Gagal inisialisasi koneksi ke server soal. ::: Failed to connect to the question server.
+Gagal mengambil soal (HTTP  ::: Failed to fetch questions (HTTP 
+Soal gak cukup utk tema/tingkat ini. Coba tema/jumlah lain. ::: Not enough questions for this theme/level. Try another theme/count.
+Parameter permintaan tidak valid. ::: Invalid request parameters.
+Server soal sedang bermasalah. Coba lagi nanti. ::: Question server has a problem. Try again later.
+Gagal membaca data soal dari server. ::: Failed to read question data from server.
+WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting. ::: WiFi not connected. Connect in Settings first.
+RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi. ::: Internal RAM is tight. Close other apps / restart the device, then try again.
+Gagal membuat proses pengambilan soal. Coba lagi. ::: Failed to start fetching questions. Try again.
+Mengambil soal dari server... ::: Fetching questions from server...
+Skor:%d ::: Score:%d
+%d/%d benar ::: %d/%d correct
+Ayo coba lagi, pasti bisa! ::: Try again, you can do it!
+Main Lagi (tema sama) ::: Play Again (same theme)
+Ganti Tema ::: Change Theme
+MULAI BARU ::: NEW GAME
+MULAI ::: START
+Gagal baca file PNG ::: Failed to read PNG file
+Format GIF belum didukung ::: GIF format not supported yet
+File gambar rusak ::: Corrupted image file
+Gagal inisialisasi koneksi ke server NASA. ::: Failed to connect to NASA server.
+tanggal ini tidak ada di arsip APOD ::: this date isn't in the APOD archive
+server NASA lagi bermasalah, coba lagi nanti ::: NASA server has a problem, try again later
+Gagal ambil data APOD (HTTP  ::: Failed to fetch APOD data (HTTP 
+(Tidak ada penjelasan untuk tanggal ini.) ::: (No explanation for this date.)
+Gagal membaca data dari server NASA (format respons tidak dikenali). ::: Failed to read NASA data (unrecognized response format).
+Unduh gambar gagal ::: Image download failed
+Astronomi hari ini siap:  ::: Today's astronomy is ready: 
+Gagal membuat proses pengambilan data. Coba lagi. ::: Failed to start fetching data. Try again.
+(Konten hari ini video, tdk bisa ditampilkan) ::: (Today's content is a video, can't be shown)
+(Gambar belum tersedia) ::: (Image not available yet)
+(Menerjemahkan...) ::: (Translating...)
+Jam HP belum tersinkron NTP. Ketuk ikon kaca pembesar lalu ketik tanggal (format: YYYY-MM-DD) scr manual. ::: Clock not synced with NTP. Tap the magnifier icon and type a date (format: YYYY-MM-DD) manually.
+Gagal ambil data NeoWs (HTTP  ::: Failed to fetch NeoWs data (HTTP 
+Ketuk ikon kaca pembesar utk ::: Tap the magnifier icon to
+mencari asteroid di tanggal tertentu ::: find asteroids on a specific date
+Tidak ada asteroid tercatat utk tanggal ini. ::: No asteroids recorded for this date.
+Status: Tidak berbahaya ::: Status: Not hazardous
+Tanggal mendekat:  ::: Approach date: 
+Gagal inisialisasi koneksi ke server EPIC. ::: Failed to connect to EPIC server.
+Gagal ambil data EPIC (HTTP  ::: Failed to fetch EPIC data (HTTP 
+Tidak ada citra Bumi EPIC ditemukan utk tanggal ini. ::: No EPIC Earth images found for this date.
+Citra Bumi EPIC siap ( ::: EPIC Earth image ready (
+mencari citra Bumi di tanggal tertentu ::: find Earth images on a specific date
+(Citra tidak tersedia) ::: (Image unavailable)
+Gagal mencari di NASA Image Library (HTTP  ::: NASA Image Library search failed (HTTP 
+Tidak ada hasil ditemukan utk \" ::: No results found for \"
+Hasil \" ::: Results \"
+Gagal membuat proses pencarian. Coba lagi. ::: Failed to start search. Try again.
+Ketuk ikon kaca pembesar di ::: Tap the magnifier icon at
+pojok kanan utk mencari foto NASA ::: top right to search NASA photos
+(Gambar tidak tersedia) ::: (Image unavailable)
+Luckfox: tidak terhubung ::: Luckfox: not connected
+Penyimpanan ::: Storage
+Peringatan ::: Warning
+Bersihkan Semua ::: Clear All
+Tanpa spasi / emoji ::: No spaces / emoji
+Nama: 3-16 karakter ::: Name: 3-16 characters
+Nama: huruf/angka/_-. saja ::: Name: letters/numbers/_-. only
+Ketik ::: Type
+(suara) ::: (voice)
+Isi API key Gemini dulu ::: Enter Gemini API key first
+Gagal membuat task Live (RAM) ::: Failed to create Live task (RAM)
+Merekam kata kunci ::: Recording wake word
+Belum ada kata kunci ::: No wake word yet
+Mendengarkan ::: Listening
+TERDETEKSI! ::: DETECTED!
+Skor: - ::: Score: -
+Ucapkan kata kunci ::: Say the wake word
+# --- Sinkronisasi bahasa tahap 2 ---
+
+Arus (memakai) ::: Current (draw)
+Butuh PSRAM ::: Needs PSRAM
+Cache antre ::: Cache queued
+Dgn gbr ::: With images
+Rilekskan mata & badan sejenak ::: Relax your eyes & body for a moment
+Reset statistik ::: Reset stats
+Sembunyi ::: Hidden
+Standar ::: Standard
+Cache siap ::: Cache ready
+Lihat progres ::: View progress
+Memeriksa ::: Checking
+Otomatis ::: Auto
+Otomatis+Balik ::: Auto+Flip
+Ringkas ::: Compact
+Tampil ::: Shown
+Hebat, jagoan trivia! ::: Great, trivia champ!
+Lumayan, terus asah! ::: Not bad, keep practicing!
+Siap diputar ::: Ready to play
+menyambung... ::: connecting...

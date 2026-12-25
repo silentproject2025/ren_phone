@@ -1090,7 +1090,7 @@ size_t nasaWaitForHeap(size_t minBlock=12000, unsigned long maxWaitMs=500){   //
 // (HTTPC_ERROR_CONNECTION_REFUSED), kasih penjelasan yg lebih jelas drpd
 // cuma angka -1 doang. Utk kode lain, kosong (biarin pesan aslinya yg tampil).
 String nasaHttpErrHint(int code){
-  if(code==-1) return " RAM internal HP lagi padat -- coba lagi sebentar (atau tutup app lain dulu).";
+  if(code==-1) return RPTR(" RAM internal HP lagi padat -- coba lagi sebentar (atau tutup app lain dulu).");
   return "";
 }
 
@@ -2841,24 +2841,24 @@ void handleWebPasswdPost() {
   webCredLoad();
   String old = webServer.arg("old"), nu = webServer.arg("user"), np = webServer.arg("pw"), np2 = webServer.arg("pw2");
   nu.trim();
-  if (webLocked()) { webPasswdSend(String("Terlalu banyak percobaan. Coba lagi ") + String(webLockLeftS()) + " detik lagi.", false, 429); return; }
+  if (webLocked()) { webPasswdSend(String(RPTR("Terlalu banyak percobaan. Coba lagi ")) + String(webLockLeftS()) + " detik lagi.", false, 429); return; }
   if (old.length() == 0 || !webVerifyPlain(webUser, strlen(webUser), old.c_str(), old.length())) {
     webNoteFail();                                                       // percobaan sandi lama yg salah ikut dihitung utk penguncian
-    if (webLocked()) { webPasswdSend(String("Terlalu banyak percobaan. Coba lagi ") + String(webLockLeftS()) + " detik lagi.", false, 429); return; }
-    webPasswdSend("Sandi saat ini salah.", false, 403); return;
+    if (webLocked()) { webPasswdSend(String(RPTR("Terlalu banyak percobaan. Coba lagi ")) + String(webLockLeftS()) + " detik lagi.", false, 429); return; }
+    webPasswdSend(RPTR("Sandi saat ini salah."), false, 403); return;
   }
   webNoteOk();
   bool chUser = nu.length() && nu != webUser;
   bool chPw   = np.length() > 0;
-  if (!chUser && !chPw) { webPasswdSend("Tidak ada yang diubah.", false, 200); return; }
-  if (chPw && np != np2) { webPasswdSend("Konfirmasi sandi baru tidak cocok.", false, 200); return; }
+  if (!chUser && !chPw) { webPasswdSend(RPTR("Tidak ada yang diubah."), false, 200); return; }
+  if (chPw && np != np2) { webPasswdSend(RPTR("Konfirmasi sandi baru tidak cocok."), false, 200); return; }
   const char* e = nullptr;
   if (chUser) e = secUserPolicy(nu.c_str(), nu.length());
   if (!e && chPw) e = secPwPolicy(np.c_str(), np.length());
   if (e) { webPasswdSend(e, false, 200); return; }
   webCredSet(chUser ? nu.c_str() : nullptr, chPw ? np.c_str() : nullptr);
   Serial.println("[Web] login diubah lewat halaman web");
-  webPasswdSend("Tersimpan. Login ulang dgn data baru.", true, 200);
+  webPasswdSend(RPTR("Tersimpan. Login ulang dgn data baru."), true, 200);
 }
 
 void handleWebRoot() {
@@ -2884,7 +2884,7 @@ void handleWebRoot() {
 
   html += "<div class='card'><h3>Gemini API Key</h3>";
   bool hasKeyWeb = (geminiApiKey.length() > 0 && geminiApiKey != "YOUR_GEMINI_API_KEY_HERE");
-  html += "<p>Status: <b style='color:" + String(hasKeyWeb?"#4caf50":"#ff5252") + "'>" + String(hasKeyWeb?"Sudah diisi":"Belum diisi") + "</b></p>";
+  html += "<p>Status: <b style='color:" + String(hasKeyWeb?"#4caf50":"#ff5252") + "'>" + String(hasKeyWeb?RPTR("Sudah diisi"):RPTR("Belum diisi")) + "</b></p>";
   if (!sdReady) html += "<p style='color:#ffca28;font-size:13px;'>SD Card tidak terdeteksi -- key akan disimpan di NVS (flash internal).</p>";
   html += "<a href='/apikey' class='btn' style='display:inline-block;text-decoration:none;'>Atur API Key</a>";
   html += "</div>";
@@ -2899,14 +2899,14 @@ void handleWebRoot() {
   // (flash internal) -- lihat initFfat()/loadWallpaper().
   // WALLPAPER_2WAY_V1: dua slot (horizontal / vertikal) + cadangan umum. Aktif = yang cocok dgn orientasi layar sekarang.
   html += "<div class='card'><h3>Wallpaper Home Screen</h3>";
-  html += "<p>Status: <b style='color:" + String(wallpaperReady?"#4caf50":"#ff5252") + "'>" + String(wallpaperReady?"Aktif":"Belum diset (pakai warna solid tema)") + "</b>";
+  html += "<p>Status: <b style='color:" + String(wallpaperReady?"#4caf50":"#ff5252") + "'>" + String(wallpaperReady?RPTR("Aktif"):RPTR("Belum diset (pakai warna solid tema)")) + "</b>";
   html += " <span style='color:#aaa;font-size:13px;'>(layar sekarang: " + String(SCR_W>=SCR_H?"horizontal":"vertikal") + ")</span></p>";
   {
     const char* wpF[3]  = { WALLPAPER_FILE_L, WALLPAPER_FILE_P, WALLPAPER_FILE };
     const char* wpLb[3] = { "Horizontal", "Vertikal", "Umum (cadangan)" };
     for (int i = 0; i < 3; i++) {
       bool has = wallpaperFileExists(wpF[i]);
-      html += "<p>" + String(wpLb[i]) + ": <b style='color:" + String(has?"#4caf50":"#888") + "'>" + String(has?"ada":"kosong") + "</b> <span style='color:#aaa;font-size:13px;'>" + String(wpF[i] + 1) + "</span>";
+      html += "<p>" + String(wpLb[i]) + ": <b style='color:" + String(has?"#4caf50":"#888") + "'>" + String(has?RPTR("ada"):RPTR("kosong")) + "</b> <span style='color:#aaa;font-size:13px;'>" + String(wpF[i] + 1) + "</span>";
       if (has) html += " <a href='/delete?file=" + String(wpF[i]) + "' class='btn' style='background:#ff5252;display:inline-block;text-decoration:none;' onclick=\"return confirm('Hapus wallpaper?')\">Hapus</a>";
       html += "</p>";
     }
@@ -2914,7 +2914,7 @@ void handleWebRoot() {
   html += "<p style='color:#aaa;font-size:13px;'>Upload JPG lewat form Upload di atas dgn nama file PERSIS <b>wallpaper1.jpg</b> (vertikal) dan/atau <b>wallpaper2.jpg</b> (horizontal). Wallpaper otomatis ikut orientasi layar. Kalau salah satunya kosong, dipakai <b>wallpaper.jpg</b> (kalau ada). Gaya \"cover\": tepinya dipotong biar nutup penuh layar. Ukuran pas untuk layar ini: ";
   { int lo = SCR_W < SCR_H ? SCR_W : SCR_H, hi = SCR_W < SCR_H ? SCR_H : SCR_W;
     html += String(hi) + "x" + String(lo) + " (horizontal), " + String(lo) + "x" + String(hi) + " (vertikal). "; }
-  html += sdReady ? "Akan disimpan ke SD Card." : (ffatReady ? "SD Card tidak terdeteksi -- akan disimpan ke flash internal (FFat) sbg fallback." : "SD Card & FFat sama2 tidak tersedia -- upload wallpaper belum bisa dipakai.");
+  html += sdReady ? RPTR("Akan disimpan ke SD Card.") : (ffatReady ? RPTR("SD Card tidak terdeteksi -- akan disimpan ke flash internal (FFat) sbg fallback.") : RPTR("SD Card & FFat sama2 tidak tersedia -- upload wallpaper belum bisa dipakai."));
   html += "</p>";
   html += "</div>\n\n";
 
@@ -3251,13 +3251,13 @@ void handleWebDownload() {
 // SD gak kedetek.
 void handleApiKeyGet() {
   if (!webGuard(false)) return;   // WEBAUTH_V1
-  String preview = "(belum di-set)";
+  String preview = RPTR("(belum di-set)");
   if (geminiApiKey.length() > 8) {
     preview = geminiApiKey.substring(0,4) + "..." + geminiApiKey.substring(geminiApiKey.length()-4);
   } else if (geminiApiKey.length() > 0) {
-    preview = "(sudah diisi)";
+    preview = RPTR("(sudah diisi)");
   }
-  String storeInfo = sdReady ? "file gemini_key.txt di SD Card" : "NVS (flash internal ESP32, karena SD Card tidak terdeteksi)";
+  String storeInfo = sdReady ? RPTR("file gemini_key.txt di SD Card") : RPTR("NVS (flash internal ESP32, karena SD Card tidak terdeteksi)");
 
   String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'>";
   html += "<title>Gemini API Key</title>";
@@ -3906,7 +3906,7 @@ bool doGeminiHttpRequest(const String& promptText, String& outResponse) {
   }
 
   if (!http.begin(client, url)) {
-    outResponse = "Gagal inisialisasi HTTPClient (begin() gagal).";
+    outResponse = RPTR("Gagal inisialisasi HTTPClient (begin() gagal).");
     aiClientPtr = nullptr;
     return false;
   }
@@ -3995,7 +3995,7 @@ bool doGeminiHttpRequest(const String& promptText, String& outResponse) {
       }
     }
   } else if (httpCode == -1) {
-    outResponse = "HTTP Error -1: TLS/koneksi gagal (RAM internal kurang atau DNS sesaat). Sudah dicoba beberapa kali; coba lagi sebentar atau tutup app lain.";
+    outResponse = RPTR("HTTP Error -1: TLS/koneksi gagal (RAM internal kurang atau DNS sesaat). Sudah dicoba beberapa kali; coba lagi sebentar atau tutup app lain.");
   } else {
     outResponse = "HTTP Connection Error: " + http.errorToString(httpCode) + " (" + String(httpCode) + ")";
   }
@@ -4010,7 +4010,7 @@ void sendGeminiRequest(String promptText) {
   promptText = emjToWire(promptText);   // emoji: kirim UTF-8 standar ke API
   if (WiFi.status() != WL_CONNECTED) {
     wifiConnected = false;
-    aiResponse = "Error: WiFi belum terhubung!";
+    aiResponse = RPTR("Error: WiFi belum terhubung!");
     aiLoading = false;
     aiRequestStartMillis = 0;
     needRedrawNow();
@@ -4019,7 +4019,7 @@ void sendGeminiRequest(String promptText) {
 
   geminiApiKey.trim();
   if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") {
-    aiResponse = "Error: Isi API Key di /gemini_key.txt pada SD Card!";
+    aiResponse = RPTR("Error: Isi API Key di /gemini_key.txt pada SD Card!");
     aiLoading = false;
     aiRequestStartMillis = 0;
     needRedrawNow();
@@ -4028,7 +4028,7 @@ void sendGeminiRequest(String promptText) {
 
   IPAddress testIp;
   if (!WiFi.hostByName("generativelanguage.googleapis.com", testIp)) {
-    aiResponse = "Error: DNS gagal resolve googleapis.com. Cek jaringan WiFi/DNS.";
+    aiResponse = RPTR("Error: DNS gagal resolve googleapis.com. Cek jaringan WiFi/DNS.");
     aiLoading = false;
     aiRequestStartMillis = 0;
     needRedrawNow();
@@ -4228,7 +4228,7 @@ void triggerGeminiAI() {
     aiLoading = false;
     aiRequestStartMillis = 0;
     geminiTaskHandle = NULL;
-    aiResponse = "Error: Gagal membuat proses AI. Coba restart perangkat.";
+    aiResponse = RPTR("Error: Gagal membuat proses AI. Coba restart perangkat.");
     needRedrawNow();
   }
 }
@@ -4256,7 +4256,7 @@ void checkAiWatchdog() {
     aiLoading = false;
     aiRequestStartMillis = 0;
     aiSoftStopTriggered = false;
-    aiResponse = "Error: Request timeout total. Coba lagi atau restart perangkat.";
+    aiResponse = RPTR("Error: Request timeout total. Coba lagi atau restart perangkat.");
     needRedrawNow();
   }
 }
@@ -5097,7 +5097,7 @@ void drawKb(LGFX_Sprite& s){
       String d=*kbTarget; bool empty=(d.length()==0);
       if(d.length()>80) d=d.substring(d.length()-80);
       if(fk==2 && d.length()>6){ String m; for(int i=0;i<(int)d.length()-6;i++) m+="*"; m+=d.substring(d.length()-6); d=m; }
-      if(empty) d = (fk==5) ? String("Ketik balasan...") : (fk==1) ? String("Ketik pertanyaan...") : (fk==3 ? String("Ketik nama branch...") : (fk==4 ? String("ID model, mis. gemini-2.5-pro") : String("Tempel/ketik API key...")));
+      if(empty) d = (fk==5) ? String(RPTR("Ketik balasan...")) : (fk==1) ? String(RPTR("Ketik pertanyaan...")) : (fk==3 ? String(RPTR("Ketik nama branch...")) : (fk==4 ? String("ID model, mis. gemini-2.5-pro") : String(RPTR("Tempel/ketik API key..."))));
       int maxW=bw-20;
       while(d.length()>1 && s.textWidth(d.c_str())>maxW){          // tampilkan UJUNG teks
         d.remove(0,1);
@@ -5821,8 +5821,8 @@ void drawMusicMini(LGFX_Sprite& s,int x,int y,int w,int h,bool ctrl){
   int pc,nc; homeMusBtnPos(x,w,pc,nc);
   int maxX=(ctrl&&started)?(pc-20):(x+w-34);
   char title[56];
-  if(started) homeMusTitle(title,sizeof(title)); else strcpy(title,"Musik");
-  const char* sub=!started?"Ketuk untuk membuka":(!loaded?"Siap diputar":(playing?"Sedang diputar":"Dijeda"));
+  if(started) homeMusTitle(title,sizeof(title)); else strcpy(title,RPTR("Musik"));
+  const char* sub=!started?RPTR("Ketuk untuk membuka"):(!loaded?RPTR("Siap diputar"):(playing?RPTR("Sedang diputar"):RPTR("Dijeda")));
   s.setTextSize(1);
   char tmb[28];   // HOME_MUS_TIME_V1: saat lagu dimuat, baris status = waktu (ikon play/jeda sudah menunjukkan status)
   if(started&&loaded){
@@ -6953,7 +6953,7 @@ void drawChargeAnim(LGFX_Sprite& s){
   s.setTextColor(blend565(0x0000,0xFFFF,(uint8_t)(255.0f*a)));
   s.setCursor(cx-tw/2,cy+(int)ringR+16); s.print(pb);
   s.setTextSize(1);
-  const char* lb=(pct>=100)?"Terisi penuh":"Mengisi daya";
+  const char* lb=(pct>=100)?RPTR("Terisi penuh"):RPTR("Mengisi daya");
   int lw=(int)s.textWidth(lb);
   s.setTextColor(blend565(0x0000,chgRGB(190,190,205),(uint8_t)(255.0f*a)));
   s.setCursor(cx-lw/2,cy+(int)ringR+38); s.print(lb);
@@ -11265,7 +11265,7 @@ void drawHome(LGFX_Sprite& s,float sc){
   }
 
   // kolom cari (ikon ikut scroll saat tertutup; saat terbuka menempel di atas)
-  drawSearchBar(s, homeSearchBar, homeSearchRightX(), homeSearchTopY(), homeSearchInput, "Cari app...");
+  drawSearchBar(s, homeSearchBar, homeSearchRightX(), homeSearchTopY(), homeSearchInput, RPTR("Cari app..."));
 
   if(band) s.setClipRect(0,clipTop,SCR_W,contentH); else s.clearClipRect();
 
@@ -11712,7 +11712,7 @@ void drawSnake(LGFX_Sprite& s){
   }
   iosRR(s,snakeFoodX*SNAKE_CELL, top+snakeFoodY*SNAKE_CELL, SNAKE_CELL-1, SNAKE_CELL-1, 4, T().danger);
 
-  char buf[24]; sprintf(buf,"Skor: %d",snakeScore);
+  char buf[24]; sprintf(buf,RPTR("Skor: %d"),snakeScore);
   s.setTextColor(T().subtext); s.setTextSize(1); s.setCursor(6,STATUS_H+2); s.print(buf);
 
   if(snakeOver){
@@ -11850,7 +11850,7 @@ void drawFlap(LGFX_Sprite& s){
   s.setTextColor(T().text); s.setTextSize(2); s.setCursor(SCR_W/2-6,STATUS_H+6); s.print(buf);
 
   if(!flapStarted){
-    const char* h="Ketuk layar utk mulai";
+    const char* h=RPTR("Ketuk layar utk mulai");
     s.setTextColor(T().subtext); s.setTextSize(1);
     s.setCursor(SCR_W/2-(int)strlen(h)*3,SCR_H/2+40); s.print(h);
   }
@@ -11951,7 +11951,7 @@ void g2048Move(int dir){
 
 void draw2048(LGFX_Sprite& s){
   s.fillSprite(T().bg); drawStatusBar(s);
-  char buf[24]; sprintf(buf,"Skor: %d",g2048Score);
+  char buf[24]; sprintf(buf,RPTR("Skor: %d"),g2048Score);
   s.setTextColor(T().subtext); s.setTextSize(1); s.setCursor(6,STATUS_H+2); s.print(buf);
 
   int boardW = 4*G2048_CELL+5*G2048_GAP;
@@ -12147,7 +12147,7 @@ void drawTttSetup(LGFX_Sprite& s){
   int stY=tttStartBtnY(), stH=tttStartBtnH();
   iosRR(s,8,stY,SCR_W-16,stH,8,T().good);
   s.setTextColor(T().bg); s.setTextSize(2);
-  const char* startLbl="Mulai Main";
+  const char* startLbl=RPTR("Mulai Main");
   int slw=(int)strlen(startLbl)*12;
   s.setCursor(SCR_W/2-slw/2,stY+stH/2-8); s.print(startLbl);
 
@@ -12208,8 +12208,8 @@ void drawTtt(LGFX_Sprite& s){
   if(tttOver){
     const char* msg;
     if(tttWinner=='D') msg=RPTR("Seri!");
-    else if(tttMode==0) msg = (tttWinner=='X')?"Kamu Menang!":"CPU Menang!";
-    else msg = (tttWinner=='X')?"X Menang!":"O Menang!";
+    else if(tttMode==0) msg = (tttWinner=='X')?RPTR("Kamu Menang!"):RPTR("CPU Menang!");
+    else msg = (tttWinner=='X')?RPTR("X Menang!"):RPTR("O Menang!");
     int bx=SCR_W/2-72, by=gy+cellW*n+14, bw=144, bh=44;
     if(by+bh>backY()-4) by=backY()-4-bh; // v20: jaga2 kotak hasil gak kepotong di papan besar (5x5)
     iosRR(s,bx,by,bw,bh,10,T().surface);
@@ -12358,7 +12358,7 @@ void drawBrk(LGFX_Sprite& s){
   nyxAaRR(s, (int)(brkPadX-BRK_PADW/2), padY, BRK_PADW, BRK_PADH, 3, T().accent);
   nyxAaCircle(s, (int)brkBallX,(int)brkBallY,BRK_BALLR,T().text);
 
-  char buf[24]; sprintf(buf,"Skor: %d",brkScore);
+  char buf[24]; sprintf(buf,RPTR("Skor: %d"),brkScore);
   s.setTextColor(T().subtext); s.setTextSize(1); s.setCursor(6,STATUS_H+2); s.print(buf);
 
   // v20: hint drag SEKARANG selalu ditampilkan (dulu cuma muncul kalau
@@ -12368,7 +12368,7 @@ void drawBrk(LGFX_Sprite& s){
   s.setCursor(SCR_W-98,STATUS_H+2); s.print(RPTR("(drag = geser)"));
 
   if(!brkStarted){
-    const char* h="Ketuk layar utk mulai";
+    const char* h=RPTR("Ketuk layar utk mulai");
     s.setTextColor(T().subtext); s.setTextSize(1);
     s.setCursor(SCR_W/2-(int)strlen(h)*3,SCR_H/2+40); s.print(h);
   }
@@ -12405,7 +12405,7 @@ void drawClock(LGFX_Sprite& s){
   // v110: Jam dirombak -- muka jam analog (kaca + tick + 3 jarum) + jam digital besar bergaya sama dgn lock screen.
   // Landscape: analog di kiri, digital+tanggal di kanan. Portrait: analog di atas, digital di bawahnya.
   iosBackdrop(s); drawStatusBar(s);
-  iosTitle(s,8,28,"Jam");
+  iosTitle(s,8,28,RPTR("Jam"));
   struct tm t; bool ok=ntpSynced&&getLocalTime(&t);
   const bool land=(SCR_W>=SCR_H);
   const int top=STATUS_H+22, bot=backY()-6;
@@ -12675,7 +12675,7 @@ void drawPomo(LGFX_Sprite& s){
     iosRR(s,fAx2,fRowY,arrowW,rowH,7,T().surface2);
     {const char*c=">";int cw=s.textWidth(c);s.setCursor(fAx2+arrowW/2-cw/2,fRowY+rowH/2-4);s.print(c);}
     drawGlassPanel(s,fPillX,fRowY,pillW,rowH,7,T().accent,70); // v114: chip kaca, tint tipis warna Fokus
-    char fb[8]; sprintf(fb,"%d menit",POMO_FOCUS_OPTS[pomoFocusIdx]);
+    char fb[8]; sprintf(fb,RPTR("%d menit"),POMO_FOCUS_OPTS[pomoFocusIdx]);
     int ftw=s.textWidth(fb);
     s.setTextColor(T().text);s.setCursor(fPillX+pillW/2-ftw/2,fRowY+rowH/2-4);s.print(fb);
 
@@ -12688,7 +12688,7 @@ void drawPomo(LGFX_Sprite& s){
     iosRR(s,jAx2,jRowY,arrowW,rowH,7,T().surface2);
     {const char*c=">";int cw=s.textWidth(c);s.setCursor(jAx2+arrowW/2-cw/2,jRowY+rowH/2-4);s.print(c);}
     drawGlassPanel(s,jPillX,jRowY,pillW,rowH,7,T().good,70); // v114: chip kaca, tint tipis warna Jeda
-    char jb[8]; sprintf(jb,"%d menit",POMO_SHORT_OPTS[pomoShortIdx]);
+    char jb[8]; sprintf(jb,RPTR("%d menit"),POMO_SHORT_OPTS[pomoShortIdx]);
     int jtw=s.textWidth(jb);
     s.setTextColor(T().text);s.setCursor(jPillX+pillW/2-jtw/2,jRowY+rowH/2-4);s.print(jb);
   } else {
@@ -12702,7 +12702,7 @@ void drawPomo(LGFX_Sprite& s){
       if(i<pomoCyclesDone) nyxAaCircle(s, cx,dotY,dotR,phaseColor);
       else nyxAaCircleRing(s, cx,dotY,dotR,T().divider);
     }
-    const char* mood = pomoPhase==POMO_FOCUS ? "Tetap fokus, kamu pasti bisa!" : "Rilekskan mata & badan sejenak";
+    const char* mood = pomoPhase==POMO_FOCUS ? RPTR("Tetap fokus, kamu pasti bisa!") : RPTR("Rilekskan mata & badan sejenak");
     s.setTextColor(T().subtext);s.setCursor(panelX,118);s.print(mood);
   }
 
@@ -12723,7 +12723,7 @@ void drawPomo(LGFX_Sprite& s){
 
   drawGlassPanel(s,x2,btnY,midW,btnH,8, pomoRunning?T().danger:T().accent, 210);
   s.setTextColor(T().bg);
-  const char* mainLbl = pomoRunning?"Jeda":"Mulai";
+  const char* mainLbl = pomoRunning?RPTR("Jeda"):RPTR("Mulai");
   { int mtw=s.textWidth(mainLbl); s.setCursor(x2+midW/2-mtw/2,btnY+8); s.print(mainLbl); }
 
   drawGlassPanel(s,x3,btnY,sideW,btnH,8,T().surface2,190);
@@ -13052,7 +13052,7 @@ void drawSensor(LGFX_Sprite& s){
   s.setCursor(14, ty+27); s.print(buf);
   sprintf(buf,"Gyro(dps): X%.0f Y%.0f Z%.0f", mpuGx, mpuGy, mpuGz);
   s.setCursor(14, ty+39); s.print(buf);
-  sprintf(buf,"Suhu MPU: %.1fC  Chip: %.1fC", mpuTempC, temperatureRead());
+  sprintf(buf,RPTR("Suhu MPU: %.1fC  Chip: %.1fC"), mpuTempC, temperatureRead());
   s.setCursor(14, ty+51); s.print(buf);
 
   drawBack(s); drawToast(s);
@@ -13775,7 +13775,7 @@ void drawSettings(LGFX_Sprite& s){
         break;
       case SR_ICST: {   // ICONSTYLE_V1: pil 3 pilihan Warna / Hitam / Putih
         int m=iconStyleGet();
-        settPrintFit(s,xl,ty-4,"Gaya Ikon",xr-150-8-xl,T().text);
+        settPrintFit(s,xl,ty-4,RPTR("Gaya Ikon"),xr-150-8-xl,T().text);
         settPrintFit(s,xl,ty+6,iconStyleText(m),xr-150-8-xl,T().subtext);
         int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/3;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
@@ -13789,8 +13789,8 @@ void drawSettings(LGFX_Sprite& s){
 #if RP_LFX_LINK
       case SR_ZOPEN: case SR_ZCLOSE: {
         const bool op=settRT[i]==SR_ZOPEN;
-        settPrintFit(s,xl,ty-4,op?"Durasi Buka":"Durasi Tutup",xr-108-8-xl,T().text);
-        settPrintFit(s,xl,ty+6,"Kecil = cepat",xr-108-8-xl,T().subtext);
+        settPrintFit(s,xl,ty-4,op?RPTR("Durasi Buka"):RPTR("Durasi Tutup"),xr-108-8-xl,T().text);
+        settPrintFit(s,xl,ty+6,RPTR("Kecil = cepat"),xr-108-8-xl,T().subtext);
         int sw=108, sx=xr-sw, sy=ry+(rh-22)/2;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
         char vb[10]; snprintf(vb,sizeof(vb),"%d ms",op?navCfgOpen:navCfgClose);
@@ -13903,13 +13903,13 @@ void drawSettings(LGFX_Sprite& s){
       case SR_SSID: {
         s.setTextColor(T().text); s.setCursor(xl,ty); s.print("SSID");
         bool has=settSSID.length()>0;
-        String v=settFit(s,has?settSSID:String("Ketuk untuk isi"),cw-28-50-30);
+        String v=settFit(s,has?settSSID:String(RPTR("Ketuk untuk isi")),cw-28-50-30);
         settTextR(s,xr,ty,v.c_str(),(kbVisible&&settFocus==0)?T().accent:(has?T().subtext:T().divider));
         } break;
       case SR_PASS: {
         s.setTextColor(T().text); s.setCursor(xl,ty); s.print(RPTR("Kata Sandi"));
         String v;
-        if(settPass.length()==0) v="Ketuk untuk isi";
+        if(settPass.length()==0) v=RPTR("Ketuk untuk isi");
         else if(settShowPass) v=settPass.substring(0,18);
         else { for(int k=0;k<(int)settPass.length()&&k<18;k++) v+="*"; }
         v=settFit(s,v,cw-28-50-44-30);
@@ -14717,7 +14717,7 @@ void drawAiChat(LGFX_Sprite& s){
   }
   uint16_t micCol = micRecording ? T().danger : (micTranscribing ? T().surface2 : T().accent2);
   iosRR(s,micBtnX,24,micBtnW,18,9,micCol);
-  const char* micTxt = micRecording ? "Stop" : (micTranscribing ? "..." : "Mic");
+  const char* micTxt = micRecording ? RPTR("Stop") : (micTranscribing ? "..." : "Mic");
   s.setTextColor(0xFFFF); s.setCursor(micBtnX+(micBtnW-(int)strlen(micTxt)*6)/2,29); s.print(micTxt);
   {   // AI_TTS_V1: tombol speaker. abu = mati, aksen = auto-bicara nyala, merah = sedang menyiapkan / bicara (ketuk = stop)
     int tx = aiTtsBtnX(), tst = aiTtsState();
@@ -15100,19 +15100,19 @@ static void expOpenImageFfat(const String& path){
 
   int iw = 0, ih = 0;
   bool ok = false;
-  const char* why = "Format gambar tidak dikenal";
+  const char* why = RPTR("Format gambar tidak dikenal");
   if(sz > 8 && b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G'){
-    if(!rpPngDims(b, sz, &iw, &ih)) why = "File PNG rusak";
-    else if((long)iw * (long)ih > 8000000L) why = "PNG terlalu besar (resolusi)";
+    if(!rpPngDims(b, sz, &iw, &ih)) why = RPTR("File PNG rusak");
+    else if((long)iw * (long)ih > 8000000L) why = RPTR("PNG terlalu besar (resolusi)");
     else {
       float sc = rpPngFitScale(iw, ih, boxW, boxH);
       int dw = (int)((float)iw * sc + 0.5f), dh = (int)((float)ih * sc + 0.5f);
       if(dw < 1) dw = 1; if(dh < 1) dh = 1;
       ok = expImg.drawPng(b, (uint32_t)sz, (boxW - dw) / 2, (boxH - dh) / 2, 0, 0, 0, 0, sc, sc);
-      if(!ok) why = "Gagal decode PNG";
+      if(!ok) why = RPTR("Gagal decode PNG");
     }
   } else if(sz > 4 && b[0] == 0xFF && b[1] == 0xD8){
-    if(!expJpeg->openRAM(b, (int)sz, expJpegCb)) why = "Gagal decode (JPG progresif?)";
+    if(!expJpeg->openRAM(b, (int)sz, expJpegCb)) why = RPTR("Gagal decode (JPG progresif?)");
     else {
       iw = expJpeg->getWidth(); ih = expJpeg->getHeight();
       int scale = 0;
@@ -15126,19 +15126,19 @@ static void expOpenImageFfat(const String& path){
       expJpeg->setPixelType(RGB565_BIG_ENDIAN);
       ok = expJpeg->decode(dx, dy, scale) != 0;
       expJpeg->close();
-      if(!ok) why = "Gagal decode JPG";
+      if(!ok) why = RPTR("Gagal decode JPG");
     }
   } else if(sz > 54 && b[0] == 'B' && b[1] == 'M'){
     iw = (int)((int32_t)(b[18] | (b[19] << 8) | (b[20] << 16) | ((uint32_t)b[21] << 24)));
     ih = (int)((int32_t)(b[22] | (b[23] << 8) | (b[24] << 16) | ((uint32_t)b[25] << 24)));
     if(ih < 0) ih = -ih;
-    if(iw < 1 || ih < 1 || (long)iw * (long)ih > 8000000L) why = "BMP rusak / terlalu besar";
+    if(iw < 1 || ih < 1 || (long)iw * (long)ih > 8000000L) why = RPTR("BMP rusak / terlalu besar");
     else {
       float sc = rpPngFitScale(iw, ih, boxW, boxH);
       int dw = (int)((float)iw * sc + 0.5f), dh = (int)((float)ih * sc + 0.5f);
       if(dw < 1) dw = 1; if(dh < 1) dh = 1;
       ok = expImg.drawBmp(b, (uint32_t)sz, (boxW - dw) / 2, (boxH - dh) / 2, 0, 0, 0, 0, sc, sc);
-      if(!ok) why = "Gagal decode BMP";
+      if(!ok) why = RPTR("Gagal decode BMP");
     }
   }
   heap_caps_free(b);
@@ -15381,7 +15381,7 @@ void expOpenEntry(int ei){
   }
   File f = expFs().open(path.c_str(), FILE_READ);   // FM_FFAT_V1
   if(!f){
-    expViewFileName = path; expViewContent = "Gagal membaca isi file.";
+    expViewFileName = path; expViewContent = RPTR("Gagal membaca isi file.");
   } else {
     size_t sz = (size_t)f.size();
     size_t n = sz > EXP_TEXT_MAX ? EXP_TEXT_MAX : sz;
@@ -15405,7 +15405,7 @@ void expOpenEntry(int ei){
       left -= r;
     }
     f.close();
-    if(sz > n) content += String("\n\n... (dipotong, ukuran file ") + String((unsigned)(sz / 1024)) + " KB)";
+    if(sz > n) content += String(RPTR("\n\n... (dipotong, ukuran file ")) + String((unsigned)(sz / 1024)) + " KB)";
     expViewFileName = path;
     expViewContent = content;
   }
@@ -15568,7 +15568,7 @@ static bool webPwRevealed(){ return webPwRevealUntil && (int32_t)(millis() - web
 static void webPwLine(String& hl, int& ubahX){
   const char* pw = webAuthPassword();
   String p;
-  if(!pw[0]) p = "(tersimpan)";
+  if(!pw[0]) p = RPTR("(tersimpan)");
   else if(webPwRevealed()) p = pw;
   else { for(size_t i = 0; i < strlen(pw); i++) p += '*'; }
   int maxh = (SCR_W - 16) / 6;
@@ -16497,7 +16497,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
         bgLine = true;
         char cb[24];
         if(vidBgState == "run") snprintf(cb, sizeof cb, "Cache %d%%", vidBgPct);
-        else strlcpy(cb, vidBgState == "done" ? "Cache siap" : vidBgState == "fail" ? "Cache gagal" : "Cache antre", sizeof cb);
+        else strlcpy(cb, vidBgState == "done" ? RPTR("Cache siap") : vidBgState == "fail" ? RPTR("Cache gagal") : RPTR("Cache antre"), sizeof cb);
         s.setTextColor(T().accent); s.setCursor(x0, itemY + 36); s.print(cb);
         const int bx = x0 + 70, bw = SCR_W - 40 - bx;
         if(vidBgState == "run" && bw > 14){
@@ -16836,10 +16836,10 @@ static bool updExplain(const String& raw, String& msg, String& hint){
   int slot = otaSlotSizeKB();            // -1 = tabel partisi tak punya slot OTA
   char tmp[160];
   msg = raw;
-  hint = "Coba lagi. Kalau terus gagal, periksa file atau koneksinya.";
+  hint = RPTR("Coba lagi. Kalau terus gagal, periksa file atau koneksinya.");
   if(updHas(raw, "Partition Could Not be Found")){
     msg  = RPTR("Partisi OTA tidak ditemukan di flash perangkat.");
-    hint = "Tabel partisi yg terpasang tidak punya slot OTA. Flash ulang SEKALI lewat USB dgn skema partisi app3M_fat9M_16MB; setelah itu update lewat SD/WiFi bisa dipakai.";
+    hint = RPTR("Tabel partisi yg terpasang tidak punya slot OTA. Flash ulang SEKALI lewat USB dgn skema partisi app3M_fat9M_16MB; setelah itu update lewat SD/WiFi bisa dipakai.");
     return true;
   }
   if(updHas(raw, "Not Enough Space") || updHas(raw, "Bad Size")){
@@ -16851,35 +16851,35 @@ static bool updExplain(const String& raw, String& msg, String& hint){
   }
   if(updHas(raw, "Flash Write") || updHas(raw, "Flash Erase") || updHas(raw, "Flash Read")){
     msg  = RPTR("Gagal menulis ke memori flash.");
-    hint = "Coba lagi. Kalau berulang, flash mungkin bermasalah atau daya kurang (colok charger).";
+    hint = RPTR("Coba lagi. Kalau berulang, flash mungkin bermasalah atau daya kurang (colok charger).");
     return true;
   }
   if(updHas(raw, "Stream Read Timeout") || updHas(raw, "Timeout")){
     msg  = RPTR("Koneksi macet saat mengunduh.");
-    hint = "Dekatkan ke WiFi / pastikan sinyal stabil, lalu coba lagi.";
+    hint = RPTR("Dekatkan ke WiFi / pastikan sinyal stabil, lalu coba lagi.");
     return true;
   }
   if(updHas(raw, "MD5")){
     msg  = RPTR("Pemeriksaan keutuhan (MD5) gagal.");
-    hint = "File rusak atau tidak lengkap. Unduh ulang berkasnya.";
+    hint = RPTR("File rusak atau tidak lengkap. Unduh ulang berkasnya.");
     return true;
   }
-  if(updHas(raw, "Magic Byte") || updHas(raw, "bukan image")){
+  if(updHas(raw, "Magic Byte") || updHas(raw, RPTR("bukan image"))){
     msg  = RPTR("Berkas ini bukan firmware ESP32-S3 yang valid.");
-    hint = "Pastikan memilih file .bin hasil build firmware ini.";
+    hint = RPTR("Pastikan memilih file .bin hasil build firmware ini.");
     return true;
   }
-  if(updHas(raw, "HTTP GET gagal")){
+  if(updHas(raw, RPTR("HTTP GET gagal"))){
     int ci = raw.lastIndexOf(':');
     String code = ci >= 0 ? raw.substring(ci+1) : String("");
     code.trim();
-    msg  = String("Server menolak permintaan (HTTP ") + code + ").";
-    hint = "Periksa URL firmware / channel yg dipilih, lalu coba lagi.";
+    msg  = String(RPTR("Server menolak permintaan (HTTP ")) + code + ").";
+    hint = RPTR("Periksa URL firmware / channel yg dipilih, lalu coba lagi.");
     return true;
   }
   if(updHas(raw, "Content-Length")){
     msg  = RPTR("Server tidak mengirim ukuran file.");
-    hint = "Pakai tautan unduhan langsung (mis. GitHub Release).";
+    hint = RPTR("Pakai tautan unduhan langsung (mis. GitHub Release).");
     return true;
   }
   return false;
@@ -16938,7 +16938,7 @@ void updShowResult(bool success, const String& reason){
     display.setCursor((SCR_W-display.textWidth(sm))/2, cy+68);
     display.print(sm);
     display.setTextColor(TFT_WHITE);
-    const char* t2 = "Perangkat restart otomatis...";
+    const char* t2 = RPTR("Perangkat restart otomatis...");
     display.setCursor((SCR_W-display.textWidth(t2))/2, cy+82);
     display.print(t2);
     delay(2200);
@@ -16957,7 +16957,7 @@ void updShowResult(bool success, const String& reason){
     display.drawLine(cx-9, icy+9+d, cx+9, icy-9+d, 0xFFFF);
   }
   display.setTextSize(2);
-  const char* t1 = "Update Gagal";
+  const char* t1 = RPTR("Update Gagal");
   display.setTextColor(0xF9A6);
   display.setCursor((SCR_W-display.textWidth(t1))/2, icy+30);
   display.print(t1);
@@ -16985,7 +16985,7 @@ void updShowResult(bool success, const String& reason){
     display.setTextColor(0x8410);
     if(room(2) > 0) updPrintWrap(reason, 16, y, mw, lh, room(2));
   }
-  const char* safe = "Firmware lama tetap aman, perangkat tidak berubah.";
+  const char* safe = RPTR("Firmware lama tetap aman, perangkat tidak berubah.");
   display.setTextColor(0x07F5);
   display.setCursor((SCR_W-display.textWidth(safe))/2, footY);
   display.print(safe);
@@ -17034,10 +17034,10 @@ bool updInstallFromSDOnce(const String& filename){
 
   updBusy = true;
   updTotalBytes = fileSize; updDoneBytes = 0; updT0 = millis();
-  updPhaseLabel = "Menulis ke flash";
+  updPhaseLabel = RPTR("Menulis ke flash");
   updDrawProgress(RPTR("Update Lokal (SD Card)..."), 0, fileSize);
 
-  updPhaseLabel = "Menyiapkan penyimpanan";
+  updPhaseLabel = RPTR("Menyiapkan penyimpanan");
   if(!Update.begin(fileSize, U_FLASH)){
     f.close();
     String why = Update.errorString();
@@ -17055,7 +17055,7 @@ bool updInstallFromSDOnce(const String& filename){
     if(n == 0) break;
     if(!otaHdrFeed(buf, n, written)){
       Update.abort(); f.close();
-      updShowResult(false, "File .bin bukan image ESP32-S3 yg valid. Dibatalkan, firmware lama aman.");
+      updShowResult(false, RPTR("File .bin bukan image ESP32-S3 yg valid. Dibatalkan, firmware lama aman."));
       return false;
     }
     if(Update.write(buf, n) != n){
@@ -17113,7 +17113,7 @@ bool updInstallFromURLOnce(const String& url){
   }
   if(!beginOk){
     showToast(RPTR("Gagal inisialisasi koneksi"));
-    updShowResult(false, "Gagal inisialisasi koneksi HTTP(S)");
+    updShowResult(false, RPTR("Gagal inisialisasi koneksi HTTP(S)"));
     return false;
   }
   http.setTimeout(15000);
@@ -17125,7 +17125,7 @@ bool updInstallFromURLOnce(const String& url){
     Serial.printf("[Update] GET gagal, httpCode=%d\n", httpCode);
     http.end();
     showToast((RPTR("Gagal unduh, HTTP ") + String(httpCode)).c_str());
-    updShowResult(false, "HTTP GET gagal, kode: " + String(httpCode));
+    updShowResult(false, RPTR("HTTP GET gagal, kode: ") + String(httpCode));
     return false;
   }
 
@@ -17133,13 +17133,13 @@ bool updInstallFromURLOnce(const String& url){
   if(contentLen <= 0){
     http.end();
     showToast(RPTR("Ukuran file tidak diketahui server"));
-    updShowResult(false, "Server tidak mengirim Content-Length");
+    updShowResult(false, RPTR("Server tidak mengirim Content-Length"));
     return false;
   }
   { String otaWhy; if(!otaPreInstall(url, contentLen, otaWhy)){ http.end(); updShowResult(false, otaWhy); return false; } }
 
   updTotalBytes = (size_t)contentLen; updDoneBytes = 0; updT0 = millis();
-  updPhaseLabel = "Menyiapkan penyimpanan";
+  updPhaseLabel = RPTR("Menyiapkan penyimpanan");
   if(!Update.begin((size_t)contentLen, U_FLASH)){
     http.end();
     String why = Update.errorString();
@@ -17161,7 +17161,7 @@ bool updInstallFromURLOnce(const String& url){
   size_t written = 0;
   unsigned long lastData = millis();
   updLastPct = -1; updBarFill = 0;
-  updPhaseLabel = "Mengunduh & menulis ke flash";
+  updPhaseLabel = RPTR("Mengunduh & menulis ke flash");
   updDrawProgress("Update via WiFi...", 0, contentLen);
 
   while(http.connected() && written < (size_t)contentLen){
@@ -17172,7 +17172,7 @@ bool updInstallFromURLOnce(const String& url){
       if(n > 0){
         if(!otaHdrFeed(buf, (size_t)n, written)){
           Update.abort(); http.end();
-          updShowResult(false, "Header bukan image ESP32-S3 yg valid. Dibatalkan, firmware lama aman.");
+          updShowResult(false, RPTR("Header bukan image ESP32-S3 yg valid. Dibatalkan, firmware lama aman."));
           return false;
         }
         otaShaFeed(buf, (size_t)n);   // OTA_SIG_V1
@@ -17193,7 +17193,7 @@ bool updInstallFromURLOnce(const String& url){
         Update.abort();
         http.end();
         showToast(RPTR("Timeout saat unduh firmware"));
-        updShowResult(false, "Timeout, tidak ada data > 15 detik");
+        updShowResult(false, RPTR("Timeout, tidak ada data > 15 detik"));
         return false;
       }
       delay(2);
@@ -18504,7 +18504,7 @@ static void homeCacheBlit(float sc){
       nyxAaRR(canvas, railX,thumbY,3,thumbH,1,T().accent);
     }
   }
-  drawSearchBar(canvas, homeSearchBar, homeSearchRightX(), homeSearchTopY(), homeSearchInput, "Cari app...");
+  drawSearchBar(canvas, homeSearchBar, homeSearchRightX(), homeSearchTopY(), homeSearchInput, RPTR("Cari app..."));
   drawToast(canvas);
 }
 
@@ -20472,12 +20472,12 @@ void triviaFetchQuestions(){
                diffParam+"&type=multiple&encode=base64";
 
   if(!http.begin(client,url)){
-    triviaErrorMsg="Gagal inisialisasi koneksi ke server soal.";
+    triviaErrorMsg=RPTR("Gagal inisialisasi koneksi ke server soal.");
     triviaPage=TRV_ERROR; needRedrawNow(); return;
   }
   int httpCode = rpHttpGetRetry(http,client,url,12000,false);   // NET_ADAPTIF_V1
   if(httpCode!=HTTP_CODE_OK){
-    triviaErrorMsg = "Gagal mengambil soal (HTTP "+String(httpCode)+"). Cek koneksi internet."+nasaHttpErrHint(httpCode);
+    triviaErrorMsg = RPTR("Gagal mengambil soal (HTTP ")+String(httpCode)+"). Cek koneksi internet."+nasaHttpErrHint(httpCode);
     http.end(); triviaPage=TRV_ERROR; needRedrawNow(); return;
   }
   String body = rpHttpBody(http);
@@ -20486,9 +20486,9 @@ void triviaFetchQuestions(){
   int rc = triviaJsonGetInt(body, "response_code");
   if(rc!=0){
     switch(rc){
-      case 1: triviaErrorMsg="Soal gak cukup utk tema/tingkat ini. Coba tema/jumlah lain."; break;
-      case 2: triviaErrorMsg="Parameter permintaan tidak valid."; break;
-      default: triviaErrorMsg="Server soal sedang bermasalah. Coba lagi nanti."; break;
+      case 1: triviaErrorMsg=RPTR("Soal gak cukup utk tema/tingkat ini. Coba tema/jumlah lain."); break;
+      case 2: triviaErrorMsg=RPTR("Parameter permintaan tidak valid."); break;
+      default: triviaErrorMsg=RPTR("Server soal sedang bermasalah. Coba lagi nanti."); break;
     }
     triviaPage=TRV_ERROR; needRedrawNow(); return;
   }
@@ -20525,7 +20525,7 @@ void triviaFetchQuestions(){
   }
 
   if(built==0){
-    triviaErrorMsg="Gagal membaca data soal dari server.";
+    triviaErrorMsg=RPTR("Gagal membaca data soal dari server.");
     triviaPage=TRV_ERROR; needRedrawNow(); return;
   }
 
@@ -20542,7 +20542,7 @@ void triviaTaskFunc(void* parameter){
 }
 void triviaStartFetch(){
   if(WiFi.status()!=WL_CONNECTED){
-    triviaErrorMsg="WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.";
+    triviaErrorMsg=RPTR("WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.");
     triviaPage=TRV_ERROR; needRedraw=true; return;
   }
   // v63: cek+tunggu RAM DI SINI (SEBELUM task triviaTask dibikin) -- lihat
@@ -20550,14 +20550,14 @@ void triviaStartFetch(){
   // dibiarkan cuma nasaWaitForHeap() di dalam triviaFetchQuestions(), guard
   // itu gak akan pernah ngefek krn stack task 16KB udah kepotong duluan.
   if(!nasaHeapReadyForTask()){
-    triviaErrorMsg="RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.";
+    triviaErrorMsg=RPTR("RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.");
     triviaPage=TRV_ERROR; needRedraw=true; return;
   }
   triviaPage=TRV_LOADING;
   needRedraw=true;
   BaseType_t res = createTaskPsramStack(triviaTaskFunc,"triviaTask",16384,NULL,&triviaTaskStack,&triviaTaskTCB,&triviaTaskHandle,1);
   if(res!=pdPASS){
-    triviaErrorMsg="Gagal membuat proses pengambilan soal. Coba lagi.";
+    triviaErrorMsg=RPTR("Gagal membuat proses pengambilan soal. Coba lagi.");
     triviaPage=TRV_ERROR; needRedraw=true;
   }
 }
@@ -20683,7 +20683,7 @@ void drawLoadingRing(LGFX_Sprite& s,int cx,int cy,const char* label){
 }
 
 void drawTriviaLoading(LGFX_Sprite& s){
-  drawLoadingRing(s,SCR_W/2,SCR_H/2-6,"Mengambil soal dari server...");
+  drawLoadingRing(s,SCR_W/2,SCR_H/2-6,RPTR("Mengambil soal dari server..."));
 }
 
 void drawTriviaQuestion(LGFX_Sprite& s){
@@ -20696,7 +20696,7 @@ void drawTriviaQuestion(LGFX_Sprite& s){
 
   char info[24]; sprintf(info,"Soal %d/%d",triviaCur+1,triviaCount);
   s.setTextColor(T().text); s.setCursor(SCR_W-(int)s.textWidth(info)-64, STATUS_H+7); s.print(info);
-  char scoreB[20]; sprintf(scoreB,"Skor:%d",triviaScore);
+  char scoreB[20]; sprintf(scoreB,RPTR("Skor:%d"),triviaScore);
   s.setTextColor(T().accent2); s.setCursor(SCR_W-56, STATUS_H+7); s.print(scoreB);
 
   // wrap pertanyaan pakai fungsi & buffer yg sama dgn AI Chat (reuse pola
@@ -20733,23 +20733,23 @@ void drawTriviaResult(LGFX_Sprite& s){
   const char* title=RPTR("Kuis Selesai!");
   s.setCursor(cx-(int)s.textWidth(title), STATUS_H+18); s.print(title);
 
-  char scoreB[32]; sprintf(scoreB,"%d/%d benar",triviaCorrectCount,triviaCount);
+  char scoreB[32]; sprintf(scoreB,RPTR("%d/%d benar"),triviaCorrectCount,triviaCount);
   s.setTextColor(T().text); s.setTextSize(2);
   s.setCursor(cx-(int)s.textWidth(scoreB), STATUS_H+46); s.print(scoreB);
 
   int pct = triviaCount? (triviaCorrectCount*100/triviaCount) : 0;
-  const char* msg = pct>=80?"Hebat, jagoan trivia!" : pct>=50?"Lumayan, terus asah!" : "Ayo coba lagi, pasti bisa!";
+  const char* msg = pct>=80?RPTR("Hebat, jagoan trivia!") : pct>=50?RPTR("Lumayan, terus asah!") : RPTR("Ayo coba lagi, pasti bisa!");
   s.setTextColor(T().subtext); s.setTextSize(1);
   s.setCursor(cx-(int)strlen(msg)*3, STATUS_H+74); s.print(msg);
 
   iosRR(s,8, STATUS_H+96, SCR_W-16, 26, 7, T().good);
   s.setTextColor(T().bg); s.setTextSize(1);
-  const char* l1="Main Lagi (tema sama)";
+  const char* l1=RPTR("Main Lagi (tema sama)");
   s.setCursor(cx-(int)strlen(l1)*3, STATUS_H+106); s.print(l1);
 
   iosRR(s,8, STATUS_H+128, SCR_W-16, 26, 7, T().surface2);
   s.setTextColor(T().text);
-  const char* l2="Ganti Tema";
+  const char* l2=RPTR("Ganti Tema");
   s.setCursor(cx-(int)strlen(l2)*3, STATUS_H+138); s.print(l2);
 }
 
@@ -20764,7 +20764,7 @@ void drawTriviaError(LGFX_Sprite& s){
   int by=STATUS_H+36+6*11+10;
   iosRR(s,8,by,SCR_W-16,26,7,T().accent);
   s.setTextColor(T().bg); s.setTextSize(1);
-  const char* l="Coba Lagi";
+  const char* l=RPTR("Coba Lagi");
   s.setCursor(SCR_W/2-(int)strlen(l)*3, by+10); s.print(l);
 }
 
@@ -20921,14 +20921,14 @@ MazeState mazePageState;
 
 void mazeLoadProgress(){
   Preferences p; p.begin("maze",true);
-  mazeBestScore = p.getInt("best",0);
+  mazeBestScore = p.getInt(RPTR("best"),0);
   mazeMaxLevelReached = p.getInt("maxlvl",1);
   p.end();
   mazeProgressLoaded=true;
 }
 void mazeSaveProgress(){
   Preferences p; p.begin("maze",false);
-  p.putInt("best",mazeBestScore);
+  p.putInt(RPTR("best"),mazeBestScore);
   p.putInt("maxlvl",mazeMaxLevelReached);
   p.end();
 }
@@ -21910,7 +21910,7 @@ void infDeleteRun(){
 
 void infLoadProgress(){
   Preferences p; p.begin("inf",true);
-  infBestScore = p.getInt("best",0);
+  infBestScore = p.getInt(RPTR("best"),0);
   infMaxLevelReached = p.getInt("maxlvl",1);
   infTiltAssistOn = p.getBool("tilt",true); // v79
   infAutoFireOn = p.getBool("autofire",false); // v85
@@ -21923,7 +21923,7 @@ void infLoadProgress(){
 }
 void infSaveProgress(){
   Preferences p; p.begin("inf",false);
-  p.putInt("best",infBestScore);
+  p.putInt(RPTR("best"),infBestScore);
   p.putInt("maxlvl",infMaxLevelReached);
   p.putBool("tilt",infTiltAssistOn); // v79
   p.putBool("autofire",infAutoFireOn); // v85
@@ -22779,7 +22779,7 @@ void infDrawMenuButton(LGFX_Sprite& s,int bx,int by,int bw,int bh,const char* la
 void drawInfMenu(LGFX_Sprite& s){
   appBg(s); drawStatusBar(s);
   s.setTextColor(INF_ENEMY_EYE); s.setTextSize(2);
-  const char* title = infHasActiveRun? "JEDA" : "INFERNO"; // v79: judul ganti "JEDA" kalau dibuka via pause mid-game
+  const char* title = infHasActiveRun? RPTR("JEDA") : "INFERNO"; // v79: judul ganti "JEDA" kalau dibuka via pause mid-game
   int tw=(int)s.textWidth(title);
   s.setCursor(SCR_W/2-tw/2, STATUS_H+4); s.print(title);
 
@@ -22795,7 +22795,7 @@ void drawInfMenu(LGFX_Sprite& s){
     bool accent=false;
     switch(ids[slot]){
       case INF_MBTN_CONTINUE: label=RPTR("LANJUTKAN"); accent=true; break;
-      case INF_MBTN_NEWGAME:  label=infHasActiveRun?"MULAI BARU":"MULAI"; accent=!infHasActiveRun; break;
+      case INF_MBTN_NEWGAME:  label=infHasActiveRun?RPTR("MULAI BARU"):RPTR("MULAI"); accent=!infHasActiveRun; break;
       case INF_MBTN_HELP:     label=RPTR("CARA MAIN"); break;
       case INF_MBTN_ACHV:     label=RPTR("PENCAPAIAN"); break;
       case INF_MBTN_SETTINGS: label=RPTR("PENGATURAN"); break;
@@ -24593,14 +24593,14 @@ int apodJpegDrawCallback(JPEGDRAW* pDraw){
 // & di tengah kotak, sama kayak jalur JPEG. Kalau gagal, apodImgNote diisi.
 bool apodDrawPng(const uint8_t* buf,size_t len,int boxW,int boxH){
   int iw=0, ih=0;
-  if(!rpPngDims(buf,len,&iw,&ih)){ apodImgNote="File PNG rusak"; return false; }
-  if((long)iw*(long)ih>RP_PNG_MAX_PIXELS){ apodImgNote="PNG terlalu besar (resolusi)"; return false; }
+  if(!rpPngDims(buf,len,&iw,&ih)){ apodImgNote=RPTR("File PNG rusak"); return false; }
+  if((long)iw*(long)ih>RP_PNG_MAX_PIXELS){ apodImgNote=RPTR("PNG terlalu besar (resolusi)"); return false; }
   float sc=rpPngFitScale(iw,ih,boxW,boxH);
   int dw=(int)((float)iw*sc+0.5f), dh=(int)((float)ih*sc+0.5f);
   if(dw<1) dw=1; if(dh<1) dh=1;
   if(dw>boxW) dw=boxW; if(dh>boxH) dh=boxH;
   int dx=(boxW-dw)/2, dy=(boxH-dh)/2;
-  if(!apodImg.drawPng(buf,(uint32_t)len,dx,dy,0,0,0,0,sc,sc)){ apodImgNote="Gagal decode PNG"; return false; }
+  if(!apodImg.drawPng(buf,(uint32_t)len,dx,dy,0,0,0,0,sc,sc)){ apodImgNote=RPTR("Gagal decode PNG"); return false; }
   return true;
 }
 bool apodDecodeCachedImage(){
@@ -24623,14 +24623,14 @@ bool apodDecodeCachedImage(){
       size_t plen=0;
       uint8_t* pb=rpPngLoadFile(path.c_str(),&plen,RP_PNG_MAX_BYTES);
       bool pok=false;
-      if(!pb) apodImgNote=(plen>RP_PNG_MAX_BYTES)? "PNG terlalu besar (maks 4 MB)" : "Gagal baca file PNG";
+      if(!pb) apodImgNote=(plen>RP_PNG_MAX_BYTES)? RPTR("PNG terlalu besar (maks 4 MB)") : RPTR("Gagal baca file PNG");
       else { pok=apodDrawPng(pb,plen,boxW,boxH); heap_caps_free(pb); }
       apodImgReady=true; // tetap "ready": sukses -> gambar tampil, gagal -> pesan alasan tampil
       return pok;
     }
     if(kind!=1){
       // v117: bukan JPEG/PNG -> jelasin alasannya di layar (dulu kotak kosong tanpa penjelasan)
-      apodImgNote = (kind==3)? "Format GIF belum didukung" : "File gambar rusak";
+      apodImgNote = (kind==3)? RPTR("Format GIF belum didukung") : RPTR("File gambar rusak");
       apodImgReady=true;
       return false;
     }
@@ -24652,7 +24652,7 @@ bool apodDecodeCachedImage(){
   }
   if(!opened){
     if(f) f.close();
-    apodImgNote="Gagal decode (JPG progresif?)"; // v117: alasan tampil di layar
+    apodImgNote=RPTR("Gagal decode (JPG progresif?)"); // v117: alasan tampil di layar
     apodImgReady=true; // tetap "ready" -> tampil pesan drpd nge-block nunggu
     return false;
   }
@@ -24696,7 +24696,7 @@ String apodShiftDate(const String& ymd,int deltaDays){
 // SENGAJA tidak dihitung dr RTC lokal HP yg blm tentu ke-sync NTP). ----
 void apodFetchAndProcess(String dateParam){
   if(WiFi.status()!=WL_CONNECTED){
-    apodErrorMsg="WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.";
+    apodErrorMsg=RPTR("WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.");
     apodPage=APOD_ERROR; needRedrawNow(); return;
   }
   apodEnsureCacheDir();
@@ -24725,10 +24725,10 @@ void apodFetchAndProcess(String dateParam){
     if(apodBeginOk){
       http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
       http.setUserAgent("Mozilla/5.0 (compatible; RenPhone-ESP32S3)");
-      http.addHeader("Accept","application/json");
+      http.addHeader(RPTR("Accept"),"application/json");
     }
     if(!apodBeginOk){
-      apodErrorMsg="Gagal inisialisasi koneksi ke server NASA.";
+      apodErrorMsg=RPTR("Gagal inisialisasi koneksi ke server NASA.");
       apodPage=APOD_ERROR; needRedrawNow(); return;
     }
     int code = http.GET();   // NET_ADAPTIF_V1: retry maks 3x, header dipasang ulang
@@ -24738,16 +24738,16 @@ void apodFetchAndProcess(String dateParam){
       http.setTimeout(15000); http.setConnectTimeout(15000);
       http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
       http.setUserAgent("Mozilla/5.0 (compatible; RenPhone-ESP32S3)");
-      http.addHeader("Accept","application/json");
+      http.addHeader(RPTR("Accept"),"application/json");
       code = http.GET();
     }
     body = rpHttpBody(http);
     http.end();
     if(code!=HTTP_CODE_OK){
       String msg = apodHtmlToText(apodJsonDecode(apodJsonGetStringRaw(body,"message"))); // v119: error WordPress = {"code","message","data"}
-      if(code==404) msg = "tanggal ini tidak ada di arsip APOD";
-      else if(code>=500) msg = "server NASA lagi bermasalah, coba lagi nanti";
-      apodErrorMsg = "Gagal ambil data APOD (HTTP "+String(code)+")"+(msg.length()?(": "+msg):String("."))+nasaHttpErrHint(code);
+      if(code==404) msg = RPTR("tanggal ini tidak ada di arsip APOD");
+      else if(code>=500) msg = RPTR("server NASA lagi bermasalah, coba lagi nanti");
+      apodErrorMsg = RPTR("Gagal ambil data APOD (HTTP ")+String(code)+")"+(msg.length()?(": "+msg):String("."))+nasaHttpErrHint(code);
       apodPage=APOD_ERROR; needRedrawNow();
       diFinishProgress('*',RPTR("Gagal muat Astronomi"),T().danger,1800,false,"",SCR_APOD,true); // v96: nimpa langsung Live Activity yg lg jalan
       return;
@@ -24764,10 +24764,10 @@ void apodFetchAndProcess(String dateParam){
     apodExplanationEn = apodCleanExplanation(apodJsonGetStringRaw(body,"explanation"));
     imgUrlOrig        = apodJsonDecode(apodJsonGetStringRaw(body,"hdurl"));
     imgUrl            = apodShrinkImgUrl(imgUrlOrig);   // kecilkan lewat resizer NASA (asli bisa puluhan MB)
-    if(apodExplanationEn.length()==0) apodExplanationEn = "(Tidak ada penjelasan untuk tanggal ini.)";
+    if(apodExplanationEn.length()==0) apodExplanationEn = RPTR("(Tidak ada penjelasan untuk tanggal ini.)");
 
     if(apodCurDate.length()==0 || apodTitle.length()==0){
-      apodErrorMsg="Gagal membaca data dari server NASA (format respons tidak dikenali).";
+      apodErrorMsg=RPTR("Gagal membaca data dari server NASA (format respons tidak dikenali).");
       apodPage=APOD_ERROR; needRedrawNow(); return;
     }
     if(apodMediaType.length()==0) apodMediaType="image";
@@ -24795,7 +24795,7 @@ void apodFetchAndProcess(String dateParam){
       if(!SD_MMC.exists(imgPath)){
         bool apodDlOk = apodDownloadImage(imgUrl,imgPath);
         if(!apodDlOk && imgUrlOrig.length() && imgUrlOrig!=imgUrl) apodDlOk = apodDownloadImage(imgUrlOrig,imgPath); // v119: resizer gagal -> coba URL asli
-        if(!apodDlOk) apodImgNote="Unduh gambar gagal"; // lihat drawApod (alasan ditampilkan di kotak gambar)
+        if(!apodDlOk) apodImgNote=RPTR("Unduh gambar gagal"); // lihat drawApod (alasan ditampilkan di kotak gambar)
       }
     } else {
       // v23: SD gak dipasang -- unduh langsung ke PSRAM spy APOD tetap
@@ -24827,7 +24827,7 @@ void apodFetchAndProcess(String dateParam){
   apodShowEnglish=false;
   apodTextScrollY=0; apodTextScrollVel=0;
   apodPage=APOD_VIEW;
-  diFinishProgress('*',"Astronomi hari ini siap: "+apodTitle,T().good,1800,false,"",SCR_APOD,true); // v96: nimpa langsung Live Activity yg lg jalan
+  diFinishProgress('*',RPTR("Astronomi hari ini siap: ")+apodTitle,T().good,1800,false,"",SCR_APOD,true); // v96: nimpa langsung Live Activity yg lg jalan
   needRedrawNow();
 }
 void apodTaskFunc(void* parameter){
@@ -24843,7 +24843,7 @@ void apodStartFetch(String dateParam){
   // nasaHeapReadyForTask(). Sama utk semua *StartFetch()/*StartLoadPhoto()
   // app NASA/Trivia lain di file ini.
   if(!nasaHeapReadyForTask()){
-    apodErrorMsg="RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.";
+    apodErrorMsg=RPTR("RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.");
     apodPage=APOD_ERROR; needRedraw=true; return;
   }
   apodPage=APOD_LOADING;
@@ -24854,7 +24854,7 @@ void apodStartFetch(String dateParam){
   BaseType_t res = createTaskPsramStack(apodTaskFunc,"apodTask",16384,datePtr,&apodTaskStack,&apodTaskTCB,&apodTaskHandle,1);
   if(res!=pdPASS){
     delete datePtr;
-    apodErrorMsg="Gagal membuat proses pengambilan data. Coba lagi.";
+    apodErrorMsg=RPTR("Gagal membuat proses pengambilan data. Coba lagi.");
     apodPage=APOD_ERROR; needRedraw=true;
   }
 }
@@ -24960,7 +24960,7 @@ void drawApodError(LGFX_Sprite& s){
   int by=STATUS_H+36+6*11+10;
   iosRR(s,8,by,SCR_W-16,26,7,T().accent);
   s.setTextColor(T().bg); s.setTextSize(1);
-  const char* l="Coba Lagi";
+  const char* l=RPTR("Coba Lagi");
   s.setCursor(SCR_W/2-(int)strlen(l)*3,by+10); s.print(l);
   drawBack(s);
 }
@@ -24991,14 +24991,14 @@ void drawApod(LGFX_Sprite& s){
   nyxAaRR(s, 0,imgTop,SCR_W,imgH,0,T().surface2);
   if(apodMediaType!="image"){
     s.setTextColor(T().subtext); s.setTextSize(1);
-    const char* m="(Konten hari ini video, tdk bisa ditampilkan)";
+    const char* m=RPTR("(Konten hari ini video, tdk bisa ditampilkan)");
     s.setCursor(SCR_W/2-(int)strlen(m)*3,imgTop+imgH/2-4); s.print(m);
   } else if(apodImgReady && apodImgNote.length()==0){
     if(apodImgW!=SCR_W || apodImgH!=imgH) apodDecodeCachedImage(); // orientasi berubah -> decode ulang dr cache lokal (gak perlu internet)
     apodImg.pushSprite(&s,0,imgTop);
   } else {
     s.setTextColor(T().subtext); s.setTextSize(1);
-    const char* m = apodImgNote.length()? apodImgNote.c_str() : "(Gambar belum tersedia)";
+    const char* m = apodImgNote.length()? apodImgNote.c_str() : RPTR("(Gambar belum tersedia)");
     s.setCursor(SCR_W/2-(int)strlen(m)*3,imgTop+imgH/2-4); s.print(m);
   }
 
@@ -25014,7 +25014,7 @@ void drawApod(LGFX_Sprite& s){
   n = aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,apodTitle,T().accent2,maxChars);
   n = aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,"",T().text,maxChars);
   const String& body = apodShowEnglish? apodExplanationEn : apodExplanationId;
-  String bodyShown = body.length()? body : "(Menerjemahkan...)";
+  String bodyShown = body.length()? body : RPTR("(Menerjemahkan...)");
   n = aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,bodyShown,T().text,maxChars);
   if(apodCopyright.length()){
     n = aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,"",T().text,maxChars);
@@ -25046,9 +25046,9 @@ void drawApod(LGFX_Sprite& s){
   // v22/v23: ikon kaca pembesar cari-tanggal -- kolom cari TETAP digambar
   // biarpun keypad/keyboard lg tampil (jgn ilang!), spy user msh liat apa
   // yg lg diketik.
-  if(numPadVisible){ drawSearchBar(s, apodSearchBar, apodSearchRightX(), apodSearchTopY(), apodSearchInput, "cth: 2026-08-23"); drawNumPad(s); }
-  else if(kbVisible){ drawSearchBar(s, apodSearchBar, apodSearchRightX(), apodSearchTopY(), apodSearchInput, "cth: 2026-08-23"); drawKb(s); }
-  else { drawSearchBar(s, apodSearchBar, apodSearchRightX(), apodSearchTopY(), apodSearchInput, "cth: 2026-08-23"); drawBack(s); }
+  if(numPadVisible){ drawSearchBar(s, apodSearchBar, apodSearchRightX(), apodSearchTopY(), apodSearchInput, RPTR("cth: 2026-08-23")); drawNumPad(s); }
+  else if(kbVisible){ drawSearchBar(s, apodSearchBar, apodSearchRightX(), apodSearchTopY(), apodSearchInput, RPTR("cth: 2026-08-23")); drawKb(s); }
+  else { drawSearchBar(s, apodSearchBar, apodSearchRightX(), apodSearchTopY(), apodSearchInput, RPTR("cth: 2026-08-23")); drawBack(s); }
   drawToast(s);
 }
 
@@ -25217,7 +25217,7 @@ bool drawNasaError(LGFX_Sprite& s, const char* title, const String& msg){
   int by=STATUS_H+36+6*11+10;
   iosRR(s,8,by,SCR_W-16,26,7,T().accent);
   s.setTextColor(T().bg); s.setTextSize(1);
-  const char* l="Coba Lagi";
+  const char* l=RPTR("Coba Lagi");
   s.setCursor(SCR_W/2-(int)strlen(l)*3,by+10); s.print(l);
   drawBack(s);
   return true;
@@ -25309,7 +25309,7 @@ bool neoLoadCache(const String& date){
 
 void neoFetchAndProcess(String dateParam){
   if(WiFi.status()!=WL_CONNECTED){
-    neoErrorMsg="WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.";
+    neoErrorMsg=RPTR("WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.");
     neoPage=NEO_ERROR; vibError(); needRedrawNow(); return;
   }
   neoEnsureCacheDir();
@@ -25320,7 +25320,7 @@ void neoFetchAndProcess(String dateParam){
     }
   }
   if(dateParam.length()!=10){
-    neoErrorMsg="Jam HP belum tersinkron NTP. Ketuk ikon kaca pembesar lalu ketik tanggal (format: YYYY-MM-DD) scr manual.";
+    neoErrorMsg=RPTR("Jam HP belum tersinkron NTP. Ketuk ikon kaca pembesar lalu ketik tanggal (format: YYYY-MM-DD) scr manual.");
     neoPage=NEO_ERROR; vibError(); needRedrawNow(); return;
   }
 
@@ -25329,7 +25329,7 @@ void neoFetchAndProcess(String dateParam){
   HTTPClient http; http.setTimeout(15000); http.setConnectTimeout(15000);
   String url = "https://api.nasa.gov/neo/rest/v1/feed?start_date="+dateParam+"&end_date="+dateParam+"&api_key="+apodLoadNasaKey();
   if(!http.begin(client,url)){
-    neoErrorMsg="Gagal inisialisasi koneksi ke server NASA.";
+    neoErrorMsg=RPTR("Gagal inisialisasi koneksi ke server NASA.");
     neoPage=NEO_ERROR; vibError(); needRedrawNow(); return;
   }
   int code=rpHttpGetRetry(http,client,url,15000,false);   // NET_ADAPTIF_V1
@@ -25338,7 +25338,7 @@ void neoFetchAndProcess(String dateParam){
   if(code!=HTTP_CODE_OK){
     String msg=apodJsonUnescape(apodJsonGetStringRaw(body,"error_message"));
     if(msg.length()==0) msg=apodJsonUnescape(apodJsonGetStringRaw(body,"msg"));
-    neoErrorMsg="Gagal ambil data NeoWs (HTTP "+String(code)+")"+(msg.length()?(": "+msg):String("."))+nasaHttpErrHint(code);
+    neoErrorMsg=RPTR("Gagal ambil data NeoWs (HTTP ")+String(code)+")"+(msg.length()?(": "+msg):String("."))+nasaHttpErrHint(code);
     neoPage=NEO_ERROR; vibError(); needRedrawNow();
     diFinishProgress('O',RPTR("Gagal muat NEO Asteroid"),T().danger,1800,false,"",SCR_NEOWS,true); // v96: nimpa langsung Live Activity yg lg jalan
     return;
@@ -25397,7 +25397,7 @@ void neoStartFetch(String dateParam){
   if(neoTaskHandle!=NULL) return;
   // v63: guard RAM SEBELUM bikin task -- lihat "v63 FIX" di nasaHeapReadyForTask().
   if(!nasaHeapReadyForTask()){
-    neoErrorMsg="RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.";
+    neoErrorMsg=RPTR("RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.");
     neoPage=NEO_ERROR; vibError(); needRedraw=true; return;
   }
   neoPage=NEO_LOADING; needRedraw=true;
@@ -25407,7 +25407,7 @@ void neoStartFetch(String dateParam){
   BaseType_t res=createTaskPsramStack(neoTaskFunc,"neoTask",16384,datePtr,&neoTaskStack,&neoTaskTCB,&neoTaskHandle,1);
   if(res!=pdPASS){
     delete datePtr;
-    neoErrorMsg="Gagal membuat proses pengambilan data. Coba lagi.";
+    neoErrorMsg=RPTR("Gagal membuat proses pengambilan data. Coba lagi.");
     neoPage=NEO_ERROR; vibError(); needRedraw=true;
   }
 }
@@ -25469,12 +25469,12 @@ void drawNeoList(LGFX_Sprite& s){
   if(neoCount==0){
     s.setTextColor(T().subtext); s.setTextSize(1);
     if(neoCurDate.length()==0){
-      const char* m1="Ketuk ikon kaca pembesar utk";
-      const char* m2="mencari asteroid di tanggal tertentu";
+      const char* m1=RPTR("Ketuk ikon kaca pembesar utk");
+      const char* m2=RPTR("mencari asteroid di tanggal tertentu");
       s.setCursor(SCR_W/2-(int)strlen(m1)*3,top+30); s.print(m1);
       s.setCursor(SCR_W/2-(int)strlen(m2)*3,top+44); s.print(m2);
     } else {
-      const char* m="Tidak ada asteroid tercatat utk tanggal ini.";
+      const char* m=RPTR("Tidak ada asteroid tercatat utk tanggal ini.");
       s.setCursor(SCR_W/2-(int)strlen(m)*3,top+30); s.print(m);
     }
   } else {
@@ -25504,7 +25504,7 @@ void drawNeoList(LGFX_Sprite& s){
     if(neoPageIdx<totalPages-1){ s.setTextColor(T().accent); s.setCursor(SCR_W-52,py); s.print(RPTR("Next >")); }
   }
 
-  drawSearchBar(s, neoSearchBar, neoSearchRightX(), neoSearchTopY(), neoSearchInput, "cth: 2026-08-23");
+  drawSearchBar(s, neoSearchBar, neoSearchRightX(), neoSearchTopY(), neoSearchInput, RPTR("cth: 2026-08-23"));
   drawBack(s);
 }
 void drawNeoDetail(LGFX_Sprite& s){
@@ -25518,11 +25518,11 @@ void drawNeoDetail(LGFX_Sprite& s){
   int n=0;
   n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,o.name,T().accent2,maxChars);
   n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,"",T().text,maxChars);
-  n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n, o.hazardous? String("Status: BERPOTENSI BERBAHAYA") : String("Status: Tidak berbahaya"), o.hazardous?T().danger:T().good, maxChars);
+  n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n, o.hazardous? String("Status: BERPOTENSI BERBAHAYA") : String(RPTR("Status: Tidak berbahaya")), o.hazardous?T().danger:T().good, maxChars);
   char l1[64]; snprintf(l1,sizeof(l1),RPTR("Diameter perkiraan: %d - %d meter"),(int)o.diamMinM,(int)o.diamMaxM);
   n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,l1,T().text,maxChars);
   if(o.approachDate.length()){
-    n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,"Tanggal mendekat: "+o.approachDate,T().text,maxChars);
+    n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,RPTR("Tanggal mendekat: ")+o.approachDate,T().text,maxChars);
     char l2[48]; snprintf(l2,sizeof(l2),RPTR("Jarak terdekat: %ld km"),(long)o.missKm);
     n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,l2,T().text,maxChars);
     char l3[48]; snprintf(l3,sizeof(l3),RPTR("Kecepatan relatif: %ld km/jam"),(long)o.velKmH);
@@ -25732,7 +25732,7 @@ bool epicFetchAndShowImage(const String& imageName, const String& url){
 
 void epicFetchAndProcess(String dateParam){
   if(WiFi.status()!=WL_CONNECTED){
-    epicErrorMsg="WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.";
+    epicErrorMsg=RPTR("WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.");
     epicPage=EPIC_ERROR; vibError(); needRedrawNow(); return;
   }
   epicEnsureCacheDir();
@@ -25742,14 +25742,14 @@ void epicFetchAndProcess(String dateParam){
   String url = "https://epic.gsfc.nasa.gov/api/natural";
   if(dateParam.length()==10) url += "/date/"+dateParam;
   if(!http.begin(client,url)){
-    epicErrorMsg="Gagal inisialisasi koneksi ke server EPIC.";
+    epicErrorMsg=RPTR("Gagal inisialisasi koneksi ke server EPIC.");
     epicPage=EPIC_ERROR; vibError(); needRedrawNow(); return;
   }
   int code=rpHttpGetRetry(http,client,url,15000,false);   // NET_ADAPTIF_V1
   String body=rpHttpBody(http);
   http.end();
   if(code!=HTTP_CODE_OK){
-    epicErrorMsg="Gagal ambil data EPIC (HTTP "+String(code)+")."+nasaHttpErrHint(code)+" Citra EPIC gak selalu ada tiap hari -- coba tanggal lain.";
+    epicErrorMsg=RPTR("Gagal ambil data EPIC (HTTP ")+String(code)+")."+nasaHttpErrHint(code)+" Citra EPIC gak selalu ada tiap hari -- coba tanggal lain.";
     epicPage=EPIC_ERROR; vibError(); needRedrawNow();
     diFinishProgress('E',RPTR("Gagal muat Bumi EPIC"),T().danger,1800,false,"",SCR_EPIC,true); // v96: nimpa langsung Live Activity yg lg jalan
     return;
@@ -25770,7 +25770,7 @@ void epicFetchAndProcess(String dateParam){
     if(epicCount>=EPIC_MAX) break;
   }
   if(epicCount==0 || usedDate.length()!=10){
-    epicErrorMsg="Tidak ada citra Bumi EPIC ditemukan utk tanggal ini.";
+    epicErrorMsg=RPTR("Tidak ada citra Bumi EPIC ditemukan utk tanggal ini.");
     epicPage=EPIC_ERROR; vibError(); needRedrawNow(); return;
   }
   body=""; arrBody=""; // v55: bebasin JSON mentah sblm unduh gambar -- lihat catatan di apodFetchAndProcess
@@ -25780,7 +25780,7 @@ void epicFetchAndProcess(String dateParam){
   if(!epicFetchAndShowImage(epicList[0].image, epicArchiveUrl(usedDate,epicList[0].image))) epicImgReady=true;
   // v96: getar data-berhasil-dimuat dicabut -- pil Dynamic Island sudah kasih feedback visual
   epicPage=EPIC_VIEW;
-  diFinishProgress('E',"Citra Bumi EPIC siap ("+String(epicCount)+" foto)",T().good,1800,false,"",SCR_EPIC,true); // v96: nimpa langsung Live Activity yg lg jalan
+  diFinishProgress('E',RPTR("Citra Bumi EPIC siap (")+String(epicCount)+" foto)",T().good,1800,false,"",SCR_EPIC,true); // v96: nimpa langsung Live Activity yg lg jalan
   needRedrawNow();
 }
 void epicTaskFunc(void* parameter){
@@ -25795,7 +25795,7 @@ void epicStartFetch(String dateParam){
   if(epicTaskHandle!=NULL) return;
   // v63: guard RAM SEBELUM bikin task -- lihat "v63 FIX" di nasaHeapReadyForTask().
   if(!nasaHeapReadyForTask()){
-    epicErrorMsg="RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.";
+    epicErrorMsg=RPTR("RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.");
     epicPage=EPIC_ERROR; vibError(); needRedraw=true; return;
   }
   epicPage=EPIC_LOADING; needRedraw=true;
@@ -25805,7 +25805,7 @@ void epicStartFetch(String dateParam){
   BaseType_t res=createTaskPsramStack(epicTaskFunc,"epicTask",16384,pp,&epicTaskStack,&epicTaskTCB,&epicTaskHandle,1);
   if(res!=pdPASS){
     delete pp;
-    epicErrorMsg="Gagal membuat proses pengambilan data. Coba lagi.";
+    epicErrorMsg=RPTR("Gagal membuat proses pengambilan data. Coba lagi.");
     epicPage=EPIC_ERROR; vibError(); needRedraw=true;
   }
 }
@@ -25895,8 +25895,8 @@ void drawEpicView(LGFX_Sprite& s){
   nyxAaRR(s, 0,imgTop,SCR_W,imgH,0,T().surface2);
   if(epicCount==0){
     s.setTextColor(T().subtext); s.setTextSize(1);
-    const char* m1="Ketuk ikon kaca pembesar utk";
-    const char* m2="mencari citra Bumi di tanggal tertentu";
+    const char* m1=RPTR("Ketuk ikon kaca pembesar utk");
+    const char* m2=RPTR("mencari citra Bumi di tanggal tertentu");
     s.setCursor(SCR_W/2-(int)strlen(m1)*3,imgTop+imgH/2-10); s.print(m1);
     s.setCursor(SCR_W/2-(int)strlen(m2)*3,imgTop+imgH/2+2); s.print(m2);
   } else if(epicPhotoLoading){
@@ -25906,7 +25906,7 @@ void drawEpicView(LGFX_Sprite& s){
     epicImg.pushSprite(&s,0,imgTop);
   } else if(epicImgReady){
     s.setTextColor(T().subtext); s.setTextSize(1);
-    const char* m="(Citra tidak tersedia)";
+    const char* m=RPTR("(Citra tidak tersedia)");
     s.setCursor(SCR_W/2-(int)strlen(m)*3,imgTop+imgH/2-4); s.print(m);
   }
 
@@ -26113,7 +26113,7 @@ bool imgLibFetchAndShowImage(const String& nasaId, const String& url){
 
 void imgLibFetchAndProcess(String query){
   if(WiFi.status()!=WL_CONNECTED){
-    imgLibErrorMsg="WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.";
+    imgLibErrorMsg=RPTR("WiFi belum terhubung. Sambungkan WiFi dulu lewat Setting.");
     imgLibPage=ILIB_ERROR; vibError(); needRedrawNow(); return;
   }
   imgLibEnsureCacheDir();
@@ -26122,14 +26122,14 @@ void imgLibFetchAndProcess(String query){
   HTTPClient http; http.setTimeout(15000); http.setConnectTimeout(15000);
   String url="https://images-api.nasa.gov/search?q="+apodUrlEncode(query)+"&media_type=image";
   if(!http.begin(client,url)){
-    imgLibErrorMsg="Gagal inisialisasi koneksi ke server NASA.";
+    imgLibErrorMsg=RPTR("Gagal inisialisasi koneksi ke server NASA.");
     imgLibPage=ILIB_ERROR; vibError(); needRedrawNow(); return;
   }
   int code=rpHttpGetRetry(http,client,url,15000,false);   // NET_ADAPTIF_V1
   String body=rpHttpBody(http);
   http.end();
   if(code!=HTTP_CODE_OK){
-    imgLibErrorMsg="Gagal mencari di NASA Image Library (HTTP "+String(code)+")."+nasaHttpErrHint(code);
+    imgLibErrorMsg=RPTR("Gagal mencari di NASA Image Library (HTTP ")+String(code)+")."+nasaHttpErrHint(code);
     imgLibPage=ILIB_ERROR; vibError(); needRedrawNow();
     diFinishProgress('G',RPTR("Pencarian Galeri NASA gagal"),T().danger,1800,false,"",SCR_NASAIMG,true); // v96: nimpa langsung Live Activity yg lg jalan
     return;
@@ -26158,7 +26158,7 @@ void imgLibFetchAndProcess(String query){
     if(imgLibCount>=IMGLIB_MAX) break;
   }
   if(imgLibCount==0){
-    imgLibErrorMsg="Tidak ada hasil ditemukan utk \""+query+"\".";
+    imgLibErrorMsg=RPTR("Tidak ada hasil ditemukan utk \"")+query+"\".";
     imgLibPage=ILIB_ERROR; vibError(); needRedrawNow(); return;
   }
   body=""; collObj=""; itemsArr=""; // v55: bebasin JSON mentah (hasil search bisa banyak item) sblm unduh thumbnail
@@ -26168,7 +26168,7 @@ void imgLibFetchAndProcess(String query){
   if(!imgLibFetchAndShowImage(imgLibList[0].nasaId, imgLibList[0].thumbUrl)) imgLibImgReady=true;
   // v96: getar data-berhasil-dimuat dicabut -- pil Dynamic Island sudah kasih feedback visual
   imgLibPage=ILIB_VIEW;
-  diFinishProgress('G',"Hasil \""+query+"\" siap ("+String(imgLibCount)+" foto)",T().good,1800,false,"",SCR_NASAIMG,true); // v96: nimpa langsung Live Activity yg lg jalan
+  diFinishProgress('G',RPTR("Hasil \"")+query+"\" siap ("+String(imgLibCount)+" foto)",T().good,1800,false,"",SCR_NASAIMG,true); // v96: nimpa langsung Live Activity yg lg jalan
   needRedrawNow();
 }
 void imgLibTaskFunc(void* parameter){
@@ -26183,7 +26183,7 @@ void imgLibStartFetch(String query){
   if(imgLibTaskHandle!=NULL) return;
   // v63: guard RAM SEBELUM bikin task -- lihat "v63 FIX" di nasaHeapReadyForTask().
   if(!nasaHeapReadyForTask()){
-    imgLibErrorMsg="RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.";
+    imgLibErrorMsg=RPTR("RAM internal HP lagi padat. Tutup app lain / restart perangkat, lalu coba lagi.");
     imgLibPage=ILIB_ERROR; vibError(); needRedraw=true; return;
   }
   imgLibPage=ILIB_LOADING; needRedraw=true;
@@ -26193,7 +26193,7 @@ void imgLibStartFetch(String query){
   BaseType_t res=createTaskPsramStack(imgLibTaskFunc,"imgLibTask",16384,pp,&imgLibTaskStack,&imgLibTaskTCB,&imgLibTaskHandle,1);
   if(res!=pdPASS){
     delete pp;
-    imgLibErrorMsg="Gagal membuat proses pencarian. Coba lagi.";
+    imgLibErrorMsg=RPTR("Gagal membuat proses pencarian. Coba lagi.");
     imgLibPage=ILIB_ERROR; vibError(); needRedraw=true;
   }
 }
@@ -26279,8 +26279,8 @@ int imgLibSearchTopY(){ return imgLibImgTop()+4; }
 void drawImgLibEmpty(LGFX_Sprite& s){
   iosTitle(s,8,26,RPTR("Galeri NASA"));
   s.setTextColor(T().subtext); s.setTextSize(1);
-  const char* m1="Ketuk ikon kaca pembesar di";
-  const char* m2="pojok kanan utk mencari foto NASA";
+  const char* m1=RPTR("Ketuk ikon kaca pembesar di");
+  const char* m2=RPTR("pojok kanan utk mencari foto NASA");
   s.setCursor(SCR_W/2-(int)strlen(m1)*3,SCR_H/2-16); s.print(m1);
   s.setCursor(SCR_W/2-(int)strlen(m2)*3,SCR_H/2-4); s.print(m2);
   drawSearchBar(s, imgLibSearchBar, imgLibSearchRightX(), 24, imgLibSearchInput, "cth: apollo 11");
@@ -26299,7 +26299,7 @@ void drawImgLibView(LGFX_Sprite& s){
     imgLibImgSpr.pushSprite(&s,0,imgTop);
   } else if(imgLibImgReady){
     s.setTextColor(T().subtext); s.setTextSize(1);
-    const char* m="(Gambar tidak tersedia)";
+    const char* m=RPTR("(Gambar tidak tersedia)");
     s.setCursor(SCR_W/2-(int)strlen(m)*3,imgTop+imgH/2-4); s.print(m);
   }
 
@@ -27052,7 +27052,7 @@ static void hwmonLfxRow(LGFX_Sprite& s, int ix, int iw, int y, const char* label
 static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
   const bool ok = hwmonLfxOk;
   const LfxSysInfo& L = hwmonLfx;
-  top += hwmonCoreCard(s, 6, top, SCR_W - 12, gh, ok ? "Luckfox CPU" : "Luckfox: tidak terhubung",
+  top += hwmonCoreCard(s, 6, top, SCR_W - 12, gh, ok ? "Luckfox CPU" : RPTR("Luckfox: tidak terhubung"),
                        hwmonLfxUsage, hwmonLfxMin, hwmonLfxMax, hwmonLfxHist) + 6;
 
   const int memH = 11 + 25 + 10 + 25 + 11;
@@ -27063,17 +27063,17 @@ static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
   hwmonLfxRow(s, ix, iw, y, "RAM Luckfox", ramUsed, L.memTotKB, ok && L.memTotKB > 0);
   y += 25 + 10;
   uint32_t dUsed = L.diskTotKB > L.diskFreeKB ? L.diskTotKB - L.diskFreeKB : 0;
-  hwmonLfxRow(s, ix, iw, y, "Penyimpanan", dUsed, L.diskTotKB, ok && L.diskTotKB > 0);
+  hwmonLfxRow(s, ix, iw, y, RPTR("Penyimpanan"), dUsed, L.diskTotKB, ok && L.diskTotKB > 0);
   top += memH + 6;
 
   {   // LFX_SPACE_WARN_V1: peringatan ruang penuh / update gagal (hanya muncul bila perlu dan masih muat)
     const int dpct = (ok && L.diskTotKB > 0) ? (int)((uint64_t)dUsed * 100u / L.diskTotKB) : 0;
-    char nv[40] = {0}; uint16_t ncol = T().danger; const char* nl = "Peringatan";
+    char nv[40] = {0}; uint16_t ncol = T().danger; const char* nl = RPTR("Peringatan");
     char nm[16] = {0};
     { const char* sp = strchr(hwmonUpdSt, ' '); if(sp){ sp++; size_t k=0; while(sp[k] && sp[k]!=' ' && k<sizeof(nm)-1){ nm[k]=sp[k]; k++; } nm[k]=0; } }
-    if(!strncmp(hwmonUpdSt, "nospace", 7))       { nl = "Update";  snprintf(nv, sizeof nv, RPTR("%s gagal: ruang penuh"), nm[0]?nm:"?"); }
-    else if(!strncmp(hwmonUpdSt, "badhash", 7))  { nl = "Update";  snprintf(nv, sizeof nv, RPTR("%s gagal: berkas rusak"), nm[0]?nm:"?"); }
-    else if(!strncmp(hwmonUpdSt, "rollback", 8)) { nl = "Update";  snprintf(nv, sizeof nv, RPTR("%s dibatalkan (rollback)"), nm[0]?nm:"?"); ncol = (uint16_t)0xFD20; }
+    if(!strncmp(hwmonUpdSt, "nospace", 7))       { nl = RPTR("Update");  snprintf(nv, sizeof nv, RPTR("%s gagal: ruang penuh"), nm[0]?nm:"?"); }
+    else if(!strncmp(hwmonUpdSt, "badhash", 7))  { nl = RPTR("Update");  snprintf(nv, sizeof nv, RPTR("%s gagal: berkas rusak"), nm[0]?nm:"?"); }
+    else if(!strncmp(hwmonUpdSt, "rollback", 8)) { nl = RPTR("Update");  snprintf(nv, sizeof nv, RPTR("%s dibatalkan (rollback)"), nm[0]?nm:"?"); ncol = (uint16_t)0xFD20; }
     else if(dpct >= 85)                          { snprintf(nv, sizeof nv, RPTR("ruang %d%% - hampir penuh"), dpct); ncol = dpct >= 95 ? T().danger : (uint16_t)0xFD20; }
     if(nv[0] && top + 25 + 6 + 32 <= SCR_H - 8){
       hwmonCard(s, 6, top, SCR_W - 12, 25);
@@ -27091,10 +27091,10 @@ static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
     const int cw = (SCR_W - 12 - 3 * 6) / 4;
     const float tc = L.tempC10 / 10.0f;
     const uint16_t tcol = !ok ? T().text : tc >= 80.0f ? T().danger : tc >= 65.0f ? (uint16_t)0xFD20 : T().text;
-    hwmonChip(s, 6,                top, cw, 32, "Suhu",   c0, tcol);
-    hwmonChip(s, 6 + (cw + 6),     top, cw, 32, "Uptime", c1, T().text);
-    hwmonChip(s, 6 + 2 * (cw + 6), top, cw, 32, "Load",   c2, T().text);
-    hwmonChip(s, 6 + 3 * (cw + 6), top, cw, 32, "Link",   c3, ok ? T().good : T().danger);
+    hwmonChip(s, 6,                top, cw, 32, RPTR("Suhu"),   c0, tcol);
+    hwmonChip(s, 6 + (cw + 6),     top, cw, 32, RPTR("Uptime"), c1, T().text);
+    hwmonChip(s, 6 + 2 * (cw + 6), top, cw, 32, RPTR("Load"),   c2, T().text);
+    hwmonChip(s, 6 + 3 * (cw + 6), top, cw, 32, RPTR("Link"),   c3, ok ? T().good : T().danger);
   }
 }
 
@@ -27233,9 +27233,9 @@ void drawHwmon(LGFX_Sprite& s) {
     const int cw = (SCR_W - 12 - 3 * 6) / 4;
     const uint16_t tcol = tc >= 80.0f ? T().danger : tc >= 65.0f ? (uint16_t)0xFD20 : T().text;
     hwmonChip(s, 6,                top, cw, 32, "CPU",    c0, T().text);
-    hwmonChip(s, 6 + (cw + 6),     top, cw, 32, "Suhu",   c1, tcol);
-    hwmonChip(s, 6 + 2 * (cw + 6), top, cw, 32, "Uptime", c2, T().text);
-    hwmonChip(s, 6 + 3 * (cw + 6), top, cw, 32, "Baterai", c3, battColor());
+    hwmonChip(s, 6 + (cw + 6),     top, cw, 32, RPTR("Suhu"),   c1, tcol);
+    hwmonChip(s, 6 + 2 * (cw + 6), top, cw, 32, RPTR("Uptime"), c2, T().text);
+    hwmonChip(s, 6 + 3 * (cw + 6), top, cw, 32, RPTR("Baterai"), c3, battColor());
   }
 
   drawBack(s);

@@ -340,7 +340,7 @@ void mpPanelDraw(LGFX_Sprite& s){
   s.setTextSize(2); s.setTextColor(T().text);
   s.setCursor(SCR_W / 2 - s.textWidth(RPTR("Main Bareng")) / 2, STATUS_H + 30); s.print(RPTR("Main Bareng"));
   s.setTextSize(1); s.setTextColor(T().subtext);
-  const char* info = !wifiConnected ? "Sambungkan WiFi dulu" : mpFetching ? "Mengambil broker..." : mpHost[0] ? "Ketuk angka. Room harus sama di kedua board" : "Broker belum tersedia";
+  const char* info = !wifiConnected ? RPTR("Sambungkan WiFi dulu") : mpFetching ? RPTR("Mengambil broker...") : mpHost[0] ? RPTR("Ketuk angka. Room harus sama di kedua board") : RPTR("Broker belum tersedia");
   s.setCursor(SCR_W / 2 - s.textWidth(info) / 2, STATUS_H + 60); s.print(info);
   const int y = STATUS_H + 80;
   for(int i = 0; i < 4; i++){

@@ -604,8 +604,8 @@ static void inaFmtDur(char* b, size_t n, float h) {
 
 static const char* inaStatusText() {
   if (!inaOk) return "Sensor offline";
-  if (!inaActive) return "Standby";
-  if (inaCharging) return "Mengisi";
+  if (!inaActive) return RPTR("Standby");
+  if (inaCharging) return RPTR("Mengisi");
   if (inaSoc >= 100) return RPTR("Penuh");
   if (inaI == 0) return "Idle";
   return "Memakai";
@@ -831,17 +831,17 @@ static void inaDrawSummary(LGFX_Sprite& s, int top, int bottom) {
   const bool timeTile = land && (avail - (10 + 2 * R) < 78);   // landscape sempit: sisa waktu jadi kartu
   const uint16_t cI = inaCharging ? T().good : T().text;
   inaTile(s, tx0,              ty0,          colW, th, "Tegangan", vV, T().text);
-  inaTile(s, tx0 + colW + 6,   ty0,          colW, th, inaCharging ? "Arus (mengisi)" : "Arus (memakai)", vI, cI);
-  inaTile(s, tx0,              ty0 + th + 6, colW, th, "Daya", vP, T().text);
+  inaTile(s, tx0 + colW + 6,   ty0,          colW, th, inaCharging ? RPTR("Arus (mengisi)") : RPTR("Arus (memakai)"), vI, cI);
+  inaTile(s, tx0,              ty0 + th + 6, colW, th, RPTR("Daya"), vP, T().text);
   if (timeTile) inaTile(s, tx0 + colW + 6, ty0 + th + 6, colW, th, tlb, vT, T().text);
   else          inaTile(s, tx0 + colW + 6, ty0 + th + 6, colW, th, "Kapasitas", vCap, T().text);
 
   int y = ty0 + 2 * th + 6 + 8; const int lh = 14;
   const int rx0 = tx0 + 4, rw0 = tw - 8;
   if (timeTile && y + 8 <= bottom) { inaRow(s, rx0, rw0, y, "Kapasitas terukur", vCap, T().text); y += lh; }
-  if (y + 8 <= bottom) { inaRow(s, rx0, rw0, y, "Sesi keluar / masuk", vSes, T().text); y += lh; }
+  if (y + 8 <= bottom) { inaRow(s, rx0, rw0, y, RPTR("Sesi keluar / masuk"), vSes, T().text); y += lh; }
   if (y + 8 <= bottom) {
-    if (inaOvf) inaRow(s, rx0, rw0, y, "PERINGATAN", "OVERFLOW: turunkan gain/R", T().danger);
+    if (inaOvf) inaRow(s, rx0, rw0, y, RPTR("PERINGATAN"), "OVERFLOW: turunkan gain/R", T().danger);
     else {
       char kb[28]; snprintf(kb, sizeof(kb), RPTR("Siklus (boot ke-%lu)"), (unsigned long)inaBootCount);
       inaRow(s, rx0, rw0, y, kb, vCyc, T().subtext);

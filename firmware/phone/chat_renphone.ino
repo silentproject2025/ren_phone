@@ -671,7 +671,7 @@ void chatLoopPoll() {
     if (cnt > 0 && curScreen() != SCR_CHAT) {
       emjCutZ(tx, 30);
       String t;
-      if (cnt > 1) t = String("Chat: ") + String(cnt) + String(" pesan baru");
+      if (cnt > 1) t = String("Chat: ") + String(cnt) + String(RPTR(" pesan baru"));
       else         t = String(nm) + String(": ") + String(tx);
       diNotify('c', t, T().accent, 3500, false, String(""), SCR_CHAT, true);
       notifAdd(SCR_CHAT, cnt);
@@ -1021,7 +1021,7 @@ void drawChat(LGFX_Sprite& s) {
   s.setTextColor(T().accent); s.setCursor(8, 26); s.print("Chat");
   uint16_t dot = (chatConn == 1) ? (uint16_t)T().good : ((chatConn == 2) ? (uint16_t)T().danger : (uint16_t)T().subtext);
   nyxAaCircle(s, 46, 30, 3, dot);
-  String stt = (chatConn == 1) ? String("terhubung") : ((chatConn == 2) ? String(chatErrBuf) : String("menyambung..."));
+  String stt = (chatConn == 1) ? String(RPTR("terhubung")) : ((chatConn == 2) ? String(chatErrBuf) : String("menyambung..."));
   int maxSt = (SCR_W - 54 - 84 - 44) / 6;        // CHAT_BG_V1: sisakan ruang chip Siaga
   if ((int)stt.length() > maxSt) stt = stt.substring(0, maxSt > 2 ? maxSt - 2 : maxSt) + "..";
   s.setTextColor(T().subtext); s.setCursor(54, 26); s.print(stt.c_str());
@@ -1125,7 +1125,7 @@ void drawChat(LGFX_Sprite& s) {
         memcpy(line, obody2 + ost[k], L); line[L] = 0;
         s.setCursor(bx + CB_PADX, by + CB_PADT + k * CB_LINE); s.print(line);
       }
-      const char* st = (os == 2) ? "Gagal - ketuk utk kirim ulang" : "Mengirim...";
+      const char* st = (os == 2) ? RPTR("Gagal - ketuk utk kirim ulang") : RPTR("Mengirim...");
       s.setTextColor(os == 2 ? (uint16_t)T().danger : blend565(T().bg, T().accent, 90));
       s.setCursor(bx + bw - CB_PADX - chatTW(st), by + CB_PADT + outN * CB_LINE); s.print(st);
       chatOutX = bx; chatOutY = by; chatOutW = bw; chatOutH = bh;

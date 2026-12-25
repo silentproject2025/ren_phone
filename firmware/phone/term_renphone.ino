@@ -147,31 +147,31 @@ void drawTerm(LGFX_Sprite& s) {
   if (termView == TV_MAIN && termAsk < 0) {          // semua tombol di baris atas
     s.print("luckfox");
     termChip(s, W - 200, STATUS_H + 1, 46, "Menu", blue, TB_MENU);
-    termChip(s, W - 150, STATUS_H + 1, 46, "Ketik", termFree ? gray : dim, TB_TYPE);
-    if (termRun) termChip(s, W - 100, STATUS_H + 1, 48, "Stop", red, TB_STOP);
+    termChip(s, W - 150, STATUS_H + 1, 46, RPTR("Ketik"), termFree ? gray : dim, TB_TYPE);
+    if (termRun) termChip(s, W - 100, STATUS_H + 1, 48, RPTR("Stop"), red, TB_STOP);
     else         termChip(s, W - 100, STATUS_H + 1, 48, "Bersih", gray, TB_CLEAR);
-    termChip(s, W - 48, STATUS_H + 1, 42, "Atur", gray, TB_SET);
+    termChip(s, W - 48, STATUS_H + 1, 42, RPTR("Atur"), gray, TB_SET);
   } else s.printf("%s@luckfox", termUser());
   if (termView == TV_SET) {
     s.setTextColor(0xFFFF); s.setCursor(10, TERM_TOP + 20); s.print(RPTR("Mode bebas (ketik perintah)"));
     termChip(s, 10, TERM_TOP + 38, 70, termFree ? "ON" : "OFF", termFree ? red : dim, TB_FREE);
-    termChip(s, 6, by, W - 12, "Kembali", gray, TB_CLOSE);
+    termChip(s, 6, by, W - 12, RPTR("Kembali"), gray, TB_CLOSE);
   } else if (termView == TV_WARN) {
     const char* a[] = { "PERINGATAN", "Perintah bebas jalan sebagai root.", "Salah ketik bisa hapus file atau", "bikin Luckfox gagal boot." };
     for (int i = 0; i < 4; i++) { s.setTextColor(i ? 0xFFFF : red); s.setCursor(10, TERM_TOP + 20 + i * 16); s.print(a[i]); }
     char t[16];
-    if (termLeft > 0) snprintf(t, sizeof t, RPTR("Tunggu %d"), termLeft); else strcpy(t, "Aktifkan");
-    termChip(s, 6, by, half, "Batal", gray, TB_NO);
+    if (termLeft > 0) snprintf(t, sizeof t, RPTR("Tunggu %d"), termLeft); else strcpy(t, RPTR("Aktifkan"));
+    termChip(s, 6, by, half, RPTR("Batal"), gray, TB_NO);
     termChip(s, 12 + half, by, half, t, termLeft > 0 ? dim : red, TB_YES);
   } else if (termView == TV_TYPE) {
     termText(s, kbY() - 46);
     s.setTextColor(0x47E9); s.setCursor(5, kbY() - 42); s.printf("$ %s_", termInput.c_str());
-    termChip(s, W - 156, kbY() - 28, 60, "Tutup", gray, TB_CLOSE);
+    termChip(s, W - 156, kbY() - 28, 60, RPTR("Tutup"), gray, TB_CLOSE);
     termChip(s, W - 90, kbY() - 28, 84, "Jalankan", blue, TB_RUN);
   } else if (termAsk >= 0) {
     termText(s, by - 24);
     s.setTextColor(red); s.setCursor(8, by - 18); s.printf("Jalankan \"%s\"?", TERM_CAT[termAsk].label);
-    termChip(s, 6, by, half, "Batal", gray, TB_NO);
+    termChip(s, 6, by, half, RPTR("Batal"), gray, TB_NO);
     termChip(s, 12 + half, by, half, "Jalankan", red, TB_YES);
   } else if (termView == TV_CAT) {
     const int per = W >= 400 ? TERM_NCAT : 3, cw = (W - 12 - (per - 1) * 5) / per;
@@ -187,7 +187,7 @@ void drawTerm(LGFX_Sprite& s) {
       termChip(s, x, y, w, TERM_CAT[i].label, TERM_CAT[i].ask ? red : blue, i);
       x += w + 5;
     }
-    termChip(s, 6, by, W - 12, "Tutup", gray, TB_CLOSE);
+    termChip(s, 6, by, W - 12, RPTR("Tutup"), gray, TB_CLOSE);
   } else {
     termText(s, bot);
   }

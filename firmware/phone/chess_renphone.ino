@@ -3958,7 +3958,7 @@ static void chsNewGameLocal() {
 
 static void chsAiSeats() {                      // kursi mode lawan AI: user = chsRole, AI = sisanya
   chsRole = chsAiUserWhite ? 1 : 2;
-  const char* me = chatName.length() ? chatName.c_str() : "Kamu";
+  const char* me = chatName.length() ? chatName.c_str() : RPTR("Kamu");
   char an[24]; snprintf(an, sizeof(an), "AI %s", chsLvName[chsAiLevel]);
   if (chsRole == 1) { strcpy(chsWPid, chsPid); strcpy(chsBPid, "ai"); strncpy(chsWName, me, 23); chsWName[23] = 0; strcpy(chsBName, an); }
   else              { strcpy(chsBPid, chsPid); strcpy(chsWPid, "ai"); strncpy(chsBName, me, 23); chsBName[23] = 0; strcpy(chsWName, an); }
@@ -4762,12 +4762,12 @@ static int chsResultForMe() {
 
 static const char* chsEndText() {
   switch (chsEnd) {
-    case 1: return chsWhite ? "Skakmat! Hitam menang" : "Skakmat! Putih menang";
-    case 2: return "Seri: pat (stalemate)";
-    case 3: return "Seri: aturan 50 langkah";
-    case 4: return "Seri: bidak tidak cukup";
-    case 5: return "Seri: batas 280 langkah";
-    case 7: return "Seri: ulangan tiga posisi";
+    case 1: return chsWhite ? RPTR("Skakmat! Hitam menang") : RPTR("Skakmat! Putih menang");
+    case 2: return RPTR("Seri: pat (stalemate)");
+    case 3: return RPTR("Seri: aturan 50 langkah");
+    case 4: return RPTR("Seri: bidak tidak cukup");
+    case 5: return RPTR("Seri: batas 280 langkah");
+    case 7: return RPTR("Seri: ulangan tiga posisi");
     case 6: if (chsGem && chsGemForfeit) return chsRes[1] == 'W' ? "Gemini (putih) 3x tak sah. Kalah" : "Gemini (hitam) 3x tak sah. Kalah";
             return chsRes[1] == 'W' ? "Putih menyerah. Hitam menang" : "Hitam menyerah. Putih menang";
   }
@@ -4785,14 +4785,14 @@ static void chsSqIJ(int q, int* i, int* j) {   // petak papan -> baris/kolom lay
 static const char* chsEndShort() {
   int r = chsResultForMe();
   if (chsHot && chsEnd) {
-    if ((chsEnd >= 2 && chsEnd <= 5) || chsEnd == 7) return "Seri";
+    if ((chsEnd >= 2 && chsEnd <= 5) || chsEnd == 7) return RPTR("Seri");
     bool ww = (chsEnd == 1) ? !chsWhite : (chsRes[1] == 'B');
-    return ww ? "Putih menang!" : "Hitam menang!";
+    return ww ? RPTR("Putih menang!") : RPTR("Hitam menang!");
   }
-  if (chsGem) return r == 1 ? "Mesin menang!" : r == -1 ? "Gemini menang" : r == 0 ? "Seri" : "Selesai";
-  if (r == 1) return "Kamu menang!";
-  if (r == -1) return "Kamu kalah";
-  if (r == 0) return "Seri";
+  if (chsGem) return r == 1 ? RPTR("Mesin menang!") : r == -1 ? RPTR("Gemini menang") : r == 0 ? RPTR("Seri") : RPTR("Selesai");
+  if (r == 1) return RPTR("Kamu menang!");
+  if (r == -1) return RPTR("Kamu kalah");
+  if (r == 0) return RPTR("Seri");
   return "Selesai";
 }
 
@@ -4877,12 +4877,12 @@ static void chsDrawSetup(LGFX_Sprite& s) {
     iosRR(s, x3, by2, gw, 24, 7, chsPressCol(11, (uint16_t)T().surface2));
     s.setTextColor(T().accent); chsPrintC(s, x3, gw, by2 + 8, RPTR("2 Pemain"));
     iosRR(s, x2, by2, gw, 24, 7, chsPressCol(8, (uint16_t)T().surface2));
-    char ab[14]; if (chsAfkSec[chsAfkIdx]) snprintf(ab, sizeof(ab), "AFK %us", (unsigned)chsAfkSec[chsAfkIdx]); else strcpy(ab, "AFK mati");
+    char ab[14]; if (chsAfkSec[chsAfkIdx]) snprintf(ab, sizeof(ab), "AFK %us", (unsigned)chsAfkSec[chsAfkIdx]); else strcpy(ab, RPTR("AFK mati"));
     s.setTextColor(chsAfkIdx ? (uint16_t)T().accent : (uint16_t)T().subtext); chsPrintC(s, x2, gw, by2 + 8, ab);
     char cap[48], cb[48];
     if (chsTrainN && chsAccN >= 5) snprintf(cap, sizeof(cap), RPTR("Belajar: %u langkah, tebak %d%%"), (unsigned)chsTrainN, (int)(chsAcc * 100.0f + 0.5f));
     else if (chsTrainN) snprintf(cap, sizeof(cap), RPTR("AI belajar gayamu: %u langkah"), (unsigned)chsTrainN);
-    else strcpy(cap, "AI belajar gayamu saat main");
+    else strcpy(cap, RPTR("AI belajar gayamu saat main"));
     chsClip(cap, cb, (SCR_W - 16 - 66 - 64) / 6);
     s.setTextColor(T().subtext); s.setCursor(10, by2 + 30); s.print(cb);
     nyxAaRR(s, SCR_W - 8 - 58, by2 + 27, 58, 16, 7, chsPressCol(9, blend565(T().surface2, 0xFFFF, 20)));   // buka layar Jaringan
@@ -4899,30 +4899,30 @@ static void chsStatusText(char* line, size_t n, uint16_t* sc) {
   if (chsGem) {
     if (chsEnd)                                  { t = chsEndShort(); int rr = chsResultForMe(); c = rr == 1 ? T().good : rr == -1 ? T().danger : T().text; }
     else if (chsGemPaused && chsGemMsg[0])       { chsClip(chsGemMsg, eb, 46); t = eb; c = T().danger; }
-    else if (chsGemPaused)                       { t = "Jeda"; c = T().subtext; }
+    else if (chsGemPaused)                       { t = RPTR("Jeda"); c = T().subtext; }
     else if (chsWhite == chsGemEngWhite)         { t = "Mesin berpikir..."; c = T().accent; }
     else { snprintf(eb, sizeof(eb), "Gemini berpikir %us", (unsigned)((millis() - chsGemReqMs) / 1000UL)); t = eb; c = T().accent; }
   }
   else if (chsHot) {
     if (chsEnd)                       { t = chsEndShort(); c = T().good; }
     else if (chsInCheck())            { t = chsWhite ? "SKAK! Putih jalan" : "SKAK! Hitam jalan"; c = T().danger; }
-    else                              { t = chsWhite ? "Giliran Putih" : "Giliran Hitam"; c = T().good; }
+    else                              { t = chsWhite ? RPTR("Giliran Putih") : RPTR("Giliran Hitam"); c = T().good; }
   }
   else if (chsVsAI) {
     if (chsEnd)                       { t = chsEndShort(); int rr = chsResultForMe(); c = rr == 1 ? T().good : rr == -1 ? T().danger : T().text; }
     else if (chsCanMove())            { t = chsInCheck() ? "SKAK! Jalanmu" : "Giliranmu"; c = chsInCheck() ? T().danger : T().good; }
     else                              { t = "AI berpikir..."; c = T().subtext; }
   }
-  else if (chsConn == 2)              { chsClip(chsErr[0] ? chsErr : "Terputus", eb, 46); t = eb; c = T().danger; }
-  else if (chsMatch)                  { t = "Mencari lawan..."; c = T().accent; }
+  else if (chsConn == 2)              { chsClip(chsErr[0] ? chsErr : RPTR("Terputus"), eb, 46); t = eb; c = T().danger; }
+  else if (chsMatch)                  { t = RPTR("Mencari lawan..."); c = T().accent; }
   else if (chsConn == 0 || !chsReady) { t = "Menyambung..."; c = T().subtext; }
-  else if (chsRole == 0)              { t = "Cari kursi..."; c = T().subtext; }
-  else if (chsRole == 3)              { t = "Room penuh!"; c = T().danger; }
-  else if (!chsOppPid()[0])           { t = "Tunggu lawan..."; c = T().subtext; }
+  else if (chsRole == 0)              { t = RPTR("Cari kursi..."); c = T().subtext; }
+  else if (chsRole == 3)              { t = RPTR("Room penuh!"); c = T().danger; }
+  else if (!chsOppPid()[0])           { t = RPTR("Tunggu lawan..."); c = T().subtext; }
   else if (chsEnd)                    { t = chsEndShort(); int rr = chsResultForMe(); c = rr == 1 ? T().good : rr == -1 ? T().danger : T().text; }
-  else if (chsCanMove() && chsAfkAI)  { t = "AI bermain utk kamu"; c = T().accent; }
+  else if (chsCanMove() && chsAfkAI)  { t = RPTR("AI bermain utk kamu"); c = T().accent; }
   else if (chsCanMove())              { t = chsInCheck() ? "SKAK! Jalanmu" : "Giliranmu"; c = chsInCheck() ? T().danger : T().good; }
-  else                                { t = "Giliran lawan"; c = T().subtext; }
+  else                                { t = RPTR("Giliran lawan"); c = T().subtext; }
   strncpy(line, t, n - 1); line[n - 1] = 0;
   *sc = c;
 }
@@ -5387,7 +5387,7 @@ static void chsVwDrawNet(LGFX_Sprite& s) {
     nyxAaCircleRing(s, xh, y, 6, chsVwSel == j ? (uint16_t)T().text : (uint16_t)T().divider);
   }
   nyxAaCircle(s, xo, yo, 8, T().accent);
-  s.setTextColor(T().subtext); chsPrintC(s, xo - 12, 24, yo + 11, "skor");
+  s.setTextColor(T().subtext); chsPrintC(s, xo - 12, 24, yo + 11, RPTR("skor"));
 }
 
 // --- tab 1: peta bobot W1 (16 neuron x 26 fitur) ---
@@ -5504,7 +5504,7 @@ static void chsVwDrawNps(LGFX_Sprite& s) {
     if (i < 2) {
       iosRR(s, bx, by, bw, bh, 7, busy ? (uint16_t)T().surface2 : (uint16_t)T().accent);
       s.setTextColor(busy ? (uint16_t)T().subtext : (uint16_t)T().bg);
-      if (i == 0) chsPrintC(s, bx, bw, by + 7, "Uji NPS"); else { snprintf(b, sizeof(b), RPTR("Uji D%d"), CHS_DEP_TARGET); chsPrintC(s, bx, bw, by + 7, b); }
+      if (i == 0) chsPrintC(s, bx, bw, by + 7, RPTR("Uji NPS")); else { snprintf(b, sizeof(b), RPTR("Uji D%d"), CHS_DEP_TARGET); chsPrintC(s, bx, bw, by + 7, b); }
     } else {
       iosRR(s, bx, by, bw, bh, 7, T().surface2);
       s.setTextColor(two ? (uint16_t)T().accent : (uint16_t)T().subtext); chsPrintC(s, bx, bw, by + 7, two ? "Core2: ON" : "Core2: OFF");
@@ -5549,7 +5549,7 @@ static void chsDrawNet(LGFX_Sprite& s) {
   if (chsVw == 0) chsVwDrawNet(s); else if (chsVw == 1) chsVwDrawHm(s); else chsVwDrawBd(s);
   char b[96], ln[96];
   if (chsVwInfo[0]) strncpy(b, chsVwInfo, sizeof(b) - 1), b[sizeof(b) - 1] = 0;
-  else strcpy(b, chsVw == 0 ? "Ketuk neuron (lingkaran tengah) utk detail" : chsVw == 1 ? "Ketuk sel utk nilainya" : "Ketuk petak utk nilainya");
+  else strcpy(b, chsVw == 0 ? RPTR("Ketuk neuron (lingkaran tengah) utk detail") : chsVw == 1 ? RPTR("Ketuk sel utk nilainya") : RPTR("Ketuk petak utk nilainya"));
   chsClip(b, ln, g.aw / 6);
   s.setTextColor(T().text); s.setCursor(g.ax + 2, g.fy); s.print(ln);
   if (chsTrainN && chsAccN >= 5) snprintf(b, sizeof(b), RPTR("%u langkah | tebak %d%% | %s"), (unsigned)chsTrainN, (int)(chsAcc * 100.0f + 0.5f), chsVwDelta ? RPTR("selisih dari awal") : "bobot");

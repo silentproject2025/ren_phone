@@ -131,8 +131,8 @@ static void wxaTaskFunc(void* parameter) {
       else snprintf(wxaErr, sizeof(wxaErr), "HTTP %d", code);
       http.end();
     }
-  } else strlcpy(wxaErr, "WiFi belum terhubung", sizeof(wxaErr));
-  if (!ok && !wxaErr[0]) strlcpy(wxaErr, "Gagal memuat cuaca", sizeof(wxaErr));
+  } else strlcpy(wxaErr, RPTR("WiFi belum terhubung"), sizeof(wxaErr));
+  if (!ok && !wxaErr[0]) strlcpy(wxaErr, RPTR("Gagal memuat cuaca"), sizeof(wxaErr));
   wxaSearched = true;
   wxaBusy = false;
   wxDirty = true;                      // weatherPoll() menyalakan needRedraw
@@ -150,7 +150,7 @@ static void wxaSearch() {
   shRecord(SH_WXA, wxaQBuf);   // SEARCH_HIST_V1
   wxaN = 0; wxaSearched = false; wxaErr[0] = 0; wxaBusy = true;
   BaseType_t res = createTaskPsramStack(wxaTaskFunc, "wxaTask", 12288, NULL, &wxaTaskStack, &wxaTaskTCB, &wxaTaskHandle, 1);
-  if (res != pdPASS) { wxaBusy = false; wxaTaskHandle = NULL; wxaSearched = true; strlcpy(wxaErr, "Gagal memuat cuaca", sizeof(wxaErr)); }
+  if (res != pdPASS) { wxaBusy = false; wxaTaskHandle = NULL; wxaSearched = true; strlcpy(wxaErr, RPTR("Gagal memuat cuaca"), sizeof(wxaErr)); }
   needRedraw = true;
 }
 

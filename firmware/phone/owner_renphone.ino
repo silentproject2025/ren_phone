@@ -761,7 +761,7 @@ static void ownerDrawStats(LGFX_Sprite& s) {
   iosTitle(s, 8, 26, RPTR("Statistik"));
   int rx, ry, rw, rh; ownerStatResetRect(rx, ry, rw, rh);
   bool armed = millis() < ownerStatArmUntil;
-  ownerBtn(s, rx, ry, rw, rh, armed ? "Yakin?" : "Reset", armed ? T().danger : T().surface2, armed ? 0xFFFF : T().danger);
+  ownerBtn(s, rx, ry, rw, rh, armed ? RPTR("Yakin?") : "Reset", armed ? T().danger : T().surface2, armed ? 0xFFFF : T().danger);
   if (armed) needRedraw = true;
 
   int top = 48, bot = backY() - 6;
@@ -769,8 +769,8 @@ static void ownerDrawStats(LGFX_Sprite& s) {
 
   char a[24]; uint32_t total = 0;
   for (int i = 0; i < OWNER_STAT_MAX; i++) total += ownerCnt[i];
-  ownerFmtDur(a, sizeof(a), ownerSessionSec());  ownerStatRow(s, top + 8,  "Aktif sesi ini", a);
-  ownerFmtDur(a, sizeof(a), ownerUpTotal());     ownerStatRow(s, top + 24, "Total waktu aktif", a);
+  ownerFmtDur(a, sizeof(a), ownerSessionSec());  ownerStatRow(s, top + 8,  RPTR("Aktif sesi ini"), a);
+  ownerFmtDur(a, sizeof(a), ownerUpTotal());     ownerStatRow(s, top + 24, RPTR("Total waktu aktif"), a);
   snprintf(a, sizeof(a), "%u kali", (unsigned)total); ownerStatRow(s, top + 40, "Total app dibuka", a);
   s.drawFastHLine(14, top + 54, SCR_W - 28, T().divider);
 
@@ -807,7 +807,7 @@ static void ownerDrawStats(LGFX_Sprite& s) {
     rows++;
   }
   if (rows == 0) {
-    const char* e = "Belum ada data -- buka beberapa app dulu";
+    const char* e = RPTR("Belum ada data -- buka beberapa app dulu");
     s.setTextColor(T().subtext);
     s.setCursor(SCR_W / 2 - s.textWidth(e) / 2, y0 + 12); s.print(e);
   }
@@ -870,7 +870,7 @@ void drawOwner(LGFX_Sprite& s) {
     s.print(t.c_str());
     s.setTextSize(1);
     s.setTextColor(T().subtext);
-    const char* hint = "Ketuk di luar keyboard = simpan";
+    const char* hint = RPTR("Ketuk di luar keyboard = simpan");
     s.setCursor(SCR_W / 2 - s.textWidth(hint) / 2, fy + fh + 8);
     s.print(hint);
     drawKb(s);

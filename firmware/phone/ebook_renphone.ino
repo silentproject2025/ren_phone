@@ -1019,15 +1019,15 @@ static void ebkImgLoad(int imgIdx, int aw, int ah, int key) {
   ebkFreeImg();
   ebkImgKey = key; ebkImgW = 0; ebkImgH = 0; ebkImgErr[0] = 0;
   uint8_t* d = nullptr; uint32_t dl = 0;
-  if (ebBookImage(&ebkBook, imgIdx, &d, &dl) != EB_OK) { strcpy(ebkImgErr, "Gambar tidak terbaca"); return; }
+  if (ebBookImage(&ebkBook, imgIdx, &d, &dl) != EB_OK) { strcpy(ebkImgErr, RPTR("Gambar tidak terbaca")); return; }
   int iw = 0, ih = 0; bool png = false;
   if (dl >= 8 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') {
     png = true;
-    if (!rpPngDims(d, dl, &iw, &ih)) { strcpy(ebkImgErr, "PNG rusak"); free(d); return; }
-    if ((long)iw * (long)ih > RP_PNG_MAX_PIXELS) { strcpy(ebkImgErr, "PNG terlalu besar"); free(d); return; }
+    if (!rpPngDims(d, dl, &iw, &ih)) { strcpy(ebkImgErr, RPTR("PNG rusak")); free(d); return; }
+    if ((long)iw * (long)ih > RP_PNG_MAX_PIXELS) { strcpy(ebkImgErr, RPTR("PNG terlalu besar")); free(d); return; }
   } else if (dl >= 4 && d[0] == 0xFF && d[1] == 0xD8) {
-    if (!ebkJpegDims(d, dl, &iw, &ih)) { strcpy(ebkImgErr, "JPEG tidak didukung"); free(d); return; }
-  } else { strcpy(ebkImgErr, "Format gambar tidak didukung"); free(d); return; }
+    if (!ebkJpegDims(d, dl, &iw, &ih)) { strcpy(ebkImgErr, RPTR("JPEG tidak didukung")); free(d); return; }
+  } else { strcpy(ebkImgErr, RPTR("Format gambar tidak didukung")); free(d); return; }
   float sc = (float)aw / (float)iw, sb = (float)ah / (float)ih;
   if (sb < sc) sc = sb;
   if (sc > 1.0f) sc = 1.0f;
@@ -1036,12 +1036,12 @@ static void ebkImgLoad(int imgIdx, int aw, int ah, int key) {
   if (dh < 1) dh = 1;
   ebkImgSpr = new LGFX_Sprite(&display);
   ebkImgSpr->setPsram(true);
-  if (!ebkImgSpr->createSprite(dw, dh)) { delete ebkImgSpr; ebkImgSpr = nullptr; strcpy(ebkImgErr, "RAM tidak cukup"); free(d); return; }
+  if (!ebkImgSpr->createSprite(dw, dh)) { delete ebkImgSpr; ebkImgSpr = nullptr; strcpy(ebkImgErr, RPTR("RAM tidak cukup")); free(d); return; }
   bool ok;
   if (png) { ebkImgSpr->fillSprite(ebkPals[ebkPalIdx].bg); ok = ebkImgSpr->drawPng(d, dl, 0, 0, 0, 0, 0, 0, sc, sc); }
   else ok = ebkJpegDecode(d, dl, dw, dh, false, 1, (uint16_t*)ebkImgSpr->getBuffer());
   free(d);
-  if (!ok) { ebkImgSpr->deleteSprite(); delete ebkImgSpr; ebkImgSpr = nullptr; strcpy(ebkImgErr, "Gagal membaca gambar"); return; }
+  if (!ok) { ebkImgSpr->deleteSprite(); delete ebkImgSpr; ebkImgSpr = nullptr; strcpy(ebkImgErr, RPTR("Gagal membaca gambar")); return; }
   ebkImgW = dw; ebkImgH = dh;
 }
 
@@ -1054,7 +1054,7 @@ static void ebkDrawImagePage(LGFX_Sprite& t, int imgIdx, int palIdx) {
     ebkImgSpr->pushSprite(&t, ax + (aw - ebkImgW) / 2, ay + (ah - ebkImgH) / 2);
   } else {
     t.unloadFont(); t.setFont(&lgfx::fonts::Font0); t.setTextSize(1);
-    const char* m = ebkImgErr[0] ? ebkImgErr : "Gambar";
+    const char* m = ebkImgErr[0] ? ebkImgErr : RPTR("Gambar");
     t.setTextColor(pal.sub);
     t.setCursor((SCR_W - t.textWidth(RPTR("[gambar]"))) / 2, SCR_H / 2 - 12); t.print(RPTR("[gambar]"));
     t.setCursor((SCR_W - t.textWidth(m)) / 2, SCR_H / 2 + 2); t.print(m);

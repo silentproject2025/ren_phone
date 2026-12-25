@@ -276,7 +276,7 @@ static void musGetTitle(char* out, int cap, int idx) {
     if (dot > 0) nm = nm.substring(0, dot);
     strncpy(out, nm.c_str(), cap - 1); out[cap - 1] = 0;
   } else {
-    strncpy(out, "Pilih lagu di Daftar", cap - 1); out[cap - 1] = 0;
+    strncpy(out, RPTR("Pilih lagu di Daftar"), cap - 1); out[cap - 1] = 0;
   }
   xSemaphoreGive(musMtx);
 }
@@ -1699,7 +1699,7 @@ static void musTask(void* arg) {
               case 5: nm = "watchdog int"; break;
               case 6: nm = "watchdog task"; break;
               case 7: nm = "watchdog"; break;
-              case 9: nm = "brownout (daya)"; break;
+              case 9: nm = RPTR("brownout (daya)"); break;
               default: break;
             }
             if (nm) { snprintf(musRstMsg, sizeof(musRstMsg), "CAM restart: %s", nm); musRstAt = millis(); musToast(musRstMsg); }
@@ -2370,7 +2370,7 @@ float homeMusProgress() {
   return p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
 }
 void homeMusTitle(char* out, int cap) {
-  if (!musStarted) { strncpy(out, "Musik", cap - 1); out[cap - 1] = 0; return; }
+  if (!musStarted) { strncpy(out, RPTR("Musik"), cap - 1); out[cap - 1] = 0; return; }
   if (musNetMode) { strncpy(out, musNetTitle, cap - 1); out[cap - 1] = 0; return; }   // JAM_UI_V1
   musGetTitle(out, cap, musCur);
 }
@@ -2841,9 +2841,9 @@ static void musDrawChips(LGFX_Sprite& s) {   // MUS_FLAT_V1: kotak berbingkai ti
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
     st = spkTxt; col = T().good;
   }
-  else if (!musCamAlive)   { st = "Modul BT mati";     col = T().danger; }
-  else if (musBtConn)      { st = "TWS terhubung";     col = T().good; }
-  else if (musConnecting)  { st = "Menghubungkan...";  col = T().accent2; }
+  else if (!musCamAlive)   { st = RPTR("Modul BT mati");     col = T().danger; }
+  else if (musBtConn)      { st = RPTR("TWS terhubung");     col = T().good; }
+  else if (musConnecting)  { st = RPTR("Menghubungkan...");  col = T().accent2; }
   else                     { st = "TWS putus";         col = T().subtext; }
   musChip(s, mTwsX, mHdrY, mTwsW, mChipH);
   bool blink = musConnecting && !musBtConn && ((millis() / 300) & 1);
@@ -2950,7 +2950,7 @@ static void musDrawPlayer(LGFX_Sprite& s) {
   // progress + waktu: garis 4 px + penanda tegak
   char t1[12], t2[12];
   musFmtTime(t1, musLoaded ? musPlayedMs : 0);
-  if (musNetMode && musLoaded && !musPaused && musPlayedMs == 0) strcpy(t1, "Memuat...");   // MUS_UX_V1: lagu online belum mulai bunyi
+  if (musNetMode && musLoaded && !musPaused && musPlayedMs == 0) strcpy(t1, RPTR("Memuat..."));   // MUS_UX_V1: lagu online belum mulai bunyi
   if (musLoaded && musDurMs > 0) musFmtTime(t2, musDurMs); else strcpy(t2, "--:--");
   s.setTextColor(T().text);
   s.setCursor(mBarX, mTimeY); s.print(t1);
@@ -4170,7 +4170,7 @@ static void ryvDraw(LGFX_Sprite& s) {
   char b[96], ln[96];
   if (ryvInfo[0]) { strncpy(b, ryvInfo, sizeof(b) - 1); b[sizeof(b) - 1] = 0; }
   else if (ryvTab == 0) { int t = R->vibeTop(); if (t < 0 || t >= RY_NV) t = 0; snprintf(b, sizeof(b), "Vibe: %s, yakin %d%%", RY_VIBE_NAME[t], (int)(R->vibeConf() * 100.f + 0.5f)); }
-  else strcpy(b, ryvTab == 1 ? "Ketuk sel utk nilainya" : "Ketuk titik utk detail lagu");
+  else strcpy(b, ryvTab == 1 ? RPTR("Ketuk sel utk nilainya") : RPTR("Ketuk titik utk detail lagu"));
   int mc = g.aw / 6; if (mc > 90) mc = 90;
   strncpy(ln, b, mc); ln[mc] = 0;
   s.setTextColor(T().text); s.setCursor(g.ax, g.fy); s.print(ln);
@@ -5125,15 +5125,15 @@ static void musLyDraw(LGFX_Sprite& s) {
       musLyCenterMsg(s, m, 0, blend565(bg, tx, lyA(0.8f * fade)), 2);
       animating = true;
     } else if (st == LY_MISS) {
-      musLyCenterMsg(s, "Lirik tidak ditemukan", -14, blend565(bg, tx, lyA(0.85f * fade)), 2);
-      musLyCenterMsg(s, lyLocal ? "Ketuk untuk coba lagi, atau taruh file .lrc bernama sama di samping lagu" : "Ketuk untuk coba lagi", 30, sub, 1);
+      musLyCenterMsg(s, RPTR("Lirik tidak ditemukan"), -14, blend565(bg, tx, lyA(0.85f * fade)), 2);
+      musLyCenterMsg(s, lyLocal ? RPTR("Ketuk untuk coba lagi, atau taruh file .lrc bernama sama di samping lagu") : RPTR("Ketuk untuk coba lagi"), 30, sub, 1);
     } else if (st == LY_ERR) {
-      musLyCenterMsg(s, lyErr == 1 ? "WiFi belum terhubung" : (lyErr == 2 ? "RAM tidak cukup" : "Gagal mengambil lirik"), -14, blend565(bg, tx, lyA(0.85f * fade)), 2);
-      musLyCenterMsg(s, "Ketuk untuk coba lagi", 30, sub, 1);
+      musLyCenterMsg(s, lyErr == 1 ? RPTR("WiFi belum terhubung") : (lyErr == 2 ? RPTR("RAM tidak cukup") : RPTR("Gagal mengambil lirik")), -14, blend565(bg, tx, lyA(0.85f * fade)), 2);
+      musLyCenterMsg(s, RPTR("Ketuk untuk coba lagi"), 30, sub, 1);
     } else if (st == LY_INSTR) {
       musLyCenterMsg(s, "Instrumental", 0, blend565(bg, tx, lyA(0.85f * fade)), 2);
     } else {
-      musLyCenterMsg(s, "Belum ada lagu diputar", 0, sub, 2);
+      musLyCenterMsg(s, RPTR("Belum ada lagu diputar"), 0, sub, 2);
     }
   }
 

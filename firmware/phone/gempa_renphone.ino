@@ -104,7 +104,7 @@ static void gmpTaskFunc(void* parameter) {
           http.addHeader("apikey", RP_REG_KEY);
           if (strncmp(RP_REG_KEY, "sb_", 3) != 0) http.addHeader("Authorization", String("Bearer ") + RP_REG_KEY);
         }
-        http.setUserAgent("Mozilla/5.0 (compatible; RenPhone-ESP32S3)"); http.addHeader("Accept", "application/json");   // GMP_UA_V1: situs pemerintah sering menolak UA bawaan
+        http.setUserAgent("Mozilla/5.0 (compatible; RenPhone-ESP32S3)"); http.addHeader(RPTR("Accept"), "application/json");   // GMP_UA_V1: situs pemerintah sering menolak UA bawaan
         gmpHeapBlk = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);   // GMP_DIAG_V1
         gmpHeapFree = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
         int code = http.GET();

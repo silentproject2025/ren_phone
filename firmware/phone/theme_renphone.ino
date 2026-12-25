@@ -276,7 +276,7 @@ static void thRunIcons(){
     int sk = 0;
     int cnt = iconpack::parseIndex((const char*)thBuf, n, icpList, ICP_MAX_PACKS, &sk);
     if(cnt < 0){ icpFail("Bad catalog"); return; }
-    if(cnt == 0){ icpFail("Catalog is empty"); return; }
+    if(cnt == 0){ icpFail(RPTR("Catalog is empty")); return; }
     icpN = cnt;
   } else thLen = (uint32_t)n;                    // SHA + tulis FFat dikerjakan loop() (icpFinish)
   icpJobSt = 2;                                  // langkah terakhir
@@ -430,7 +430,7 @@ static bool thSaveFile(const char* dst, const uint8_t* data, size_t len){
 }
 static void thApplyNow(){
   if(thState != TH_PREVIEW) return;
-  bool ok = false; const char* why = "Save failed";
+  bool ok = false; const char* why = RPTR("Save failed");
   if(thPrev.width() != SCR_W || thPrev.height() != SCR_H) why = "Screen rotated, tap New";
   else if(!sdReady && !ffatReady) why = "No SD / flash storage";
   else if(!thBuf || !thLen) why = "Convert failed";
@@ -833,7 +833,7 @@ void drawTheme(LGFX_Sprite& s){
   uint16_t chip = blend565(T().bg, T().text, 28);
   // ICONPACK_V1: kepala = judul + dua tab (Wallpaper | Icons)
   drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
-  iosTitle(s, 10, 26, "Theme");
+  iosTitle(s, 10, 26, RPTR("Theme"));
   {
     int tx = 70, tw = (SCR_W - 10 - tx - 6) / 2;
     static const char* const TN[2] = { "Wallpaper", "Icons" };
@@ -904,10 +904,10 @@ void drawTheme(LGFX_Sprite& s){
     thCols(3, cx, cwd);
     thBtn(s, cx[0], ry, cwd[0], bh, "Apply", true, true);
     thBtn(s, cx[1], ry, cwd[1], bh, "Next", false, true);
-    thBtn(s, cx[2], ry, cwd[2], bh, "Discard", false, true);
+    thBtn(s, cx[2], ry, cwd[2], bh, RPTR("Discard"), false, true);
   } else {
     thCols(2, cx, cwd);
-    thBtn(s, cx[0], ry, cwd[0], bh, "New", true, !busy);
+    thBtn(s, cx[0], ry, cwd[0], bh, RPTR("New"), true, !busy);
     thBtn(s, cx[1], ry, cwd[1], bh, "Reset", false, !busy);
   }
   drawBack(s); drawToast(s);

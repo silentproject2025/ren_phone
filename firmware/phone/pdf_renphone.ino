@@ -63,7 +63,7 @@ static bool pdfStart() {
     (unsigned long)pdf.key, SCR_W * pdf.zoom, pdf.page,
     pdf.zoom == 1 ? "(for i in $((P+1)) $((P+2)) $((P+3)) $((P-1));do [ $i -ge 1 ]&&[ $i -le $N ]&&r $i;done)>/dev/null 2>&1 & echo $! >/tmp/pdf.pid" : ":");
   const int st = lfxSD.termStart(cmd);
-  if (st == FS_EBADOP) { pdf.want = false; pdf.msg = "Update Luckfox dulu"; needRedraw = true; }
+  if (st == FS_EBADOP) { pdf.want = false; pdf.msg = RPTR("Update Luckfox dulu"); needRedraw = true; }
   if (st != FS_OK) return false;                                 // terminal masih sibuk: dicoba lagi
   pdf.want = pdf.fresh = false; pdf.busy = !pdf.quiet; pdf.poll = millis();
   return true;
@@ -92,9 +92,9 @@ bool pdfOpen(const String& path) {                               // false = buka
 
 // ---- semua di bawah ini sampai pdfIoTask berjalan di task pdfIO: dilarang menyentuh layar / pdf.* ----
 static void pdfDoOpen() {
-  if (!lfxSD.exists("/.bin/mutool")) { pdfJob.err = "Jalankan Update Luckfox dulu"; return; }
+  if (!lfxSD.exists("/.bin/mutool")) { pdfJob.err = RPTR("Jalankan Update Luckfox dulu"); return; }
   File j = lfxSD.open("/.update/pdf.job", FILE_WRITE);
-  if (!j) { pdfJob.err = "Luckfox tidak menjawab"; return; }
+  if (!j) { pdfJob.err = RPTR("Luckfox tidak menjawab"); return; }
   j.print(pdfJob.path); j.close();
   uint32_t key = 2166136261u;                                    // FNV-1a: jalur + ukuran
   for (size_t i = 0; i < pdfJob.path.length(); i++) key = (key ^ (uint8_t)pdfJob.path[i]) * 16777619u;
@@ -105,11 +105,11 @@ static void pdfDoOpen() {
 
 static void pdfDoLoad() {
   File f = lfxSD.open(pdfJob.file, FILE_READ);
-  if (!f) { if (pdfJob.probe) pdfJob.miss = true; else pdfJob.err = "Halaman gagal dimuat"; return; }
+  if (!f) { if (pdfJob.probe) pdfJob.miss = true; else pdfJob.err = RPTR("Halaman gagal dimuat"); return; }
   const size_t sz = f.size();
-  if (sz < 24 || sz > PDF_PNG_MAX) { f.close(); pdfJob.err = "Halaman gagal dimuat"; return; }
+  if (sz < 24 || sz > PDF_PNG_MAX) { f.close(); pdfJob.err = RPTR("Halaman gagal dimuat"); return; }
   uint8_t* b = (uint8_t*)ps_malloc(sz);
-  if (!b) { f.close(); pdfJob.err = "PSRAM tidak cukup"; return; }
+  if (!b) { f.close(); pdfJob.err = RPTR("PSRAM tidak cukup"); return; }
   size_t got = 0;
   while (got < sz && !pdfIoAbort) { const size_t r = f.read(b + got, min(sz - got, (size_t)8192)); if (!r) break; got += r; }
   f.close();
@@ -120,7 +120,7 @@ static void pdfDoLoad() {
     d.fillSprite(TFT_WHITE);
     pdfJob.ok = d.drawPng(b, sz, 0, 0);
   }
-  if (!pdfJob.ok) pdfJob.err = "Halaman gagal dimuat";
+  if (!pdfJob.ok) pdfJob.err = RPTR("Halaman gagal dimuat");
   free(b);
 }
 
@@ -158,7 +158,7 @@ static void pdfIoPoll() {
   }
   if (!pdfPend && !pdfWantScan) return;
   if (!pdfIoH && xTaskCreatePinnedToCore(pdfIoTask, "pdfIO", 8192, nullptr, 1, &pdfIoH, 0) != pdPASS) {
-    pdfIoH = nullptr; pdfPend = 0; pdfWantScan = false; pdf.loading = false; pdf.msg = "RAM tidak cukup"; return;
+    pdfIoH = nullptr; pdfPend = 0; pdfWantScan = false; pdf.loading = false; pdf.msg = RPTR("RAM tidak cukup"); return;
   }
   pdfJob.err = nullptr; pdfJob.miss = pdfJob.ok = false; pdfIoAbort = false;
   if (pdfPend) {
@@ -198,18 +198,18 @@ void pdfTick() {                                                 // dipanggil ti
   if (pdf.want) {
     if (millis() - pdf.poll < 250) return;
     pdf.poll = millis();
-    if (!pdfStart() && millis() - pdf.t0 > 25000) { pdf.want = false; if (!pdf.quiet) pdf.msg = "Luckfox sibuk, coba lagi"; needRedraw = true; }
+    if (!pdfStart() && millis() - pdf.t0 > 25000) { pdf.want = false; if (!pdf.quiet) pdf.msg = RPTR("Luckfox sibuk, coba lagi"); needRedraw = true; }
     return;
   }
   if (!pdf.busy || millis() - pdf.poll < 250) return;
   pdf.poll = millis();
   uint8_t o[96]; uint16_t n = 0; uint32_t running = 0, code = 0;
   if (lfxSD.termRead(0, o, sizeof o - 1, &n, &running, &code) != FS_OK || running) {
-    if (millis() - pdf.t0 > 25000) { lfxSD.termStop(); pdf.busy = false; pdf.msg = "Waktu habis"; needRedraw = true; }
+    if (millis() - pdf.t0 > 25000) { lfxSD.termStop(); pdf.busy = false; pdf.msg = RPTR("Waktu habis"); needRedraw = true; }
     return;
   }
   o[n] = 0; pdf.busy = false; needRedraw = true;
-  if (code) { pdf.msg = code == 124 ? "Halaman terlalu berat" : "PDF rusak / terkunci"; return; }
+  if (code) { pdf.msg = code == 124 ? RPTR("Halaman terlalu berat") : RPTR("PDF rusak / terkunci"); return; }
   pdf.pages = atoi((const char*)o);
   pdfRequestLoad(pdf.page, false);
 }

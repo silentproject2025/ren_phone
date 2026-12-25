@@ -248,7 +248,7 @@ void drawSw(LGFX_Sprite& s) {
     if (lines > 8) lines = 8;
     if (swLapN == 0) {
       s.setTextColor(T().subtext);
-      const char* hint = "Ketuk Lap untuk mencatat putaran";
+      const char* hint = RPTR("Ketuk Lap untuk mencatat putaran");
       s.setCursor(SCR_W / 2 - s.textWidth(hint) / 2, lapTop + 4); s.print(hint);
     } else {
       for (int k = 0; k < lines && k < swLapN; k++) {
@@ -265,7 +265,7 @@ void drawSw(LGFX_Sprite& s) {
       }
     }
     swBtn(s, x1, btnY, sideW, btnH, "Reset", T().surface2, T().subtext, 190);
-    swBtn(s, x2, btnY, midW, btnH, swRunning ? "Henti" : "Mulai", swRunning ? T().danger : T().accent, T().bg, 210);
+    swBtn(s, x2, btnY, midW, btnH, swRunning ? RPTR("Henti") : RPTR("Mulai"), swRunning ? T().danger : T().accent, T().bg, 210);
     swBtn(s, x3, btnY, sideW, btnH, "Lap", T().surface2, swRunning ? T().text : T().subtext, 190);
   } else {
     // ---- TIMER ----
@@ -279,7 +279,7 @@ void drawSw(LGFX_Sprite& s) {
     s.setTextSize(1);
     if (tmRinging) {
       s.setTextColor(T().danger);
-      const char* lb = "SELESAI!";
+      const char* lb = RPTR("SELESAI!");
       s.setCursor(SCR_W / 2 - s.textWidth(lb) / 2, timeY - 11); s.print(lb);
     }
 
@@ -302,7 +302,7 @@ void drawSw(LGFX_Sprite& s) {
     }
 
     swBtn(s, x1, btnY, sideW, btnH, "Reset", T().surface2, T().subtext, 190);
-    const char* mid = tmRinging ? "Stop" : (tmRunning ? "Jeda" : "Mulai");
+    const char* mid = tmRinging ? RPTR("Stop") : (tmRunning ? RPTR("Jeda") : RPTR("Mulai"));
     swBtn(s, x2, btnY, midW, btnH, mid, (tmRunning || tmRinging) ? T().danger : T().accent, T().bg, 210);
     char pb[12]; snprintf(pb, sizeof(pb), "%dm", TM_PRESET_MIN[tmPresetIdx]);
     swBtn(s, x3, btnY, sideW, btnH, pb, T().surface2, canAdj ? T().accent : T().divider, 190);
@@ -574,7 +574,7 @@ static void memoRecTask(void* arg) {
   micReleaseI2S();
   if (chunk) heap_caps_free(chunk);
   if (total < (uint32_t)(MEMO_RATE / 5 * 2)) SD_MMC.remove(memoCurPath);   // < 0,2 detik: buang
-  if (!ok) { strncpy(memoFailMsg, "Gagal menulis ke SD (penuh?)", sizeof(memoFailMsg) - 1); memoFailMsg[sizeof(memoFailMsg) - 1] = 0; memoRecFail = true; }
+  if (!ok) { strncpy(memoFailMsg, RPTR("Gagal menulis ke SD (penuh?)"), sizeof(memoFailMsg) - 1); memoFailMsg[sizeof(memoFailMsg) - 1] = 0; memoRecFail = true; }
   memoRecBytes = total;
   memoRec = false;
   memoListDirty = true;
@@ -681,7 +681,7 @@ void drawMemo(LGFX_Sprite& s) {
   // ---- daftar rekaman ----
   if (memoCount == 0) {
     s.setTextColor(T().subtext);
-    const char* e1 = "Belum ada rekaman";
+    const char* e1 = RPTR("Belum ada rekaman");
     s.setCursor(mlListX + mlListW / 2 - s.textWidth(e1) / 2, mlListY + 20); s.print(e1);
   }
   for (int r = 0; r < mlRows; r++) {
@@ -711,11 +711,11 @@ void drawMemo(LGFX_Sprite& s) {
   // ---- tombol bawah ----
   bool haveSel = (memoSel >= 0 && memoSel < memoCount) && !busyRec;
   bool armed = millis() < memoDelArmUntil;
-  const char* l1 = playing ? "Henti" : "Putar";
+  const char* l1 = playing ? RPTR("Henti") : RPTR("Putar");
   drawGlassPanel(s, mlBtn1X, mlBtnY, mlBtnW, mlBtnH, 8, playing ? T().danger : T().accent, haveSel || playing ? 210 : 90);
   s.setTextColor(haveSel || playing ? T().bg : T().subtext);
   s.setCursor(mlBtn1X + mlBtnW / 2 - s.textWidth(l1) / 2, mlBtnY + 8); s.print(l1);
-  const char* l2 = armed ? "Yakin?" : "Hapus";
+  const char* l2 = armed ? RPTR("Yakin?") : "Hapus";
   drawGlassPanel(s, mlBtn2X, mlBtnY, mlBtnW, mlBtnH, 8, armed ? T().danger : T().surface2, haveSel ? 200 : 90);
   s.setTextColor(armed ? T().bg : (haveSel ? T().danger : T().subtext));
   s.setCursor(mlBtn2X + mlBtnW / 2 - s.textWidth(l2) / 2, mlBtnY + 8); s.print(l2);
@@ -997,18 +997,18 @@ static void weatherPoll() {
 }
 
 static const char* wxDesc(int c) {
-  if (c == 0) return "Cerah";
-  if (c == 1) return "Cerah berawan";
-  if (c == 2) return "Berawan";
+  if (c == 0) return RPTR("Cerah");
+  if (c == 1) return RPTR("Cerah berawan");
+  if (c == 2) return RPTR("Berawan");
   if (c == 3) return "Mendung";
   if (c == 45 || c == 48) return "Berkabut";
   if (c >= 51 && c <= 57) return "Gerimis";
-  if (c >= 61 && c <= 67) return "Hujan";
+  if (c >= 61 && c <= 67) return RPTR("Hujan");
   if ((c >= 71 && c <= 77) || c == 85 || c == 86) return "Salju";
-  if (c >= 80 && c <= 82) return "Hujan lebat";
+  if (c >= 80 && c <= 82) return RPTR("Hujan lebat");
   if (c == 95) return "Badai petir";
   if (c == 96 || c == 99) return "Badai es";
-  return "Cuaca";
+  return RPTR("Cuaca");
 }
 
 static void wxCloud(LGFX_Sprite& s, int cx, int cy, int r, uint16_t col) {
@@ -1066,7 +1066,7 @@ void drawWeatherWidget(LGFX_Sprite& s, int x, int y, int w, int h) {
   s.setTextSize(1);
   if (!wxValid) {
     const bool nar = (w < 150);                                  // v131: kartu sempit -> pesan singkat
-    const char* msg = wxFetching ? "Memuat cuaca..." : (!wifiConnected ? (nar ? "Tanpa WiFi" : "Cuaca: WiFi belum terhubung") : (wxFailed ? (nar ? "Gagal, ketuk ulang" : "Gagal memuat cuaca - ketuk untuk coba lagi") : (nar ? "Ketuk utk muat" : "Ketuk untuk memuat cuaca")));
+    const char* msg = wxFetching ? RPTR("Memuat cuaca...") : (!wifiConnected ? (nar ? RPTR("Tanpa WiFi") : RPTR("Cuaca: WiFi belum terhubung")) : (wxFailed ? (nar ? RPTR("Gagal, ketuk ulang") : RPTR("Gagal memuat cuaca - ketuk untuk coba lagi")) : (nar ? RPTR("Ketuk utk muat") : RPTR("Ketuk untuk memuat cuaca"))));
     s.setTextColor(T().subtext);
     s.setCursor(x + 16, cy - 4); s.print(msg);
     return;

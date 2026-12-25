@@ -757,7 +757,7 @@ void doomEnter(){
   hpFreeImages();    // HOME-FIX: gambar halaman pager juga
 
   if(doomBusy || doomTaskHandle != nullptr){ // DOOM_RACE_FIX_V1: jangan bikin task ke-2
-    doomErrorMsg = "DOOM sebelumnya masih menutup.\nTunggu sebentar lalu buka lagi.";
+    doomErrorMsg = RPTR("DOOM sebelumnya masih menutup.\nTunggu sebentar lalu buka lagi.");
     return;
   }
   if(!emuSys && !doomForceWad && doomPickBuild() >= 2){   // DOOM_WADPICK_V1: lebih dari satu WAD -> pilih dulu
@@ -766,17 +766,17 @@ void doomEnter(){
     doomPickActive = true; needRedrawNow(); return;
   }
 #if RP_LFX_LINK
-  if(emuSys){ if(!doomLfxEnter()) doomErrorMsg = "Luckfox tidak menjawab."; return; }   // EMU_LFX_V1
+  if(emuSys){ if(!doomLfxEnter()) doomErrorMsg = RPTR("Luckfox tidak menjawab."); return; }   // EMU_LFX_V1
   if(doomLfxEnter()) return;   // LFX_DOOM_V1: Luckfox siap -> DOOM jalan di Luckfox, HP cuma layar
 #endif
 #if RP_DOOM_LOCAL   // DOOM_LFX_ONLY_V1: dari sini sampai #else = jalur engine lokal (ESP32)
   if(!sdReady && !ffatReady){   // FFAT_UPLOAD_V1
-    doomErrorMsg = "Kartu SD tidak terpasang\ndan FFat tidak tersedia.\nDOOM butuh WAD.";
+    doomErrorMsg = RPTR("Kartu SD tidak terpasang\ndan FFat tidak tersedia.\nDOOM butuh WAD.");
     return;
   }
   doomWadSel = doomFindWad();   // DOOM_MULTIWAD_V1
   if(!doomWadSel){
-    doomErrorMsg = String("WAD tidak ditemukan di SD/FFat.\nTaruh di root: doom2.wad, doom1.wad,\nfreedoom2.wad, plutonia.wad atau tnt.wad\n(nama persis; FFat via web upload).");
+    doomErrorMsg = String(RPTR("WAD tidak ditemukan di SD/FFat.\nTaruh di root: doom2.wad, doom1.wad,\nfreedoom2.wad, plutonia.wad atau tnt.wad\n(nama persis; FFat via web upload)."));
     return;
   }
   // Lib ESP-DOOM butuh blok PSRAM kontigu besar (zona internal DOOM,
@@ -806,7 +806,7 @@ void doomEnter(){
                   (unsigned)hi.allocated_blocks, (unsigned)hi.free_blocks);
   }
   if(freeBlock < doomNeedBlk){
-    doomErrorMsg = "PSRAM kontigu tidak cukup utk DOOM\n(butuh ~4.5MB, tersedia " + String(freeBlock/1024) +
+    doomErrorMsg = RPTR("PSRAM kontigu tidak cukup utk DOOM\n(butuh ~4.5MB, tersedia ") + String(freeBlock/1024) +
                    "KB;\nsebelum dibersihkan " + String(doomBlk0/1024) + "KB, total bebas " +
                    String(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)/1024) + "KB).\nTutup app lain / restart device.";
     return;
@@ -818,7 +818,7 @@ void doomEnter(){
   // WAD dari SD tidak perlu (SDMMC tidak mematikan cache).
   if(doomWadFs != (fs::FS*)&SD_MMC){
     if(!DG_WadPreload(doomWadFs, doomWadSel)){
-      doomErrorMsg = "WAD di FFat gagal dimuat ke PSRAM\n(PSRAM kurang / WAD terlalu besar).\nPakai kartu SD utk WAD besar.";
+      doomErrorMsg = RPTR("WAD di FFat gagal dimuat ke PSRAM\n(PSRAM kurang / WAD terlalu besar).\nPakai kartu SD utk WAD besar.");
       return;
     }
   }
@@ -867,13 +867,13 @@ void doomEnter(){
   if(res != pdPASS){
     doomBusy = false;   // DOOM_RACE_FIX_V1
     DG_WadPreloadFree();   // DOOM_FFAT_PRELOAD_V1
-    doomErrorMsg = "Gagal membuat task DOOM (RAM internal habis).";
+    doomErrorMsg = RPTR("Gagal membuat task DOOM (RAM internal habis).");
     if(spiOcIdx != 0) display.setSpiFreqMHz(SPI_OC_OPTIONS[spiOcIdx]); // v104: gagal start -> balikin SPI, jangan nyangkut di 60MHz
     exitGameMode();
     if(currentOrient != doomPrevOrient) applyOrientation(doomPrevOrient, false);
   }
 #else   // DOOM_LFX_ONLY_V1: Luckfox tidak siap (mati / updater lama / program doom belum ada / WAD tidak ada)
-  doomErrorMsg = "DOOM berjalan di Luckfox.\nPastikan Luckfox menyala, updater &\nprogram doom terpasang, dan WAD\n(doom1.wad dst) ada di folder SD Luckfox.";
+  doomErrorMsg = RPTR("DOOM berjalan di Luckfox.\nPastikan Luckfox menyala, updater &\nprogram doom terpasang, dan WAD\n(doom1.wad dst) ada di folder SD Luckfox.");
 #endif
 }
 
@@ -1018,7 +1018,7 @@ void doomOvlBuild(){
   doomOvlAdd(doomPauseX()-16, doomPauseY()-14, 33, 29, 1, 0,  "",   0);
   // DOOM_BACK_GUARD_V1: toast -- tinggi 22, lebar ~ teks 28 huruf @6px + padding; hanya DITEMPEL saat armed.
   { int tw = 196, th = 22;
-    doomOvlAdd((SCR_W-tw)/2, 8, tw, th, 2, 0, "Ketuk Back lagi untuk keluar", 0);
+    doomOvlAdd((SCR_W-tw)/2, 8, tw, th, 2, 0, RPTR("Ketuk Back lagi untuk keluar"), 0);
     if(doomOvlN > 0) doomOvl[doomOvlN-1].toast = true; }
 }
 
@@ -1157,7 +1157,7 @@ static void doomDrawPadV2(){
   display.fillTriangle(cx,cy+29, cx-6,cy+19, cx+6,cy+19, TFT_WHITE);
   display.fillTriangle(cx-29,cy, cx-19,cy-6, cx-19,cy+6, TFT_WHITE);
   display.fillTriangle(cx+29,cy, cx+19,cy-6, cx+19,cy+6, TFT_WHITE);
-  lbl(cx, cy+DOOM_STICK_R+9, "GERAK", EDGE);
+  lbl(cx, cy+DOOM_STICK_R+9, RPTR("GERAK"), EDGE);
   if(EMU_PAD){                      // EMU: L/R; tombol pause = SELECT
     for(int i=0;i<2;i++){
       const int bx = i ? doomWpNextCx() : doomWpPrevCx();
@@ -1244,7 +1244,7 @@ void doomDrawOverlay(){
       display.fillCircle(bx, doomRecCy(), 13, col);
       display.drawCircle(bx, doomRecCy(), 13, TFT_BLACK);
       display.setTextSize(1); display.setTextColor(TFT_WHITE);
-      const char* t = i ? "FOTO" : (doomLfxRecOn ? "STOP" : "REC");
+      const char* t = i ? RPTR("FOTO") : (doomLfxRecOn ? "STOP" : "REC");
       display.setCursor(bx - display.textWidth(t) / 2, doomRecCy() - 3);
       display.print(t);
     }
@@ -1532,7 +1532,7 @@ static void vidPanelDraw(LGFX_Sprite& g){   // lembar bawah, sama gayanya dengan
   g.fillScreen(0x0000);
   nyxAaRR(g, 0, 0, W, VID_HUD_H + 24, 22, AVI_SHEET);
   g.setFont(&fonts::Font0); g.setTextSize(1);
-  if(vidLocked){ vidBtnDraw(g, m, cy, 22); aviIcLock(g, m, cy + 1, true, TFT_WHITE, AVI_GLASS); aviGText(g, "Terkunci, ketuk gembok", m, 26, 1, AVI_TXT2); return; }
+  if(vidLocked){ vidBtnDraw(g, m, cy, 22); aviIcLock(g, m, cy + 1, true, TFT_WHITE, AVI_GLASS); aviGText(g, RPTR("Terkunci, ketuk gembok"), m, 26, 1, AVI_TXT2); return; }
   nyxAaRR(g, m - 14, 7, 28, 4, 2, AVI_RING);
   const int bw = W - 32, ty = 38;
   const int pm = vidDrag >= 0 ? vidDrag : vidDurMs ? (int)min((uint64_t)1000, (uint64_t)vidPosMs * 1000 / vidDurMs) : 0;
@@ -1723,7 +1723,7 @@ static void lfxWebTaskFunc(void* arg){
     HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(10000);
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
     http.setUserAgent("Mozilla/5.0 (RenPhone; ESP32-S3) TextBrowser/1.0");
-    http.addHeader("Accept", "text/html,text/plain;q=0.9,*/*;q=0.5");
+    http.addHeader(RPTR("Accept"), "text/html,text/plain;q=0.9,*/*;q=0.5");
     http.addHeader("Accept-Language", "id,en;q=0.8");
     bool began = false;
     if(!strncasecmp(j->url, "https://", 8)){ sc.setInsecure(); sc.setTimeout(10000); began = http.begin(sc, j->url); }
@@ -1938,7 +1938,7 @@ static bool doomLfxRun(String& err){
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024));
     err = m;
   }
-  else if(!doomLfxSendPlay())     err = "Gagal mengirim perintah ke Luckfox.";
+  else if(!doomLfxSendPlay())     err = RPTR("Gagal mengirim perintah ke Luckfox.");
   else {
     sl_crc_init();
     if(lfxArmed) lfxReap(50);                   // buang transaksi RPC sisa (bila ada)
@@ -1951,7 +1951,7 @@ static bool doomLfxRun(String& err){
     display.setTextColor(TFT_WHITE);
     if(vidSprOk){
       display.setTextSize(1);
-      { const char* cap = emuSys == 3 ? "Memuat video" : "Menjalankan di Luckfox";   // LFX_LOADER_V1
+      { const char* cap = emuSys == 3 ? RPTR("Memuat video") : RPTR("Menjalankan di Luckfox");   // LFX_LOADER_V1
         display.setCursor((display.width() - display.textWidth(cap)) / 2, display.height() / 2 + BL_EXT + 14); display.print(cap); }
     } else {
       display.setTextSize(2);
@@ -2042,11 +2042,11 @@ static bool doomLfxRun(String& err){
       if(!got){
         const uint32_t now = millis();
         if(!played && now - t0 > DOOM_LFX_START_MS){
-          err = emuSys == 4 ? "Minecraft tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\n(program mc terpasang), kabel SPI." : emuSys ? "Emulator tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\ndan file ROM tidak rusak." : "Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS."; break;
+          err = emuSys == 4 ? RPTR("Minecraft tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\n(program mc terpasang), kabel SPI.") : emuSys ? RPTR("Emulator tidak mengirim gambar.\nCek: Update Luckfox sudah dijalankan\ndan file ROM tidak rusak.") : RPTR("Luckfox tidak mengirim gambar.\nCek: program doom ada di /userdata,\nupdater.sh versi baru, kabel SPI/HS."); break;
         }
         if(emuSys == 3 && played && vidPaused) continue;
         if(emuSys == 3 && played && now - tLast > DOOM_LFX_LOST_MS){ vidDone = true; break; }
-        if(played && now - tLast > DOOM_LFX_LOST_MS){ err = emuSys == 4 ? "Minecraft di Luckfox berhenti." : emuSys ? "Emulator di Luckfox berhenti." : "DOOM di Luckfox sudah selesai."; break; }
+        if(played && now - tLast > DOOM_LFX_LOST_MS){ err = emuSys == 4 ? RPTR("Minecraft di Luckfox berhenti.") : emuSys ? RPTR("Emulator di Luckfox berhenti.") : RPTR("DOOM di Luckfox sudah selesai."); break; }
         continue;
       }
       sl_hdr_t h;
@@ -2240,7 +2240,7 @@ static void doomLfxTaskFunc(void*){
   if(emuSys == 3){ vidAudOut = vidAudOpen(); vidAudFresh = vidAudOut != 0; }
   else if(emuSys <= 2 || emuSys >= 5) doomPcmOn = doomPcmOpen(emuSys ? EMU_PCM_RATE : 11025);   /* EMU_SND_V1: GBA/NES ikut */   // LFX_SND_V1: suara Doom lewat speaker, atau TWS kalau Output = Bluetooth (DOOM_TWS_V1); gagal = Doom tetap jalan tanpa suara
   const bool locked = lfxMux && xSemaphoreTakeRecursive(lfxMux, pdMS_TO_TICKS(5000)) == pdTRUE;
-  if(!locked) err = "Link ke Luckfox sedang dipakai.\nCoba lagi sebentar lagi.";
+  if(!locked) err = RPTR("Link ke Luckfox sedang dipakai.\nCoba lagi sebentar lagi.");
   else doomLfxRun(err);
   if(vidAudOut){ vidAudClose(vidAudOut); vidAudOut = 0; }
   if(doomPcmOn){ doomPcmClose(); doomPcmOn = false; }   // LFX_SND_V1
@@ -2286,7 +2286,7 @@ static bool doomLfxEnter(){
   const BaseType_t res = xTaskCreatePinnedToCore(doomLfxTaskFunc, "doomLfx", 8192, NULL, 2, &doomTaskHandle, 1);
   if(res != pdPASS){
     doomTaskHandle = nullptr; doomBusy = false;
-    doomErrorMsg = "Gagal membuat task DOOM (RAM internal habis).";
+    doomErrorMsg = RPTR("Gagal membuat task DOOM (RAM internal habis).");
     if(spiOcIdx != 0) display.setSpiFreqMHz(SPI_OC_OPTIONS[spiOcIdx]);
     exitGameMode();
     if(currentOrient != doomPrevOrient) applyOrientation(doomPrevOrient, false);
@@ -2521,7 +2521,7 @@ void drawMc(LGFX_Sprite& s){
   y += 24;
   s.setTextSize(1);
   s.setTextColor(mcReady ? T().subtext : T().danger);
-  { const char* t = mcReady ? "Dunia blok - jalan di Luckfox" : "Jalankan Update Luckfox dulu"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
+  { const char* t = mcReady ? RPTR("Dunia blok - jalan di Luckfox") : RPTR("Jalankan Update Luckfox dulu"); s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
   y += 18;
   if(SCR_H >= 380){
     static const char* const HINT[4] = {
@@ -2535,7 +2535,7 @@ void drawMc(LGFX_Sprite& s){
   const int py = mcPlayY(), dy = mcDetY();
   s.fillRoundRect(16, py, SCR_W - 32, MC_BTN_H, 10, mcReady ? T().accent : T().surface);
   s.setTextSize(2); s.setTextColor(mcReady ? T().bg : T().subtext);
-  { const char* t = "Main"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
+  { const char* t = RPTR("Main"); s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
   s.fillRoundRect(16, dy, SCR_W - 32, 30, 8, T().surface);   // WEB_S3_V1: tombol Web uji pindah ke app Browser
   s.setTextSize(1); s.setTextColor(T().text);
   { const char* t = mcDetail ? "Detail: Tajam (berat)" : "Detail: Ringan (cepat)"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, dy + 11); s.print(t); }

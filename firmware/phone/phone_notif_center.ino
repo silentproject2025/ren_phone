@@ -525,7 +525,7 @@ void drawNotifShade(LGFX_Sprite& s){
   int btnY=ph-32, btnH=24;
   nyxAaRR(s, 10,btnY,SCR_W-20,btnH,10,T().surface2);
   s.setTextColor(T().danger); s.setTextSize(1);
-  const char* clearLbl="Bersihkan Semua";
+  const char* clearLbl=RPTR("Bersihkan Semua");
   int clw=s.textWidth(clearLbl);
   s.setCursor(SCR_W/2-clw/2, btnY+7); s.print(clearLbl);
   s.clearClipRect();   // NOTIF_UX_V2
@@ -773,7 +773,7 @@ void drawDiCard(LGFX_Sprite& s){
     int bx,by,bw,bh; diCardBtnRect(i,bx,by,bw,bh);
     const bool primary=(i==0);
     nyxAaRR(s, bx,by,bw,bh,bh/2, primary?(uint16_t)T().accent:(uint16_t)T().surface2);
-    const char* lb = primary ? "Balas" : "Buka";
+    const char* lb = primary ? RPTR("Balas") : RPTR("Buka");
     s.setTextColor(primary?(uint16_t)T().bg:(uint16_t)T().text);
     s.setCursor(bx+bw/2-s.textWidth(lb)/2, by+bh/2-4); s.print(lb);
   }

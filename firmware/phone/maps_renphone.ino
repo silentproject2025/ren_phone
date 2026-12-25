@@ -262,7 +262,7 @@ static void mapDoFind(WiFiClientSecure& client) {
   }
   client.stop();                                  // pindah host
   HTTPClient http; http.setTimeout(12000); http.setConnectTimeout(12000); http.setUserAgent(MAP_UA);
-  if (!http.begin(client, url)) { strlcpy(mapErr, "Gagal terhubung", sizeof mapErr); return; }
+  if (!http.begin(client, url)) { strlcpy(mapErr, RPTR("Gagal terhubung"), sizeof mapErr); return; }
   const int code = http.GET();
   if (code == HTTP_CODE_OK) {
     String js = rpHttpBody(http);

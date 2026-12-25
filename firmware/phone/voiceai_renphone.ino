@@ -140,7 +140,7 @@ static void vaPrefsLoad() {
   if (ffatReady && FFat.exists(VA_CFG_FILE)) {
     File f = FFat.open(VA_CFG_FILE, FILE_READ);
     if (f) {
-      if (f.size() > 0 && f.size() < 512) { String t = f.readString(); v = vaCfgGet(t, "voice"); lm = vaCfgGet(t, "lmodel"); tm = vaCfgGet(t, "tmodel"); se = vaCfgGet(t, "search"); fromFile = true; vaCfgLast = t; }
+      if (f.size() > 0 && f.size() < 512) { String t = f.readString(); v = vaCfgGet(t, "voice"); lm = vaCfgGet(t, "lmodel"); tm = vaCfgGet(t, "tmodel"); se = vaCfgGet(t, RPTR("search")); fromFile = true; vaCfgLast = t; }
       f.close();
     }
   }
@@ -398,7 +398,7 @@ static bool vaAsk(String& transcript, String& reply) {
   } else reply = txt;
   transcript.trim(); reply.trim();
   reply.replace("*", ""); reply.replace("#", ""); reply.replace("`", "");   // sisa markdown mengganggu TTS
-  if (transcript.length() == 0) transcript = "(suara)";
+  if (transcript.length() == 0) transcript = RPTR("(suara)");
   if (reply.length() == 0) { vaSetErr(RPTR("Jawaban kosong")); return false; }
   return true;
 }
@@ -1024,7 +1024,7 @@ static void vaWsToolCall() {
     }
     Serial.printf("[WakeOv] toolCall %s args=%s -> %s\n", nm, hasArgs ? args : "(kosong)", ok ? "diantrekan" : "GAGAL");   // WW_LIVE_DIAG_V1
     n += snprintf(vaWsJs + n, VA_WS_JS_MAX - n, "%s{\"id\":\"%s\",\"name\":\"%s\",\"response\":{\"result\":\"%s\"}}",
-                  cnt ? "," : "", id, nm[0] ? nm : "phone_action", ok ? "ok" : "gagal");
+                  cnt ? "," : "", id, nm[0] ? nm : "phone_action", ok ? "ok" : RPTR("gagal"));
     cnt++;
     if (n > VA_WS_JS_MAX - 220) break;
   }
@@ -1801,8 +1801,8 @@ const char* vaOvWhy() { return vaOvWhyTxt; }
 bool vaOvWake() {
 #if WW_LIVE_OVERLAY
   geminiApiKey.trim();
-  if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") { vaOvWhyTxt = "Isi API key Gemini dulu"; return false; }
-  if (WiFi.status() != WL_CONNECTED) { vaOvWhyTxt = "WiFi belum terhubung"; return false; }
+  if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") { vaOvWhyTxt = RPTR("Isi API key Gemini dulu"); return false; }
+  if (WiFi.status() != WL_CONNECTED) { vaOvWhyTxt = RPTR("WiFi belum terhubung"); return false; }
   Serial.printf("[WakeOv] kata kunci: task=%d warm=%d state=%d stop=%d\n", vaTaskH != NULL, (int)vaWarm, (int)vaState, (int)vaStop);
   if (curScreen() == SCR_VOICEAI && !vaPick) {           // app Suara AI sedang terbuka: pakai layarnya sendiri
     if (vaState == VA_IDLE) vaMicTap();
@@ -1820,7 +1820,7 @@ bool vaOvWake() {
     wakeCaptureBegin();                                  // WW_LIVE_CAPTURE_V1: perintah yang diucapkan selama TLS tidak hilang
     if (!vaStartTask(true)) {                            // menyambung dulu (lebih lambat); sesudah ini penjaga menjaganya siaga
       wakeCaptureStop();
-      vaOvWhyTxt = "Gagal membuat task Live (RAM)";
+      vaOvWhyTxt = RPTR("Gagal membuat task Live (RAM)");
       return false;
     }
   }

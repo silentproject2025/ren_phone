@@ -790,11 +790,11 @@ void drawWake(LGFX_Sprite& s){
 
   bool enrolling = wkEnrollStep>0;
   const char* st; uint16_t sc;
-  if(enrolling){ st="Merekam kata kunci"; sc=T().accent2; }
-  else if(wkTplCount<=0 && !wkLfx){ st="Belum ada kata kunci"; sc=T().subtext; }   // NYXWW_LFX_V1
-  else if(!wkEnabled){ st="Mati"; sc=T().subtext; }
-  else if(!wkHolding){ st="Dijeda"; sc=T().accent; }
-  else { st="Mendengarkan"; sc=T().good; }
+  if(enrolling){ st=RPTR("Merekam kata kunci"); sc=T().accent2; }
+  else if(wkTplCount<=0 && !wkLfx){ st=RPTR("Belum ada kata kunci"); sc=T().subtext; }   // NYXWW_LFX_V1
+  else if(!wkEnabled){ st=RPTR("Mati"); sc=T().subtext; }
+  else if(!wkHolding){ st=RPTR("Dijeda"); sc=T().accent; }
+  else { st=RPTR("Mendengarkan"); sc=T().good; }
   { int tw=s.textWidth(st);
     s.setTextColor(sc); s.setCursor(SCR_W-8-tw,26); s.print(st);
     nyxAaCircle(s, SCR_W-8-tw-8,30,3,sc); }
@@ -814,10 +814,10 @@ void drawWake(LGFX_Sprite& s){
   float thr=wwThreshold();
   float score=wkLastScore;
   char sb[40];
-  if(fired){ strcpy(sb,"TERDETEKSI!"); s.setTextColor(T().good); }
+  if(fired){ strcpy(sb,RPTR("TERDETEKSI!")); s.setTextColor(T().good); }
   else if(wkLfx && score>=0.0f){ int si=wkSensIdx; if(si<0||si>4) si=2; snprintf(sb,sizeof(sb),RPTR("Skor %.2f  /  batas %.2f"),score,WK_LFX_THR[si]); s.setTextColor(T().subtext); }   // NYXWW_LFX_V1 (tinggi = mirip)
   else if(score>=0.0f && wkTplCount>0){ snprintf(sb,sizeof(sb),RPTR("Skor %.1f  /  batas %.1f"),score,thr); s.setTextColor(T().subtext); }
-  else { strcpy(sb,"Skor: -"); s.setTextColor(T().subtext); }
+  else { strcpy(sb,RPTR("Skor: -")); s.setTextColor(T().subtext); }
   s.setCursor(barX,cardY+32); s.print(sb);
   nyxAaRR(s, barX,cardY+44,barW,8,4,T().surface2);
   if(wkLfx && score>=0.0f){   // NYXWW_LFX_V1: bar 0..1, penanda di batas
@@ -836,7 +836,7 @@ void drawWake(LGFX_Sprite& s){
   if(enrolling){
     int step=wkEnrollStep; if(step>WW_ENROLL_N) step=WW_ENROLL_N;
     s.setTextColor(T().text); s.setTextSize(2);
-    const char* pr="Ucapkan kata kunci";
+    const char* pr=RPTR("Ucapkan kata kunci");
     int pw=s.textWidth(pr); s.setCursor(SCR_W/2-pw/2,118); s.print(pr);
     s.setTextSize(1);
     char eb[24]; snprintf(eb,sizeof(eb),RPTR("Rekaman %d dari %d"),step,WW_ENROLL_N);

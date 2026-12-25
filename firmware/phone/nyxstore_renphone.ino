@@ -145,7 +145,7 @@ static bool nsDoJob(int job) {
     if (code == HTTP_CODE_OK) {
       int len = http.getSize();
       if (expect) {
-        if (len <= 0) { strncpy(nsJobErr, "Server tidak mengirim ukuran berkas", sizeof(nsJobErr) - 1); http.end(); return false; }
+        if (len <= 0) { strncpy(nsJobErr, RPTR("Server tidak mengirim ukuran berkas"), sizeof(nsJobErr) - 1); http.end(); return false; }
         if ((uint32_t)len != expect) { snprintf(nsJobErr, sizeof(nsJobErr), RPTR("Ukuran beda dari indeks (%d / %u B)"), len, (unsigned)expect); http.end(); return false; }
         WiFiClient* st = http.getStreamPtr(); unsigned long lastData = millis();
         while (!nsAbort && nsBufLen < expect && (http.connected() || st->available()) && millis() - lastData < 15000UL) {
@@ -159,9 +159,9 @@ static bool nsDoJob(int job) {
         ok = !nsAbort && nsBufLen == expect;
         if (!ok && !nsAbort) snprintf(nsJobErr, sizeof(nsJobErr), RPTR("Unduhan terputus (%u / %u B)"), (unsigned)nsBufLen, (unsigned)expect);
       } else {
-        if (len > 0 && (uint32_t)len > nsBufCap) { strncpy(nsJobErr, "Berkas terlalu besar", sizeof(nsJobErr) - 1); http.end(); return false; }
+        if (len > 0 && (uint32_t)len > nsBufCap) { strncpy(nsJobErr, RPTR("Berkas terlalu besar"), sizeof(nsJobErr) - 1); http.end(); return false; }
         String body = rpHttpBody(http);           // aman utk chunked; berkasnya kecil (indeks / manifest)
-        if (body.length() == 0 || body.length() >= nsBufCap) { strncpy(nsJobErr, "Isi kosong / terlalu besar", sizeof(nsJobErr) - 1); http.end(); return false; }
+        if (body.length() == 0 || body.length() >= nsBufCap) { strncpy(nsJobErr, RPTR("Isi kosong / terlalu besar"), sizeof(nsJobErr) - 1); http.end(); return false; }
         memcpy(nsBuf, body.c_str(), body.length()); nsBuf[body.length()] = 0;
         nsBufLen = (uint32_t)body.length(); nsGot = nsBufLen; ok = !nsAbort;
       }
@@ -170,7 +170,7 @@ static bool nsDoJob(int job) {
     if (code != -1) break;                        // kode HTTP asli atau selesai: jangan ulang (-1 = koneksi gagal, sering sementara)
   }
   if (!ok && !nsJobErr[0] && !nsAbort) {
-    if (code == 404) strncpy(nsJobErr, "Berkas tidak ada di rilis (404). Build Nyx Apps belum terbit?", sizeof(nsJobErr) - 1);
+    if (code == 404) strncpy(nsJobErr, RPTR("Berkas tidak ada di rilis (404). Build Nyx Apps belum terbit?"), sizeof(nsJobErr) - 1);
     else snprintf(nsJobErr, sizeof(nsJobErr), RPTR("Gagal unduh, kode %d"), code);
   }
   if (ok && nsWantSha) {
@@ -398,7 +398,7 @@ static void nsIcon(LGFX_Sprite& s, int cx, int cy, int r, char sym, uint16_t col
 static void nsDrawHeader(LGFX_Sprite& s) {
   iosTitle(s, 8, 26, "Nyx Store");
   if (nyxAppFs) {
-    const char* w = nyxFsFlash ? "Flash" : "SD";
+    const char* w = nyxFsFlash ? RPTR("Flash") : "SD";
     nsPill(s, SCR_W - 8 - 46, 28, 46, 18, w, blend565(T().surface2, T().text, 40), T().subtext);
   }
   if ((nsSub == NS_LIST || nsSub == NS_DETAIL || nsSub == NS_CONFIRM_RM || nsSub == NS_WORK) && nsN > 0) {

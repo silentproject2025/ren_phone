@@ -184,23 +184,23 @@ bool rcViewerIsActive();   // HW_RC_VIEWER_V1 (remote_renphone.ino)
 static bool hpHwOk(){ return hwlModeLoad() != 0 && !rcViewerIsActive() && !gameModeActive; }   // HW_RC_VIEWER_V1: dulu !rcApIsUp()
 
 static const char* hpWhyNot(){
-  if(hwlModeLoad() == 0) return "mode Mati";
-  if(!hpGeomOk()) return "bukan landscape / geometri tak cocok";
-  if(curScreen() != SCR_HOME) return "pindah ke layar lain";
-  if(locked) return "terkunci";
+  if(hwlModeLoad() == 0) return RPTR("mode Mati");
+  if(!hpGeomOk()) return RPTR("bukan landscape / geometri tak cocok");
+  if(curScreen() != SCR_HOME) return RPTR("pindah ke layar lain");
+  if(locked) return RPTR("terkunci");
   if(appSwitcherOpen) return "App Switcher";
   if(controlCenterOpen || panelPullActive || ccAnimating) return "Control Center";
   if(notifShadeOpen) return "Notification Shade";
   if(homeAodActive) return "AOD";
-  if(diMenuOpen) return "menu Dynamic Island";
-  if(powerMenuOpen) return "menu Daya";
+  if(diMenuOpen) return RPTR("menu Dynamic Island");
+  if(powerMenuOpen) return RPTR("menu Daya");
   if(vaOvActive()) return "overlay AI";
-  if(callOverlayActive()) return "layar panggilan";
-  if(homeSearchActive() || homeSearchBar.open || homeSearchBar.animating) return "pencarian";
-  if(homeJiggle || homeGoneIdx >= 0) return "mode atur Home";
+  if(callOverlayActive()) return RPTR("layar panggilan");
+  if(homeSearchActive() || homeSearchBar.open || homeSearchBar.animating) return RPTR("pencarian");
+  if(homeJiggle || homeGoneIdx >= 0) return RPTR("mode atur Home");
   if(kbVisible) return "keyboard";
-  if(!hpHwOk()) return "HW scroll tidak boleh (Remote Control / mode game)";
-  if(hpN < 2) return "halaman < 2";
+  if(!hpHwOk()) return RPTR("HW scroll tidak boleh (Remote Control / mode game)");
+  if(hpN < 2) return RPTR("halaman < 2");
   if(hpEng.active && (hpEng.g.D != SCR_W || hpEng.g.H != SCR_W)) return "geometri berubah";
   return nullptr;
 }

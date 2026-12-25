@@ -421,7 +421,7 @@ static void camMotionAnalyze(const uint8_t* d, uint32_t n, uint32_t now) {
   if (camMotHits >= 2 && (int32_t)(now - camMotCool) >= 0) {
     camMotCool = now + 6000; camMotHits = 0; camMotCount++;
     char path[64];
-    if (camSaveJpeg(d, n, "GERAK", path, sizeof(path))) { strncpy(camLastPhoto, path, sizeof(camLastPhoto) - 1); camSavedCount++; }
+    if (camSaveJpeg(d, n, RPTR("GERAK"), path, sizeof(path))) { strncpy(camLastPhoto, path, sizeof(camLastPhoto) - 1); camSavedCount++; }
     showToast(RPTR("Gerak terdeteksi!"), 1500); vibWarn();
     for (int i = 0; i < N; i++) bg[i] = cur[i];
   }

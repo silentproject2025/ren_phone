@@ -64,7 +64,7 @@ void drawPowerMenu(LGFX_Sprite& s) {
   ccDrawGlassPanel(s, px, py, pw, ph, 18, T().surface, 235);
   s.setTextSize(1);
   s.setTextColor(T().text);
-  const char* ttl = "Daya";
+  const char* ttl = RPTR("Daya");
   s.setCursor(px + pw / 2 - s.textWidth(ttl) / 2, py + 13); s.print(ttl);
 
   const char* lbl[3] = { "Matikan", "Mulai Ulang", "Batal" };

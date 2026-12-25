@@ -1197,10 +1197,10 @@ static const char* galFailWhy = nullptr;   // alasan gagal (diisi decoder PNG) u
 static bool galDecodePngView(const char* path) {
   size_t len = 0;
   uint8_t* b = rpPngLoadFile(path, &len, RP_PNG_MAX_BYTES);
-  if (!b) { galFailWhy = (len > RP_PNG_MAX_BYTES) ? "PNG terlalu besar (maks 4 MB)" : "PNG gagal dibaca"; return false; }
+  if (!b) { galFailWhy = (len > RP_PNG_MAX_BYTES) ? RPTR("PNG terlalu besar (maks 4 MB)") : RPTR("PNG gagal dibaca"); return false; }
   int iw = 0, ih = 0;
-  if (!rpPngDims(b, len, &iw, &ih)) { heap_caps_free(b); galFailWhy = "File PNG rusak"; return false; }
-  if ((long)iw * (long)ih > RP_PNG_MAX_PIXELS) { heap_caps_free(b); galFailWhy = "PNG terlalu besar (resolusi)"; return false; }
+  if (!rpPngDims(b, len, &iw, &ih)) { heap_caps_free(b); galFailWhy = RPTR("File PNG rusak"); return false; }
+  if ((long)iw * (long)ih > RP_PNG_MAX_PIXELS) { heap_caps_free(b); galFailWhy = RPTR("PNG terlalu besar (resolusi)"); return false; }
   float sc = rpPngFitScale(iw, ih, SCR_W, SCR_H);
   int tw = (int)((float)iw * sc + 0.5f), th = (int)((float)ih * sc + 0.5f);
   if (tw < 1) tw = 1;
@@ -1210,7 +1210,7 @@ static bool galDecodePngView(const char* path) {
   int ox = (SCR_W - tw) / 2, oy = (SCR_H - th) / 2;
   bool ok = galDecDst->drawPng(b, (uint32_t)len, ox, oy, 0, 0, 0, 0, sc, sc);
   heap_caps_free(b);
-  if (!ok) { galFailWhy = "PNG gagal didecode"; return false; }
+  if (!ok) { galFailWhy = RPTR("PNG gagal didecode"); return false; }
   galDecW = iw; galDecH = ih;
   return true;
 }
@@ -1548,7 +1548,7 @@ static void galDrawAlbums(LGFX_Sprite& s) {
   bool armed = millis() < galClearArmUntil;
   glassRR(s, SCR_W - 60, 23, 52, 16, 6, armed ? T().danger : T().surface2);
   s.setTextColor(armed ? 0xFFFF : T().subtext); s.setTextSize(1);
-  const char* lb = armed ? "Yakin?" : "Cache";
+  const char* lb = armed ? RPTR("Yakin?") : "Cache";
   s.setCursor(SCR_W - 60 + 26 - s.textWidth(lb) / 2, 27); s.print(lb);
 
   if (galScanActive) {                                      // indikator pemindaian di samping judul
@@ -1619,7 +1619,7 @@ static void galDrawGrid(LGFX_Sprite& s) {
     bool arm = millis() < galDirDelArmUntil;
     iosRR(s, SCR_W - 60, 23, 52, 16, 6, arm ? T().danger : T().surface2);
     s.setTextColor(arm ? 0xFFFF : T().subtext);
-    const char* dl = arm ? "Yakin?" : "Hapus";
+    const char* dl = arm ? RPTR("Yakin?") : "Hapus";
     s.setCursor(SCR_W - 60 + 26 - s.textWidth(dl) / 2, 27); s.print(dl);
     s.setTextColor(T().subtext);
   }
@@ -1700,7 +1700,7 @@ static void galDrawViewer(LGFX_Sprite& s) {
   s.setTextSize(1);
   if (galViewFail) {
     s.setTextColor(T().subtext);
-    const char* m = "Gagal memuat gambar";
+    const char* m = RPTR("Gagal memuat gambar");
     s.setCursor(SCR_W / 2 - s.textWidth(m) / 2, SCR_H / 2 - 4); s.print(m);
   }
   if (galViewPending) {
@@ -1751,7 +1751,7 @@ static void galDrawViewer(LGFX_Sprite& s) {
     }
     bool armed = millis() < galDelArmUntil;
     drawGlassPanel(s, SCR_W - 64, backY(), 60, BACK_H, 8, armed ? T().danger : 0x4208, 150);
-    const char* l = armed ? "Yakin?" : "Hapus";
+    const char* l = armed ? RPTR("Yakin?") : "Hapus";
     s.setTextColor(armed ? 0xFFFF : T().danger);
     s.setCursor(SCR_W - 64 + 30 - s.textWidth(l) / 2, backY() + 8); s.print(l);
     drawGlassPanel(s, SCR_W - 128, backY(), 60, BACK_H, 8, 0x4208, 150);

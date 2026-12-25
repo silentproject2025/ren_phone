@@ -285,8 +285,8 @@ static const char* aviParseFile() {
   uint8_t h[12];
   aviPos = 0; aviRd = 0;
   aviSeekTo(0);
-  if (aviRead(h, 12) != 12) return "File AVI rusak";
-  if (!aviIs(h, "RIFF") || memcmp(h + 8, "AVI ", 4) != 0) return "Bukan file AVI";
+  if (aviRead(h, 12) != 12) return RPTR("File AVI rusak");
+  if (!aviIs(h, "RIFF") || memcmp(h + 8, "AVI ", 4) != 0) return RPTR("Bukan file AVI");
 
   aviVidStream = -1; aviAudStream = -1; aviVidIsMjpg = false;
   aviW = aviH = 0; aviTotalFrames = 0; aviUsPerFrame = 66667;
@@ -300,7 +300,7 @@ static const char* aviParseFile() {
     uint32_t sz = aviLE32(h + 4);
     if (aviIs(h, "LIST")) {
       if (aviIs(h + 8, "hdrl")) {
-        if (!aviParseHdrl(pos + 12, pos + 8 + sz)) return "Header AVI rusak";
+        if (!aviParseHdrl(pos + 12, pos + 8 + sz)) return RPTR("Header AVI rusak");
         gotHdrl = true;
       } else if (aviIs(h + 8, "movi")) {
         aviPos = pos + 12;
@@ -315,9 +315,9 @@ static const char* aviParseFile() {
     pos += 8 + sz + (sz & 1);
   }
   if (!gotHdrl || !gotMovi) return "Struktur AVI tdk dikenal";
-  if (aviVidStream < 0)     return "AVI tanpa video";
-  if (!aviVidIsMjpg)        return "Video harus MJPEG (MJPG)";
-  if (aviW == 0 || aviH == 0 || aviW > 1024 || aviH > 1024) return "Resolusi video tdk valid";
+  if (aviVidStream < 0)     return RPTR("AVI tanpa video");
+  if (!aviVidIsMjpg)        return RPTR("Video harus MJPEG (MJPG)");
+  if (aviW == 0 || aviH == 0 || aviW > 1024 || aviH > 1024) return RPTR("Resolusi video tdk valid");
   aviSeekTo(aviPos);
   aviEof = false;
   return nullptr;
@@ -1494,7 +1494,7 @@ static const char* aviPrefillSync() {
       delay(5);
     }
     if (musExtClockMs() > 0) aviAudioClk = true;
-    else { aviAudioOn = false; musExtEnd(); audMsg = "Audio tdk mulai: tanpa suara"; }
+    else { aviAudioOn = false; musExtEnd(); audMsg = RPTR("Audio tdk mulai: tanpa suara"); }
   }
   return audMsg;
 }
@@ -1987,23 +1987,23 @@ void aviPlayFile(const String& filename) {
   }
   aviBackdrop(startMs);                           // latar layar loading = frame awal yg akan diputar
   aviSetPos(startMs);
-  aviSplash("Memuat...", true);
+  aviSplash(RPTR("Memuat..."), true);
 
   // ---- audio -> TWS ----
   const char* audMsg = nullptr;
   aviAudioOn = false;
   if (aviAudStream >= 0) {
     if (aviAudFmt != 0x0055) {
-      audMsg = "Audio bukan MP3: tanpa suara";
+      audMsg = RPTR("Audio bukan MP3: tanpa suara");
     } else {
       aviSplashStatus(RPTR("Menyambung audio ke TWS..."));
       musExtFastLink(true);
       int rc = musExtBegin();
       if (rc == 0) aviAudioOn = true;
-      else if (rc == 1) audMsg = "Bluetooth mati: tanpa suara";
-      else if (rc == 2) audMsg = "Modul BT tdk terdeteksi";
-      else if (rc == 3) audMsg = "TWS belum terhubung";
-      else              audMsg = "RAM audio kurang";
+      else if (rc == 1) audMsg = RPTR("Bluetooth mati: tanpa suara");
+      else if (rc == 2) audMsg = RPTR("Modul BT tdk terdeteksi");
+      else if (rc == 3) audMsg = RPTR("TWS belum terhubung");
+      else              audMsg = RPTR("RAM audio kurang");
     }
   }
   if (audMsg) aviSplashStatus(audMsg);

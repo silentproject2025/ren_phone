@@ -194,7 +194,7 @@ static void mclDrawLauncher(LGFX_Sprite& s){
   y += 24;
   s.setTextSize(1);
   s.setTextColor(mclReady ? T().subtext : T().danger);
-  { const char* t = mclReady ? "Dunia blok - jalan di ESP32-S3" : "Butuh PSRAM"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
+  { const char* t = mclReady ? RPTR("Dunia blok - jalan di ESP32-S3") : RPTR("Butuh PSRAM"); s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
   y += 18;
   if(SCR_H >= 380){
     static const char* const HINT[4] = {
@@ -208,7 +208,7 @@ static void mclDrawLauncher(LGFX_Sprite& s){
   const int py = mclPlayY(), dy = mclDetY();
   s.fillRoundRect(16, py, SCR_W - 32, MCL_BTN_H, 10, mclReady ? T().accent : T().surface);
   s.setTextSize(2); s.setTextColor(mclReady ? T().bg : T().subtext);
-  { const char* t = "Main"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
+  { const char* t = RPTR("Main"); s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
   s.fillRoundRect(16, dy, SCR_W / 2 - 20, 30, 8, T().surface);
   s.fillRoundRect(SCR_W / 2 + 4, dy, SCR_W / 2 - 20, 30, 8, T().surface);
   s.setTextSize(1); s.setTextColor(T().text);

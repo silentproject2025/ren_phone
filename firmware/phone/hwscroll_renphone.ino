@@ -314,7 +314,7 @@ static int       hwsStripH = 0;
 static inline bool hwsOnLoop(){ return hwsLoopTask != nullptr && xTaskGetCurrentTaskHandle() == hwsLoopTask; }
 
 // ---------------- mode (NVS) ----------------
-const char* hwsModeText(int m){ return m == 1 ? "Otomatis" : (m == 2 ? "Otomatis+Balik" : "Mati"); }
+const char* hwsModeText(int m){ return m == 1 ? RPTR("Otomatis") : (m == 2 ? RPTR("Otomatis+Balik") : RPTR("Mati")); }
 int hwsModeGet(){
   if(currentOrient == ORIENT_LANDSCAPE) return hpModeGet();   // HOME_PAGER_V1: mode landscape terpisah (NVS "hwl")
   if(hwsModeV < 0){
@@ -356,22 +356,22 @@ static bool hwsRailWanted(){
 }
 // nullptr = boleh. Selain itu = alasan keluar / tidak masuk mode (juga dicetak ke Serial).
 static const char* hwsWhyNot(){
-  if(hwsModeGet() == 0) return "mode Mati";
-  if(currentOrient != ORIENT_PORTRAIT || display.getRotation() != 0) return "bukan portrait";
-  if(curScreen() != SCR_HOME) return "pindah ke layar lain";
-  if(locked) return "terkunci";
+  if(hwsModeGet() == 0) return RPTR("mode Mati");
+  if(currentOrient != ORIENT_PORTRAIT || display.getRotation() != 0) return RPTR("bukan portrait");
+  if(curScreen() != SCR_HOME) return RPTR("pindah ke layar lain");
+  if(locked) return RPTR("terkunci");
   if(appSwitcherOpen) return "App Switcher";
   if(controlCenterOpen || panelPullActive || ccAnimating) return "Control Center";
   if(notifShadeOpen) return "Notification Shade";
   if(homeAodActive) return "AOD";
-  if(diMenuOpen) return "menu Dynamic Island";
-  if(powerMenuOpen) return "menu Daya";
+  if(diMenuOpen) return RPTR("menu Dynamic Island");
+  if(powerMenuOpen) return RPTR("menu Daya");
   if(vaOvActive()) return "overlay AI";   // WW_LIVE_OVERLAY_V1
-  if(callOverlayActive()) return "layar panggilan";
-  if(wallpaperReady) return "wallpaper aktif";
+  if(callOverlayActive()) return RPTR("layar panggilan");
+  if(wallpaperReady) return RPTR("wallpaper aktif");
   if(gameModeActive) return "mode game";
-  if(rcViewerIsActive()) return "Remote Control aktif (butuh canvas)";   // HW_RC_VIEWER_V1
-  if(!hwsGeomNow()) return "geometri layar tak cocok";
+  if(rcViewerIsActive()) return RPTR("Remote Control aktif (butuh canvas)");   // HW_RC_VIEWER_V1
+  if(!hwsGeomNow()) return RPTR("geometri layar tak cocok");
   if(hwsEng.active && (hwsGeomCur.B0 != hwsEng.g.B0 || hwsGeomCur.H != hwsEng.g.H || hwsGeomCur.D != hwsEng.g.D || hwsGeomCur.flip != hwsEng.g.flip))
     return "geometri/mode berubah";
   return nullptr;
@@ -489,20 +489,20 @@ static bool hwsGenAlloc(){
   return true;
 }
 static const char* hwsGenWhyNot(){
-  if(hwsModeGet() == 0) return "mode Mati";
-  if(currentOrient != ORIENT_PORTRAIT || display.getRotation() != 0) return "bukan portrait";
-  if(!hwsGenScreenOk()) return "layar tidak didukung";
-  if(locked) return "terkunci";
+  if(hwsModeGet() == 0) return RPTR("mode Mati");
+  if(currentOrient != ORIENT_PORTRAIT || display.getRotation() != 0) return RPTR("bukan portrait");
+  if(!hwsGenScreenOk()) return RPTR("layar tidak didukung");
+  if(locked) return RPTR("terkunci");
   if(appSwitcherOpen) return "App Switcher";
   if(controlCenterOpen || panelPullActive || ccAnimating) return "Control Center";
   if(notifShadeOpen) return "Notification Shade";
   if(homeAodActive) return "AOD";
-  if(diMenuOpen) return "menu Dynamic Island";
-  if(powerMenuOpen) return "menu Daya";
+  if(diMenuOpen) return RPTR("menu Dynamic Island");
+  if(powerMenuOpen) return RPTR("menu Daya");
   if(vaOvActive()) return "overlay AI";   // WW_LIVE_OVERLAY_V1
-  if(callOverlayActive()) return "layar panggilan";
-  if(rcViewerIsActive()) return "Remote Control aktif (butuh canvas)";   // HW_RC_VIEWER_V1
-  if(SCR_W != RP_DISP_NATIVE_W || SCR_H != RP_DISP_NATIVE_H) return "geometri layar tak cocok";
+  if(callOverlayActive()) return RPTR("layar panggilan");
+  if(rcViewerIsActive()) return RPTR("Remote Control aktif (butuh canvas)");   // HW_RC_VIEWER_V1
+  if(SCR_W != RP_DISP_NATIVE_W || SCR_H != RP_DISP_NATIVE_H) return RPTR("geometri layar tak cocok");
   if(!canvas.getBuffer() || canvas.width() != SCR_W || canvas.height() != SCR_H) return "canvas tak cocok";
   if(hwsGen.active && hwsGen.g.flip != (hwsModeGet() == 2)) return "mode berubah";
   return nullptr;
@@ -620,7 +620,7 @@ bool hwsFrame(){
     if(!homeCacheValid){ if(hwsEng.active) hwsLeave(RPTR("cache gagal (PSRAM kurang?)"), 0); else hwsNote(RPTR("cache gagal (PSRAM kurang?)")); return false; }
   }
   if(!hwsCacheIcon){   // ikon cari (tertutup) ikut bergulir bersama konten -> tempel ke cache
-    drawSearchBar(homeCache, homeSearchBar, homeSearchRightX(), STATUS_H + 2, homeSearchInput, "Cari app...");
+    drawSearchBar(homeCache, homeSearchBar, homeSearchRightX(), STATUS_H + 2, homeSearchInput, RPTR("Cari app..."));
     hwsCacheIcon = true;
   }
   const int px = homeScrollPx(homeScrollY);
@@ -713,5 +713,5 @@ void hwsLoopGuard(){}
 void hwsLeave(const char*, int){}
 int  hwsModeGet(){ return 0; }
 bool hwsModeSet(int){ return false; }
-const char* hwsModeText(int){ return "Mati"; }
+const char* hwsModeText(int){ return RPTR("Mati"); }
 #endif

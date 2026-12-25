@@ -91,14 +91,14 @@ static void nyxCrashBoot() {
   nyxBootDone = true;
   esp_reset_reason_t rr = esp_reset_reason();
   switch (rr) {
-    case ESP_RST_POWERON:   strcpy(nyxRstText, "Nyala (power on)"); break;
-    case ESP_RST_SW:        strcpy(nyxRstText, "Restart software"); break;
-    case ESP_RST_EXT:       strcpy(nyxRstText, "Tombol reset"); break;
-    case ESP_RST_DEEPSLEEP: strcpy(nyxRstText, "Bangun deep sleep"); break;
+    case ESP_RST_POWERON:   strcpy(nyxRstText, RPTR("Nyala (power on)")); break;
+    case ESP_RST_SW:        strcpy(nyxRstText, RPTR("Restart software")); break;
+    case ESP_RST_EXT:       strcpy(nyxRstText, RPTR("Tombol reset")); break;
+    case ESP_RST_DEEPSLEEP: strcpy(nyxRstText, RPTR("Bangun deep sleep")); break;
     case ESP_RST_PANIC:     strcpy(nyxRstText, "CRASH (panic)"); nyxRstAbnormal = true; break;
     case ESP_RST_INT_WDT:   strcpy(nyxRstText, "Watchdog interupsi"); nyxRstAbnormal = true; break;
     case ESP_RST_TASK_WDT:  strcpy(nyxRstText, "Watchdog task"); nyxRstAbnormal = true; break;
-    case ESP_RST_WDT:       strcpy(nyxRstText, "Watchdog lain"); nyxRstAbnormal = true; break;
+    case ESP_RST_WDT:       strcpy(nyxRstText, RPTR("Watchdog lain")); nyxRstAbnormal = true; break;
     case ESP_RST_BROWNOUT:  strcpy(nyxRstText, "Brownout (tegangan drop)"); nyxRstAbnormal = true; break;
     default: snprintf(nyxRstText, sizeof(nyxRstText), RPTR("Lainnya (%d)"), (int)rr); break;
   }
@@ -107,7 +107,7 @@ static void nyxCrashBoot() {
   if (nyxRstHaveCrumb) {
     strncpy(nyxRstScr, nyxScrName(nyxCrumb.scr), sizeof(nyxRstScr) - 1);
     nyxRstScr[sizeof(nyxRstScr) - 1] = 0;
-    if (nyxCrumb.flags & 1) { strncpy(nyxRstScr, "Terkunci", sizeof(nyxRstScr) - 1); }
+    if (nyxCrumb.flags & 1) { strncpy(nyxRstScr, RPTR("Terkunci"), sizeof(nyxRstScr) - 1); }
     nyxRstFree = nyxCrumb.freeInt; nyxRstMin = nyxCrumb.minInt;
     nyxRstLargest = nyxCrumb.largest; nyxRstUp = nyxCrumb.upSec;
   }
@@ -253,7 +253,7 @@ void nyxAppEnergyAdd(float dMah) {
 
 static const char* nyxEnName(int i) {
   if (i == APP_COUNT) return "Home";
-  if (i == APP_COUNT + 1) return "Terkunci";
+  if (i == APP_COUNT + 1) return RPTR("Terkunci");
   return apps[i].name;
 }
 
@@ -306,7 +306,7 @@ void nyxDrawAppEnergy(LGFX_Sprite& s, int top, int bottom) {
 
   bool armed = (millis() < nyxEnArmUntil);
   iosRR(s, 10, btnY, SCR_W - 20, btnH, 6, armed ? (uint16_t)T().danger : (uint16_t)T().surface2);
-  const char* lb = armed ? "Ketuk lagi untuk reset" : "Reset statistik";
+  const char* lb = armed ? RPTR("Ketuk lagi untuk reset") : RPTR("Reset statistik");
   s.setTextColor(armed ? (uint16_t)T().bg : (uint16_t)T().subtext);
   s.setCursor((SCR_W - (int)s.textWidth(lb)) / 2, btnY + 5); s.print(lb);
 }

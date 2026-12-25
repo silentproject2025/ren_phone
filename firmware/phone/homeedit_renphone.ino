@@ -42,7 +42,7 @@ void drawHomeEdit(LGFX_Sprite& s) {
   bool armed = millis() < heResetArmUntil;
   drawGlassPanel(s, rx, ry, rw, rh, 10, armed ? T().danger : T().surface2, 170);
   s.setTextSize(1); s.setTextColor(armed ? (uint16_t)0xFFFF : T().danger);
-  const char* rl = armed ? "Yakin?" : "Reset";
+  const char* rl = armed ? RPTR("Yakin?") : "Reset";
   s.setCursor(rx + rw / 2 - s.textWidth(rl) / 2, ry + rh / 2 - 4); s.print(rl);
   if (armed) needRedraw = true;                 // label "Yakin?" kembali sendiri saat waktu habis
 
@@ -62,7 +62,7 @@ void drawHomeEdit(LGFX_Sprite& s) {
       if (y + HE_RH < top || y > bot) continue;
       bool isTog = (r < 4);
       bool on = isTog ? (((homeWMask >> r) & 1) != 0) : (r == 4 ? (homeWLayout != 0) : (homeWBig != 0));
-      const char* bl = isTog ? (on ? "Tampil" : "Sembunyi") : (r == 4 ? (on ? "Ringkas" : "Standar") : (on ? "Besar" : "Normal"));
+      const char* bl = isTog ? (on ? RPTR("Tampil") : RPTR("Sembunyi")) : (r == 4 ? (on ? RPTR("Ringkas") : RPTR("Standar")) : (on ? RPTR("Besar") : "Normal"));
       bool dim = isTog && !on;
       s.setTextSize(1); s.setTextColor(dim ? T().subtext : T().text);
       s.setCursor(18, y + HE_RH / 2 - 4); s.print(wl[r]);

@@ -594,12 +594,12 @@ void callSpkEnd();
 static const char* callAudioErr(int rc) {
   switch (rc) {
     case 1: return RPTR("Bluetooth mati (nyalakan di Control Center)");
-    case 2: return "Modul BT (ESP32-CAM) tdk terdeteksi";
+    case 2: return RPTR("Modul BT (ESP32-CAM) tdk terdeteksi");
     case 3: return RPTR("TWS belum tersambung (Musik > cari TWS)");
-    case 4: return "RAM kurang utk audio";
+    case 4: return RPTR("RAM kurang utk audio");
     case 5: return RPTR("Audio belum siap (buka Telepon dulu)");
-    case 9: return "Audio dipakai pemutar lain";
-    case 10: return "Speaker gagal dibuka (cek wiring)";
+    case 9: return RPTR("Audio dipakai pemutar lain");
+    case 10: return RPTR("Speaker gagal dibuka (cek wiring)");
     default: return RPTR("Audio keluar gagal");
   }
 }
@@ -740,7 +740,7 @@ static bool tcpConnect(int timeoutMs) {
   if (srvTc.connect(srvIp, (uint16_t)tPort, timeoutMs)) {
     srvTc.setNoDelay(true);
     tcpUp = true; tcpLen = 0; tcpFails = 0;
-    callDbgPush("TCP tersambung");
+    callDbgPush(RPTR("TCP tersambung"));
     regNextAt = 0;                               // sambungan baru belum punya registrasi
     return true;
   }
@@ -749,8 +749,8 @@ static bool tcpConnect(int timeoutMs) {
   if (tcpFails >= 3) {
     tcpFallback = true; regPending = false; regNextAt = 0;
     srvOk = false;                               // SRV utk UDP bisa menunjuk alamat/port lain -> lookup ulang
-    callDbgPush("TCP gagal -> UDP");
-  } else callDbgPush("TCP gagal konek");
+    callDbgPush(RPTR("TCP gagal -> UDP"));
+  } else callDbgPush(RPTR("TCP gagal konek"));
   return false;
 }
 
@@ -763,7 +763,7 @@ static void tcpSend(const char* data, int len) {
   memcpy(tcpTxBuf, data, (size_t)len); tcpTxBuf[len] = 0;
   for (char* p = tcpTxBuf; (p = strstr(p, "SIP/2.0/UDP")) != nullptr; p += 11) { p[8] = 'T'; p[9] = 'C'; p[10] = 'P'; }
   int w = (int)srvTc.write((const uint8_t*)tcpTxBuf, (size_t)len);
-  if (w != len) tcpClose("TCP kirim gagal");
+  if (w != len) tcpClose(RPTR("TCP kirim gagal"));
 }
 
 // Ambil satu pesan SIP utuh dari awal aliran TCP (framing lewat Content-Length).
@@ -803,14 +803,14 @@ static void tcpPoll() {
   int guard = 0;
   while (guard++ < 6 && srvTc.available() > 0) {
     int room = SIP_BUF * 2 - tcpLen;
-    if (room <= 0) { tcpLen = 0; callDbgPush("TCP buf penuh"); break; }
+    if (room <= 0) { tcpLen = 0; callDbgPush(RPTR("TCP buf penuh")); break; }
     int r = srvTc.read((uint8_t*)tcpBuf + tcpLen, (size_t)room);
     if (r <= 0) break;
     tcpLen += r;
     for (int g = 0; g < 8 && tcpLen > 0; g++) {
       int off = 0, ml = 0;
       int used = sipStreamTake(tcpBuf, tcpLen, SIP_BUF * 2, &off, &ml);
-      if (used < 0) { tcpLen = 0; callDbgPush("TCP aliran rusak"); break; }
+      if (used < 0) { tcpLen = 0; callDbgPush(RPTR("TCP aliran rusak")); break; }
       if (used == 0) break;
       if (ml > 0 && ml < SIP_BUF) {
         memcpy(sipRx, tcpBuf + off, (size_t)ml); sipRx[ml] = 0;
@@ -821,7 +821,7 @@ static void tcpPoll() {
       if (tcpLen > 0) memmove(tcpBuf, tcpBuf + used, (size_t)tcpLen);
     }
   }
-  if (tcpUp && !srvTc.connected() && srvTc.available() <= 0) tcpClose("TCP putus");
+  if (tcpUp && !srvTc.connected() && srvTc.available() <= 0) tcpClose(RPTR("TCP putus"));
 }
 
 // ---------------------------------------------------------------------
@@ -1006,7 +1006,7 @@ static bool callResolveServer() {
   callCopy(srvIpStr, sizeof(srvIpStr), ip);
   srvIp.fromString(ip);
   tPort = port;
-  if (changed) tcpClose("server berubah");           // sambungan lama menuju alamat lama
+  if (changed) tcpClose(RPTR("server berubah"));           // sambungan lama menuju alamat lama
   return true;
 }
 
@@ -1255,8 +1255,8 @@ static bool callParseSdp(const char* body) {
   }
   if (!hit) {
     sdpWhy = sawSrtp ? RPTR("Lawan wajib SRTP (enkripsi)")
-           : sawZeroPort ? "Lawan menolak audio"
-           : "SDP lawan tanpa audio";
+           : sawZeroPort ? RPTR("Lawan menolak audio")
+           : RPTR("SDP lawan tanpa audio");
     return false;
   }
   m = hit;
@@ -1269,12 +1269,12 @@ static bool callParseSdp(const char* body) {
   const char* cm = strstr(mEol, "c=IN IP4 ");
   if (cm && (!nextM || cm < nextM)) c = cm;
   if (!c) c = strstr(body, "c=IN IP4 ");
-  if (!c) { sdpWhy = "SDP lawan tanpa alamat IPv4"; return false; }
+  if (!c) { sdpWhy = RPTR("SDP lawan tanpa alamat IPv4"); return false; }
   char host[64]; int n = 0; c += 9;
   while (*c && *c != '\r' && *c != '\n' && *c != '/' && *c != ' ' && n < 63) host[n++] = *c++;
   host[n] = 0;
   char ip[16];
-  if (!callResolve(host, ip) || !ip[0]) { sdpWhy = "Alamat media lawan tak valid"; return false; }
+  if (!callResolve(host, ip) || !ip[0]) { sdpWhy = RPTR("Alamat media lawan tak valid"); return false; }
   if (strcmp(ip, "0.0.0.0") == 0) { sdpWhy = RPTR("Lawan minta panggilan ditahan"); return false; }
 
   // daftar payload di baris m= : ambil PCMU(0) / PCMA(8)
@@ -1292,7 +1292,7 @@ static bool callParseSdp(const char* body) {
       while (isdigit((unsigned char)*p)) p++;
     }
   }
-  if (pick < 0) { sdpWhy = "Lawan tdk dukung G.711"; return false; }
+  if (pick < 0) { sdpWhy = RPTR("Lawan tdk dukung G.711"); return false; }
   callCopy(dlg.rtpIp, sizeof(dlg.rtpIp), ip);
   dlg.rtpPort = port;
   dlg.pt = (uint8_t)pick;
@@ -1650,8 +1650,8 @@ static void sipSplitReq(const char* msg) {
     char v[300];
     if (!sipHdr(msg, "Via", "v", k, v, sizeof(v))) break;
     int l = (int)strlen(v);
-    if (l >= (int)sizeof(v) - 1) callDbgPush("Via dipotong");
-    if (n + l + 8 >= (int)sizeof(rq.via)) { callDbgPush("Via terlalu panjang"); break; }
+    if (l >= (int)sizeof(v) - 1) callDbgPush(RPTR("Via dipotong"));
+    if (n + l + 8 >= (int)sizeof(rq.via)) { callDbgPush(RPTR("Via terlalu panjang")); break; }
     n += snprintf(rq.via + n, sizeof(rq.via) - n, "Via: %s\r\n", v);
   }
   sipHdr(msg, "From", "f", 0, rq.from, sizeof(rq.from));
@@ -2059,10 +2059,10 @@ static void callOnInviteResp(const char* msg, int code) {
     case 487: callCopy(b, sizeof(b), RPTR("Dibatalkan")); break;
     case 488: {
       char wn[80]; wn[0] = 0;
-      sipHdr(msg, "Warning", "", 0, wn, sizeof(wn));
+      sipHdr(msg, RPTR("Warning"), "", 0, wn, sizeof(wn));
       Serial.printf("[CALL] 488 dari lawan. Warning: %s\n", wn[0] ? wn : "(kosong)");
       const char* why = RPTR("Ditolak 488: codec/enkripsi");
-      if (strstr(wn, "301") || strstr(wn, "302") || strstr(wn, "304")) why = "Lawan tdk cocok (media)";
+      if (strstr(wn, "301") || strstr(wn, "302") || strstr(wn, "304")) why = RPTR("Lawan tdk cocok (media)");
       callCopy(b, sizeof(b), why);
     } break;
     case 603: callCopy(b, sizeof(b), RPTR("Ditolak")); break;
@@ -2231,7 +2231,7 @@ static void callHangup() {
       callPhase = CPH_ENDING; callSetStatus("Mengakhiri...");
       break;
     case CPH_INCOMING:
-      callRejectIncoming(603, "Decline", RPTR("Ditolak"));
+      callRejectIncoming(603, RPTR("Decline"), RPTR("Ditolak"));
       break;
     default: break;
   }
@@ -2974,7 +2974,7 @@ void callLoopPoll() {
     callIncomingNew = false;
     callMarkU(70);
     if (callGameBusy()) {
-      callDbgPush("-> ditolak: NES/DOOM jalan");
+      callDbgPush(RPTR("-> ditolak: NES/DOOM jalan"));
       callPost(CRQ_REJECT, "");
     } else {
       if (!locked && curScreen() != SCR_CALL) {          // NYX-EXTRAS-V1: terbuka -> banner kecil; ketuk badan banner = layar penuh
@@ -3029,7 +3029,7 @@ void callLoopPoll() {
   }
   if (ph == CPH_ACTIVE && !callOvl && curScreen() != SCR_CALL && !callPillShown) {
     char pe[44]; callLock(); callCopy(pe, sizeof(pe), callPeer); callUnlock();
-    String t = String("Panggilan: ") + pe;
+    String t = String(RPTR("Panggilan: ")) + pe;
     diNotify('p', t, 0x34DF, 3000, true, String(""), SCR_CALL, true);
     diLink(SCR_CALL);
     callPillShown = true;

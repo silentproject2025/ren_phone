@@ -127,7 +127,7 @@ static void nesStartGame(){
   if (!nesPreloadRom()) {
     nesRomError = true;
     nesShowingPicker = false;
-    nesRomErrorMsg = "Gagal membaca file ROM (cek file/ruang RAM).";
+    nesRomErrorMsg = RPTR("Gagal membaca file ROM (cek file/ruang RAM).");
     needRedraw = true;
     return;
   }
@@ -184,7 +184,7 @@ void nesEnter() {
   if (!nesPickStorage()) {
     nesRomError = true;
     nesShowingPicker = false;
-    nesRomErrorMsg = "SD card gak kedetek dan flash internal (FFat) juga gak tersedia.";
+    nesRomErrorMsg = RPTR("SD card gak kedetek dan flash internal (FFat) juga gak tersedia.");
     return;
   }
 
@@ -193,14 +193,14 @@ void nesEnter() {
     nesRomError = true;
     nesShowingPicker = false;
     if (nesUseFfat) {
-      nesRomErrorMsg = "SD card gak kedetek, dan gak ada file .nes di flash internal (FFat).\n\n"
+      nesRomErrorMsg = RPTR("SD card gak kedetek, dan gak ada file .nes di flash internal (FFat).\n\n"
                         "Upload ROM .nes ke root FFat lewat web uploader "
                         "(pilih Flash internal), atau pasang SD card, terus "
-                        "buka lagi app NES ini.";
+                        "buka lagi app NES ini.");
     } else {
-      nesRomErrorMsg = "Gak ada file .nes ditemukan di root SD card.\n\n"
+      nesRomErrorMsg = RPTR("Gak ada file .nes ditemukan di root SD card.\n\n"
                         "Copy ROM .nes ke root SD card (bukan di dalam "
-                        "folder), terus buka lagi app NES ini.";
+                        "folder), terus buka lagi app NES ini.");
     }
     return;
   }

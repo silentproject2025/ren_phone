@@ -536,14 +536,14 @@ static bool gutWifiRecover() {
 static void gutSetErr(int rc) {
   gutPhase = GUT_PH_ERROR;
   switch (rc) {
-    case -1: strcpy(gutMsg, "Gagal terhubung. Cek WiFi."); break;
-    case -2: strcpy(gutMsg, "Dibatalkan."); break;
-    case -3: strcpy(gutMsg, "Koneksi terputus / timeout."); break;
-    case -4: strcpy(gutMsg, "Berkas terlalu besar."); break;
-    case -5: strcpy(gutMsg, "Gagal menulis ke SD (penuh?)."); break;
-    case -6: strcpy(gutMsg, "Gagal menulis data (kode -10)."); break;
-    case 404: strcpy(gutMsg, "Berkas tidak tersedia (404)."); break;
-    case 403: case 429: strcpy(gutMsg, "Ditolak server. Coba lagi nanti."); break;
+    case -1: strcpy(gutMsg, RPTR("Gagal terhubung. Cek WiFi.")); break;
+    case -2: strcpy(gutMsg, RPTR("Dibatalkan.")); break;
+    case -3: strcpy(gutMsg, RPTR("Koneksi terputus / timeout.")); break;
+    case -4: strcpy(gutMsg, RPTR("Berkas terlalu besar.")); break;
+    case -5: strcpy(gutMsg, RPTR("Gagal menulis ke SD (penuh?).")); break;
+    case -6: strcpy(gutMsg, RPTR("Gagal menulis data (kode -10).")); break;
+    case 404: strcpy(gutMsg, RPTR("Berkas tidak tersedia (404).")); break;
+    case 403: case 429: strcpy(gutMsg, RPTR("Ditolak server. Coba lagi nanti.")); break;
     default: snprintf(gutMsg, sizeof(gutMsg), "Server membalas HTTP %d.", rc); break;
   }
 }
@@ -716,7 +716,7 @@ static int gutVerifyFile(const char* path, uint32_t expect, bool crcOk, uint32_t
 // ---------------------------------------------------------------------
 static void gutDoSearch() {
   uint8_t* buf = (uint8_t*)heap_caps_malloc(GUT_JSON_CAP + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!buf) { strcpy(gutMsg, "RAM tidak cukup."); gutPhase = GUT_PH_ERROR; return; }
+  if (!buf) { strcpy(gutMsg, RPTR("RAM tidak cukup.")); gutPhase = GUT_PH_ERROR; return; }
   int base = gutN, room = GUT_CAP - base, next = 0, total = 0, k = -1, lastRc = -1;
   for (int pass = 0; pass < 2 && k < 0; pass++) {
     if (pass) {                                          // sumber utama gagal: coba yang satunya
@@ -743,7 +743,7 @@ static void gutDoSearch() {
   }
   heap_caps_free(buf);
   if (k < 0) {
-    if (lastRc == 0) { strcpy(gutMsg, "Balasan server tidak dikenali."); gutPhase = GUT_PH_ERROR; }
+    if (lastRc == 0) { strcpy(gutMsg, RPTR("Balasan server tidak dikenali.")); gutPhase = GUT_PH_ERROR; }
     else gutSetErr(lastRc);
     return;
   }
@@ -758,7 +758,7 @@ static void gutDoSearch() {
 // unduh: CEK dulu -> URL langsung -> tulis .part (+CRC dari jaringan) -> VERIFIKASI -> baru jadi buku
 // ---------------------------------------------------------------------
 static void gutDoDownload() {
-  if (gutDlIdx < 0 || gutDlIdx >= gutN) { strcpy(gutMsg, "Buku tidak valid."); gutPhase = GUT_PH_ERROR; return; }
+  if (gutDlIdx < 0 || gutDlIdx >= gutN) { strcpy(gutMsg, RPTR("Buku tidak valid.")); gutPhase = GUT_PH_ERROR; return; }
   GutItem it = gutItems[gutDlIdx];                      // salinan: daftar boleh berubah selama unduh
   bool isEpub = it.epub[0] != 0;
   gutHeadN = 0; gutCT[0] = 0;
@@ -768,7 +768,7 @@ static void gutDoDownload() {
     char have[100];
     if (gutCheckBook(gutDlIdx, true, true, have, sizeof(have)) == GUT_SS_HAVE) {
       strncpy(gutDoneName, have, sizeof(gutDoneName) - 1); gutDoneName[sizeof(gutDoneName) - 1] = 0;
-      gutPhase = GUT_PH_DONE; strcpy(gutMsg, "Sudah ada di perpustakaan."); return;
+      gutPhase = GUT_PH_DONE; strcpy(gutMsg, RPTR("Sudah ada di perpustakaan.")); return;
     }
   }
   // 2) URL: langsung dari nomor buku (tanpa 302); URL dari API hanya cadangan terakhir.
@@ -866,7 +866,7 @@ static void gutDoDownload() {
     char why[64] = "";
     crcOk = (gutNetCrcId == it.id && gutNetCrcLen == got);
     gutRegEnd(gutReg, it.id, GUT_S_VERIFY);
-    gutPhase = GUT_PH_VERIFY; strcpy(gutMsg, "Memeriksa berkas..."); needRedraw = true;
+    gutPhase = GUT_PH_VERIFY; strcpy(gutMsg, RPTR("Memeriksa berkas...")); needRedraw = true;
     int vr = gutVerifyFile(tmp, got, crcOk, gutNetCrc, isEpub, why, sizeof(why));
     if (vr == 5) { SD_MMC.remove(tmp); gutPartUrl[0] = 0; gutNetCrcLen = 0; gutSetErr(-2); return; }
     if (vr != 0) {
@@ -891,9 +891,9 @@ static void gutDoDownload() {
         return;
       }
       snprintf(gutDiag, sizeof(gutDiag), "%s", why);
-      if (sdSide) strcpy(gutMsg, "Tulis SD rusak 2x. Cek SD card.");
+      if (sdSide) strcpy(gutMsg, RPTR("Tulis SD rusak 2x. Cek SD card."));
       else if (vr == 2) snprintf(gutMsg, sizeof(gutMsg), RPTR("Server kirim: %.38s"), gutCT[0] ? gutCT : RPTR("(tanpa Content-Type)"));
-      else strcpy(gutMsg, "Berkas dari server tidak utuh.");
+      else strcpy(gutMsg, RPTR("Berkas dari server tidak utuh."));
       gutPhase = GUT_PH_ERROR; return;
     }
   }
@@ -902,19 +902,19 @@ static void gutDoDownload() {
     gutPartUrl[0] = 0; gutNetCrcLen = 0;
     if (SD_MMC.rename(tmp, path)) {
       strncpy(gutDoneName, name, sizeof(gutDoneName) - 1); gutDoneName[sizeof(gutDoneName) - 1] = 0;
-      gutPhase = GUT_PH_DONE; strcpy(gutMsg, "Tersimpan di /books.");
+      gutPhase = GUT_PH_DONE; strcpy(gutMsg, RPTR("Tersimpan di /books."));
       gutAutoRetry = 0;
       if (gutDlIdx >= 0 && gutDlIdx < gutN && gutItems[gutDlIdx].id == it.id) gutHave[gutDlIdx] = 1;
       uint32_t el = millis() - gutT0; uint32_t net = el ? (uint32_t)((uint64_t)got * 1000 / el / 1024) : 0;
       snprintf(gutDiag, sizeof(gutDiag), "rata2 %u KB/s%s, SD %u KB/s, CRC %s", (unsigned)net, (parDone && rc == 200) ? " (2 koneksi)" : "", (unsigned)gutSdKBs, crcOk ? "cocok" : "-");
       return;
     }
-    strcpy(gutMsg, "Gagal menyimpan berkas."); gutPhase = GUT_PH_ERROR; SD_MMC.remove(tmp); return;
+    strcpy(gutMsg, RPTR("Gagal menyimpan berkas.")); gutPhase = GUT_PH_ERROR; SD_MMC.remove(tmp); return;
   }
   if (!keepPart) { SD_MMC.remove(tmp); gutPartUrl[0] = 0; gutNetCrcLen = 0; }
   gutSetErr(rc == 200 ? -3 : rc);
-  if (rc == -4 && !isEpub) strcpy(gutMsg, "TXT > 3 MB: terlalu besar utk Buku.");
-  if (keepPart) strcpy(gutMsg, rc == -1 ? "Gagal sambung ulang. Coba lagi = lanjut." : "Terputus. Ketuk Coba lagi = lanjut.");
+  if (rc == -4 && !isEpub) strcpy(gutMsg, RPTR("TXT > 3 MB: terlalu besar utk Buku."));
+  if (keepPart) strcpy(gutMsg, rc == -1 ? RPTR("Gagal sambung ulang. Coba lagi = lanjut.") : RPTR("Terputus. Ketuk Coba lagi = lanjut."));
 }
 
 static void gutTaskFunc(void*) {
@@ -1134,9 +1134,9 @@ static void gutDrawList(LGFX_Sprite& s) {
   s.setTextColor(0xFFFF); s.setCursor(SCR_W - 10 - GUT_GO_W + (GUT_GO_W - s.textWidth(RPTR("Cari"))) / 2, 35); s.print(RPTR("Cari"));
   // chip: bahasa / format / urutan
   char lb[4][20];
-  if (gutLangIdx) snprintf(lb[0], sizeof(lb[0]), "Bhs: %s", gutLangUp[gutLangIdx]); else strcpy(lb[0], "Semua bhs");
-  strcpy(lb[1], gutLight ? "Tanpa gbr" : "Dgn gbr");
-  strcpy(lb[2], gutSortIdx ? "Terbaru" : "Populer");
+  if (gutLangIdx) snprintf(lb[0], sizeof(lb[0]), "Bhs: %s", gutLangUp[gutLangIdx]); else strcpy(lb[0], RPTR("Semua bhs"));
+  strcpy(lb[1], gutLight ? RPTR("Tanpa gbr") : RPTR("Dgn gbr"));
+  strcpy(lb[2], gutSortIdx ? RPTR("Terbaru") : RPTR("Populer"));
   strcpy(lb[3], gutSrc ? "OPDS" : "Gutendex");
   for (int i = 0; i < 4; i++) {
     nyxAaRR(s, gutChipX(i), 54, gutChipW(), 20, 10, chip);
@@ -1149,7 +1149,7 @@ static void gutDrawList(LGFX_Sprite& s) {
   bool busy = gutBusy && gutJob == GUT_JOB_SEARCH;
   if (n == 0) {
     int dots = (int)((millis() / 300) % 4);
-    if (busy) { (void)dots; blLoad(s, SCR_W / 2, (top + bot) / 2 - 8, "Memuat...", T().text); }
+    if (busy) { (void)dots; blLoad(s, SCR_W / 2, (top + bot) / 2 - 8, RPTR("Memuat..."), T().text); }
     else if (WiFi.status() != WL_CONNECTED) {
       s.setTextColor(T().text);    s.setCursor(12, top + 10); s.print(RPTR("WiFi belum terhubung."));
       s.setTextColor(T().subtext); s.setCursor(12, top + 26); s.print(RPTR("Sambungkan lewat Setting, lalu"));
@@ -1172,7 +1172,7 @@ static void gutDrawList(LGFX_Sprite& s) {
     int ry = y0 + v * GUT_ROW_H;
     if (ry + GUT_ROW_H < top || ry > bot) continue;
     if (v == n) {                                         // baris "muat lebih banyak"
-      const char* t = busy ? "Memuat..." : "Muat lebih banyak";
+      const char* t = busy ? RPTR("Memuat...") : RPTR("Muat lebih banyak");
       s.setTextColor(busy ? T().subtext : T().accent);
       s.setCursor((SCR_W - s.textWidth(t)) / 2, ry + 16); s.print(t);
       continue;
@@ -1222,11 +1222,11 @@ static void gutDrawDetail(LGFX_Sprite& s) {
   else if (gutSelExists) { s.setTextColor(T().good); s.setCursor(12, y + 62); s.print(RPTR("Sudah ada di perpustakaan.")); }
   else if (gutSelState == GUT_SS_BUSY) { s.setTextColor(T().accent); s.setCursor(12, y + 62); s.print(RPTR("Sedang diunduh...")); }
   else if (gutSelState == GUT_SS_PART) { s.setTextColor(T().subtext); s.setCursor(12, y + 62); s.print(RPTR("Unduhan sebagian tersimpan.")); }
-  gutDrawBtns(s, gutSelExists ? "Buka di Buku" : (gutSelState == GUT_SS_BUSY ? "Lihat progres" : (gutSelState == GUT_SS_PART ? "Lanjutkan" : "Unduh")), nullptr);
+  gutDrawBtns(s, gutSelExists ? RPTR("Buka di Buku") : (gutSelState == GUT_SS_BUSY ? RPTR("Lihat progres") : (gutSelState == GUT_SS_PART ? RPTR("Lanjutkan") : RPTR("Unduh"))), nullptr);
 }
 
 static void gutDrawProgress(LGFX_Sprite& s) {
-  const char* head = gutPhase == GUT_PH_DONE ? "Selesai" : (gutPhase == GUT_PH_ERROR ? "Gagal" : (gutPhase == GUT_PH_VERIFY ? "Memeriksa" : "Mengunduh"));
+  const char* head = gutPhase == GUT_PH_DONE ? RPTR("Selesai") : (gutPhase == GUT_PH_ERROR ? RPTR("Gagal") : (gutPhase == GUT_PH_VERIFY ? RPTR("Memeriksa") : RPTR("Mengunduh")));
   iosTitle(s, 8, 26, head);
   if (gutDlIdx >= 0 && gutDlIdx < gutN) {
     char tt[GUT_TITLE_LEN]; ebkFold(gutItems[gutDlIdx].title, tt, sizeof(tt));
@@ -1265,9 +1265,9 @@ static void gutDrawProgress(LGFX_Sprite& s) {
     }
   }
   if ((gutPhase == GUT_PH_ERROR || gutPhase == GUT_PH_DONE) && gutDiag[0]) { s.setTextColor(T().subtext); s.setCursor(12, by + 32); s.print(gutDiag); }
-  if (gutPhase == GUT_PH_DONE)       gutDrawBtns(s, "Buka", "Kembali");
-  else if (gutPhase == GUT_PH_ERROR) gutDrawBtns(s, "Coba lagi", "Kembali");
-  else                               gutDrawBtns(s, "Batal", nullptr);
+  if (gutPhase == GUT_PH_DONE)       gutDrawBtns(s, RPTR("Buka"), RPTR("Kembali"));
+  else if (gutPhase == GUT_PH_ERROR) gutDrawBtns(s, RPTR("Coba lagi"), RPTR("Kembali"));
+  else                               gutDrawBtns(s, RPTR("Batal"), nullptr);
 }
 
 void gutDraw(LGFX_Sprite& s) {

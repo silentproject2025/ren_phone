@@ -236,7 +236,7 @@ static void geDrawSlider(LGFX_Sprite& s) {
   const int c0 = geCtxY();
   if (!geSliderInfo(&x0, &x1, &cy, &top, &prm)) {
     s.setTextColor(0x8410);
-    const char* h = "Pilih filter, lalu atur kekuatannya";
+    const char* h = RPTR("Pilih filter, lalu atur kekuatannya");
     s.setCursor((SCR_W - s.textWidth(h)) / 2, c0 + 56); s.print(h);
     return;
   }
@@ -268,8 +268,8 @@ static void geDrawCtx(LGFX_Sprite& s) {
   } else if (geTab == GE_TAB_CROP) {
     for (int i = 0; i < 5; i++) geChip(s, i * SCR_W / 5 + 3, c0 + 4, SCR_W / 5 - 6, 28, geRatioName[i], i == geRatio);
     geChip(s, 3, c0 + 38, SCR_W / 3 - 6, 28, "Smart Crop", geSmart);
-    geChip(s, SCR_W / 3 + 3, c0 + 38, SCR_W / 3 - 6, 28, geP.v[GE_HALF] ? "Hasil: 1/2" : "Hasil: penuh", geP.v[GE_HALF] != 0);
-    geChip(s, 2 * SCR_W / 3 + 3, c0 + 38, SCR_W / 3 - 6, 28, "Reset potong", false);
+    geChip(s, SCR_W / 3 + 3, c0 + 38, SCR_W / 3 - 6, 28, geP.v[GE_HALF] ? RPTR("Hasil: 1/2") : RPTR("Hasil: penuh"), geP.v[GE_HALF] != 0);
+    geChip(s, 2 * SCR_W / 3 + 3, c0 + 38, SCR_W / 3 - 6, 28, RPTR("Reset potong"), false);
   } else if (geTab == GE_TAB_ADJ) {
     for (int i = 0; i < 6; i++) {
       const bool on = (i < 5) ? (i == geAdj) : geP.v[GE_AUTO] != 0;
@@ -314,8 +314,8 @@ static void geDraw(LGFX_Sprite& s) {
   if (geTab == GE_TAB_CROP && !geCompare) geDrawCrop(s);
   if (geCompare) { nyxAaRR(s, gePx + 6, gePy + 6, 44, 18, 9, 0x2124); s.setTextColor(0xFFFF); s.setCursor(gePx + 28 - s.textWidth("Asli") / 2, gePy + 11); s.print("Asli"); }
   // bar atas
-  geChip(s, 4, 3, 58, 24, "Batal", false);
-  geChip(s, SCR_W - 66, 3, 62, 24, "Simpan", true, geChanged());
+  geChip(s, 4, 3, 58, 24, RPTR("Batal"), false);
+  geChip(s, SCR_W - 66, 3, 62, 24, RPTR("Simpan"), true, geChanged());
   const int ux = SCR_W / 2 - 38, rx = SCR_W / 2 + 4;
   const bool cu = geHI > 0, cr = geHI < geHN - 1;
   nyxAaRR(s, ux, 3, 34, 24, 7, 0x2124); nyxAaRR(s, rx, 3, 34, 24, 7, 0x2124);
