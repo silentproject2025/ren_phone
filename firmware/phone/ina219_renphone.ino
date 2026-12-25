@@ -752,7 +752,7 @@ static void inaDrawSummary(LGFX_Sprite& s, int top, int bottom) {
     inaCard(s, 6, top, W - 12, 34 + errLines * 10);
     s.setTextColor(T().danger); s.setCursor(16, top + 9); s.print(RPTR("INA219 tidak terdeteksi"));
     static char inaHelp[260] EXT_RAM_BSS_ATTR;                              // DEVPINS_V1: pin bus sensor kini runtime -> teks dirangkai saat digambar
-    snprintf(inaHelp, sizeof(inaHelp), "Cek wiring: VCC 3.3V, GND, SDA = GPIO%d, SCL = GPIO%d. Shunt dipasang seri di kabel (+) baterai (baterai -> VIN+, beban -> VIN-). Alamat 0x40-0x4F (A0/A1). Buka tab Sensor > Scan ulang setelah memperbaiki.",
+    snprintf(inaHelp, sizeof(inaHelp), RPTR("Cek wiring: VCC 3.3V, GND, SDA = GPIO%d, SCL = GPIO%d. Shunt dipasang seri di kabel (+) baterai (baterai -> VIN+, beban -> VIN-). Alamat 0x40-0x4F (A0/A1). Buka tab Sensor > Scan ulang setelah memperbaiki."),
              (int)rpPinV[DP_SENS_SDA], (int)rpPinV[DP_SENS_SCL]);
     rpWrapText(s, 16, top + 26, W - 12 - 20, 10, errLines, inaHelp, T().subtext);
     return;
@@ -843,7 +843,7 @@ static void inaDrawSummary(LGFX_Sprite& s, int top, int bottom) {
   if (y + 8 <= bottom) {
     if (inaOvf) inaRow(s, rx0, rw0, y, "PERINGATAN", "OVERFLOW: turunkan gain/R", T().danger);
     else {
-      char kb[28]; snprintf(kb, sizeof(kb), "Siklus (boot ke-%lu)", (unsigned long)inaBootCount);
+      char kb[28]; snprintf(kb, sizeof(kb), RPTR("Siklus (boot ke-%lu)"), (unsigned long)inaBootCount);
       inaRow(s, rx0, rw0, y, kb, vCyc, T().subtext);
     }
   }
@@ -958,9 +958,9 @@ static void inaRowInfo(uint8_t tab, uint8_t row, char* lb, char* vb, int n) {
   lb[0] = 0; vb[0] = 0;
   if (tab == 2) {
     switch (row) {
-      case 0: snprintf(lb, n, "Alamat I2C");
+      case 0: snprintf(lb, n, RPTR("Alamat I2C"));
               if (inaCfgAddr == 0) snprintf(vb, n, "Auto 0x%02X", inaAddr); else snprintf(vb, n, "0x%02X", 0x3F + inaCfgAddr); break;
-      case 1: snprintf(lb, n, "Resistor shunt"); snprintf(vb, n, "%u mOhm", (unsigned)inaShuntMohm); break;
+      case 1: snprintf(lb, n, RPTR("Resistor shunt")); snprintf(vb, n, "%u mOhm", (unsigned)inaShuntMohm); break;
       case 2: snprintf(lb, n, "Gain PGA"); snprintf(vb, n, "%s", INA_PGA_NAME[inaPga & 3]); break;
       case 3: snprintf(lb, n, "Rentang bus"); snprintf(vb, n, "%s", inaBrng ? "32 V" : "16 V"); break;
       case 4: snprintf(lb, n, "ADC bus"); snprintf(vb, n, "%s", INA_ADC_NAME[inaBadc]); break;
@@ -971,7 +971,7 @@ static void inaRowInfo(uint8_t tab, uint8_t row, char* lb, char* vb, int n) {
     switch (row) {
       case 0: snprintf(lb, n, "Kapasitas"); snprintf(vb, n, "%u mAh", (unsigned)inaCapMah); break;
       case 1: snprintf(lb, n, "R dalam"); snprintf(vb, n, "%u mOhm", (unsigned)inaRintMohm); break;
-      case 2: snprintf(lb, n, "Arah arus"); snprintf(vb, n, "%s", inaInvert ? "Dibalik" : "Normal"); break;
+      case 2: snprintf(lb, n, RPTR("Arah arus")); snprintf(vb, n, "%s", inaInvert ? "Dibalik" : "Normal"); break;
       case 3: snprintf(lb, n, "Pin Vbat"); snprintf(vb, n, "%s", inaVside ? "VIN-" : "VIN+"); break;
     }
   }

@@ -133,7 +133,7 @@ static int dvDiffFromActive() {                                  // jumlah pin y
 static void dvAdcName(int g, char* out, size_t cap) {
   if (g >= 1 && g <= 10)       snprintf(out, cap, "ADC1_CH%d", g - 1);
   else if (g >= 11 && g <= 20) snprintf(out, cap, "ADC2_CH%d", g - 11);
-  else                         snprintf(out, cap, "bukan pin ADC");
+  else                         snprintf(out, cap, RPTR("bukan pin ADC"));
 }
 static void dvClampScroll() {
   int viewH = dvViewBottom() - dvViewTop();
@@ -432,7 +432,7 @@ static int dvDrawSensor(LGFX_Sprite& s, int y0) {
     y += h + 6;
     if (adcPin >= 0) {
       if (y + 12 > dvViewTop() && y < dvViewBottom()) {
-        snprintf(b, sizeof(b), "ADC GPIO %d tidak dipakai (INA219 aktif)", adcPin);
+        snprintf(b, sizeof(b), RPTR("ADC GPIO %d tidak dipakai (INA219 aktif)"), adcPin);
         s.setTextColor(T().subtext); s.setCursor(x + 6, y + 2); s.print(b);
       }
       y += 16;
@@ -440,7 +440,7 @@ static int dvDrawSensor(LGFX_Sprite& s, int y0) {
   } else if (adcPin >= 0) {
     // =============== ADC baterai: tampilkan perhitungannya ===============
     char chn[20]; dvAdcName(adcPin, chn, sizeof(chn));
-    snprintf(a, sizeof(a), "ADC baterai  GPIO %d (%s)", adcPin, chn);
+    snprintf(a, sizeof(a), RPTR("ADC baterai  GPIO %d (%s)"), adcPin, chn);
     const char* wn = RPTR("Pin ini bukan ADC1: bacaan bisa tidak stabil saat WiFi aktif.");
     int h = 22 + 14 * 3 + 4 + 22 * 2 + 2 + 14 * 3 + 8 + (dpIsAdc1(adcPin) ? 0 : dvWrapH(w - 20, 10, wn) + 4);
     int cy = dvCard(s, y, h, a, T().good);

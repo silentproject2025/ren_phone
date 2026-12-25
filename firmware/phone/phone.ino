@@ -2097,7 +2097,7 @@ void needRedrawNow();
 bool loadWallpaper();   // definisi di bawah; wajib dideklarasikan sebelum applyOrientation()
 
 void applyOrientation(Orientation o, bool doSave) {
-  hwsLeave("ganti orientasi",0);   // HW_SCROLL_V1
+  hwsLeave(RPTR("ganti orientasi"),0);   // HW_SCROLL_V1
   currentOrient = o;
   display.setRotation(o == ORIENT_LANDSCAPE ? 1 : 0);
   SCR_W = display.width();
@@ -7509,11 +7509,11 @@ int ccPanelH(){
 }
 
 void ccActWifi(){      // CC_DEFER_V1
-  showToast(wifiConnected ? "Mematikan Wi-Fi..." : (wifiConnecting ? "Membatalkan..." : "Menyambung Wi-Fi..."));
+  showToast(wifiConnected ? RPTR("Mematikan Wi-Fi...") : (wifiConnecting ? RPTR("Membatalkan...") : "Menyambung Wi-Fi..."));
   ccDeferAct=1; needRedraw=true;
 }
 void ccActAirplane(){  // CC_DEFER_V1
-  showToast(airplaneMode ? "Mode pesawat mati..." : "Mode pesawat aktif...");
+  showToast(airplaneMode ? RPTR("Mode pesawat mati...") : RPTR("Mode pesawat aktif..."));
   ccDeferAct=2; needRedraw=true;
 }
 void ccActDnd(){ dndMode=!dndMode; }
@@ -7523,7 +7523,7 @@ void ccActOrient(){
   if(autoRotateEnabled){
     autoRotateEnabled = false;
     saveAutoRotatePref();
-    showToast("Auto-rotate dimatikan (manual)");
+    showToast(RPTR("Auto-rotate dimatikan (manual)"));
   }
 }
 void ccActBluetooth(){ btCcToggle(); } // nyalakan/matikan Bluetooth (modul CAM)
@@ -7904,7 +7904,7 @@ static void ccDrawHeader(LGFX_Sprite& s){
     const int tx=bx+24;
     s.setTextColor(T().text); s.setCursor(tx,ty); s.print(pb);
     char sb[16]; sb[0]=0;
-    if(battCharging) snprintf(sb,sizeof(sb),"Mengisi");
+    if(battCharging) snprintf(sb,sizeof(sb),RPTR("Mengisi"));
     else if(inaOk)   snprintf(sb,sizeof(sb),"%.0f mA",fabsf(inaI));
     if(sb[0]){
       int sw=s.textWidth(sb), sx=gx+cwid-20-sw;
@@ -10050,9 +10050,9 @@ static void swDrawCard(LGFX_Sprite& s,int ai,int bx,int by,int dyOff,float ci,bo
   s.setTextColor(T().text);    s.setCursor(nmX, y0+5);  s.print(nm);
   unsigned long ago=millis()-appLastUsedMs[ai];
   char ag[16];
-  if(appLastUsedMs[ai]==0 || ago<60000UL) snprintf(ag,sizeof(ag),"baru saja");   // appLastUsedMs=0 (kartu hantu) -> jangan tampil "jam lalu" raksasa
+  if(appLastUsedMs[ai]==0 || ago<60000UL) snprintf(ag,sizeof(ag),RPTR("baru saja"));   // appLastUsedMs=0 (kartu hantu) -> jangan tampil "jam lalu" raksasa
   else if(ago<3600000UL) snprintf(ag,sizeof(ag),"%lu mnt lalu",ago/60000UL);
-  else snprintf(ag,sizeof(ag),"%lu jam lalu",ago/3600000UL);
+  else snprintf(ag,sizeof(ag),RPTR("%lu jam lalu"),ago/3600000UL);
   s.setTextColor(T().subtext); s.setCursor(nmX, y0+16); s.print(ag);
   // preview besar (1:1 dari thumbnail, tanpa skala -> murah digambar)
   const int aw=swThumbW(), ah=swThumbH();
@@ -12182,7 +12182,7 @@ void drawTtt(LGFX_Sprite& s){
   int n=tttN;
   char title[28];
   if(tttMode==0) snprintf(title,sizeof(title),"TTT %dx%d - vs CPU",n,n);
-  else snprintf(title,sizeof(title),"TTT %dx%d - Giliran %c",n,n,tttTurn);
+  else snprintf(title,sizeof(title),RPTR("TTT %dx%d - Giliran %c"),n,n,tttTurn);
   s.setTextColor(T().accent); s.setTextSize(1); s.setCursor(8,26); s.print(title);
 
   // v20: tombol "Ganti" -- balik ke halaman setup kapan saja utk ganti
@@ -13208,17 +13208,17 @@ static void rpTouchEdgeWizard(){
       snprintf(l1,sizeof l1,"raw  %d , %d",rpRawX,rpRawY);
       snprintf(l2,sizeof l2,"X %d..%d   Y %d..%d",rpRawMinX,rpRawMaxX,rpRawMinY,rpRawMaxY);
       bool okx=rpRawMinX<NW/4 && rpRawMaxX>NW*3/4, oky=rpRawMinY<NH/4 && rpRawMaxY>NH*3/4;
-      if(okx&&oky) snprintf(l3,sizeof l3,"Kiri %d  Kanan %d  Atas %d  Bawah %d",rpRawMinX,NW-1-rpRawMaxX,rpRawMinY,NH-1-rpRawMaxY);
-      else snprintf(l3,sizeof l3,"Belum semua tepi tersentuh");
+      if(okx&&oky) snprintf(l3,sizeof l3,RPTR("Kiri %d  Kanan %d  Atas %d  Bawah %d"),rpRawMinX,NW-1-rpRawMaxX,rpRawMinY,NH-1-rpRawMaxY);
+      else snprintf(l3,sizeof l3,RPTR("Belum semua tepi tersentuh"));
       display.startWrite();
       display.fillScreen(TFT_BLACK);
       display.setFont(&lgfx::fonts::FreeSans9pt7b); display.setTextSize(1);
       display.setTextDatum(lgfx::textdatum_t::top_left);
       display.setTextColor(TFT_WHITE,TFT_BLACK);
-      display.drawString("Kalibrasi Tepi Sentuh",12,28);
+      display.drawString(RPTR("Kalibrasi Tepi Sentuh"),12,28);
       display.setTextColor(TFT_LIGHTGREY,TFT_BLACK);
-      display.drawString("Geser jari menyusuri keempat",12,56);
-      display.drawString("tepi layar sampai mentok.",12,76);
+      display.drawString(RPTR("Geser jari menyusuri keempat"),12,56);
+      display.drawString(RPTR("tepi layar sampai mentok."),12,76);
       display.setTextColor(TFT_YELLOW,TFT_BLACK);
       display.drawString(l1,12,by-120); display.drawString(l2,12,by-96);
       display.setTextColor((okx&&oky)?TFT_GREEN:TFT_ORANGE,TFT_BLACK);
@@ -14056,7 +14056,7 @@ void settTap(int x,int y){
         if(m!=iconStyleGet()){
           if(iconStyleSet(m)){
             homeCacheValid=false; homeBandReady=false; ccCacheValid=false; ccBgValid=false;   // gambar ulang semua ikon
-            char tb[40]; snprintf(tb,sizeof(tb),"Gaya ikon: %s",iconStyleText(m)); showToast(tb);
+            char tb[40]; snprintf(tb,sizeof(tb),RPTR("Gaya ikon: %s"),iconStyleText(m)); showToast(tb);
           } else showToast(RPTR("Gagal simpan"));
           needRedraw=true;
         }
@@ -15735,7 +15735,7 @@ void drawFileExplorer(LGFX_Sprite& s){
 
   if(total == 0){
     s.setTextColor(T().subtext);s.setTextSize(1);s.setCursor(20,80);
-    if(expUseFfat) s.print("FFat kosong / belum ada file."); else s.print(RPTR("SD Card Kosong / Belum ada file."));   // FM_FFAT_V1
+    if(expUseFfat) s.print(RPTR("FFat kosong / belum ada file.")); else s.print(RPTR("SD Card Kosong / Belum ada file."));   // FM_FFAT_V1
   }
   for(int r = 0; r < per; r++){
     int vi = expScrollItem + r;
@@ -16026,28 +16026,28 @@ static void vidMenuDraw(LGFX_Sprite& s){
   if(n.length() > 36) n = n.substring(0, 34) + "..";
   s.setCursor(20, y + 10); s.print(n.c_str());
   s.fillRoundRect(16, y + 26, SCR_W - 32, 32, 8, T().accent);
-  s.setTextColor(T().bg); s.setCursor(28, y + 38); s.print("Proses cache di latar");
+  s.setTextColor(T().bg); s.setCursor(28, y + 38); s.print(RPTR("Proses cache di latar"));
   s.fillRoundRect(16, y + 62, SCR_W - 32, 30, 8, T().surface);
-  s.setTextColor(T().text); s.setCursor(28, y + 73); s.print("Batal");
+  s.setTextColor(T().text); s.setCursor(28, y + 73); s.print(RPTR("Batal"));
 }
 static void vidMenuTap(int x, int y){
   const int top = vidMenuY(), idx = vidMenuIdx;
   vidMenuIdx = -1; needRedraw = true;
   if(y < top + 26 || y >= top + 60 || idx < 0 || idx >= mjpegFileCount) return;
   const String path = mjpegFileList[idx];
-  if(!SD_MMC.exists("/.update/vcache.ok")){ showToast("Jalankan Update Luckfox dulu"); return; }
+  if(!SD_MMC.exists("/.update/vcache.ok")){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
   for(size_t i = 0; i < path.length(); i++){
     const char c = path[i];
-    if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/' || c == ' ' || c == '(' || c == ')')){ showToast("Nama file ada simbol yang tidak didukung"); return; }
+    if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/' || c == ' ' || c == '(' || c == ')')){ showToast(RPTR("Nama file ada simbol yang tidak didukung")); return; }
   }
   SD_MMC.remove("/.update/VCACHE.tmp");
   File w = SD_MMC.open("/.update/VCACHE.tmp", "w");
-  if(!w){ showToast("Gagal menghubungi Luckfox"); return; }
+  if(!w){ showToast(RPTR("Gagal menghubungi Luckfox")); return; }
   w.print(path); w.print("\n"); w.close();
   SD_MMC.remove("/.update/VCACHE");
-  if(!SD_MMC.rename("/.update/VCACHE.tmp", "/.update/VCACHE")){ showToast("Gagal menghubungi Luckfox"); return; }
+  if(!SD_MMC.rename("/.update/VCACHE.tmp", "/.update/VCACHE")){ showToast(RPTR("Gagal menghubungi Luckfox")); return; }
   vidBgFile = path; vidBgState = "wait"; vidBgPct = 0;
-  showToast("Cache masuk antrean");
+  showToast(RPTR("Cache masuk antrean"));
 }
 #endif
 void mjpegScanFiles(){
@@ -16509,7 +16509,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
       if(bgLine){}
       else if(res > 0){
         uint32_t rs = res/1000;
-        char rb[28]; snprintf(rb,sizeof(rb),"Lanjut %02u:%02u",(unsigned)(rs/60),(unsigned)(rs%60));
+        char rb[28]; snprintf(rb,sizeof(rb),RPTR("Lanjut %02u:%02u"),(unsigned)(rs/60),(unsigned)(rs%60));
         s.setTextColor(T().accent); s.setCursor(x0, itemY + 36); s.print(rb);
         int cbx = x0 + (int)strlen(rb)*6 + 8, cbw = SCR_W - 40 - cbx;
         if(dur > 0 && cbw > 14){                                    // kapsul progres kecil
@@ -16521,7 +16521,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
       } else {
         nyxAaCircle(s, x0 + 2, itemY + 40, 2, low.endsWith(".avi") ? T().accent : T().subtext);
         s.setTextColor(T().subtext); s.setCursor(x0 + 9, itemY + 36);
-        s.print(vidIsLfx(low) ? "Diputar di Luckfox" : low.endsWith(".avi") ? "Belum ditonton" : "MJPEG tanpa suara");
+        s.print(vidIsLfx(low) ? RPTR("Diputar di Luckfox") : low.endsWith(".avi") ? RPTR("Belum ditonton") : RPTR("MJPEG tanpa suara"));
       }
 
       // tombol play bundar di kanan (aksen)
@@ -16811,7 +16811,7 @@ void updDrawProgress(const char* title, size_t written, size_t total){
   display.fillScreen(TFT_BLACK);
   updCenter(title, SCR_H/2 - 96, TFT_WHITE);
   updDrawPhase(updPhaseLabel);
-  updCenter("JANGAN MATIKAN PERANGKAT!", SCR_H/2 + 92, 0xFD20);
+  updCenter(RPTR("JANGAN MATIKAN PERANGKAT!"), SCR_H/2 + 92, 0xFD20);
   updLastPct = -2; updRingAt = 0;
   updDrawProgressFast(written, total);
 }
@@ -16820,7 +16820,7 @@ void updDrawProgress(const char* title, size_t written, size_t total){
 void updDrawBusy(const char* title){
   display.fillScreen(TFT_BLACK);
   updCenter(title, SCR_H/2 - 96, TFT_WHITE);
-  updCenter("mohon tunggu", SCR_H/2 + 72, 0x8410);
+  updCenter(RPTR("mohon tunggu"), SCR_H/2 + 72, 0x8410);
   updRingAt = 0; updRingDraw(-1);
 }
 
@@ -16844,8 +16844,8 @@ static bool updExplain(const String& raw, String& msg, String& hint){
   }
   if(updHas(raw, "Not Enough Space") || updHas(raw, "Bad Size")){
     msg = RPTR("Firmware lebih besar dari slot OTA.");
-    if(slot >= 0) snprintf(tmp, sizeof(tmp), "Firmware %u KB, slot OTA hanya %d KB. Pakai firmware yg lebih kecil atau skema partisi dgn slot lebih besar.", (unsigned)(updTotalBytes/1024UL), slot);
-    else          snprintf(tmp, sizeof(tmp), "Firmware %u KB tidak muat. Periksa skema partisi perangkat.", (unsigned)(updTotalBytes/1024UL));
+    if(slot >= 0) snprintf(tmp, sizeof(tmp), RPTR("Firmware %u KB, slot OTA hanya %d KB. Pakai firmware yg lebih kecil atau skema partisi dgn slot lebih besar."), (unsigned)(updTotalBytes/1024UL), slot);
+    else          snprintf(tmp, sizeof(tmp), RPTR("Firmware %u KB tidak muat. Periksa skema partisi perangkat."), (unsigned)(updTotalBytes/1024UL));
     hint = tmp;
     return true;
   }
@@ -16968,7 +16968,7 @@ void updShowResult(bool success, const String& reason){
     int pct = (updTotalBytes > 0) ? (int)(((uint64_t)updDoneBytes*100ULL)/updTotalBytes) : 0;
     if(pct > 100) pct = 100;
     char st[80];
-    snprintf(st, sizeof(st), "Gagal saat: %s (%d%%)", updPhaseLabel, pct);
+    snprintf(st, sizeof(st), RPTR("Gagal saat: %s (%d%%)"), updPhaseLabel, pct);
     display.setTextColor(0xBDF7);
     display.setCursor((SCR_W-display.textWidth(st))/2, y);
     display.print(st);
@@ -17448,7 +17448,7 @@ static void updDrawWifiTab(LGFX_Sprite& s){
   int chanW = U4_W - U4_ADD_W - U4_MORE_W - 8;
   // pill channel (ketuk = ganti branch)
   iosRR(s, U4_X, y, chanW, U4_CH_H, 8, T().surface2);
-  s.setTextColor(T().subtext); s.setCursor(U4_X+10, y+9); s.print("Channel");
+  s.setTextColor(T().subtext); s.setCursor(U4_X+10, y+9); s.print(RPTR("Channel"));
   s.setTextColor(T().accent);
   s.setCursor(U4_X+62, y+9); s.print(updClip(otaChannelName(), (chanW-62-20)/6).c_str());
   s.setTextColor(T().subtext); s.setCursor(U4_X+chanW-14, y+9); s.print(">");
@@ -21146,14 +21146,14 @@ void drawMaze(LGFX_Sprite& s){
   }
 
   char buf[64];
-  snprintf(buf,sizeof(buf),"Lv%d  Nyawa:%d  Skor:%d  Terbaik:%d",mazeLevel,mazeLives,mazeScore,mazeBestScore);
+  snprintf(buf,sizeof(buf),RPTR("Lv%d  Nyawa:%d  Skor:%d  Terbaik:%d"),mazeLevel,mazeLives,mazeScore,mazeBestScore);
   s.setTextColor(T().subtext); s.setTextSize(1); s.setCursor(6,STATUS_H+2); s.print(buf);
 
   if(mazePageState==MAZE_LEVEL_CLEAR){
     int bx=SCR_W/2-70, by=SCR_H/2-24, bw=140, bh=48;
     iosRR(s,bx,by,bw,bh,10,T().surface);
     nyxAaRRRing(s, bx,by,bw,bh,10,T().good);
-    char lb[24]; snprintf(lb,sizeof(lb),"Level %d Selesai!",mazeLevel-1>0?mazeLevel-1:mazeLevel);
+    char lb[24]; snprintf(lb,sizeof(lb),RPTR("Level %d Selesai!"),mazeLevel-1>0?mazeLevel-1:mazeLevel);
     s.setTextColor(T().good); s.setTextSize(1);
     int tw=(int)s.textWidth(lb); s.setCursor(SCR_W/2-tw/2,by+18); s.print(lb);
   } else if(mazePageState==MAZE_GAME_OVER){
@@ -21161,7 +21161,7 @@ void drawMaze(LGFX_Sprite& s){
     iosRR(s,bx,by,bw,bh,10,T().surface);
     nyxAaRRRing(s, bx,by,bw,bh,10,T().danger);
     s.setTextColor(T().danger); s.setTextSize(1); s.setCursor(bx+34,by+10); s.print("GAME OVER");
-    char lb[40]; snprintf(lb,sizeof(lb),"Skor: %d (Lv%d)",mazeScore,mazeLevel);
+    char lb[40]; snprintf(lb,sizeof(lb),RPTR("Skor: %d (Lv%d)"),mazeScore,mazeLevel);
     int tw=(int)s.textWidth(lb); s.setCursor(SCR_W/2-tw/2,by+30); s.print(lb);
     if(mazeShowNewBest){ s.setTextColor(T().good); s.setCursor(bx+30,by+44); s.print(RPTR("Rekor baru!")); }
     s.setTextColor(T().subtext); s.setCursor(bx+6,by+62); s.print(RPTR("Ketuk layar utk main lagi"));
@@ -22783,7 +22783,7 @@ void drawInfMenu(LGFX_Sprite& s){
   int tw=(int)s.textWidth(title);
   s.setCursor(SCR_W/2-tw/2, STATUS_H+4); s.print(title);
 
-  char stat[64]; snprintf(stat,sizeof(stat),"Skor Terbaik: %d   Lv Tertinggi: %d   Pencapaian: %d",infBestScore,infMaxLevelReached,infAchieveTotal);
+  char stat[64]; snprintf(stat,sizeof(stat),RPTR("Skor Terbaik: %d   Lv Tertinggi: %d   Pencapaian: %d"),infBestScore,infMaxLevelReached,infAchieveTotal);
   s.setTextColor(T().subtext); s.setTextSize(1);
   int stw=(int)s.textWidth(stat);
   s.setCursor(SCR_W/2-stw/2, STATUS_H+28); s.print(stat);
@@ -22917,13 +22917,13 @@ void drawInfSettings(LGFX_Sprite& s){
   // pemain berubah pikiran & pindah layar tanpa nge-tap KEMBALI dulu).
   if(infResetArmed && millis()-infResetArmedMs>4000) infResetArmed=false;
 
-  char tbuf[32]; snprintf(tbuf,sizeof(tbuf),"BANTUAN TILT: %s", infTiltAssistOn?"ON":"OFF");
+  char tbuf[32]; snprintf(tbuf,sizeof(tbuf),RPTR("BANTUAN TILT: %s"), infTiltAssistOn?"ON":"OFF");
   int bx=SCR_W/2-105,by=STATUS_H+40,bw=210,bh=28;
   infDrawMenuButton(s,bx,by,bw,bh,tbuf,infTiltAssistOn);
 
   // v85: toggle "tahan tombol tembak = nembak terus" (permintaan user) --
   // pola tombol & penyimpanan SAMA PERSIS dgn BANTUAN TILT tepat di atas.
-  char abuf[40]; snprintf(abuf,sizeof(abuf),"AUTO-FIRE (TAHAN): %s", infAutoFireOn?"ON":"OFF");
+  char abuf[40]; snprintf(abuf,sizeof(abuf),RPTR("AUTO-FIRE (TAHAN): %s"), infAutoFireOn?"ON":"OFF");
   int aby=by+40;
   infDrawMenuButton(s,bx,aby,bw,bh,abuf,infAutoFireOn);
 
@@ -23425,7 +23425,7 @@ void drawInf(LGFX_Sprite& s){
   }
 
   char buf[48];
-  snprintf(buf,sizeof(buf),"Lv%d  Skor:%d  Terbaik:%d",infLevel,infScore,infBestScore);
+  snprintf(buf,sizeof(buf),RPTR("Lv%d  Skor:%d  Terbaik:%d"),infLevel,infScore,infBestScore);
   s.setTextColor(T().subtext); s.setTextSize(1); s.setCursor(6,STATUS_H+2); s.print(buf);
   for(int i=0;i<infLives;i++) nyxAaCircle(s, SCR_W-14-i*14,STATUS_H+8,4,T().danger);
   // v78: label BOSS di level kelipatan INF_BOSS_EVERY_LEVEL, biar pemain
@@ -23537,7 +23537,7 @@ void drawInf(LGFX_Sprite& s){
     iosRR(s,bx,by,bw,bh,10,T().surface);
     nyxAaRRRing(s, bx,by,bw,bh,10,T().danger);
     s.setTextColor(T().danger); s.setTextSize(1); s.setCursor(bx+48,by+8); s.print(RPTR("KAU TEWAS"));
-    char lb[40]; snprintf(lb,sizeof(lb),"Skor: %d (Lv%d)",infScore,infLevel);
+    char lb[40]; snprintf(lb,sizeof(lb),RPTR("Skor: %d (Lv%d)"),infScore,infLevel);
     int tw=(int)s.textWidth(lb); s.setCursor(SCR_W/2-tw/2,by+24); s.print(lb);
     if(infShowNewBest){
       s.setTextColor(T().good);
@@ -25519,13 +25519,13 @@ void drawNeoDetail(LGFX_Sprite& s){
   n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,o.name,T().accent2,maxChars);
   n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,"",T().text,maxChars);
   n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n, o.hazardous? String("Status: BERPOTENSI BERBAHAYA") : String("Status: Tidak berbahaya"), o.hazardous?T().danger:T().good, maxChars);
-  char l1[64]; snprintf(l1,sizeof(l1),"Diameter perkiraan: %d - %d meter",(int)o.diamMinM,(int)o.diamMaxM);
+  char l1[64]; snprintf(l1,sizeof(l1),RPTR("Diameter perkiraan: %d - %d meter"),(int)o.diamMinM,(int)o.diamMaxM);
   n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,l1,T().text,maxChars);
   if(o.approachDate.length()){
     n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,"Tanggal mendekat: "+o.approachDate,T().text,maxChars);
-    char l2[48]; snprintf(l2,sizeof(l2),"Jarak terdekat: %ld km",(long)o.missKm);
+    char l2[48]; snprintf(l2,sizeof(l2),RPTR("Jarak terdekat: %ld km"),(long)o.missKm);
     n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,l2,T().text,maxChars);
-    char l3[48]; snprintf(l3,sizeof(l3),"Kecepatan relatif: %ld km/jam",(long)o.velKmH);
+    char l3[48]; snprintf(l3,sizeof(l3),RPTR("Kecepatan relatif: %ld km/jam"),(long)o.velKmH);
     n=aiWrapAppend(aiLinesBuf,AI_MAX_LINES,n,l3,T().text,maxChars);
   }
 
@@ -25887,8 +25887,8 @@ int epicSearchTopY(){ return epicImgTop()+4; }
 
 void drawEpicView(LGFX_Sprite& s){
   char hdr[40];
-  if(epicCurDate.length()) snprintf(hdr,sizeof(hdr),"Bumi EPIC - %s",epicCurDate.c_str());
-  else snprintf(hdr,sizeof(hdr),"Bumi EPIC");
+  if(epicCurDate.length()) snprintf(hdr,sizeof(hdr),RPTR("Bumi EPIC - %s"),epicCurDate.c_str());
+  else snprintf(hdr,sizeof(hdr),RPTR("Bumi EPIC"));
   s.setTextColor(T().accent); s.setTextSize(1); s.setCursor(8,26); s.print(hdr);
 
   int imgTop=epicImgTop(), imgH=epicImgAreaH();
@@ -26636,7 +26636,7 @@ void micTranscribeAndFill(uint8_t* wavBuf, size_t wavLen){
   WiFiClientSecure client; client.setInsecure(); client.setTimeout(20000);
   HTTPClient http; http.setTimeout(20000); http.setConnectTimeout(15000);
   String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + geminiApiKey;
-  if(!http.begin(client,url)){ heap_caps_free(payload); showToast("Gagal koneksi ke Gemini"); vibError(); return; }
+  if(!http.begin(client,url)){ heap_caps_free(payload); showToast(RPTR("Gagal koneksi ke Gemini")); vibError(); return; }
   http.addHeader("Content-Type","application/json");
 
   int code = http.POST(payload, totalLen);
@@ -27071,10 +27071,10 @@ static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
     char nv[40] = {0}; uint16_t ncol = T().danger; const char* nl = "Peringatan";
     char nm[16] = {0};
     { const char* sp = strchr(hwmonUpdSt, ' '); if(sp){ sp++; size_t k=0; while(sp[k] && sp[k]!=' ' && k<sizeof(nm)-1){ nm[k]=sp[k]; k++; } nm[k]=0; } }
-    if(!strncmp(hwmonUpdSt, "nospace", 7))       { nl = "Update";  snprintf(nv, sizeof nv, "%s gagal: ruang penuh", nm[0]?nm:"?"); }
-    else if(!strncmp(hwmonUpdSt, "badhash", 7))  { nl = "Update";  snprintf(nv, sizeof nv, "%s gagal: berkas rusak", nm[0]?nm:"?"); }
-    else if(!strncmp(hwmonUpdSt, "rollback", 8)) { nl = "Update";  snprintf(nv, sizeof nv, "%s dibatalkan (rollback)", nm[0]?nm:"?"); ncol = (uint16_t)0xFD20; }
-    else if(dpct >= 85)                          { snprintf(nv, sizeof nv, "ruang %d%% - hampir penuh", dpct); ncol = dpct >= 95 ? T().danger : (uint16_t)0xFD20; }
+    if(!strncmp(hwmonUpdSt, "nospace", 7))       { nl = "Update";  snprintf(nv, sizeof nv, RPTR("%s gagal: ruang penuh"), nm[0]?nm:"?"); }
+    else if(!strncmp(hwmonUpdSt, "badhash", 7))  { nl = "Update";  snprintf(nv, sizeof nv, RPTR("%s gagal: berkas rusak"), nm[0]?nm:"?"); }
+    else if(!strncmp(hwmonUpdSt, "rollback", 8)) { nl = "Update";  snprintf(nv, sizeof nv, RPTR("%s dibatalkan (rollback)"), nm[0]?nm:"?"); ncol = (uint16_t)0xFD20; }
+    else if(dpct >= 85)                          { snprintf(nv, sizeof nv, RPTR("ruang %d%% - hampir penuh"), dpct); ncol = dpct >= 95 ? T().danger : (uint16_t)0xFD20; }
     if(nv[0] && top + 25 + 6 + 32 <= SCR_H - 8){
       hwmonCard(s, 6, top, SCR_W - 12, 25);
       hwmonRowText(s, ix, iw, top + 8, nl, nv, ncol);
@@ -27617,7 +27617,7 @@ bool dragCloseAllowed(){
   return true;
 }
 void dragCloseBegin(){
-  hwsLeave("drag tutup",1);   // HW_SCROLL_V1: animasi tutup-app menulis display langsung
+  hwsLeave(RPTR("drag tutup"),1);   // HW_SCROLL_V1: animasi tutup-app menulis display langsung
   canvas.pushSprite(&transShot,0,0);                         // salinan layar app
   int sd=navDepth; navDepth=0; renderCurrentFrame(); navDepth=sd;   // canvas = Home
   dragApp=appIndexForScreen(navStack[0]);

@@ -198,7 +198,7 @@ static int gutFetch(const char* url, uint8_t* mem, uint32_t memCap, File* f, uin
   bool https = !strncmp(url, "https://", 8);
   if (https) { sc.setInsecure(); sc.setTimeout(idleMs / 1000 + 1); }
   bool ok = https ? http.begin(sc, url) : http.begin(pc, url);
-  if (!ok) { snprintf(gutDiag, sizeof(gutDiag), "begin gagal"); return -1; }
+  if (!ok) { snprintf(gutDiag, sizeof(gutDiag), RPTR("begin gagal")); return -1; }
   http.setUserAgent("NyxOS-Buku/1.0 (ESP32-S3; pembaca e-book)");
   http.setTimeout(idleMs > 60000 ? 60000 : idleMs); http.setConnectTimeout(15000);
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
@@ -258,7 +258,7 @@ static int gutFetch(const char* url, uint8_t* mem, uint32_t memCap, File* f, uin
   if (f) { gutNetCrc = sink.crc; gutNetCrcLen = sink.got; }
   if (!resumeFrom) { gutHeadN = sink.headN; memcpy(gutHead, sink.head, 8); }
   snprintf(gutDiag, sizeof(gutDiag), "%s wr=%d got=%u/%u%s%s%s%s fl=%u/%ums", manual ? "http1.0" : "http1.1", wr, (unsigned)sink.got, (unsigned)want,
-           idle ? " idle" : "", sink.sdFail ? " sd!" : "", sink.over ? " lim!" : "", gutCancel ? " batal" : "", (unsigned)sink.flushMax, (unsigned)sink.flushMs);
+           idle ? " idle" : "", sink.sdFail ? " sd!" : "", sink.over ? " lim!" : "", gutCancel ? RPTR(" batal") : "", (unsigned)sink.flushMax, (unsigned)sink.flushMs);
   gutSdKBs = sink.flushMs ? (uint32_t)((uint64_t)sink.flushBytes * 1000 / sink.flushMs / 1024) : 0;
   Serial.printf("[GUT] selesai: %s\n", gutDiag);
   if (gutCancel) return -2;
@@ -614,7 +614,7 @@ static bool gutFileLooksOk(const char* path, bool isEpub, char* why, int whyCap)
   File c = SD_MMC.open(path, FILE_READ);
   if (!c) { snprintf(why, (size_t)whyCap, "tak terbaca"); return false; }
   uint32_t sz = (uint32_t)c.size();
-  if (sz == 0) { c.close(); snprintf(why, (size_t)whyCap, "kosong"); return false; }
+  if (sz == 0) { c.close(); snprintf(why, (size_t)whyCap, RPTR("kosong")); return false; }
   uint8_t h[4] = { 0, 0, 0, 0 };
   int hn = c.read(h, 4);
   bool ok = true;
@@ -623,7 +623,7 @@ static bool gutFileLooksOk(const char* path, bool isEpub, char* why, int whyCap)
     for (int i = 0; i < hn; i++) if (h[i] == 0) ok = false;
     if (!ok) snprintf(why, (size_t)whyCap, "TXT berisi data biner");
   } else if (!gutZipHasPK(h, hn)) {
-    ok = false; snprintf(why, (size_t)whyCap, "kepala bukan ZIP");
+    ok = false; snprintf(why, (size_t)whyCap, RPTR("kepala bukan ZIP"));
   } else {
     int tn = sz < 4096u ? (int)sz : 4096;
     uint8_t* tail = (uint8_t*)heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -635,7 +635,7 @@ static bool gutFileLooksOk(const char* path, bool isEpub, char* why, int whyCap)
       else {
         uint8_t sg[4] = { 0, 0, 0, 0 };
         c.seek(co); c.read(sg, 4);
-        if (!gutZipCdSig(sg)) { ok = false; snprintf(why, (size_t)whyCap, "daftar isi ZIP rusak"); }
+        if (!gutZipCdSig(sg)) { ok = false; snprintf(why, (size_t)whyCap, RPTR("daftar isi ZIP rusak")); }
       }
       heap_caps_free(tail);
     }
@@ -681,12 +681,12 @@ static int gutCheckBook(int idx, bool deep, bool skipReg, char* have, int haveCa
 static int gutVerifyFile(const char* path, uint32_t expect, bool crcOk, uint32_t netCrc, bool isEpub, char* why, int whyCap) {
   why[0] = 0;
   File c = SD_MMC.open(path, FILE_READ);
-  if (!c) { snprintf(why, (size_t)whyCap, "tak bisa dibuka"); return 1; }
+  if (!c) { snprintf(why, (size_t)whyCap, RPTR("tak bisa dibuka")); return 1; }
   uint32_t sz = (uint32_t)c.size();
-  if (sz != expect) { c.close(); snprintf(why, (size_t)whyCap, "ukuran SD %u != %u", (unsigned)sz, (unsigned)expect); return 1; }
+  if (sz != expect) { c.close(); snprintf(why, (size_t)whyCap, RPTR("ukuran SD %u != %u"), (unsigned)sz, (unsigned)expect); return 1; }
   uint8_t h[4] = { 0, 0, 0, 0 };
   int hn = c.read(h, 4);
-  if (isEpub && !gutZipHasPK(h, hn)) { c.close(); snprintf(why, (size_t)whyCap, "kepala SD bukan ZIP"); return 2; }
+  if (isEpub && !gutZipHasPK(h, hn)) { c.close(); snprintf(why, (size_t)whyCap, RPTR("kepala SD bukan ZIP")); return 2; }
   if (crcOk && sz <= GUT_VERIFY_MAX) {                  // baca balik seluruh berkas dari SD, bandingkan dgn CRC data yang MASUK dari jaringan
     const size_t CH = 32768;
     uint8_t* b = (uint8_t*)heap_caps_aligned_alloc(64, CH, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -703,7 +703,7 @@ static int gutVerifyFile(const char* path, uint32_t expect, bool crcOk, uint32_t
         yield();
       }
       heap_caps_free(b);
-      if (done != sz || crc != netCrc) { c.close(); snprintf(why, (size_t)whyCap, "CRC SD %08X != jaringan %08X", (unsigned)crc, (unsigned)netCrc); return 3; }
+      if (done != sz || crc != netCrc) { c.close(); snprintf(why, (size_t)whyCap, RPTR("CRC SD %08X != jaringan %08X"), (unsigned)crc, (unsigned)netCrc); return 3; }
     }
   }
   c.close();
@@ -892,7 +892,7 @@ static void gutDoDownload() {
       }
       snprintf(gutDiag, sizeof(gutDiag), "%s", why);
       if (sdSide) strcpy(gutMsg, "Tulis SD rusak 2x. Cek SD card.");
-      else if (vr == 2) snprintf(gutMsg, sizeof(gutMsg), "Server kirim: %.38s", gutCT[0] ? gutCT : "(tanpa Content-Type)");
+      else if (vr == 2) snprintf(gutMsg, sizeof(gutMsg), RPTR("Server kirim: %.38s"), gutCT[0] ? gutCT : RPTR("(tanpa Content-Type)"));
       else strcpy(gutMsg, "Berkas dari server tidak utuh.");
       gutPhase = GUT_PH_ERROR; return;
     }
@@ -1184,8 +1184,8 @@ static void gutDrawList(LGFX_Sprite& s) {
     s.setTextColor(T().text); s.setCursor(12, ry + 7); s.print(tt);
     if (au[0]) { ebkFitText(s, au, SCR_W - 24); s.setTextColor(T().subtext); s.setCursor(12, ry + 21); s.print(au); }
     gutFmtCount(cnt, sizeof(cnt), it.dl);
-    if (it.dl) snprintf(info, sizeof(info), "%s%s  %s  %s unduhan", gutHave[v] ? "ADA  " : "", it.epub[0] ? "EPUB" : "TXT", it.lang[0] ? it.lang : "--", cnt);
-    else       snprintf(info, sizeof(info), "%s%s  %s", gutHave[v] ? "ADA  " : "", it.epub[0] ? "EPUB" : "TXT", it.lang[0] ? it.lang : "--");
+    if (it.dl) snprintf(info, sizeof(info), RPTR("%s%s  %s  %s unduhan"), gutHave[v] ? RPTR("ADA  ") : "", it.epub[0] ? "EPUB" : "TXT", it.lang[0] ? it.lang : "--", cnt);
+    else       snprintf(info, sizeof(info), "%s%s  %s", gutHave[v] ? RPTR("ADA  ") : "", it.epub[0] ? "EPUB" : "TXT", it.lang[0] ? it.lang : "--");
     s.setTextColor(T().accent); s.setCursor(12, ry + 34); s.print(info);
     s.drawFastHLine(12, ry + GUT_ROW_H - 2, SCR_W - 24, T().divider);
   }
@@ -1211,9 +1211,9 @@ static void gutDrawDetail(LGFX_Sprite& s) {
   gutFmtCount(cnt, sizeof(cnt), it.dl);
   char l1[48], l2[48], l3[64];
   snprintf(l1, sizeof(l1), "Bahasa : %s", it.lang[0] ? it.lang : "--");
-  snprintf(l2, sizeof(l2), "Unduhan: %s", cnt);
-  if (it.epub[0]) snprintf(l3, sizeof(l3), "Format : EPUB (%s)", gutLight ? "tanpa gambar" : "dengan gambar");
-  else            snprintf(l3, sizeof(l3), "Format : TXT (maks 3 MB)");
+  snprintf(l2, sizeof(l2), RPTR("Unduhan: %s"), cnt);
+  if (it.epub[0]) snprintf(l3, sizeof(l3), RPTR("Format : EPUB (%s)"), gutLight ? RPTR("tanpa gambar") : RPTR("dengan gambar"));
+  else            snprintf(l3, sizeof(l3), RPTR("Format : TXT (maks 3 MB)"));
   s.setTextColor(T().text);
   s.setCursor(12, y); s.print(l1); s.setCursor(12, y + 14); s.print(l2); s.setCursor(12, y + 28); s.print(l3);
   s.setTextColor(T().subtext);
@@ -1257,9 +1257,9 @@ static void gutDrawProgress(LGFX_Sprite& s) {
       if (!bps && gutInstBps == 0 && nowD - gutLastDataMs <= 3000) bps = (uint32_t)((uint64_t)got * 1000 / el);   // jendela pertama belum terisi
       char sp[64]; char rt[16] = "";
       if (gutParActive) snprintf(rt, sizeof(rt), "  x2");
-      else if (gutRetries) snprintf(rt, sizeof(rt), "  ulang %ux", (unsigned)gutRetries);
+      else if (gutRetries) snprintf(rt, sizeof(rt), RPTR("  ulang %ux"), (unsigned)gutRetries);
       if (!bps) snprintf(sp, sizeof(sp), "menunggu data...%s", rt);
-      else if (tot > got) snprintf(sp, sizeof(sp), "%u KB/s  sisa ~%u dtk%s", (unsigned)(bps / 1024), (unsigned)((tot - got) / bps + 1), rt);
+      else if (tot > got) snprintf(sp, sizeof(sp), RPTR("%u KB/s  sisa ~%u dtk%s"), (unsigned)(bps / 1024), (unsigned)((tot - got) / bps + 1), rt);
       else snprintf(sp, sizeof(sp), "%u KB/s%s", (unsigned)(bps / 1024), rt);
       s.setTextColor(T().subtext); s.setCursor(12, by + 32); s.print(sp);
     }

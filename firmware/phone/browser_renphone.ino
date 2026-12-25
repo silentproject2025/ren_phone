@@ -85,16 +85,16 @@ static void brwTaskFunc(void* parameter) {
       int code = http.GET();
       if (code == HTTP_CODE_OK) {
         String body = rpHttpBody(http, BRW_BODY_MAX);
-        if (body.length() == 0) snprintf(brwErr, sizeof(brwErr), "Halaman kosong");
+        if (body.length() == 0) snprintf(brwErr, sizeof(brwErr), RPTR("Halaman kosong"));
         else if (brwAllocBufs()) {
           brwConvert(body.c_str(), body.length(), url);
           brwWrap((SCR_W - 16) / 6);
           ok = true;
-        } else snprintf(brwErr, sizeof(brwErr), "Memori habis");
+        } else snprintf(brwErr, sizeof(brwErr), RPTR("Memori habis"));
       } else if (code > 0) snprintf(brwErr, sizeof(brwErr), "HTTP %d", code);
-      else snprintf(brwErr, sizeof(brwErr), "Gagal tersambung");
+      else snprintf(brwErr, sizeof(brwErr), RPTR("Gagal tersambung"));
       http.end();
-    } else snprintf(brwErr, sizeof(brwErr), "Alamat tidak valid");
+    } else snprintf(brwErr, sizeof(brwErr), RPTR("Alamat tidak valid"));
   } else strlcpy(brwErr, "WiFi belum terhubung", sizeof(brwErr));
   if (ok) {
     strlcpy(brwUrl, url, sizeof(brwUrl));

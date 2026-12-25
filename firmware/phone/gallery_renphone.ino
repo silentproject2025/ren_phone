@@ -1132,9 +1132,9 @@ static void galDelDirFinish() {
   galDelBusy = false;
   bool gone = (galDelFail == 0) && SD_MMC.rmdir(galDelDir);   // rmdir hanya berhasil kalau folder sudah kosong
   char m[56];
-  if (gone)             snprintf(m, sizeof(m), "Folder dihapus (%d file)", galDelDone);
-  else if (galDelFail)  snprintf(m, sizeof(m), "%d file gagal dihapus", galDelFail);
-  else                  snprintf(m, sizeof(m), "%d file dihapus; folder masih ada isi lain", galDelDone);
+  if (gone)             snprintf(m, sizeof(m), RPTR("Folder dihapus (%d file)"), galDelDone);
+  else if (galDelFail)  snprintf(m, sizeof(m), RPTR("%d file gagal dihapus"), galDelFail);
+  else                  snprintf(m, sizeof(m), RPTR("%d file dihapus; folder masih ada isi lain"), galDelDone);
   showToast(m);
   if (galDelFail) vibError(); else vibSuccess();
   // kembali ke daftar album (sama dengan galBack() dari grid), dipindai ulang
@@ -1381,7 +1381,7 @@ static void galSwipePaint(int off, int dir, bool nbOk) {
 }
 
 static void galSwipeAnimate(float from, float to, int dir) {
-  hwsLeave("galeri geser foto", 1);   // HWS_GAL_V1
+  hwsLeave(RPTR("galeri geser foto"), 1);   // HWS_GAL_V1
   bool nbOk = galAdjOk(dir);
   float dist = fabsf(to - from) / (float)SCR_W;
   if (dist < 0.3f) dist = 0.3f;
@@ -1610,8 +1610,8 @@ static void galDrawGrid(LGFX_Sprite& s) {
   char info[40];
   int photos = 0, videos = 0;
   for (int i = 0; i < galItemCount; i++) { if (galItems[i].kind == 2) videos++; else photos++; }
-  if (videos > 0) snprintf(info, sizeof(info), "%d foto, %d video%s", photos, videos, galItemsTrunc ? "+" : "");
-  else            snprintf(info, sizeof(info), "%d foto%s", photos, galItemsTrunc ? "+" : "");
+  if (videos > 0) snprintf(info, sizeof(info), RPTR("%d foto, %d video%s"), photos, videos, galItemsTrunc ? "+" : "");
+  else            snprintf(info, sizeof(info), RPTR("%d foto%s"), photos, galItemsTrunc ? "+" : "");
   s.setTextColor(T().subtext); s.setTextSize(1);
   bool canDel = galDirDelOk();   // GAL_DELDIR_V1
   s.setCursor(SCR_W - 8 - (canDel ? 60 : 0) - s.textWidth(info), 27); s.print(info);
@@ -1874,7 +1874,7 @@ static void galZoomClose() {
 }
 
 static void galRunTransition(int kind) {
-  hwsLeave("galeri transisi", 1);   // HWS_GAL_V1
+  hwsLeave(RPTR("galeri transisi"), 1);   // HWS_GAL_V1
   if (!galSnapReady) return;
   if (kind == 4) { if (galViewReady) { galZoomOpen(); return; } kind = 0; }
   if (kind == 5) { galZoomClose(); return; }
@@ -1988,7 +1988,7 @@ void galTouch(int x, int y, bool held, bool isNew) {
       galDelDirStart();
     } else {
       galDirDelArmUntil = millis() + 3000;
-      char m[56]; snprintf(m, sizeof(m), "Ketuk lagi: hapus folder & %d%s file", galItemCount, galItemsTrunc ? "+" : "");
+      char m[56]; snprintf(m, sizeof(m), RPTR("Ketuk lagi: hapus folder & %d%s file"), galItemCount, galItemsTrunc ? "+" : "");
       showToast(m);
     }
     needRedraw = true;
@@ -2101,7 +2101,7 @@ static void galZClamp() {
 
 // animasi zoom langsung ke display (tanpa overlay); tujuan pan dijepit supaya foto selalu menutupi layar
 static void galZoomApply(float zTo, float pxTo, float pyTo) {
-  hwsLeave("galeri zoom", 1);   // HWS_GAL_V1
+  hwsLeave(RPTR("galeri zoom"), 1);   // HWS_GAL_V1
   float mx = (zTo - 1.0f) * (float)SCR_W * 0.5f, my = (zTo - 1.0f) * (float)SCR_H * 0.5f;
   if (pxTo > mx) pxTo = mx; if (pxTo < -mx) pxTo = -mx;
   if (pyTo > my) pyTo = my; if (pyTo < -my) pyTo = -my;
@@ -2172,7 +2172,7 @@ static void galViewPointer(bool touched, bool wasT, int tx, int ty) {
       float from = galVDy; galVDy = 0;
       if (from > (float)SCR_H * 0.25f || galVVel > 0.5f) { galBack(); return; }   // cukup jauh / cepat: tutup (zoom ke thumbnail)
       const unsigned long t0 = millis(), dur = 160;      // balik ke posisi semula
-      hwsLeave("galeri tarik-tutup", 1);   // HWS_GAL_V1
+      hwsLeave(RPTR("galeri tarik-tutup"), 1);   // HWS_GAL_V1
       display.startWrite();
       for (;;) {
         uiBoostKick();

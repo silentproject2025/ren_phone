@@ -708,7 +708,7 @@ void wakeSetEnabled(bool on){
 #if WW_LFX
   if(on && wkTplCount<=0 && !wkLfx && wkLfxRing) wwLfxProbe();   // NYXWW_LFX_V1: model hey_nyx di Luckfox cukup tanpa rekaman
 #endif
-  if(on && wkTplCount<=0 && !wkLfx){ showToast("Rekam kata kunci, atau taruh nyxww.bin di Luckfox"); vibWarn(); return; }
+  if(on && wkTplCount<=0 && !wkLfx){ showToast(RPTR("Rekam kata kunci, atau taruh nyxww.bin di Luckfox")); vibWarn(); return; }
   if(on && !wkTplMem){ showToast(RPTR("RAM tidak cukup")); vibError(); return; }
   wkEnabled=on;
   wakePrefsSave();
@@ -768,7 +768,7 @@ void wakeLoopPoll(){
   if(wkSavePending){
     wkSavePending=false;
     wakeSaveTemplates(); wakePrefsSave();
-    if(!wwFs()) showToast("Tanpa SD/FFat, kata kunci hilang pas restart");
+    if(!wwFs()) showToast(RPTR("Tanpa SD/FFat, kata kunci hilang pas restart"));
     else showToast(RPTR("Kata kunci tersimpan"));
     vibSuccess();
   }
@@ -815,8 +815,8 @@ void drawWake(LGFX_Sprite& s){
   float score=wkLastScore;
   char sb[40];
   if(fired){ strcpy(sb,"TERDETEKSI!"); s.setTextColor(T().good); }
-  else if(wkLfx && score>=0.0f){ int si=wkSensIdx; if(si<0||si>4) si=2; snprintf(sb,sizeof(sb),"Skor %.2f  /  batas %.2f",score,WK_LFX_THR[si]); s.setTextColor(T().subtext); }   // NYXWW_LFX_V1 (tinggi = mirip)
-  else if(score>=0.0f && wkTplCount>0){ snprintf(sb,sizeof(sb),"Skor %.1f  /  batas %.1f",score,thr); s.setTextColor(T().subtext); }
+  else if(wkLfx && score>=0.0f){ int si=wkSensIdx; if(si<0||si>4) si=2; snprintf(sb,sizeof(sb),RPTR("Skor %.2f  /  batas %.2f"),score,WK_LFX_THR[si]); s.setTextColor(T().subtext); }   // NYXWW_LFX_V1 (tinggi = mirip)
+  else if(score>=0.0f && wkTplCount>0){ snprintf(sb,sizeof(sb),RPTR("Skor %.1f  /  batas %.1f"),score,thr); s.setTextColor(T().subtext); }
   else { strcpy(sb,"Skor: -"); s.setTextColor(T().subtext); }
   s.setCursor(barX,cardY+32); s.print(sb);
   nyxAaRR(s, barX,cardY+44,barW,8,4,T().surface2);
@@ -839,7 +839,7 @@ void drawWake(LGFX_Sprite& s){
     const char* pr="Ucapkan kata kunci";
     int pw=s.textWidth(pr); s.setCursor(SCR_W/2-pw/2,118); s.print(pr);
     s.setTextSize(1);
-    char eb[24]; snprintf(eb,sizeof(eb),"Rekaman %d dari %d",step,WW_ENROLL_N);
+    char eb[24]; snprintf(eb,sizeof(eb),RPTR("Rekaman %d dari %d"),step,WW_ENROLL_N);
     s.setTextColor(T().accent2); int ew=s.textWidth(eb); s.setCursor(SCR_W/2-ew/2,142); s.print(eb);
     for(int i=0;i<WW_ENROLL_N;i++){
       int cx=SCR_W/2-((WW_ENROLL_N-1)*24)/2+i*24;
@@ -858,8 +858,8 @@ void drawWake(LGFX_Sprite& s){
     s.setTextColor(T().subtext); { int bw=s.textWidth(RPTR("Batal")); s.setCursor(160-bw/2,197); s.print(RPTR("Batal")); }
   } else {
     char ib[48];
-    if(wkLfx) snprintf(ib,sizeof(ib),"Terdeteksi %dx  |  model hey_nyx di Luckfox",(int)wkFireCount);   // NYXWW_LFX_V1
-    else snprintf(ib,sizeof(ib),"Terdeteksi %dx  |  %d sampel tersimpan",(int)wkFireCount,(int)wkTplCount);
+    if(wkLfx) snprintf(ib,sizeof(ib),RPTR("Terdeteksi %dx  |  model hey_nyx di Luckfox"),(int)wkFireCount);   // NYXWW_LFX_V1
+    else snprintf(ib,sizeof(ib),RPTR("Terdeteksi %dx  |  %d sampel tersimpan"),(int)wkFireCount,(int)wkTplCount);
     s.setTextColor(T().subtext); s.setCursor(14,110); s.print(ib);
 
     iosRR(s,14,126,140,30,8, wkEnabled?T().danger:T().accent);

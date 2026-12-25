@@ -3591,9 +3591,9 @@ static void chsMqttCb(char* topic, uint8_t* pl, unsigned int len) {
 }
 
 static void chsErrFromState(int st) {
-  if (st == 4 || st == 5) chsSetErr("Username/password salah");
-  else if (st == -2)      chsSetErr("Tidak bisa menghubungi broker");
-  else if (st == 3)       chsSetErr("Broker tidak tersedia");
+  if (st == 4 || st == 5) chsSetErr(RPTR("Username/password salah"));
+  else if (st == -2)      chsSetErr(RPTR("Tidak bisa menghubungi broker"));
+  else if (st == 3)       chsSetErr(RPTR("Broker tidak tersedia"));
   else { char b[28]; snprintf(b, sizeof(b), "MQTT error %d", st); chsSetErr(b); }
 }
 
@@ -3651,7 +3651,7 @@ static int chsMatchRun(const char* host, int port, const char* user, const char*
   for (char* q = nm; *q; q++) if (*q == '|') *q = '/';
   for (;;) {
     if (!chsActive || chsMatch != 1) { result = 2; break; }
-    if (!mqtt.connected() || WiFi.status() != WL_CONNECTED) { chsSetErr("Koneksi lobi terputus"); chsDirty = true; result = 0; break; }
+    if (!mqtt.connected() || WiFi.status() != WL_CONNECTED) { chsSetErr(RPTR("Koneksi lobi terputus")); chsDirty = true; result = 0; break; }
     mqtt.loop();
     if (chsMqRoomF && chsMqRoomOk(chsMqRoom)) {                         // ada yang menemukan kita
       strncpy(chsRoom, chsMqRoom, 9); chsRoom[9] = 0;
@@ -3699,15 +3699,15 @@ static void chsTaskFunc(void*) {
   for (;;) {
     if (!chsActive) { vTaskDelay(pdMS_TO_TICKS(250)); continue; }
     if (WiFi.status() != WL_CONNECTED) {
-      chsConn = 2; chsSetErr("WiFi belum terhubung"); chsDirty = true;
+      chsConn = 2; chsSetErr(RPTR("WiFi belum terhubung")); chsDirty = true;
       vTaskDelay(pdMS_TO_TICKS(1500)); continue;
     }
     if (!smEnsureContig(8192)) {
-      chsConn = 2; chsSetErr("RAM padat, tutup app lain"); chsDirty = true;
+      chsConn = 2; chsSetErr(RPTR("RAM padat, tutup app lain")); chsDirty = true;
       vTaskDelay(pdMS_TO_TICKS(2000)); continue;
     }
     if (!chsBrokerOk()) {
-      chsConn = 2; chsSetErr("Broker Catur belum diatur"); chsDirty = true;
+      chsConn = 2; chsSetErr(RPTR("Broker Catur belum diatur")); chsDirty = true;
       vTaskDelay(pdMS_TO_TICKS(1500)); continue;
     }
     String host; int port; chsBrokerHostPort(host, port);
@@ -3717,7 +3717,7 @@ static void chsTaskFunc(void*) {
       int mr = chsMatchRun(host.c_str(), port, user.c_str(), pass.c_str());
       if (mr == 1) { chsMatch = 0; chsConn = 0; chsErr[0] = 0; chsDirty = true; continue; }          // room terisi -> iterasi berikut = alur room biasa
       if (mr == 2) { chsMatch = 0; chsConn = 0; chsDirty = true; continue; }                           // dibatalkan
-      if (mr == 3) { chsMatch = 0; chsActive = false; chsConn = 2; chsSetErr("Tidak ada lawan. Coba lagi"); chsDirty = true; continue; }
+      if (mr == 3) { chsMatch = 0; chsActive = false; chsConn = 2; chsSetErr(RPTR("Tidak ada lawan. Coba lagi")); chsDirty = true; continue; }
       chsConn = 2; chsDirty = true;                                                                    // gagal sementara: ulangi pelan-pelan
       for (int w = 0; w < 3000 && chsActive && chsMatch == 1; w += 100) vTaskDelay(pdMS_TO_TICKS(100));
       continue;
@@ -3768,7 +3768,7 @@ static void chsTaskFunc(void*) {
         if (chsActive) {
           fails++; chsConn = 2;
           if (WiFi.status() != WL_CONNECTED) chsSetErr("WiFi putus");
-          else chsSetErr("Koneksi ke broker terputus");
+          else chsSetErr(RPTR("Koneksi ke broker terputus"));
           chsDirty = true;
         } else if (mqtt.connected()) {
           mqtt.publish(onT.c_str(), (const uint8_t*)"0", 1, true);       // keluar baik2 -> tandai offline
@@ -4211,7 +4211,7 @@ static void chsGemPoll() {
     if (chsGemReqGen != chsGemGen) return;        // dari partai/sesi lama
     if (!chsGemOk) {
       chsGemPaused = true;
-      chsGemSetMsg("Gemini gagal: ", chsGemReply.c_str());
+      chsGemSetMsg(RPTR("Gemini gagal: "), chsGemReply.c_str());
       needRedraw = true;
       return;
     }
@@ -4253,7 +4253,7 @@ static void chsGemPoll() {
   chsGemBuildPrompt();                            // giliran Gemini
   if (!chsGemLaunch()) {
     chsGemPaused = true;
-    chsGemSetMsg(WiFi.status() == WL_CONNECTED ? "Gagal membuat task Gemini" : "WiFi belum terhubung", "");
+    chsGemSetMsg(WiFi.status() == WL_CONNECTED ? RPTR("Gagal membuat task Gemini") : RPTR("WiFi belum terhubung"), "");
     needRedraw = true;
   }
 }
@@ -4319,7 +4319,7 @@ static void chsGemNewGame() {
 static void chsStartGem() {
   if (!chsMoves) { showToast(RPTR("RAM tidak cukup utk Catur"), 2200); return; }
   geminiApiKey.trim();
-  if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") { showToast("Isi API key Gemini dulu (AI Chat / SD)", 2600); return; }
+  if (geminiApiKey.length() == 0 || geminiApiKey == "YOUR_GEMINI_API_KEY_HERE") { showToast(RPTR("Isi API key Gemini dulu (AI Chat / SD)"), 2600); return; }
   if (WiFi.status() != WL_CONNECTED) { showToast(RPTR("WiFi belum terhubung"), 2200); return; }
   if (chsGemTask) { showToast(RPTR("Tunggu permintaan Gemini sebelumnya selesai"), 2400); return; }
   if (!chsAiEnsure()) { showToast(RPTR("PSRAM tidak cukup utk AI"), 2200); return; }
@@ -4405,7 +4405,7 @@ void chessLoopPoll() {
         }
       } else {
         bcAck(BC_SVC_CHESS);
-        if (!chsBrokerOk() || chsBcForce) { static char bm[40]; snprintf(bm, sizeof(bm), "Gagal ambil broker (%d)", bcLastCode(BC_SVC_CHESS)); showToast(bm, 3200); }
+        if (!chsBrokerOk() || chsBcForce) { static char bm[40]; snprintf(bm, sizeof(bm), RPTR("Gagal ambil broker (%d)"), bcLastCode(BC_SVC_CHESS)); showToast(bm, 3200); }
       }
       chsBcForce = false;
       needRedraw = true;
@@ -4850,7 +4850,7 @@ static void chsDrawSetup(LGFX_Sprite& s) {
   s.setTextColor(T().subtext); s.setCursor(16, 67); s.print(RPTR("Kode room"));
   String shown = chsRoomStr; if (typing) shown += "_";
   s.setTextSize(2); s.setTextColor(chsRoomStr.length() || typing ? T().text : T().subtext);
-  s.setCursor(16, 78); s.print(shown.length() ? shown.c_str() : "ketuk utk isi");
+  s.setCursor(16, 78); s.print(shown.length() ? shown.c_str() : RPTR("ketuk utk isi"));
   s.setTextSize(1);
   String nm = chatName.length() ? chatName : String("HP");
   s.setTextColor(T().subtext); s.setCursor(10, 102); s.print(RPTR("Pemain: ")); s.setTextColor(T().text); s.print(nm.c_str());
@@ -4880,8 +4880,8 @@ static void chsDrawSetup(LGFX_Sprite& s) {
     char ab[14]; if (chsAfkSec[chsAfkIdx]) snprintf(ab, sizeof(ab), "AFK %us", (unsigned)chsAfkSec[chsAfkIdx]); else strcpy(ab, "AFK mati");
     s.setTextColor(chsAfkIdx ? (uint16_t)T().accent : (uint16_t)T().subtext); chsPrintC(s, x2, gw, by2 + 8, ab);
     char cap[48], cb[48];
-    if (chsTrainN && chsAccN >= 5) snprintf(cap, sizeof(cap), "Belajar: %u langkah, tebak %d%%", (unsigned)chsTrainN, (int)(chsAcc * 100.0f + 0.5f));
-    else if (chsTrainN) snprintf(cap, sizeof(cap), "AI belajar gayamu: %u langkah", (unsigned)chsTrainN);
+    if (chsTrainN && chsAccN >= 5) snprintf(cap, sizeof(cap), RPTR("Belajar: %u langkah, tebak %d%%"), (unsigned)chsTrainN, (int)(chsAcc * 100.0f + 0.5f));
+    else if (chsTrainN) snprintf(cap, sizeof(cap), RPTR("AI belajar gayamu: %u langkah"), (unsigned)chsTrainN);
     else strcpy(cap, "AI belajar gayamu saat main");
     chsClip(cap, cb, (SCR_W - 16 - 66 - 64) / 6);
     s.setTextColor(T().subtext); s.setCursor(10, by2 + 30); s.print(cb);
@@ -5089,8 +5089,8 @@ static void chsDrawGame(LGFX_Sprite& s) {
   const char* myN = chsRole == 2 ? chsBName : chsWName;
   char nb[40];
   if (chsGem) snprintf(nb, sizeof(nb), "Mesin: %s", myN);
-  else if (chsHot) snprintf(nb, sizeof(nb), "Putih (bawah)");
-  else snprintf(nb, sizeof(nb), "Kamu : %s", myN[0] ? myN : (chatName.length() ? chatName.c_str() : "HP"));
+  else if (chsHot) snprintf(nb, sizeof(nb), RPTR("Putih (bawah)"));
+  else snprintf(nb, sizeof(nb), RPTR("Kamu : %s"), myN[0] ? myN : (chatName.length() ? chatName.c_str() : "HP"));
   chsClip(nb, clipd, (pw - 56) / 6);
   chsChip(s, px + 12, ty + 4, meW, playing && (chsWhite == meW));
   s.setTextColor(T().text); s.setCursor(px + 24, ty); s.print(clipd);
@@ -5103,9 +5103,9 @@ static void chsDrawGame(LGFX_Sprite& s) {
   ty += gap;
   // lawan
   const char* opN = chsRole == 2 ? chsWName : chsBName;
-  if (chsHot) snprintf(nb, sizeof(nb), "Hitam (atas)");
-  else if (chsVsAI) snprintf(nb, sizeof(nb), "Lawan: %s", opN);
-  else snprintf(nb, sizeof(nb), "Lawan: %s", chsOppPid()[0] ? (opN[0] ? opN : "?") : "-");
+  if (chsHot) snprintf(nb, sizeof(nb), RPTR("Hitam (atas)"));
+  else if (chsVsAI) snprintf(nb, sizeof(nb), RPTR("Lawan: %s"), opN);
+  else snprintf(nb, sizeof(nb), RPTR("Lawan: %s"), chsOppPid()[0] ? (opN[0] ? opN : "?") : "-");
   chsClip(nb, clipd, (pw - 40) / 6);
   chsChip(s, px + 12, ty + 4, !meW, playing && (chsWhite != meW));
   s.setTextColor(T().text); s.setCursor(px + 24, ty); s.print(clipd);
@@ -5115,9 +5115,9 @@ static void chsDrawGame(LGFX_Sprite& s) {
   // room + langkah
   char lt[8]; chsTokAt(chsPly - 1, lt);
   if (chsGem) { int gl = chsAiLevel > 4 ? 4 : chsAiLevel; snprintf(nb, sizeof(nb), "M%u G%u S%u #%u", (unsigned)chsGemStat[gl][0], (unsigned)chsGemStat[gl][1], (unsigned)chsGemStat[gl][2], (unsigned)chsPly); }
-  else if (chsHot) snprintf(nb, sizeof(nb), "2 Pemain  #%u %s", (unsigned)chsPly, lt);
-  else if (chsVsAI) snprintf(nb, sizeof(nb), "Lawan AI  #%u %s", (unsigned)chsPly, lt);
-  else if (chsMatch) snprintf(nb, sizeof(nb), "Mencari lawan...");
+  else if (chsHot) snprintf(nb, sizeof(nb), RPTR("2 Pemain  #%u %s"), (unsigned)chsPly, lt);
+  else if (chsVsAI) snprintf(nb, sizeof(nb), RPTR("Lawan AI  #%u %s"), (unsigned)chsPly, lt);
+  else if (chsMatch) snprintf(nb, sizeof(nb), RPTR("Mencari lawan..."));
   else snprintf(nb, sizeof(nb), "Room %s  #%u %s", chsRoom, (unsigned)chsPly, lt);
   chsClip(nb, clipd, maxCh);
   s.setTextColor(T().subtext); s.setCursor(px + 9, ty);
@@ -5345,7 +5345,7 @@ static void chsVwNeuronInfo(int j) {
     if (b1 < 0 || fabsf(w) > fabsf(v1)) { b2 = b1; v2 = v1; b1 = k; v1 = w; }
     else if (b2 < 0 || fabsf(w) > fabsf(v2)) { b2 = k; v2 = w; }
   }
-  snprintf(chsVwInfo, sizeof(chsVwInfo), "H%d skor %+.2f | %s %+.2f, %s %+.2f", j + 1, chsVwVal(W1n + CHS_NH + j),
+  snprintf(chsVwInfo, sizeof(chsVwInfo), RPTR("H%d skor %+.2f | %s %+.2f, %s %+.2f"), j + 1, chsVwVal(W1n + CHS_NH + j),
            chsFeatName[b1], v1, chsFeatName[b2], v2);
 }
 
@@ -5479,14 +5479,14 @@ static void chsVwDrawNps(LGFX_Sprite& s) {
     s.setTextColor(T().text); s.setCursor(x, y); chsClip(b, ln, mc); s.print(ln); y += 10;
     snprintf(b, sizeof(b), "2 core: %s n/s  (d %.1f)", k2, (double)chsBnDs[1] / 3.0);
     s.setCursor(x, y); chsClip(b, ln, mc); s.print(ln); y += 10;
-    if (chsBnTwo && a) { snprintf(b, sizeof(b), "Percepatan NPS: x%.2f", (double)c / (double)a); s.setTextColor(T().good); }
-    else { snprintf(b, sizeof(b), "Core ke-2 tidak berjalan"); s.setTextColor(T().danger); }
+    if (chsBnTwo && a) { snprintf(b, sizeof(b), RPTR("Percepatan NPS: x%.2f"), (double)c / (double)a); s.setTextColor(T().good); }
+    else { snprintf(b, sizeof(b), RPTR("Core ke-2 tidak berjalan")); s.setTextColor(T().danger); }
     s.setCursor(x, y); chsClip(b, ln, mc); s.print(ln); y += 10;
   }
   y += 4;
   if (chsDepState) {
     s.setTextColor(T().accent); s.setCursor(x, y);
-    snprintf(b, sizeof(b), "Uji D%d %d/6 (%s)... jangan sentuh", CHS_DEP_TARGET, (int)chsDepState, chsDepState <= 3 ? "1 core" : "2 core"); chsClip(b, ln, mc); s.print(ln);
+    snprintf(b, sizeof(b), RPTR("Uji D%d %d/6 (%s)... jangan sentuh"), CHS_DEP_TARGET, (int)chsDepState, chsDepState <= 3 ? "1 core" : "2 core"); chsClip(b, ln, mc); s.print(ln);
   } else if (chsDpOk) {
     char t1[3][12], t2[3][12]; uint32_t sa = 0, sb = 0; bool capped = false;
     for (int i = 0; i < 3; i++) { chsFmtSec(t1[i], 12, chsDpMs[0][i]); chsFmtSec(t2[i], 12, chsDpMs[1][i]); sa += chsDpMs[0][i]; sb += chsDpMs[1][i]; if (chsDpD[0][i] < CHS_DEP_TARGET || chsDpD[1][i] < CHS_DEP_TARGET) capped = true; }
@@ -5495,7 +5495,7 @@ static void chsVwDrawNps(LGFX_Sprite& s) {
     snprintf(b, sizeof(b), "D%d 2c: %s/%s/%s dtk", CHS_DEP_TARGET, t2[0], t2[1], t2[2]);
     s.setCursor(x, y); chsClip(b, ln, mc); s.print(ln); y += 10;
     double r = sb ? (double)sa / (double)sb : 0.0;
-    snprintf(b, sizeof(b), "Waktu: %s x%.2f%s", r > 1.05 ? "lebih cepat" : (r < 0.95 ? "LEBIH LAMBAT" : "sama"), r, capped ? " *batas" : "");
+    snprintf(b, sizeof(b), RPTR("Waktu: %s x%.2f%s"), r > 1.05 ? RPTR("lebih cepat") : (r < 0.95 ? RPTR("LEBIH LAMBAT") : "sama"), r, capped ? " *batas" : "");
     s.setTextColor(r > 1.05 ? (uint16_t)T().good : (r < 0.95 ? (uint16_t)T().danger : (uint16_t)T().text)); s.setCursor(x, y); chsClip(b, ln, mc); s.print(ln);
   }
   for (int i = 0; i < 3; i++) {
@@ -5504,13 +5504,13 @@ static void chsVwDrawNps(LGFX_Sprite& s) {
     if (i < 2) {
       iosRR(s, bx, by, bw, bh, 7, busy ? (uint16_t)T().surface2 : (uint16_t)T().accent);
       s.setTextColor(busy ? (uint16_t)T().subtext : (uint16_t)T().bg);
-      if (i == 0) chsPrintC(s, bx, bw, by + 7, "Uji NPS"); else { snprintf(b, sizeof(b), "Uji D%d", CHS_DEP_TARGET); chsPrintC(s, bx, bw, by + 7, b); }
+      if (i == 0) chsPrintC(s, bx, bw, by + 7, "Uji NPS"); else { snprintf(b, sizeof(b), RPTR("Uji D%d"), CHS_DEP_TARGET); chsPrintC(s, bx, bw, by + 7, b); }
     } else {
       iosRR(s, bx, by, bw, bh, 7, T().surface2);
       s.setTextColor(two ? (uint16_t)T().accent : (uint16_t)T().subtext); chsPrintC(s, bx, bw, by + 7, two ? "Core2: ON" : "Core2: OFF");
     }
   }
-  snprintf(b, sizeof(b), "NPS = node per detik (utama + core 2)");
+  snprintf(b, sizeof(b), RPTR("NPS = node per detik (utama + core 2)"));
   s.setTextColor(T().subtext); s.setCursor(g.ax + 2, g.fy); chsClip(b, ln, g.aw / 6); s.print(ln);
 }
 static void chsVwTouchNps(int x, int y) {
@@ -5526,7 +5526,7 @@ static void chsVwTouchNps(int x, int y) {
       needRedraw = true;
     } else {
 #if CHS_SMP
-      chsSmpOn = !chsSmpOn; chsPrefsSaveCfg(); showToast(chsSmpOn ? "Core ke-2 aktif" : RPTR("1 core saja"), 1400); needRedraw = true;
+      chsSmpOn = !chsSmpOn; chsPrefsSaveCfg(); showToast(chsSmpOn ? RPTR("Core ke-2 aktif") : RPTR("1 core saja"), 1400); needRedraw = true;
 #endif
     }
     return;
@@ -5552,8 +5552,8 @@ static void chsDrawNet(LGFX_Sprite& s) {
   else strcpy(b, chsVw == 0 ? "Ketuk neuron (lingkaran tengah) utk detail" : chsVw == 1 ? "Ketuk sel utk nilainya" : "Ketuk petak utk nilainya");
   chsClip(b, ln, g.aw / 6);
   s.setTextColor(T().text); s.setCursor(g.ax + 2, g.fy); s.print(ln);
-  if (chsTrainN && chsAccN >= 5) snprintf(b, sizeof(b), "%u langkah | tebak %d%% | %s", (unsigned)chsTrainN, (int)(chsAcc * 100.0f + 0.5f), chsVwDelta ? "selisih dari awal" : "bobot");
-  else snprintf(b, sizeof(b), "%u langkah | %s", (unsigned)chsTrainN, chsVwDelta ? "selisih dari awal" : "bobot");
+  if (chsTrainN && chsAccN >= 5) snprintf(b, sizeof(b), RPTR("%u langkah | tebak %d%% | %s"), (unsigned)chsTrainN, (int)(chsAcc * 100.0f + 0.5f), chsVwDelta ? RPTR("selisih dari awal") : "bobot");
+  else snprintf(b, sizeof(b), RPTR("%u langkah | %s"), (unsigned)chsTrainN, chsVwDelta ? RPTR("selisih dari awal") : "bobot");
   chsClip(b, ln, g.aw / 6);
   s.setTextColor(T().subtext); s.setCursor(g.ax + 2, g.fy + 10); s.print(ln);
 }
@@ -5634,7 +5634,7 @@ static void chsDrawBroker(LGFX_Sprite& s) {
     if ((int)v.length() > maxC - 1) v = String("..") + v.substring(v.length() - (maxC - 3));
     v += "_";
     s.setTextColor(T().text); s.setCursor(16, 68); s.print(v.c_str());
-    s.setTextColor(T().subtext); s.setCursor(10, 92); s.print("Ketuk area di atas keyboard = selesai");
+    s.setTextColor(T().subtext); s.setCursor(10, 92); s.print(RPTR("Ketuk area di atas keyboard = selesai"));
     return;
   }
   s.setTextColor(T().subtext); s.setCursor(10, 46); s.print(RPTR("Terpisah dari Chat - hanya dipakai Catur"));
@@ -5647,7 +5647,7 @@ static void chsDrawBroker(LGFX_Sprite& s) {
     if (i == 2) { for (size_t k = 0; k < chsBPass.length(); k++) v += '*'; } else v = *chsBField(i);
     if ((int)v.length() > maxC) v = String("..") + v.substring(v.length() - (maxC - 2));
     s.setTextColor(v.length() ? T().text : T().subtext);
-    s.setCursor(16, y + 17); s.print(v.length() ? v.c_str() : "ketuk untuk mengisi...");
+    s.setCursor(16, y + 17); s.print(v.length() ? v.c_str() : RPTR("ketuk untuk mengisi..."));
   }
   int bw = (SCR_W - 16 - 12) / 3, by = 166;
   bool sdOk = sdReady && SD_MMC.exists("/chess.cfg");

@@ -222,7 +222,7 @@ bool bkCloudToken(char* token65) {
 // false = tidak dimulai (alasannya langsung dilaporkan lewat bkCloudTake).
 bool bkCloudStart(int op, bool secrets) {
   if (bsBusy) return false;
-  if (sizeof(RP_REG_URL) <= 1) { bsDone("Fitur cloud dimatikan di firmware"); return false; }
+  if (sizeof(RP_REG_URL) <= 1) { bsDone(RPTR("Fitur cloud dimatikan di firmware")); return false; }
   if (WiFi.status() != WL_CONNECTED) { bsDone(RPTR("WiFi belum tersambung")); return false; }
   if (!smEnsureContig(BS_MIN_INT_BLOCK)) { bsDone(RPTR("RAM kurang, tutup app lain dulu")); return false; }
   bsOp = (uint8_t)op; bsSec = secrets; bsReady = false; bsRestart = false; bsBusy = true;

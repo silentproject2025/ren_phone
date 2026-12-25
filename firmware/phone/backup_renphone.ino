@@ -716,7 +716,7 @@ void drawBackup(LGFX_Sprite& s) {
       if (bkValid[i]) {
         bkStamp(t, sizeof(t), bkEpoch[i]);
         snprintf(a, sizeof(a), "#%03d  %s", bkNum[i], t);
-        snprintf(b, sizeof(b), "%u nilai - %.1f KB%s%s", (unsigned)bkCnt[i], bkSize[i] / 1024.0, bkEncF[i] ? " - terkunci" : "", (bkFlg[i] & BK_FLAG_SECRETS) ? " - +sandi" : "");
+        snprintf(b, sizeof(b), "%u nilai - %.1f KB%s%s", (unsigned)bkCnt[i], bkSize[i] / 1024.0, bkEncF[i] ? RPTR(" - terkunci") : "", (bkFlg[i] & BK_FLAG_SECRETS) ? RPTR(" - +sandi") : "");
       } else {
         snprintf(a, sizeof(a), "#%03d  %s", bkNum[i], RPTR("File rusak"));
         snprintf(b, sizeof(b), RPTR("bukan backup NyxOS (%.1f KB)"), bkSize[i] / 1024.0);

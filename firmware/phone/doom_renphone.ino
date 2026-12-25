@@ -529,7 +529,7 @@ static void doomPickDraw(LGFX_Sprite& s){
   }
   // --- header ---
   s.setTextColor(TFT_WHITE); s.setTextSize(2);
-  s.setCursor(16, 12); s.print("Pilih WAD");
+  s.setCursor(16, 12); s.print(RPTR("Pilih WAD"));
   char cnt[16]; snprintf(cnt, sizeof cnt, "%d WAD", doomPickN);
   s.setTextSize(1); s.setTextColor(T().subtext);
   s.setCursor(SCR_W - 16 - (int)strlen(cnt) * 6, 16); s.print(cnt);
@@ -543,7 +543,7 @@ static void doomPickDraw(LGFX_Sprite& s){
   nyxAaRR(s, bx, by, bw2, bh, bh / 2, T().accent);
   s.fillTriangle(bx + bw2 / 2 - 34, by + bh / 2 - 7, bx + bw2 / 2 - 34, by + bh / 2 + 7, bx + bw2 / 2 - 22, by + bh / 2, TFT_BLACK);
   s.setTextSize(2); s.setTextColor(TFT_BLACK);
-  s.setCursor(bx + bw2 / 2 - 14, by + (bh - 16) / 2); s.print("Mulai");
+  s.setCursor(bx + bw2 / 2 - 14, by + (bh - 16) / 2); s.print(RPTR("Mulai"));
   drawBack(s);
 }
 static void doomPickChoose(int i){
@@ -632,7 +632,7 @@ static void doomTaskFunc(void* arg){
       uint32_t drawMs = fr ? (dus / fr) / 1000 : 0;
       uint32_t tickMs = stTicks ? (stTickUs / stTicks) / 1000 : 0;
       char l1[48], l2[48];
-      snprintf(l1, sizeof(l1), "fps %u.%u  tick %ums  kirim %ums", (unsigned)(fps10/10), (unsigned)(fps10%10), (unsigned)tickMs, (unsigned)drawMs);
+      snprintf(l1, sizeof(l1), RPTR("fps %u.%u  tick %ums  kirim %ums"), (unsigned)(fps10/10), (unsigned)(fps10%10), (unsigned)tickMs, (unsigned)drawMs);
       snprintf(l2, sizeof(l2), "VB:%c CM:%c BAND:%c int %uK maks %uK",
                DG_VideoBufInternal()?'I':'P', DG_ColormapInternal()?'I':'P', DoomGlue_BandPathActive()?'Y':'N',
                (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)/1024), (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)/1024));
@@ -1932,8 +1932,8 @@ static bool doomLfxRun(String& err){
 
   if(!fb || !dmab[0] || !dmab[1]){
     char m[128];
-    snprintf(m, sizeof m, "RAM tidak cukup untuk layar DOOM.\nfb:%s dma:%s | blok int %uK, psram %uK",
-             fb ? "ok" : "GAGAL", (dmab[0] && dmab[1]) ? "ok" : "GAGAL",
+    snprintf(m, sizeof m, RPTR("RAM tidak cukup untuk layar DOOM.\nfb:%s dma:%s | blok int %uK, psram %uK"),
+             fb ? "ok" : RPTR("GAGAL"), (dmab[0] && dmab[1]) ? "ok" : RPTR("GAGAL"),
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024),
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024));
     err = m;
@@ -1955,7 +1955,7 @@ static bool doomLfxRun(String& err){
         display.setCursor((display.width() - display.textWidth(cap)) / 2, display.height() / 2 + BL_EXT + 14); display.print(cap); }
     } else {
       display.setTextSize(2);
-      display.setCursor(GX + 20, GY + 88); display.print("Menjalankan di Luckfox...");
+      display.setCursor(GX + 20, GY + 88); display.print(RPTR("Menjalankan di Luckfox..."));
     }
 
     vf_rx_t rx = {};
@@ -1999,7 +1999,7 @@ static bool doomLfxRun(String& err){
         const int tw = 196, th = 22, tx = (display.width() - tw) / 2;
         display.waitDMA();
         display.fillRect(tx, 8, tw, th, armed ? 0x4208 : TFT_BLACK);
-        if(armed){ display.setTextSize(1); display.setTextColor(TFT_WHITE); display.setCursor(tx + 8, 16); display.print("Ketuk Back lagi untuk keluar"); }
+        if(armed){ display.setTextSize(1); display.setTextColor(TFT_WHITE); display.setCursor(tx + 8, 16); display.print(RPTR("Ketuk Back lagi untuk keluar")); }
       }
       if(emuSys == 3 && played && !vidPaused && millis() - tLast > 6000){ vidDone = true; break; }   // VID_END_V1
       if(!played && vidSprOk){   // VID_HALUS_V1
@@ -2356,8 +2356,8 @@ void emuEnter(){
 void emuExit(){}
 
 void vidPlayLfx(const String& path){   // VIDEO_APP_V1
-  if(!lfxAlive() || !lfxSD.exists("/.update/mp4.ok")){ showToast("Pasang vid + ffmpeg di Luckfox dulu"); return; }
-  if(path.length() >= sizeof emuRom || !emuSafeName(path.c_str())){ showToast("Nama file ada simbol yang tidak didukung"); return; }
+  if(!lfxAlive() || !lfxSD.exists("/.update/mp4.ok")){ showToast(RPTR("Pasang vid + ffmpeg di Luckfox dulu")); return; }
+  if(path.length() >= sizeof emuRom || !emuSafeName(path.c_str())){ showToast(RPTR("Nama file ada simbol yang tidak didukung")); return; }
   strlcpy(emuRom, path.c_str(), sizeof emuRom);
   emuSys = 3;
   vibTap();
@@ -2379,15 +2379,15 @@ void drawEmu(LGFX_Sprite& s){
     s.setTextColor(T().text); s.setCursor(44, y + 9); s.print(b);
   }
   if(emuN == 0){
-    s.setTextColor(T().text); s.setCursor(16, 70); s.print("Belum ada ROM.");
-    s.setTextColor(T().subtext); s.setCursor(16, 86); s.print(".gba/.nes/.jar/.cue/.chd di roms");
-    s.setCursor(16, 100); s.print("(atau langsung di akar kartu)");
+    s.setTextColor(T().text); s.setCursor(16, 70); s.print(RPTR("Belum ada ROM."));
+    s.setTextColor(T().subtext); s.setCursor(16, 86); s.print(RPTR(".gba/.nes/.jar/.cue/.chd di roms"));
+    s.setCursor(16, 100); s.print(RPTR("(atau langsung di akar kartu)"));
   }
   s.fillRect(0, 0, SCR_W, EMU_TOP - 2, T().bg);
   drawStatusBar(s);
   const bool anyReady = emuReady || emuVidReady;
   s.setTextColor(anyReady ? T().subtext : T().danger); s.setCursor(16, EMU_TOP - 14);
-  s.print(anyReady ? "Emulator - jalan di Luckfox" : "Jalankan Update Luckfox dulu");
+  s.print(anyReady ? RPTR("Emulator - jalan di Luckfox") : RPTR("Jalankan Update Luckfox dulu"));
   drawBack(s); drawToast(s);
 }
 
@@ -2413,9 +2413,9 @@ void emuTouch(int x, int y, bool held, bool isNew){
   if(i < 0 || i >= emuN) return;
   const int k = emuKind(emuList[i]);
   if(k == 3){                                         // VID_LFX_V1
-    if(!emuVidReady){ showToast("Pasang vid + ffmpeg di Luckfox dulu"); return; }
-    if(!emuSafeName(emuList[i])){ showToast("Nama file ada simbol yang tidak didukung"); return; }
-  } else if(!emuReady){ showToast("Jalankan Update Luckfox dulu"); return; }
+    if(!emuVidReady){ showToast(RPTR("Pasang vid + ffmpeg di Luckfox dulu")); return; }
+    if(!emuSafeName(emuList[i])){ showToast(RPTR("Nama file ada simbol yang tidak didukung")); return; }
+  } else if(!emuReady){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
   strlcpy(emuRom, emuList[i], sizeof emuRom);
   emuSys = k == 1 ? 1 : k == 2 ? 2 : k == 4 ? 5 : k == 6 ? 6 : 3;
   vibTap();
@@ -2445,7 +2445,7 @@ void mcEnter(){
 void mcExit(){ mcDown = false; if(mcMpMode){ mcMpMode = false; mclExit(); } }
 
 static void mcStart(){
-  if(!mcReady){ showToast("Jalankan Update Luckfox dulu"); return; }
+  if(!mcReady){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
   lfxWebOn = false;   // WEB_S3_V1
   emuRom[0] = 0; emuSys = 4;
   vibTap();
@@ -2476,24 +2476,24 @@ static bool webLfxUrlOk(const char* u){   // harus sama dengan filter di updater
 }
 // url kosong/NULL = halaman uji lokal. true = layar main dibuka (webview jalan di Luckfox).
 bool webLfxStart(const char* url){
-  if(!(sdReady && lfxAlive() && lfxSD.exists("/.update/web.ok"))){ showToast("Jalankan Update Luckfox dulu"); return false; }
+  if(!(sdReady && lfxAlive() && lfxSD.exists("/.update/web.ok"))){ showToast(RPTR("Jalankan Update Luckfox dulu")); return false; }
   const bool useUrl = url && url[0];
-  if(useUrl && !webLfxUrlOk(url)){ showToast("Alamat tidak didukung"); vibWarn(); return false; }
-  if(useUrl && !wifiConnected){ showToast("WiFi belum terhubung"); vibWarn(); return false; }
+  if(useUrl && !webLfxUrlOk(url)){ showToast(RPTR("Alamat tidak didukung")); vibWarn(); return false; }
+  if(useUrl && !wifiConnected){ showToast(RPTR("WiFi belum terhubung")); vibWarn(); return false; }
   lfxWebStop();
   if(!useUrl){
     lfxSD.mkdir("/.web");
     if(!lfxSD.exists("/.web/test.html")){
       File h = lfxSD.open("/.web/test.html", "w");
-      if(!h){ showToast("Gagal menulis halaman uji"); return false; }
+      if(!h){ showToast(RPTR("Gagal menulis halaman uji")); return false; }
       h.print(MC_WEB_HTML); h.close();
     }
   }
   lfxSD.mkdir("/.update"); lfxSD.remove("/.update/WEB.tmp");
   File w = lfxSD.open("/.update/WEB.tmp", "w");
-  if(!w){ showToast("Gagal menghubungi Luckfox"); return false; }
+  if(!w){ showToast(RPTR("Gagal menghubungi Luckfox")); return false; }
   w.print(useUrl ? url : ".web/test.html"); w.print("\n"); w.close();
-  if(!lfxSD.rename("/.update/WEB.tmp", "/.update/WEB")){ showToast("Gagal menghubungi Luckfox"); return false; }
+  if(!lfxSD.rename("/.update/WEB.tmp", "/.update/WEB")){ showToast(RPTR("Gagal menghubungi Luckfox")); return false; }
   lfxWebOn = true;                                   // tautan di halaman (termasuk halaman uji) dibuka lewat S3
   emuRom[0] = 0; emuSys = 4;
   vibTap();
@@ -2540,7 +2540,7 @@ void drawMc(LGFX_Sprite& s){
   s.setTextSize(1); s.setTextColor(T().text);
   { const char* t = mcDetail ? "Detail: Tajam (berat)" : "Detail: Ringan (cepat)"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, dy + 11); s.print(t); }
   s.fillRoundRect(16, SCR_H - 124, SCR_W - 32, 30, 8, T().surface);   // MC_MP_V1
-  s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W / 2 - s.textWidth("Main Bareng") / 2, SCR_H - 113); s.print("Main Bareng");
+  s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W / 2 - s.textWidth(RPTR("Main Bareng")) / 2, SCR_H - 113); s.print(RPTR("Main Bareng"));
   drawBack(s); drawToast(s);
 }
 
@@ -2578,9 +2578,9 @@ void drawDoom(LGFX_Sprite& s){
     s.fillCircle(cx, cy, 36, T().accent);
     s.fillTriangle(cx - 11, cy - 17, cx - 11, cy + 17, cx + 19, cy, TFT_BLACK);
     s.setTextSize(2); s.setTextColor(TFT_WHITE);
-    s.setCursor(cx - 78, cy + 52); s.print("Video selesai");
+    s.setCursor(cx - 78, cy + 52); s.print(RPTR("Video selesai"));
     s.setTextSize(1); s.setTextColor(T().subtext);
-    s.setCursor(cx - 54, cy + 76); s.print("Ketuk untuk kembali");
+    s.setCursor(cx - 54, cy + 76); s.print(RPTR("Ketuk untuk kembali"));
     return;
   }
   s.setTextColor(TFT_WHITE); s.setTextSize(2);

@@ -333,7 +333,7 @@ static void geDraw(LGFX_Sprite& s) {
   }
   if (geBusy) {
     nyxAaRR(s, SCR_W / 2 - 62, SCR_H / 2 - 16, 124, 30, 8, 0x1082);
-    s.setTextColor(0xFFFF); s.setCursor(SCR_W / 2 - s.textWidth("Menyimpan...") / 2, SCR_H / 2 - 5); s.print("Menyimpan...");
+    s.setTextColor(0xFFFF); s.setCursor(SCR_W / 2 - s.textWidth(RPTR("Menyimpan...")) / 2, SCR_H / 2 - 5); s.print(RPTR("Menyimpan..."));
   }
   nyxAaRR(s, SCR_W / 2 - 48, SCR_H - 6, 96, 4, 2, 0x8410);
   drawToast(s);
@@ -395,8 +395,8 @@ static void gePollResult() {
   if (sscanf(r, "%lu %7s %11s", &id, st, why) >= 2 && id == geId) {
     if (!strcmp(st, "OK")) { geFinish(); return; }
     geBusy = false; needRedraw = true; vibError();
-    showToast(!strcmp(why, "ram") ? "RAM Luckfox kurang" : !strcmp(why, "ruang") ? "Ruang Luckfox hampir penuh" :
-              !strcmp(why, "format") ? "Foto terlalu besar / tidak didukung" : "Gagal mengedit foto", 2500);
+    showToast(!strcmp(why, "ram") ? RPTR("RAM Luckfox kurang") : !strcmp(why, "ruang") ? RPTR("Ruang Luckfox hampir penuh") :
+              !strcmp(why, "format") ? RPTR("Foto terlalu besar / tidak didukung") : RPTR("Gagal mengedit foto"), 2500);
     return;
   }
   if (millis() - geT0 > 90000UL) { geBusy = false; needRedraw = true; showToast(RPTR("Luckfox tidak menjawab"), 2200); vibError(); }
@@ -519,7 +519,7 @@ static void geTap(int x, int y) {
         geSmart = true;
         showToast(geSmartApply() ? RPTR("Smart Crop: kotak mengikuti subjek") : RPTR("Tidak ada subjek jelas, dipotong di tengah"), 1800);
       }
-    } else if (x < 2 * SCR_W / 3) { v[GE_HALF] ^= 1; showToast(v[GE_HALF] ? "Hasil diperkecil 1/2" : "Ukuran penuh"); }
+    } else if (x < 2 * SCR_W / 3) { v[GE_HALF] ^= 1; showToast(v[GE_HALF] ? RPTR("Hasil diperkecil 1/2") : RPTR("Ukuran penuh")); }
     else { geCropReset(); geSmart = false; }
   } else if (geTab == GE_TAB_ADJ) {
     if (y < c0 + 32) {

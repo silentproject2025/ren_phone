@@ -293,12 +293,12 @@ static void thRun(){
     if(code != 200){ thSetCode(code); return; }
     int tp = -1;
     int cnt = wlParseUnsplash((const char*)thBuf, (int)n, thItems, WL_MAX_ITEMS, &tp);
-    if(cnt <= 0){ thSetErr(thJobQ[0] ? "No results" : "Empty response"); return; }
+    if(cnt <= 0){ thSetErr(thJobQ[0] ? RPTR("No results") : "Empty response"); return; }
     thCount = cnt; thPage = thJobPage; thTotalPages = tp; thPos = 0; thJobPick = 0;
   }
   thNewId[0] = 0; thNewAuthor[0] = 0;
   if(thJobSrc == 1){
-    if(thJobPick < 0 || thJobPick >= thCount){ thSetErr("No photo"); return; }
+    if(thJobPick < 0 || thJobPick >= thCount){ thSetErr(RPTR("No photo")); return; }
     WlItem* it = &thItems[thJobPick];
     wlUnsplashImageUrl(url, sizeof(url), it->raw, SCR_W, SCR_H, thJobStyle);
     strncpy(thNewId, it->id, sizeof(thNewId) - 1); thNewId[sizeof(thNewId) - 1] = 0;
@@ -523,7 +523,7 @@ static void icpTick(){
 // siapkan buffer + worker utk pekerjaan jaringan tab Icons. false = tidak bisa mulai (pesan sudah ditampilkan)
 static bool icpKick(uint8_t kind, int idx){
   if(icpJobSt != 0 || thBusy || thState == TH_LOADING){ showToast("Please wait"); return false; }
-  if(WiFi.status() != WL_CONNECTED){ showToast("WiFi not connected"); vibError(); return false; }
+  if(WiFi.status() != WL_CONNECTED){ showToast(RPTR("WiFi not connected")); vibError(); return false; }
   if(kind == 2 && !ffatReady){ showToast("Flash storage not ready"); vibError(); return false; }
   if(thState == TH_ERR || thState == TH_OK){ thState = TH_IDLE; thMsg[0] = 0; }   // supaya thLoopTick tak membebaskan thBuf
   if(!thBuf) thBuf = (uint8_t*)heap_caps_malloc(TH_BUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -574,7 +574,7 @@ void thLoopTick(){
 static void thStart(bool same){
   if(thState == TH_LOADING) return;
   if(thBusy){ showToast("Please wait"); return; }
-  if(WiFi.status() != WL_CONNECTED){ showToast("WiFi not connected"); vibError(); return; }
+  if(WiFi.status() != WL_CONNECTED){ showToast(RPTR("WiFi not connected")); vibError(); return; }
   if(!sdReady && !ffatReady){ showToast("No SD / flash storage"); vibError(); return; }
   uint8_t src = same ? thShownSrc : thSrc;
   bool needList = false; int pick = 0, page = 0;
@@ -858,7 +858,7 @@ void drawTheme(LGFX_Sprite& s){
   if(kbOn && q[0]){ int cx = bx + 11 + s.textWidth(q); if(cx < bx + bw - 8) s.fillRect(cx, TH_SEARCH_Y + 11, 1, 12, T().accent); }
   nyxAaRR(s, SCR_W - 10 - TH_GO_W, TH_SEARCH_Y + 7, TH_GO_W, 20, 10, uns ? T().accent : T().divider);
   s.setTextColor(uns ? T().bg : T().subtext);
-  s.setCursor(SCR_W - 10 - TH_GO_W + (TH_GO_W - s.textWidth("Search")) / 2, TH_SEARCH_Y + 13); s.print("Search");
+  s.setCursor(SCR_W - 10 - TH_GO_W + (TH_GO_W - s.textWidth(RPTR("Search"))) / 2, TH_SEARCH_Y + 13); s.print(RPTR("Search"));
   // panel status
   drawGlassPanel(s, 8, TH_SEARCH_Y + 38, cw, 44, 14, T().surface, 190);
   char l1[64], l2[64], t[64];

@@ -1056,7 +1056,7 @@ static void ebkDrawImagePage(LGFX_Sprite& t, int imgIdx, int palIdx) {
     t.unloadFont(); t.setFont(&lgfx::fonts::Font0); t.setTextSize(1);
     const char* m = ebkImgErr[0] ? ebkImgErr : "Gambar";
     t.setTextColor(pal.sub);
-    t.setCursor((SCR_W - t.textWidth("[gambar]")) / 2, SCR_H / 2 - 12); t.print("[gambar]");
+    t.setCursor((SCR_W - t.textWidth(RPTR("[gambar]"))) / 2, SCR_H / 2 - 12); t.print(RPTR("[gambar]"));
     t.setCursor((SCR_W - t.textWidth(m)) / 2, SCR_H / 2 + 2); t.print(m);
   }
 }
@@ -1153,7 +1153,7 @@ static void ebkDrawMenu(LGFX_Sprite& s, int palIdx) {
   nyxAaCircle(s, kx, sy, 6, pal.head);
   char info[64];
   if (ebkBook.kind == EB_KIND_EPUB)
-    snprintf(info, sizeof(info), "Bab %d/%d   Hal %u/%u   %d%%", ebkBook.curCh + 1, ebBookChapters(&ebkBook), (unsigned)ebkPage + 1, (unsigned)ebkPgN, ebkPercent());
+    snprintf(info, sizeof(info), RPTR("Bab %d/%d   Hal %u/%u   %d%%"), ebkBook.curCh + 1, ebBookChapters(&ebkBook), (unsigned)ebkPage + 1, (unsigned)ebkPgN, ebkPercent());
   else
     snprintf(info, sizeof(info), "Hal %u/%u   %d%%", (unsigned)ebkPage + 1, (unsigned)ebkPgN, ebkPercent());
   s.setTextColor(pal.text);
@@ -1166,8 +1166,8 @@ static void ebkDrawMenu(LGFX_Sprite& s, int palIdx) {
     s.setCursor(bx + (bw - s.textWidth(lb[i])) / 2, by + 9); s.print(lb[i]);
   }
   char l1[24], l2[24];
-  snprintf(l1, sizeof(l1), "Rata: %s", ebkJustify ? "Ya" : "Tdk");
-  snprintf(l2, sizeof(l2), "Animasi: %s", ebkAnimOn ? "Ya" : "Tdk");
+  snprintf(l1, sizeof(l1), "Rata: %s", ebkJustify ? RPTR("Ya") : "Tdk");
+  snprintf(l2, sizeof(l2), "Animasi: %s", ebkAnimOn ? RPTR("Ya") : "Tdk");
   const char* l2p[2] = { l1, l2 };
   for (int i = 0; i < 2; i++) {
     int bx = ebkBtnX(1, i), by = ebkBtnY(1), bw = ebkBtnW(1);
@@ -1460,7 +1460,7 @@ static void ebkCycleFont() {
 
 static void ebkCycleTheme() {
   ebkPalIdx = (ebkPalIdx + 1) % 4;
-  char m[40]; snprintf(m, sizeof(m), "Tema: %s", ebkPals[ebkPalIdx].name);
+  char m[40]; snprintf(m, sizeof(m), RPTR("Tema: %s"), ebkPals[ebkPalIdx].name);
   showToast(m);
   ebkFreeImg();                                                          // latar gambar PNG ikut tema
   ebkSaveProgFile();

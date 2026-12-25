@@ -1529,7 +1529,7 @@ static void aviDoSeek(uint32_t ms, bool osd) {
   if (aviCkN <= 0) return;
   uint32_t dur = aviDurMs();
   if (dur > 2000 && ms > dur - 2000) ms = dur - 2000;
-  if (osd) aviOsdSet("Cari", ms);
+  if (osd) aviOsdSet(RPTR("Cari"), ms);
 
   bool hadAudio = aviAudioOn;
   if (aviAudioOn) {
@@ -1549,7 +1549,7 @@ static void aviDoSeek(uint32_t ms, bool osd) {
   aviT0 = aviWallT0For(aviWallOriginMs);
   aviPausedAccum = 0;
   aviCurMs = aviWallOriginMs;
-  if (osd) aviOsdSet("Cari", ms);            // perpanjang tampilnya OSD setelah selesai
+  if (osd) aviOsdSet(RPTR("Cari"), ms);            // perpanjang tampilnya OSD setelah selesai
   Serial.printf("[AVI] seek -> %lu ms (frame %lu)\n", (unsigned long)ms, (unsigned long)aviFrameNo);
 }
 
@@ -1996,7 +1996,7 @@ void aviPlayFile(const String& filename) {
     if (aviAudFmt != 0x0055) {
       audMsg = "Audio bukan MP3: tanpa suara";
     } else {
-      aviSplashStatus("Menyambung audio ke TWS...");
+      aviSplashStatus(RPTR("Menyambung audio ke TWS..."));
       musExtFastLink(true);
       int rc = musExtBegin();
       if (rc == 0) aviAudioOn = true;

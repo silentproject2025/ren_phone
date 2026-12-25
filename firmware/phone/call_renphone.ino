@@ -816,7 +816,7 @@ static void tcpPoll() {
         memcpy(sipRx, tcpBuf + off, (size_t)ml); sipRx[ml] = 0;
         callOnSip(sipRx, ml, srvIpStr, tPort);
         if (!tcpUp) { tcpLen = 0; return; }      // handler menutup sambungan
-      } else if (ml >= SIP_BUF) { char dg[40]; snprintf(dg, sizeof(dg), "TCP pesan %dB dibuang", ml); callDbgPush(dg); }
+      } else if (ml >= SIP_BUF) { char dg[40]; snprintf(dg, sizeof(dg), RPTR("TCP pesan %dB dibuang"), ml); callDbgPush(dg); }
       tcpLen -= used;
       if (tcpLen > 0) memmove(tcpBuf, tcpBuf + used, (size_t)tcpLen);
     }
@@ -2222,7 +2222,7 @@ static void callHangup() {
       toneMode = 0;
       callSendCancel();
       dlg.cancelSent = true; dlg.t0 = millis(); dlg.retxAt = millis() + 500UL; dlg.retxN = 0;
-      callPhase = CPH_ENDING; callSetStatus("Membatalkan...");
+      callPhase = CPH_ENDING; callSetStatus(RPTR("Membatalkan..."));
       break;
     case CPH_ACTIVE:
       mediaOn = false; callMicStop(); callAudioStop();
@@ -2489,7 +2489,7 @@ static void callTaskFunc(void*) {
   for (;;) {
     uint32_t now = millis();
     if (WiFi.status() != WL_CONNECTED) {
-      if (callPhase != CPH_IDLE) callFinish("WiFi terputus");
+      if (callPhase != CPH_IDLE) callFinish(RPTR("WiFi terputus"));
       tcpReset();
       if (sipOpen) { sipUdp.stop(); sipTcp.end(); sipOpen = false; }
       if (callRegState != 0) { callRegState = 0; callSetRegMsg(RPTR("WiFi belum tersambung")); regPending = false; regNextAt = 0; }

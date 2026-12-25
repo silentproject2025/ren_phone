@@ -883,7 +883,7 @@ static bool lfxuWrite(const char* path, const uint8_t* d, size_t n) {
     const size_t c = min(n - done, (size_t)16384);
     ok = f.write(d + done, c) == c;
     done += c;
-    if (ok && n > 16384) lfxuShow("Kirim ke Luckfox", (int)(done * 10 / n) * 10, "%");
+    if (ok && n > 16384) lfxuShow(RPTR("Kirim ke Luckfox"), (int)(done * 10 / n) * 10, "%");
   }
   f.close();
   return ok;
@@ -896,7 +896,7 @@ static bool lfxuWait(const char* word, const String& tail, uint32_t ms) {
     String s = lfxuRead("/.update/state");
     if (s == String(word) + " " + tail) return true;
     if (s == "rollback " + tail || s == "badhash " + tail) return false;
-    lfxuShow("Tunggu Luckfox", (int)((millis() - t0) / 1000), " dtk");
+    lfxuShow(RPTR("Tunggu Luckfox"), (int)((millis() - t0) / 1000), " dtk");
     for (int i = 0; i < 20; i++) { updRingDraw(-1); delay(50); }   // UPD_RING_V1
   }
   return false;
@@ -935,7 +935,7 @@ static const char* lfxuDownload(const String& url, int size, const char* path, u
           bkShaUpdate(sh, buf, fill);
           if (f.write(buf, fill) != (size_t)fill) err = "Gagal kirim ke Luckfox";
           fill = 0; last = millis();
-          lfxuShow("Unduh + kirim", (int)((int64_t)got * 10 / size) * 10, "%");
+          lfxuShow(RPTR("Unduh + kirim"), (int)((int64_t)got * 10 / size) * 10, "%");
         }
       }
       if (!err && got != size) err = "Unduhan terputus";
@@ -1038,7 +1038,7 @@ void lfxUpdateTap() {
   }
   if (!wifiConnected) { showToast(RPTR("WiFi belum tersambung"), 2500); return; }
   if (lfxuRead("/.update/ver.updater").length() != 64) { showToast(RPTR("Updater di Luckfox belum terpasang"), 3500); return; }
-  updDrawBusy("Cek update Luckfox...");
+  updDrawBusy(RPTR("Cek update Luckfox..."));
   String body;
   int hc; { UpdSpin sp; hc = otaHttpGetSmall(String(LFXU_BASE) + "info.txt", body, 2048); }
   if (hc != HTTP_CODE_OK) { showToast(RPTR("Gagal cek update"), 2500); return; }
@@ -1059,6 +1059,6 @@ void lfxUpdateTap() {
     it.size = n; count++;
   }
   if (!count) { showToast(RPTR("Luckfox sudah terbaru"), 2500); return; }
-  showToast((String(count) + " update, ketuk lagi utk pasang").c_str(), 3500);
+  showToast((String(count) + RPTR(" update, ketuk lagi utk pasang")).c_str(), 3500);
 }
 #endif

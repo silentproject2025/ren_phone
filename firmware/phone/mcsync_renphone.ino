@@ -132,7 +132,7 @@ static void mcsTask(void*){
 void mcSyncTick(){
   static bool wasPlaying = false, pending = true;
   static uint32_t due = 30000;
-  if(mcsRestored){ mcsRestored = false; showToast("Dunia Minecraft dipulihkan"); }
+  if(mcsRestored){ mcsRestored = false; showToast(RPTR("Dunia Minecraft dipulihkan")); }
 #if RP_LFX_LINK
   const bool playing = curScreen() == SCR_DOOM && emuSys == 4;
 #else

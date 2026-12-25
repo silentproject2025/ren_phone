@@ -290,7 +290,7 @@ void drawPdfApp(LGFX_Sprite& s) {
   if (pdf.on) { pdfDraw(s); drawToast(s); return; }
   s.fillSprite(T().bg); drawStatusBar(s);
   s.setTextColor(T().text); s.setCursor(12, 28); s.print("PDF");
-  if (!pdfl.n) { s.setCursor(12, PDFL_Y + 20); s.print((pdfWantScan || (pdfIoBusy && pdfJob.type == PDFJ_SCAN)) ? "Mencari file PDF..." : "Belum ada file PDF di kartu SD"); }
+  if (!pdfl.n) { s.setCursor(12, PDFL_Y + 20); s.print((pdfWantScan || (pdfIoBusy && pdfJob.type == PDFJ_SCAN)) ? "Mencari file PDF..." : RPTR("Belum ada file PDF di kartu SD")); }
   for (int i = 0; i < pdflRows() && pdfl.top + i < pdfl.n; i++) {
     const String& p = pdfl.path[pdfl.top + i];
     String name = p.substring(p.lastIndexOf('/') + 1);

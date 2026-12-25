@@ -4,13 +4,14 @@
 Jalankan dari root repo:  python3 tools/gen_i18n.py
 Format baris di i18n_pairs.txt:  TEKS_INDONESIA ::: ENGLISH_TEXT   ('#' = komentar)
 Teks harus sama persis dgn literal di kode (spasi di ujung juga dihitung)."""
-import os, sys
+import os, re, sys
 here = os.path.dirname(os.path.abspath(__file__))
 src  = os.path.join(here, 'i18n_pairs.txt')
 dst  = os.path.join(here, '..', 'firmware', 'phone', 'i18n_dict.h')
 
 def cesc(s):
-    return s.replace('\\', '\\\\').replace('"', '\\"')
+    # teks ditulis persis seperti isi literal C (\n, \" tetap); hanya kutip polos yang di-escape
+    return re.sub(r'(?<!\\)"', r'\\"', s)
 
 pairs, seenId, seenEn = [], {}, {}
 for ln, line in enumerate(open(src, encoding='utf-8'), 1):

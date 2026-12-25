@@ -16,7 +16,7 @@
 enum { LANG_EN = 0, LANG_ID = 1 };
 static int uiLang = LANG_EN;                      // DEFAULT: English
 
-#define I18N_CACHE_N 512                          // harus pangkat 2
+#define I18N_CACHE_N 4096                         // harus pangkat 2
 static const char* i18nKey[I18N_CACHE_N] EXT_RAM_BSS_ATTR;   // alamat literal  PSRAM_MISC_V1
 static int16_t     i18nIdx[I18N_CACHE_N] EXT_RAM_BSS_ATTR;   // indeks pasangan kamus, -1 = tak ada terjemahan  PSRAM_MISC_V1
 
@@ -42,7 +42,7 @@ static const char* rpTr_(const char* s){
     if(i18nKey[j]==s) return i18nPick(i18nIdx[j],s);
     if(!i18nKey[j]){
       int idx=i18nFind(s);
-      i18nKey[j]=s; i18nIdx[j]=(int16_t)idx;
+      i18nIdx[j]=(int16_t)idx; i18nKey[j]=s;
       return i18nPick(idx,s);
     }
   }

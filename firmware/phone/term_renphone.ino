@@ -49,7 +49,7 @@ static void termPrint(const char* t) { termAdd(t, strlen(t)); }
 static void termPrompt(const char* c) { termPrint(termUser()); termPrint("@luckfox:~$ "); termPrint(c); termPrint("\n"); }
 
 static void termExec(const char* c) {
-  if (termRun) { showToast("Tunggu atau tekan Stop dulu"); return; }
+  if (termRun) { showToast(RPTR("Tunggu atau tekan Stop dulu")); return; }
   termPrompt(c);
   if (!strcmp(c, "clear")) { termLen = 0; return; }
   if (!strcmp(c, "help")) {
@@ -58,9 +58,9 @@ static void termExec(const char* c) {
   }
   int st = lfxSD.termStart(c);
   if (st == FS_OK) { termRun = true; termOff = 0; }
-  else if (st == FS_EBADPATH || st == FS_EBADOP) termPrint("[splfsd lama: update Luckfox dulu]\n");
-  else if (st == FS_ELINK) termPrint("[Luckfox tidak menjawab]\n");
-  else termPrint("[gagal: masih ada perintah jalan?]\n");
+  else if (st == FS_EBADPATH || st == FS_EBADOP) termPrint(RPTR("[splfsd lama: update Luckfox dulu]\n"));
+  else if (st == FS_ELINK) termPrint(RPTR("[Luckfox tidak menjawab]\n"));
+  else termPrint(RPTR("[gagal: masih ada perintah jalan?]\n"));
 }
 
 void termPoll() {
@@ -80,7 +80,7 @@ void termPoll() {
   if (n) { termAdd((const char*)chunk, n); termOff += n; }
   else if (!running) {
     termRun = false;
-    char t[48]; snprintf(t, sizeof t, "\n[selesai: %u%s]\n", (unsigned)code, code == 124 ? " dihentikan" : "");
+    char t[48]; snprintf(t, sizeof t, RPTR("\n[selesai: %u%s]\n"), (unsigned)code, code == 124 ? RPTR(" dihentikan") : "");
     termPrint(t);
   }
 }
@@ -92,10 +92,10 @@ void termEnter() {
   { Preferences p; if (p.begin("ui", true)) { termFree = p.getBool("termfree", false); p.end(); } }
   if (!termBuf) termBuf = (char*)ps_malloc(TERM_CAP);
   termView = TV_MAIN; termScroll = 0; termDown = false; termAsk = -1;
-  if (!termLen) termPrint("Terminal Luckfox. Tekan Menu untuk pilih perintah.\n");
+  if (!termLen) termPrint(RPTR("Terminal Luckfox. Tekan Menu untuk pilih perintah.\n"));
 }
 void termExit() {
-  if (termRun) { lfxSD.termStop(); termPrint("\n[dihentikan]\n"); }
+  if (termRun) { lfxSD.termStop(); termPrint(RPTR("\n[dihentikan]\n")); }
   termRun = false; kbVisible = false; kbTarget = nullptr;
 }
 
@@ -153,14 +153,14 @@ void drawTerm(LGFX_Sprite& s) {
     termChip(s, W - 48, STATUS_H + 1, 42, "Atur", gray, TB_SET);
   } else s.printf("%s@luckfox", termUser());
   if (termView == TV_SET) {
-    s.setTextColor(0xFFFF); s.setCursor(10, TERM_TOP + 20); s.print("Mode bebas (ketik perintah)");
+    s.setTextColor(0xFFFF); s.setCursor(10, TERM_TOP + 20); s.print(RPTR("Mode bebas (ketik perintah)"));
     termChip(s, 10, TERM_TOP + 38, 70, termFree ? "ON" : "OFF", termFree ? red : dim, TB_FREE);
     termChip(s, 6, by, W - 12, "Kembali", gray, TB_CLOSE);
   } else if (termView == TV_WARN) {
     const char* a[] = { "PERINGATAN", "Perintah bebas jalan sebagai root.", "Salah ketik bisa hapus file atau", "bikin Luckfox gagal boot." };
     for (int i = 0; i < 4; i++) { s.setTextColor(i ? 0xFFFF : red); s.setCursor(10, TERM_TOP + 20 + i * 16); s.print(a[i]); }
     char t[16];
-    if (termLeft > 0) snprintf(t, sizeof t, "Tunggu %d", termLeft); else strcpy(t, "Aktifkan");
+    if (termLeft > 0) snprintf(t, sizeof t, RPTR("Tunggu %d"), termLeft); else strcpy(t, "Aktifkan");
     termChip(s, 6, by, half, "Batal", gray, TB_NO);
     termChip(s, 12 + half, by, half, t, termLeft > 0 ? dim : red, TB_YES);
   } else if (termView == TV_TYPE) {

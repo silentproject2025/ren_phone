@@ -100,7 +100,7 @@ static void nyxCrashBoot() {
     case ESP_RST_TASK_WDT:  strcpy(nyxRstText, "Watchdog task"); nyxRstAbnormal = true; break;
     case ESP_RST_WDT:       strcpy(nyxRstText, "Watchdog lain"); nyxRstAbnormal = true; break;
     case ESP_RST_BROWNOUT:  strcpy(nyxRstText, "Brownout (tegangan drop)"); nyxRstAbnormal = true; break;
-    default: snprintf(nyxRstText, sizeof(nyxRstText), "Lainnya (%d)", (int)rr); break;
+    default: snprintf(nyxRstText, sizeof(nyxRstText), RPTR("Lainnya (%d)"), (int)rr); break;
   }
 
   nyxRstHaveCrumb = (nyxCrumb.magic == NYX_CRUMB_MAGIC) && rr != ESP_RST_POWERON;
@@ -182,16 +182,16 @@ static void nyxCrashFlush() {
 // dipanggil dari aboutBuild() -- tambah baris ke daftar About
 void nyxAboutRows() {
   char a[48];
-  aboutAdd("Reset terakhir", nyxRstText);
+  aboutAdd(RPTR("Reset terakhir"), nyxRstText);
   if (nyxRstHaveCrumb && nyxRstAbnormal) {
     snprintf(a, sizeof(a), "%s", nyxRstScr);
-    aboutAdd("Layar saat itu", a);
+    aboutAdd(RPTR("Layar saat itu"), a);
     snprintf(a, sizeof(a), "%uK bebas (min %uK)", (unsigned)(nyxRstFree / 1024), (unsigned)(nyxRstMin / 1024));
-    aboutAdd("RAM saat itu", a);
+    aboutAdd(RPTR("RAM saat itu"), a);
   }
   if (nyxRstPc[0]) {
     snprintf(a, sizeof(a), "%s pc=%s", nyxRstTask, nyxRstPc);
-    aboutAdd("Lokasi crash", a);
+    aboutAdd(RPTR("Lokasi crash"), a);
   }
   if (nyxRstBt[0]) {
     char b[44]; strncpy(b, nyxRstBt, sizeof(b) - 1); b[sizeof(b) - 1] = 0;
@@ -199,7 +199,7 @@ void nyxAboutRows() {
   }
   if (nyxLogCount > 0) {
     snprintf(a, sizeof(a), "%d entri (/crashlog.txt)", nyxLogCount);
-    aboutAdd("Log crash", a);
+    aboutAdd(RPTR("Log crash"), a);
   }
 }
 
@@ -562,7 +562,7 @@ static void nyxTimerStart(long sec) {
   tmLastMs = millis();
   swStopRing();
   char b[40];
-  if (sec >= 3600) snprintf(b, sizeof(b), "Timer %ld jam %ld mnt", sec / 3600, (sec % 3600) / 60);
+  if (sec >= 3600) snprintf(b, sizeof(b), RPTR("Timer %ld jam %ld mnt"), sec / 3600, (sec % 3600) / 60);
   else if (sec >= 60) snprintf(b, sizeof(b), "Timer %ld mnt %ld dtk", sec / 60, sec % 60);
   else snprintf(b, sizeof(b), "Timer %ld dtk", sec);
   diNotify('t', String(b), T().accent, 2500, false, "", SCR_STOPWATCH, true);
@@ -642,8 +642,8 @@ static void nyxLedOp(const char* js) {
   bool hasOp = nyxJStr(js, "op", op, sizeof(op));
   if (hasOp) nyxLower(op);
   if (hasOp && !strcmp(op, "rainbow")) { npxSetMode(1); npxTurnOn(); showToast("LED: Rainbow", 1200); }
-  else if (hasOp && (!strcmp(op, "off") || !strcmp(op, "mati"))) { npxTurnOff(); showToast("LED mati", 1200); }
-  else if (setCol || (hasOp && (!strcmp(op, "on") || !strcmp(op, "nyala")))) { npxTurnOn(); showToast("LED menyala", 1200); }
+  else if (hasOp && (!strcmp(op, "off") || !strcmp(op, "mati"))) { npxTurnOff(); showToast(RPTR("LED mati"), 1200); }
+  else if (setCol || (hasOp && (!strcmp(op, "on") || !strcmp(op, "nyala")))) { npxTurnOn(); showToast(RPTR("LED menyala"), 1200); }
   else if (!hasOp && !setCol) showToast(RPTR("Perintah LED kurang jelas"), 1400);
 }
 
@@ -742,7 +742,7 @@ static void nyxVoiceRun(const char* js) {
     char app[28];
     if (!nyxJStr(js, "app", app, sizeof(app))) { showToast(RPTR("Nama app kosong"), 1400); return; }
     int i = nyxFindApp(app);
-    if (i < 0) { char b[44]; snprintf(b, sizeof(b), "App \"%s\" tidak ada", app); showToast(b, 1800); return; }
+    if (i < 0) { char b[44]; snprintf(b, sizeof(b), RPTR("App \"%s\" tidak ada"), app); showToast(b, 1800); return; }
     if (curScreen() != apps[i].screen) navPush(apps[i].screen);
   } else if (strcmp(a, "timer") == 0) {
     char op[12];
@@ -821,15 +821,15 @@ static void nyxVoiceRun(const char* js) {
     if (idx < 0) { showToast(RPTR("Tema tidak ditemukan"), 1500); return; }
     themeIdx = idx;
     saveTheme();
-    char b[36]; snprintf(b, sizeof(b), "Tema: %s", themes[idx].name);
+    char b[36]; snprintf(b, sizeof(b), RPTR("Tema: %s"), themes[idx].name);
     showToast(b, 1300);
   } else if (strcmp(a, "rotate") == 0) {
     char op[12];
-    if (!nyxJStr(js, "op", op, sizeof(op))) { showToast("Arah layar kosong", 1400); return; }
+    if (!nyxJStr(js, "op", op, sizeof(op))) { showToast(RPTR("Arah layar kosong"), 1400); return; }
     nyxLower(op);
     if (!strcmp(op, "portrait")) applyOrientation(ORIENT_PORTRAIT, true);
     else if (!strcmp(op, "landscape")) applyOrientation(ORIENT_LANDSCAPE, true);
-    else { showToast("Arah layar tak dikenal", 1400); return; }
+    else { showToast(RPTR("Arah layar tak dikenal"), 1400); return; }
     if (autoRotateEnabled) { autoRotateEnabled = false; saveAutoRotatePref(); }
   } else if (strcmp(a, "note") == 0) {
     nyxNoteOp(js);

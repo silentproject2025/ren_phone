@@ -158,7 +158,7 @@ static void mclGeomInit(){ mclGeom(); }
 
 static void mclStart(){
   if(!mclReady){ showToast("Butuh PSRAM"); return; }
-  if(!mclAlloc()){ showToast("Memori tidak cukup"); return; }
+  if(!mclAlloc()){ showToast(RPTR("Memori tidak cukup")); return; }
   mc_gfx_init(mclG);
   if(mclMp || !mclLoad()){
     mc_world_gen(mclW, mclMp ? mpSeed() : ((esp_random() & 0xFFFFu) | 1u));
@@ -260,7 +260,7 @@ void mclTouch1(int x, int y, bool held, bool isNew){
   mclDown = false;
   if(mpPanel()){
     if(mpPanelTap(mclDX, mclDY)){
-      if(!mclAlloc()){ showToast("Memori tidak cukup"); return; }
+      if(!mclAlloc()){ showToast(RPTR("Memori tidak cukup")); return; }
       if(mpBegin()){ mclMp = true; mpPanelHide(); mclStart(); }
     }
     return;
@@ -318,7 +318,7 @@ void mclDraw(LGFX_Sprite& s){
     if(mpPanel()){ mpPanelDraw(s); needRedraw = true; return; }
     mclDrawLauncher(s);
     s.fillRoundRect(16, mclMpY(), SCR_W - 32, 30, 8, T().surface);
-    s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W / 2 - s.textWidth("Main Bareng") / 2, mclMpY() + 11); s.print("Main Bareng");
+    s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W / 2 - s.textWidth(RPTR("Main Bareng")) / 2, mclMpY() + 11); s.print(RPTR("Main Bareng"));
     return;
   }
 

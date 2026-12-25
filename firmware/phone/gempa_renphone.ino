@@ -263,7 +263,7 @@ static void gmpDrawList(LGFX_Sprite& s) {
     else { s.setCursor(gmpLx + (gmpLw - (int)s.textWidth(m)) / 2, gmpLy + gmpLh / 2 - 4); s.print(m); }
     if (!gmpBusy && gmpErrCode == 2) {   // GMP_DIAG_V1: sebab asli kegagalan
       char d1[48], d2[48];
-      snprintf(d1, sizeof(d1), "DNS %s  TLS %d", gmpDnsOk == 1 ? "ok" : (gmpDnsOk == 0 ? "GAGAL" : "?"), (int)gmpTlsErr);
+      snprintf(d1, sizeof(d1), "DNS %s  TLS %d", gmpDnsOk == 1 ? "ok" : (gmpDnsOk == 0 ? RPTR("GAGAL") : "?"), (int)gmpTlsErr);
       snprintf(d2, sizeof(d2), "blok %uK  bebas %uK", (unsigned)(gmpHeapBlk / 1024), (unsigned)(gmpHeapFree / 1024));
       s.setTextColor(T().subtext);
       s.setCursor(gmpLx + (gmpLw - (int)s.textWidth(d1)) / 2, gmpLy + gmpLh / 2 + 10); s.print(d1);

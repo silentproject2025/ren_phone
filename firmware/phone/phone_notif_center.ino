@@ -463,7 +463,7 @@ void drawNotifShade(LGFX_Sprite& s){
         for(int i=0;i<an;i++){
           int ax,aw; nsActGeom(an,i,ax,aw);
           const char* lbl = ids[i]==0 ? "Buka" : (ids[i]==1 ? "Hapus" : "Batal");
-          char buf[16]; if(ids[i]==1 && rw.head && rw.cnt>1){ snprintf(buf,sizeof(buf),"Hapus %d",(int)rw.cnt); lbl=buf; }
+          char buf[16]; if(ids[i]==1 && rw.head && rw.cnt>1){ snprintf(buf,sizeof(buf),RPTR("Hapus %d"),(int)rw.cnt); lbl=buf; }
           nyxAaRR(s, ax,y+10,aw,NS_ROW_H-20,10, ids[i]==1 ? T().danger : T().surface2);
           s.setTextColor(ids[i]==1 ? 0xFFFF : T().text); s.setTextSize(1);
           s.setCursor(ax+(aw-s.textWidth(lbl))/2, y+NS_ROW_H/2-4); s.print(lbl);
@@ -753,7 +753,7 @@ static void diCardOpenApp(){ Screen sc=diLinkedScreen; closeDiCard(); vibTap(); 
 static void diCardSend(){
   String t=diCardInput; t.trim();
   if(!t.length()) return;
-  if(chatSendText(t)){ diCardInput=""; closeDiCard(); showToast("Terkirim",1200); }   // gagal: chatDoSend sudah menampilkan alasannya
+  if(chatSendText(t)){ diCardInput=""; closeDiCard(); showToast(RPTR("Terkirim"),1200); }   // gagal: chatDoSend sudah menampilkan alasannya
 }
 void diCardFloatTap(int x){                                   // dipanggil kbFloatTap() utk baris input melayang (kind 5)
   if(x>=SCR_W-90 && x<=SCR_W-60){ diCardInput=""; return; }   // X: kosongkan
@@ -888,7 +888,7 @@ void lockNotifDraw(LGFX_Sprite& s,int lift,uint16_t fg,uint16_t fg2){
   if(more>0 && lnOutIdx<0){
     int py=lnCardY(n);
     if(py+16<=lockNotifBottom+LN_GAP){
-      char mb[24]; snprintf(mb,sizeof(mb),"+%d lagi",more);
+      char mb[24]; snprintf(mb,sizeof(mb),RPTR("+%d lagi"),more);
       int mw=(int)s.textWidth(mb)+20;
       drawGlassCard(s,SCR_W/2-mw/2,py,mw,16,8,T().surface,130);
       s.setTextColor(fg2); s.setCursor(SCR_W/2-mw/2+10,py+4); s.print(mb);

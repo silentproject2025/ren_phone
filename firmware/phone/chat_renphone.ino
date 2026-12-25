@@ -406,9 +406,9 @@ static void chatMqttCb(char* topic, uint8_t* payload, unsigned int len) {
 // task jaringan
 // ---------------------------------------------------------------------
 static void chatErrFromState(int st) {
-  if (st == 4 || st == 5) chatSetErr("Username/password salah");
-  else if (st == -2)      chatSetErr("Tidak bisa menghubungi broker");
-  else if (st == 3)       chatSetErr("Broker tidak tersedia");
+  if (st == 4 || st == 5) chatSetErr(RPTR("Username/password salah"));
+  else if (st == -2)      chatSetErr(RPTR("Tidak bisa menghubungi broker"));
+  else if (st == 3)       chatSetErr(RPTR("Broker tidak tersedia"));
   else { char b[28]; snprintf(b, sizeof(b), "MQTT error %d", st); chatSetErr(b); }
 }
 
@@ -443,7 +443,7 @@ static void chatTaskFunc(void*) {
     if (kind == 0) { vTaskDelay(pdMS_TO_TICKS(250)); continue; }
 
     if (WiFi.status() != WL_CONNECTED) {
-      if (fg) { chatConn = 2; chatSetErr("WiFi belum terhubung"); chatDirty = true; }
+      if (fg) { chatConn = 2; chatSetErr(RPTR("WiFi belum terhubung")); chatDirty = true; }
       vTaskDelay(pdMS_TO_TICKS(fg ? 1500 : 5000)); continue;
     }
     {   // CHAT_RAM_FIX_V1: tunggu RAM dilepas dulu (lwIP butuh waktu), baru menyerah
@@ -456,7 +456,7 @@ static void chatTaskFunc(void*) {
       if (lb < CHAT_MIN_BLOCK) {
         if (chatActive) {
           char eb[44];
-          snprintf(eb, sizeof(eb), "RAM padat: blok %uK, perlu %uK", (unsigned)(lb / 1024), (unsigned)(CHAT_MIN_BLOCK / 1024));
+          snprintf(eb, sizeof(eb), RPTR("RAM padat: blok %uK, perlu %uK"), (unsigned)(lb / 1024), (unsigned)(CHAT_MIN_BLOCK / 1024));
           chatConn = 2; chatSetErr(eb); chatDirty = true;
           Serial.printf("[chat] RAM padat: largestBlock=%u freeInternal=%u perlu=%u\n",
                         (unsigned)lb, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)CHAT_MIN_BLOCK);
@@ -516,19 +516,19 @@ static void chatTaskFunc(void*) {
             } else {
               chatSendPending = false;
               chatOutState = 2;
-              chatToast("Pesan gagal terkirim");
+              chatToast(RPTR("Pesan gagal terkirim"));
             }
           }
           if (ready && chatDelPending) {                // CHAT_DEL_V1: tombstone retained ke slot pesan yg dihapus
             chatDelPending = false;
             uint32_t dseq = chatDelSeq;
             if (chatLastSeq - dseq >= (uint32_t)CHAT_SLOTS) {   // slotnya sudah dipakai pesan yg lebih baru -> jangan ditimpa
-              chatToast("Pesan terlalu lama, tak bisa dihapus untuk semua");
+              chatToast(RPTR("Pesan terlalu lama, tak bisa dihapus untuk semua"));
             } else {
               char dtopic[40];
               snprintf(dtopic, sizeof(dtopic), CHAT_TOPIC_BASE "%u", (unsigned)(dseq % CHAT_SLOTS));
               String dp = String((unsigned long)dseq) + "|" + String((unsigned long)chatDelTs) + "|" + String(chatDelName) + "|" + CHAT_DEL_MARK;
-              if (!mqtt.publish(dtopic, (const uint8_t*)dp.c_str(), (unsigned int)dp.length(), true)) chatToast("Gagal menghapus pesan");
+              if (!mqtt.publish(dtopic, (const uint8_t*)dp.c_str(), (unsigned int)dp.length(), true)) chatToast(RPTR("Gagal menghapus pesan"));
             }
           }
           if (ready && chatTypeSendReq) {
@@ -548,7 +548,7 @@ static void chatTaskFunc(void*) {
           failed = true;
           chatConn = 2;
           if (WiFi.status() != WL_CONNECTED) chatSetErr("WiFi putus");
-          else chatSetErr("Koneksi ke broker terputus");
+          else chatSetErr(RPTR("Koneksi ke broker terputus"));
           chatDirty = true;
         }
       } else {
@@ -696,7 +696,7 @@ void chatLoopPoll() {
         }
       } else {
         bcAck(BC_SVC_CHAT);
-        if (!chatConfigured() || chatBcForce) { static char bm[40]; snprintf(bm, sizeof(bm), "Gagal ambil broker (%d)", bcLastCode(BC_SVC_CHAT)); showToast(bm, 3200); }
+        if (!chatConfigured() || chatBcForce) { static char bm[40]; snprintf(bm, sizeof(bm), RPTR("Gagal ambil broker (%d)"), bcLastCode(BC_SVC_CHAT)); showToast(bm, 3200); }
       }
       chatBcForce = false;
       chatCfgMode = !chatConfigured();
@@ -860,7 +860,7 @@ static void chatDrawCfg(LGFX_Sprite& s) {
     if ((int)v.length() > maxC - 1) v = String("..") + emjTail(v, maxC - 3);
     v += "_";
     s.setTextColor(T().text); s.setCursor(12, 69); s.print(v.c_str());
-    s.setTextColor(T().subtext); s.setCursor(10, 92); s.print("Ketuk area di atas keyboard = selesai");
+    s.setTextColor(T().subtext); s.setCursor(10, 92); s.print(RPTR("Ketuk area di atas keyboard = selesai"));
     return;
   }
   for (int i = 0; i < 4; i++) {
@@ -873,7 +873,7 @@ static void chatDrawCfg(LGFX_Sprite& s) {
     int maxC = (SCR_W - 28) / 6;
     if ((int)v.length() > maxC) v = String("..") + emjTail(v, maxC - 2);
     s.setTextColor(v.length() ? T().text : T().subtext);
-    s.setCursor(12, ly + 14); s.print(v.length() ? v.c_str() : "ketuk untuk mengisi...");
+    s.setCursor(12, ly + 14); s.print(v.length() ? v.c_str() : RPTR("ketuk untuk mengisi..."));
   }
   int by = 44 + 4 * 28 + 2;
   bool sdCfg = sdReady && SD_MMC.exists("/chat.cfg");

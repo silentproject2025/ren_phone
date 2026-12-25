@@ -146,7 +146,7 @@ static bool nsDoJob(int job) {
       int len = http.getSize();
       if (expect) {
         if (len <= 0) { strncpy(nsJobErr, "Server tidak mengirim ukuran berkas", sizeof(nsJobErr) - 1); http.end(); return false; }
-        if ((uint32_t)len != expect) { snprintf(nsJobErr, sizeof(nsJobErr), "Ukuran beda dari indeks (%d / %u B)", len, (unsigned)expect); http.end(); return false; }
+        if ((uint32_t)len != expect) { snprintf(nsJobErr, sizeof(nsJobErr), RPTR("Ukuran beda dari indeks (%d / %u B)"), len, (unsigned)expect); http.end(); return false; }
         WiFiClient* st = http.getStreamPtr(); unsigned long lastData = millis();
         while (!nsAbort && nsBufLen < expect && (http.connected() || st->available()) && millis() - lastData < 15000UL) {
           int av = st->available();
@@ -157,7 +157,7 @@ static bool nsDoJob(int job) {
           } else delay(5);
         }
         ok = !nsAbort && nsBufLen == expect;
-        if (!ok && !nsAbort) snprintf(nsJobErr, sizeof(nsJobErr), "Unduhan terputus (%u / %u B)", (unsigned)nsBufLen, (unsigned)expect);
+        if (!ok && !nsAbort) snprintf(nsJobErr, sizeof(nsJobErr), RPTR("Unduhan terputus (%u / %u B)"), (unsigned)nsBufLen, (unsigned)expect);
       } else {
         if (len > 0 && (uint32_t)len > nsBufCap) { strncpy(nsJobErr, "Berkas terlalu besar", sizeof(nsJobErr) - 1); http.end(); return false; }
         String body = rpHttpBody(http);           // aman utk chunked; berkasnya kecil (indeks / manifest)
@@ -171,7 +171,7 @@ static bool nsDoJob(int job) {
   }
   if (!ok && !nsJobErr[0] && !nsAbort) {
     if (code == 404) strncpy(nsJobErr, "Berkas tidak ada di rilis (404). Build Nyx Apps belum terbit?", sizeof(nsJobErr) - 1);
-    else snprintf(nsJobErr, sizeof(nsJobErr), "Gagal unduh, kode %d", code);
+    else snprintf(nsJobErr, sizeof(nsJobErr), RPTR("Gagal unduh, kode %d"), code);
   }
   if (ok && nsWantSha) {
     unsigned char dg[32]; mbedtls_sha256(nsBuf, nsBufLen, dg, 0);
@@ -191,7 +191,7 @@ static void nsWorker(void*) {
 // mulai satu tugas jaringan. cap = kapasitas penyangga (PSRAM). false bila gagal memulai (nsErr terisi).
 static bool nsStartJob(int job, const char* file, uint32_t expect, uint32_t cap, bool sha) {
   if (nsJobSt == NSW_RUN) return false;
-  if (!nyxstore::joinUrl(NYXSTORE_BASE, file, nsUrl, sizeof(nsUrl))) { nsSetErr("URL terlalu panjang"); return false; }
+  if (!nyxstore::joinUrl(NYXSTORE_BASE, file, nsUrl, sizeof(nsUrl))) { nsSetErr(RPTR("URL terlalu panjang")); return false; }
   if (!nsBuf || nsBufCap < cap + 1) {
     if (nsBuf) { heap_caps_free(nsBuf); nsBuf = nullptr; nsBufCap = 0; }
     nsBuf = (uint8_t*)heap_caps_malloc(cap + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -200,7 +200,7 @@ static bool nsStartJob(int job, const char* file, uint32_t expect, uint32_t cap,
   }
   if (!nsTask) {
     BaseType_t r = createTaskPsramStack(nsWorker, "nyxStore", 12288, NULL, &nsStack, &nsTcb, &nsTask, 0);
-    if (r != pdPASS) { nsTask = nullptr; nsSetErr("Gagal membuat task jaringan"); return false; }
+    if (r != pdPASS) { nsTask = nullptr; nsSetErr(RPTR("Gagal membuat task jaringan")); return false; }
   }
   nsJob = job; nsTotal = expect; nsGot = 0; nsBufLen = 0; nsWantSha = sha; nsShaCalc[0] = 0; nsAbort = false;
   nsJobSt = NSW_RUN;
@@ -217,7 +217,7 @@ static void nsStartFetch() {
   if (WiFi.status() != WL_CONNECTED) { nsSetErr(RPTR("Sambungkan WiFi dulu di Setting")); return; }
   if (!nyxAppFs) { nsSetErr(RPTR("Tidak ada SD maupun FFat")); return; }
   nsSub = NS_FETCH;
-  if (!nsStartJob(NSJ_INDEX, NYXSTORE_INDEX, 0, NYXSTORE_INDEX_MAX, false)) { if (nsSub == NS_FETCH) nsSetErr("Tidak bisa memulai unduhan"); }
+  if (!nsStartJob(NSJ_INDEX, NYXSTORE_INDEX, 0, NYXSTORE_INDEX_MAX, false)) { if (nsSub == NS_FETCH) nsSetErr(RPTR("Tidak bisa memulai unduhan")); }
 }
 
 void nyxStoreOpen() {
@@ -243,7 +243,7 @@ static void nsBeginInstall(int idx) {
   nsPhase = NSP_MANIFEST; nsMfLen = 0; nsWritten = 0; nsOutOpen = false; nsTmpPath[0] = 0;
   snprintf(nsStatus, sizeof(nsStatus), "%s", RPTR("Mengunduh manifest..."));
   nsSub = NS_WORK;
-  if (!nsStartJob(NSJ_MANIFEST, e.manifest, 0, 1024, false)) { if (nsSub == NS_WORK) nsSetErr("Tidak bisa memulai unduhan"); }
+  if (!nsStartJob(NSJ_MANIFEST, e.manifest, 0, 1024, false)) { if (nsSub == NS_WORK) nsSetErr(RPTR("Tidak bisa memulai unduhan")); }
 }
 
 static void nsFinishInstall() {
@@ -252,9 +252,9 @@ static void nsFinishInstall() {
   char p[96];
   snprintf(p, sizeof(p), "%s/manifest.txt", nsDir);
   { File f = nyxAppFs->open(p, FILE_WRITE);
-    if (!f) { nsSetErr("Gagal menulis manifest"); return; }
+    if (!f) { nsSetErr(RPTR("Gagal menulis manifest")); return; }
     size_t w = f.write((const uint8_t*)nsMfTxt, nsMfLen); f.close();
-    if (w != nsMfLen) { nyxAppFs->remove(p); nsSetErr("Gagal menulis manifest"); return; } }
+    if (w != nsMfLen) { nyxAppFs->remove(p); nsSetErr(RPTR("Gagal menulis manifest")); return; } }
   snprintf(p, sizeof(p), "%s/store.txt", nsDir);
   { File f = nyxAppFs->open(p, FILE_WRITE);
     if (f) { char rec[96]; int n = snprintf(rec, sizeof(rec), "sha256=%s\n", e.sha); f.write((const uint8_t*)rec, (size_t)n); f.close(); } }
@@ -283,7 +283,7 @@ static void nsTickWork() {
     if (nsWritten < total) return;
     nsOut.close(); nsOutOpen = false;
     nyxAppFs->remove(nsDstPath);                   // update: buang ELF lama; rename gagal -> catatan lama tetap menunjuk berkas yang hilang -> dilaporkan
-    if (!nyxAppFs->rename(nsTmpPath, nsDstPath)) { nyxAppFs->remove(nsTmpPath); nsFreeBuf(); nsSetErr("Gagal mengganti nama berkas ELF"); return; }
+    if (!nyxAppFs->rename(nsTmpPath, nsDstPath)) { nyxAppFs->remove(nsTmpPath); nsFreeBuf(); nsSetErr(RPTR("Gagal mengganti nama berkas ELF")); return; }
     nsFinishInstall();
     return;
   }
@@ -294,20 +294,20 @@ static void nsTickWork() {
     return;
   }
   if (nsAbort) { nsJobSt = NSW_IDLE; nsAbort = false; nsFreeBuf(); nsSub = NS_LIST; return; }
-  if (nsJobSt == NSW_FAIL) { nsJobSt = NSW_IDLE; nsFreeBuf(); nsSetErr(nsJobErr[0] ? nsJobErr : "Unduhan gagal"); return; }
+  if (nsJobSt == NSW_FAIL) { nsJobSt = NSW_IDLE; nsFreeBuf(); nsSetErr(nsJobErr[0] ? nsJobErr : RPTR("Unduhan gagal")); return; }
   if (nsJobSt != NSW_OK) return;
   nsJobSt = NSW_IDLE;
   const nyxstore::Entry& e = nsApps[nsSel];
 
   if (nsPhase == NSP_MANIFEST) {
-    if (nsBufLen == 0 || nsBufLen >= sizeof(nsMfTxt)) { nsFreeBuf(); nsSetErr("Manifest kosong / terlalu besar"); return; }
+    if (nsBufLen == 0 || nsBufLen >= sizeof(nsMfTxt)) { nsFreeBuf(); nsSetErr(RPTR("Manifest kosong / terlalu besar")); return; }
     memcpy(nsMfTxt, nsBuf, nsBufLen); nsMfLen = nsBufLen; nsMfTxt[nsMfLen] = 0;
     nyx::parseManifest(nsMfTxt, nsMfLen, &nsMf);
-    if (!nsMf.valid) { nsFreeBuf(); nsSetErr("Manifest dari server tidak valid"); return; }
-    if (nsPermMask(e.perms) != nsMf.perms) { nsFreeBuf(); nsSetErr("Izin di manifest beda dari indeks. Dibatalkan"); return; }   // cegah indeks & manifest tak sinkron
+    if (!nsMf.valid) { nsFreeBuf(); nsSetErr(RPTR("Manifest dari server tidak valid")); return; }
+    if (nsPermMask(e.perms) != nsMf.perms) { nsFreeBuf(); nsSetErr(RPTR("Izin di manifest beda dari indeks. Dibatalkan")); return; }   // cegah indeks & manifest tak sinkron
     nsPhase = NSP_ELF;
     snprintf(nsStatus, sizeof(nsStatus), "%s", RPTR("Mengunduh app..."));
-    if (!nsStartJob(NSJ_ELF, e.elf, e.elfSize, e.elfSize, true)) { if (nsSub == NS_WORK) nsSetErr("Tidak bisa memulai unduhan"); }
+    if (!nsStartJob(NSJ_ELF, e.elf, e.elfSize, e.elfSize, true)) { if (nsSub == NS_WORK) nsSetErr(RPTR("Tidak bisa memulai unduhan")); }
     return;
   }
 
@@ -329,14 +329,14 @@ static void nsTickWork() {
 static void nsTickFetch() {
   if (nsJobSt == NSW_RUN) return;
   if (nsAbort || nsLeaveAfter) { nsJobSt = NSW_IDLE; nsFreeBuf(); nsAbort = false; nsLeaveAfter = false; nyxState = NYX_ST_LIST; nyxScan(); return; }
-  if (nsJobSt == NSW_FAIL) { nsJobSt = NSW_IDLE; nsFreeBuf(); nsSetErr(nsJobErr[0] ? nsJobErr : "Gagal memuat katalog"); return; }
+  if (nsJobSt == NSW_FAIL) { nsJobSt = NSW_IDLE; nsFreeBuf(); nsSetErr(nsJobErr[0] ? nsJobErr : RPTR("Gagal memuat katalog")); return; }
   if (nsJobSt != NSW_OK) return;
   nsJobSt = NSW_IDLE;
   int skipped = 0;
   nsBuf[nsBufLen] = 0;
   int n = nyxstore::parseIndex((const char*)nsBuf, nsBufLen, nsApps, NYXSTORE_MAX_APPS, &skipped);
   nsFreeBuf();
-  if (n < 0) { nsSetErr("Indeks katalog rusak"); return; }
+  if (n < 0) { nsSetErr(RPTR("Indeks katalog rusak")); return; }
   if (skipped) Serial.printf("[NyxStore] %d entri indeks ditolak (id/berkas/SHA/ukuran tidak sah)\n", skipped);
   nsN = n; nsScroll = 0;
   nsRefreshStates();
@@ -582,7 +582,7 @@ void nyxStoreTouch(int x, int y, bool held, bool isNew) {
           char d[40]; snprintf(d, sizeof(d), "/apps/%s", nsApps[nsSel].id);
           nyxPickFs();
           if (nyxAppFs && nyxIdOk(nsApps[nsSel].id) && nsRmTree(*nyxAppFs, d, 0)) showToast(RPTR("Dihapus"), 1600);
-          else showToast("Gagal menghapus", 2000);
+          else showToast(RPTR("Gagal menghapus"), 2000);
           nsRefreshStates(); nsSub = NS_LIST;
         } else nsSub = NS_LIST;
         needRedraw = true; return;

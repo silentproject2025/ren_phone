@@ -1396,3 +1396,532 @@ Berbicara... ::: Speaking...
 Ketuk untuk bicara lagi ::: Tap to speak again
 Riwayat ::: History
 Hapus semua ::: Clear all
+# --- Sinkronisasi bahasa (I18N_SYNC_V2) ---
+Foto profil dipulihkan dari database ::: Profile photo restored from database
+Ketuk 2x tepi: -/+10 dtk ::: Double-tap an edge: -/+10 s
+Usap atas/bawah: cerah|volume ::: Swipe up/down: brightness|volume
+Ketuk: panel | Tahan: stop ::: Tap: panel | Hold: stop
+RAM kurang utk panel ::: Not enough RAM for panel
+Kecepatan hanya utk video tanpa suara ::: Speed only for silent videos
+LANJUT MENONTON ::: CONTINUE WATCHING
+Tahan buka ::: Hold to open
+Kode perangkat ::: Device code
+Memproses... ::: Processing...
+Cadangkan ke Cloud ::: Back up to Cloud
+Tunggu, masih memuat ::: Wait, still loading
+Memori habis ::: Out of memory
+Ketik alamat atau kata kunci ::: Type an address or keywords
+Alamat atau kata kunci ::: Address or keywords
+Tautan ::: Link
+Atas ::: Top
+Web uji ::: Test web
+Memuat halaman... ::: Loading page...
+Ketuk kotak alamat di atas, ::: Tap the address box above,
+ketik alamat web atau kata kunci, ::: type a web address or keywords,
+lalu ketuk Buka. ::: then tap Open.
+Tautan halaman ::: Page links
+Tidak ada tautan ::: No links
+Terakhir ::: Recent
+Pesan telah dihapus ::: Message was deleted
+Siaga di latar ::: Standby in background
+Siaga ::: Standby
+Kode room / Cari Lawan / AI / 2 Pemain ::: Room code / Find Opponent / AI / 2 Players
+Cari Lawan ::: Find Opponent
+2 Pemain ::: 2 Players
+Sedang dipakai ::: In use
+Pakai gaya ini ::: Use this style
+Memori kurang untuk Smart Crop ::: Not enough memory for Smart Crop
+Video tidak bisa diedit ::: Videos can't be edited
+Perbarui wpprep & updater Luckfox dulu ::: Update wpprep & Luckfox updater first
+Belum ada perubahan ::: No changes yet
+Gagal membuat folder Smart Crop ::: Failed to create Smart Crop folder
+Terlalu banyak salinan ::: Too many copies
+Gagal menyimpan ::: Failed to save
+Tersimpan di folder Smart Crop ::: Saved to Smart Crop folder
+Tersimpan sebagai salinan baru ::: Saved as a new copy
+Luckfox tidak menjawab ::: Luckfox not responding
+Smart Crop mati ::: Smart Crop off
+Smart Crop: kotak mengikuti subjek ::: Smart Crop: box follows the subject
+Tidak ada subjek jelas, dipotong di tengah ::: No clear subject, cropped at center
+Arus ::: Current
+Pola ::: Pattern
+Terlalu banyak percobaan ::: Too many attempts
+PIN salah ::: Wrong PIN
+Pola salah ::: Wrong pattern
+Kunci layar dimatikan ::: Screen lock turned off
+Minimal 4 digit ::: At least 4 digits
+Hubungkan minimal 4 titik ::: Connect at least 4 dots
+Tidak cocok, ulangi ::: No match, try again
+PIN dipasang ::: PIN set
+Pola dipasang ::: Pattern set
+Gagal menyimpan kunci layar ::: Failed to save screen lock
+Kunci layar sudah mati ::: Screen lock is already off
+Kunci Layar ::: Screen Lock
+Tanpa Kunci ::: No Lock
+aktif ::: on
+Masukkan PIN ::: Enter PIN
+Gambar pola ::: Draw pattern
+PIN saat ini ::: Current PIN
+Pola saat ini ::: Current pattern
+PIN baru (4-6 digit) ::: New PIN (4-6 digits)
+Gambar pola baru ::: Draw new pattern
+Ulangi PIN ::: Repeat PIN
+Ulangi pola ::: Repeat pattern
+Coba lagi dalam ::: Try again in
+Berikutnya >> ::: Next >>
+<< Sebelumnya ::: << Previous
+Masih memuat... ::: Still loading...
+Ditambahkan ke playlist ::: Added to playlist
+Sudah ada di playlist ::: Already in playlist
+Playlist penuh ::: Playlist full
+Gagal menyimpan playlist ::: Failed to save playlist
+Dihapus dari playlist ::: Removed from playlist
+Tidak ada lagu online ::: No online song
+Di Playlist ::: In Playlist
+Gagal memulai pencarian ::: Failed to start search
+Daftar lagu ::: Song list
+Belum ada lagu ::: No songs yet
+Ketuk untuk buka pemutar ::: Tap to open player
+cari lagu / artis ::: search songs / artists
+Playlist masih kosong. ::: Playlist is still empty.
+Ketuk tombol + di lagu online, atau + Playlist di pemutar. ::: Tap + on an online song, or + Playlist in the player.
+Atau ketuk chip sumber -> Audius (tanpa kunci). ::: Or tap the source chip -> Audius (no key).
+Sambungkan lewat Setting, lalu ketuk Cari. ::: Connect in Settings, then tap Search.
+Ketuk Cari atau pilih genre. ::: Tap Search or pick a genre.
+Daftar kosong ::: Empty list
+Skin: Amp Klasik ::: Skin: Classic Amp
+Skin: Amp Modern ::: Skin: Modern Amp
+Skin: Pemutar ::: Skin: Player
+Daftar lagu dimuat, coba lagi ::: Song list loaded, try again
+Lagu tidak ditemukan ::: Song not found
+Memutar lagu ::: Playing song
+Tutup Notepad dulu ::: Close Notepad first
+Isi catatan kosong ::: Note is empty
+Catatan penuh ::: Notes full
+Perintah catatan tak dikenal ::: Unknown note command
+Catatan diperbarui ::: Note updated
+Catatan diubah (tanpa SD: hilang saat restart) ::: Note changed (no SD: lost on restart)
+Perintah Pomodoro kosong ::: Empty Pomodoro command
+Perintah Pomodoro tak dikenal ::: Unknown Pomodoro command
+Notifikasi dihapus ::: Notification deleted
+Perintah notifikasi tak dikenal ::: Unknown notification command
+Jalur rilis lama tidak bertanda tangan. Dibatalkan ::: Old release path is unsigned. Cancelled
+Info channel tanpa sha256. Dibatalkan ::: Channel info has no sha256. Cancelled
+URL tidak terverifikasi. Kunci tanda tangan OTA aktif: pakai 'Cek update' (channel bertanda tangan). ::: Unverified URL. OTA signing key is active: use 'Check for update' (signed channel).
+Verifikasi SHA-256 tidak aktif. Dibatalkan, firmware lama aman. ::: SHA-256 verification inactive. Cancelled, old firmware is safe.
+SHA-256 firmware tidak cocok dgn info channel. Dibatalkan, firmware lama aman. ::: Firmware SHA-256 doesn't match channel info. Cancelled, old firmware is safe.
+Firmware ini bukan build mode both. Pasang lewat channel manual ::: This firmware isn't a 'both' mode build. Install it via the manual channel
+Pindah ke  ::: Switch to 
+Luckfox berhasil diupdate ::: Luckfox updated successfully
+Tidak ada yang dipasang ::: Nothing was installed
+Updater di Luckfox belum terpasang ::: Luckfox updater not installed
+Gagal cek update ::: Update check failed
+Luckfox sudah terbaru ::: Luckfox is up to date
+Pemilik perangkat ::: Device owner
+Hapus foto ::: Delete photo
+Ketuk gambar di FFat untuk profil ::: Tap an FFat image to set profile
+SD Card & FFat tidak tersedia ::: SD Card & FFat unavailable
+Butuh SD Luckfox ::: Needs Luckfox SD
+Mode hemat baterai aktif ::: Battery saver on
+Mode hemat baterai mati ::: Battery saver off
+Ketuk lagi: pindah ke  ::: Tap again: switch to 
+ belum terpasang. Ketuk lagi: unduh & pasang :::  not installed. Tap again: download & install
+Tidak ada lagu ::: No songs
+Kunci ::: Lock
+Usap ke atas untuk menutup ::: Swipe up to close
+Belum lengkap: sentuh keempat tepi ::: Incomplete: touch all four edges
+Kalibrasi tepi tersimpan ::: Edge calibration saved
+Landscape: vertikal ::: Landscape: vertical
+Landscape: halaman ::: Landscape: pages
+Landscape: balik ::: Landscape: flipped
+Ukuran keyboard ::: Keyboard size
+Tinggi tuts (%) ::: Key height (%)
+Gaya Jam ::: Clock Style
+Reset Pabrik ::: Factory Reset
+Ketuk lagi: HAPUS SEMUA ::: Tap again: ERASE ALL
+Kalibrasi Tepi Sentuh ::: Touch Edge Calibration
+Gagal simpan ::: Save failed
+Mereset ke pengaturan pabrik... ::: Resetting to factory settings...
+Ketuk lagi: semua pengaturan dihapus, HP restart ::: Tap again: all settings erased, phone restarts
+Suara dihentikan ::: Voice stopped
+Suara otomatis: nyala ::: Auto voice: on
+Suara otomatis: mati ::: Auto voice: off
+Gagal membaca file ::: Failed to read file
+Gambar terlalu besar (maks 4 MB) ::: Image too large (max 4 MB)
+Ketuk lagi untuk ekstrak ::: Tap again to extract
+Pilih file gambar (JPG/PNG/BMP) ::: Pick an image file (JPG/PNG/BMP)
+Video hanya bisa dari SD Card ::: Video only from SD Card
+Ganti sandi Web File Manager ::: Change Web File Manager password
+8-32 karakter, tanpa spasi ::: 8-32 characters, no spaces
+Sandi web disimpan ::: Web password saved
+Sandi diacak ulang ::: Password regenerated
+FFat tidak tersedia ::: FFat unavailable
+Tidak ada file video ::: No video files
+Firmware terpasang ::: Installed firmware
+Program & updater di SD Luckfox ::: Programs & updater on Luckfox SD
+Ganti profil ::: Switch profile
+Slot lain:  ::: Other slot: 
+Ke Hemat ::: To Saver
+Ke Perf ::: To Perf
+Pasang profil lain ::: Install other profile
+ belum terpasang :::  not installed
+Unduh ::: Download
+Pilih suara ::: Pick voice
+Wanita ::: Female
+Pria ::: Male
+Model percakapan Live ::: Live conversation model
+Model suara jawaban AI Chat ::: AI Chat voice reply model
+Dipakai di sambungan Live berikutnya ::: Used on the next Live connection
+Pencarian internet: Nyala ::: Web search: On
+Pencarian internet: Mati ::: Web search: Off
+Free tier: kuota bisa 0, sambungan putus ::: Free tier: quota may be 0, connection drops
+Suara AI ::: AI Voice
+Mendengarkan... (ketuk mik jika selesai) ::: Listening... (tap mic when done)
+Memikirkan jawaban... ::: Thinking about the answer...
+Berbicara... (ketuk mik untuk berhenti) ::: Speaking... (tap mic to stop)
+Ketuk mikrofon lalu bicara ::: Tap the mic and speak
+Kamu: ::: You:
+Bicara bebas, AI menjawab dengan suara. Nyalakan Auto untuk ngobrol terus tanpa mengetuk lagi. ::: Speak freely, AI replies by voice. Turn on Auto to keep chatting without tapping again.
+Gagal memulai ::: Failed to start
+Auto: ngobrol terus ::: Auto: keep chatting
+Auto mati ::: Auto off
+Tunggu sampai selesai ::: Wait until finished
+Percakapan dihapus ::: Conversation cleared
+Jawaban dipotong (batas PSRAM) ::: Answer cut off (PSRAM limit)
+Suara sedang dipakai ::: Audio is in use
+Gagal memulai suara ::: Failed to start audio
+Artikel tersimpan rusak ::: Saved article is corrupted
+Ketik minimal 2 huruf ::: Type at least 2 letters
+Sedang sibuk, coba lagi ::: Busy, try again
+Gambar gagal ::: Image failed
+Memuat artikel... ::: Loading article...
+Cari di Wikipedia ::: Search Wikipedia
+Tersimpan (bisa dibaca offline) ::: Saved (readable offline)
+Belum ada artikel tersimpan ::: No saved articles yet
+Luckfox sibuk, coba lagi ::: Luckfox is busy, try again
+Luckfox mengekstrak... ::: Luckfox is extracting...
+lfxunzip tidak menjawab ::: lfxunzip not responding
+Ekstrak di Luckfox berhenti ::: Extraction on Luckfox stopped
+Masih mengekstrak... ::: Still extracting...
+ZIP gagal dibuka ::: Failed to open ZIP
+ZIP rusak / tidak didukung ::: ZIP corrupted / unsupported
+  ulang %ux :::   repeat %ux
+ (cepat gagal) :::  (quick failure)
+ (turun otomatis) :::  (auto downshift)
+ - +sandi :::  - +password
+ - terkunci :::  - locked
+ batal :::  cancel
+ dihentikan :::  stopped
+ perangkat. Ketuk untuk menyambung. :::  device(s). Tap to connect.
+ update, ketuk lagi utk pasang :::  update(s), tap again to install
+%d file dihapus; folder masih ada isi lain ::: %d file(s) deleted; folder still has other contents
+%d file gagal dihapus ::: %d file(s) failed to delete
+%d foto%s ::: %d photo(s)%s
+%d foto, %d video%s ::: %d photos, %d videos%s
+%d lagu ::: %d songs
+%d/%d C  Hujan %d%% ::: %d/%d C  Rain %d%%
+%d/%d C  Hujan %d%%  RH %d%% ::: %d/%d C  Rain %d%%  RH %d%%
+%lu jam lalu ::: %lu h ago
+%s - foto maks %s ::: %s - max photos %s
+%s dibatalkan (rollback) ::: %s cancelled (rollback)
+%s gagal: berkas rusak ::: %s failed: corrupted file
+%s gagal: ruang penuh ::: %s failed: storage full
+%s%s  %s  %s unduhan ::: %s%s  %s  %s downloads
+%u  (tulis %.1f MB/s, baca %.1f) ::: %u  (write %.1f MB/s, read %.1f)
+%u KB/s  sisa ~%u dtk%s ::: %u KB/s  ~%u s left%s
+%u langkah | %s ::: %u moves | %s
+%u langkah | tebak %d%% | %s ::: %u moves | guess %d%% | %s
+(atau langsung di akar kartu) ::: (or directly in the card root)
+(tanpa Content-Type) ::: (no Content-Type)
+******** (ketuk) ::: ******** (tap)
++%d lagi ::: +%d more
+, HEAP RUSAK ::: , HEAP CORRUPTED
+.gba/.nes/.jar/.cue/.chd di roms ::: .gba/.nes/.jar/.cue/.chd in roms
+2 Pemain  #%u %s ::: 2 Players  #%u %s
+ADA   ::: FOUND  
+ADC GPIO %d tidak dipakai (INA219 aktif) ::: ADC GPIO %d unused (INA219 active)
+ADC baterai  GPIO %d (%s) ::: Battery ADC  GPIO %d (%s)
+AI belajar gayamu: %u langkah ::: AI learned your style: %u moves
+AI tidak menjawab ::: AI not responding
+AP aktif ::: AP on
+AP mati ::: AP off
+AUTO-FIRE (TAHAN): %s ::: AUTO-FIRE (HOLD): %s
+Alamat tidak didukung ::: Unsupported address
+App \"%s\" tidak ada ::: App \"%s\" not found
+App dihentikan watchdog (satu frame > 250 ms) ::: App stopped by watchdog (one frame > 250 ms)
+App gagal start (kode %d) ::: App failed to start (code %d)
+App macet saat start (watchdog) ::: App hung at startup (watchdog)
+App tidak bisa dijalankan: ::: App can't run:
+Arah arus ::: Current direction
+Arah layar kosong ::: Screen direction empty
+Arah layar tak dikenal ::: Unknown screen direction
+Audio TTS rusak ::: TTS audio corrupted
+Auto-rotate dimatikan (manual) ::: Auto-rotate turned off (manual)
+BANTUAN TILT: %s ::: TILT ASSIST: %s
+Bab %d/%d   Hal %u/%u   %d%% ::: Ch %d/%d   Page %u/%u   %d%%
+Belajar: %u langkah, tebak %d%% ::: Learning: %u moves, guess %d%%
+Belum ada ROM. ::: No ROMs yet.
+Belum ada app. ::: No apps yet.
+Belum ada file PDF di kartu SD ::: No PDF files on SD card yet
+Belum ditonton ::: Not watched
+Belum semua tepi tersentuh ::: Not all edges touched yet
+Broker Catur belum diatur ::: Chess broker not set
+Broker belum tersedia ::: Broker not available yet
+Broker tidak tersedia ::: Broker unavailable
+Build firmware ini belum menyertakan ELF loader (lihat docs/features/native-apps.md) ::: This firmware build has no ELF loader (see docs/features/native-apps.md)
+Build ini belum punya ELF loader. ::: This build has no ELF loader yet.
+Bukan MP3 Layer III ::: Not an MP3 Layer III
+Bumi EPIC - %s ::: Earth EPIC - %s
+CAM belum mendukung kamera.\nFlash ulang cam_bt_coprocessor. ::: CAM doesn't support the camera yet.\nReflash cam_bt_coprocessor.
+CRC SD %08X != jaringan %08X ::: SD CRC %08X != network %08X
+Cache masuk antrean ::: Cache queued
+Cari tempat ::: Search place
+Cek update Luckfox... ::: Checking Luckfox update...
+Cek wiring: VCC 3.3V, GND, SDA = GPIO%d, SCL = GPIO%d. Shunt dipasang seri di kabel (+) baterai (baterai -> VIN+, beban -> VIN-). Alamat 0x40-0x4F (A0/A1). Buka tab Sensor > Scan ulang setelah memperbaiki. ::: Check wiring: VCC 3.3V, GND, SDA = GPIO%d, SCL = GPIO%d. Shunt goes in series with battery (+) (battery -> VIN+, load -> VIN-). Address 0x40-0x4F (A0/A1). Open Sensor tab > Rescan after fixing.
+Core ke-2 aktif ::: 2nd core active
+Core ke-2 tidak berjalan ::: 2nd core not running
+Daftar gratis: devportal.jamendo.com ::: Free signup: devportal.jamendo.com
+Daftar online kosong ::: Online list is empty
+Decoder CAM gagal (RAM %uK) ::: CAM decoder failed (RAM %uK)
+Diameter perkiraan: %d - %d meter ::: Estimated diameter: %d - %d meters
+Diputar di Luckfox ::: Playing on Luckfox
+Dunia Minecraft dipulihkan ::: Minecraft world restored
+ELF gagal direlokasi (kode %d) ::: ELF relocation failed (code %d)
+ESP32-CAM tanpa PSRAM. ::: ESP32-CAM without PSRAM.
+Emulator - jalan di Luckfox ::: Emulator - runs on Luckfox
+FFat kosong / belum ada file. ::: FFat empty / no files yet.
+FFat tidak merespons ::: FFat not responding
+Firmware %u KB tidak muat. Periksa skema partisi perangkat. ::: Firmware %u KB doesn't fit. Check the device partition scheme.
+Firmware %u KB, slot OTA hanya %d KB. Pakai firmware yg lebih kecil atau skema partisi dgn slot lebih besar. ::: Firmware %u KB, OTA slot only %d KB. Use smaller firmware or a partition scheme with a bigger slot.
+Fitur cloud dimatikan di firmware ::: Cloud features disabled in firmware
+Folder dihapus (%d file) ::: Folder deleted (%d files)
+Format : EPUB (%s) ::: Format: EPUB (%s)
+Format : TXT (maks 3 MB) ::: Format: TXT (max 3 MB)
+Foto terlalu besar / tidak didukung ::: Photo too large / unsupported
+GAGAL ::: FAILED
+GERAK AKTIF  %d ::: MOTION ON  %d
+Gagal ambil broker (%d) ::: Failed to get broker (%d)
+Gagal ambil data %s ::: Failed to fetch %s data
+Gagal ambil data %s. ::: Failed to fetch %s data.
+Gagal kirim handshake ::: Failed to send handshake
+Gagal kirim setup ::: Failed to send setup
+Gagal membuat arena memori app ::: Failed to create app memory arena
+Gagal membuat task Gemini ::: Failed to create Gemini task
+Gagal membuat task jaringan ::: Failed to create network task
+Gagal membuka memo ::: Failed to open memo
+Gagal memuat (HTTP %d) ::: Load failed (HTTP %d)
+Gagal memuat katalog ::: Failed to load catalog
+Gagal memulai jaringan ::: Failed to start network
+Gagal mencari (HTTP %d) ::: Search failed (HTTP %d)
+Gagal mengedit foto ::: Failed to edit photo
+Gagal mengganti nama berkas ELF ::: Failed to rename ELF file
+Gagal menghapus pesan ::: Failed to delete message
+Gagal menghubungi Luckfox ::: Failed to contact Luckfox
+Gagal menulis halaman uji ::: Failed to write test page
+Gagal menulis manifest ::: Failed to write manifest
+Gagal menyusun payload ::: Failed to build payload
+Gagal menyusun payload TTS ::: Failed to build TTS payload
+Gagal saat: %s (%d%%) ::: Failed at: %s (%d%%)
+Gagal terhubung ke Gemini ::: Failed to connect to Gemini
+Gagal tersambung ::: Connection failed
+Gagal unduh, kode %d ::: Download failed, code %d
+Gaya ikon: %s ::: Icon style: %s
+Gemini gagal (HTTP %d) ::: Gemini failed (HTTP %d)
+Gemini gagal:  ::: Gemini failed: 
+Gemini tidak memberi jawaban ::: Gemini gave no answer
+Geser jari menyusuri keempat ::: Slide your finger along all four
+H%d skor %+.2f | %s %+.2f, %s %+.2f ::: H%d score %+.2f | %s %+.2f, %s %+.2f
+Halaman kosong ::: Empty page
+Hapus %d ::: Delete %d
+Hasil diperkecil 1/2 ::: Result downscaled 1/2
+Hitam (atas) ::: Black (top)
+Indeks katalog rusak ::: Catalog index corrupted
+Izin di manifest beda dari indeks. Dibatalkan ::: Manifest permissions differ from index. Cancelled
+JAM_CLIENT_ID belum diisi. ::: JAM_CLIENT_ID not set.
+JANGAN MATIKAN PERANGKAT! ::: DO NOT TURN OFF THE DEVICE!
+Jalankan Update Luckfox dulu ::: Run Luckfox Update first
+Jarak terdekat: %ld km ::: Closest distance: %ld km
+Jawaban kosong ::: Empty answer
+Kamera gagal init (0x%02X).\nCek modul kamera & daya 5V. ::: Camera init failed (0x%02X).\nCheck camera module & 5V power.
+Kamu : %s ::: You: %s
+Kecepatan relatif: %ld km/jam ::: Relative speed: %ld km/h
+Ketuk Back lagi untuk keluar ::: Tap Back again to exit
+Ketuk di mana saja untuk kembali. ::: Tap anywhere to go back.
+Ketuk lagi: hapus folder & %d%s file ::: Tap again: delete folder & %d%s files
+Ketuk untuk kembali ::: Tap to go back
+Ketuk untuk merekam ::: Tap to record
+Kiri %d  Kanan %d  Atas %d  Bawah %d ::: Left %d  Right %d  Top %d  Bottom %d
+Kirim ke Luckfox ::: Send to Luckfox
+Koneksi ke broker terputus ::: Broker connection lost
+Koneksi lobi terputus ::: Lobby connection lost
+Koneksi putus saat setup ::: Connection lost during setup
+Koneksi terputus ::: Connection lost
+Koneksi terputus, ketuk lagi ::: Connection lost, tap again
+LEBIH LAMBAT ::: SLOWER
+Lainnya (%d) ::: Others (%d)
+Lanjut %02u:%02u ::: Resume %02u:%02u
+Lawan AI  #%u %s ::: vs AI  #%u %s
+Lawan: %s ::: Opponent: %s
+Level %d Selesai! ::: Level %d Complete!
+Link cepat gagal, pakai 921k ::: Fast link failed, using 921k
+Link cepat tdk stabil, pakai 921k ::: Fast link unstable, using 921k
+Link turun: %s (%s) ::: Link downshift: %s (%s)
+Live gagal (HTTP %d) ::: Live failed (HTTP %d)
+Luckfox merender peta... ::: Luckfox is rendering the map...
+Luckfox tidak terhubung ::: Luckfox not connected
+Lv%d  Nyawa:%d  Skor:%d  Terbaik:%d ::: Lv%d  Lives:%d  Score:%d  Best:%d
+Lv%d  Skor:%d  Terbaik:%d ::: Lv%d  Score:%d  Best:%d
+MJPEG tanpa suara ::: MJPEG has no audio
+MP3 bukan 44.1kHz, nada bergeser ::: MP3 isn't 44.1kHz, pitch will shift
+Main Bareng ::: Play Together
+Manifest dari server tidak valid ::: Invalid manifest from server
+Manifest kosong / terlalu besar ::: Manifest empty / too large
+Mematikan Wi-Fi... ::: Turning off Wi-Fi...
+Memo kosong ::: Memo is empty
+Memori tidak cukup ::: Not enough memory
+Mencari lawan... ::: Looking for opponent...
+Menjalankan di Luckfox... ::: Running on Luckfox...
+Menyalakan kamera... ::: Starting camera...
+Menyambung audio ke TWS... ::: Connecting audio to TWS...
+Menyimpan... ::: Saving...
+Mode bebas (ketik perintah) ::: Free mode (type a command)
+Mode pesawat aktif... ::: Airplane mode on...
+Mode pesawat mati... ::: Airplane mode off...
+Modul BT restart ::: BT module restarted
+Musik dihentikan (telepon) ::: Music stopped (phone call)
+NPS = node per detik (utama + core 2) ::: NPS = nodes per second (main + core 2)
+Nama file ada simbol yang tidak didukung ::: File name has unsupported symbols
+Nyala ::: On
+Offline: tile belum tersimpan ::: Offline: tile not saved yet
+Opsi Developer: %d lagi ::: Developer options: %d more
+PSRAM kurang utk suara ::: Not enough PSRAM for audio
+PSRAM tidak cukup untuk ELF ::: Not enough PSRAM for ELF
+PSRAM tidak cukup untuk quota app ::: Not enough PSRAM for app quota
+Pasang vid + ffmpeg di Luckfox dulu ::: Install vid + ffmpeg on Luckfox first
+Pencarian ditolak server (kuota?), dimatikan ::: Search rejected by server (quota?), disabled
+Percepatan NPS: x%.2f ::: NPS speedup: x%.2f
+Pesan gagal terkirim ::: Message failed to send
+Pesan terlalu lama, tak bisa dihapus untuk semua ::: Message too old to delete for everyone
+Peta masih memuat, coba lagi ::: Map still loading, try again
+Pilih WAD ::: Pick WAD
+Profil library ::: Library profile
+Proses cache di latar ::: Caching in background
+Putih (bawah) ::: White (bottom)
+RAM CAM kurang.\nMatikan Bluetooth/musik lalu coba lagi. ::: CAM is low on RAM.\nTurn off Bluetooth/music and try again.
+RAM Luckfox kurang ::: Luckfox low on RAM
+RAM padat, tutup app lain ::: RAM is tight, close other apps
+RAM padat: blok %uK, perlu %uK ::: RAM tight: block %uK, need %uK
+RAM tidak cukup (TLS) ::: Not enough RAM (TLS)
+RAM tidak cukup (TTS) ::: Not enough RAM (TTS)
+RAM tidak cukup (balasan) ::: Not enough RAM (reply)
+RAM tidak cukup (payload) ::: Not enough RAM (payload)
+RAM tidak cukup (sesi) ::: Not enough RAM (session)
+RAM tidak cukup (suara) ::: Not enough RAM (audio)
+RAM tidak cukup untuk layar DOOM.\nfb:%s dma:%s | blok int %uK, psram %uK ::: Not enough RAM for DOOM screen.\nfb:%s dma:%s | int block %uK, psram %uK
+RAM tidak cukup untuk merekam ::: Not enough RAM to record
+RAM tidak cukup. ::: Not enough RAM.\n
+Rekam kata kunci, atau taruh nyxww.bin di Luckfox ::: Record a wake word, or put nyxww.bin on Luckfox
+Rekaman %d dari %d ::: Recording %d of %d
+Ruang Luckfox hampir penuh ::: Luckfox storage almost full
+SD & FFat tidak terbaca. ::: SD & FFat unreadable.
+SEDANG DIPUTAR ::: NOW PLAYING
+Sandi baru dibuat ::: New password generated
+Sedang mengambil broker... ::: Fetching broker...
+Sensor ini tidak didukung.\n(OV2640/OV3660/OV5640/GC2145) ::: This sensor isn't supported.\n(OV2640/OV3660/OV5640/GC2145)
+Sensor kamera tidak terdeteksi.\nCek kabel flat & pemasangan modul. ::: Camera sensor not detected.\nCheck ribbon cable & module seating.
+Server kirim: %.38s ::: Server sent: %.38s
+Sesi hampir habis, mulai lagi ::: Session almost over, start again
+Setup Live tidak dijawab ::: Live setup got no response
+Siklus (boot ke-%lu) ::: Cycle (boot #%lu)
+Skor %.1f  /  batas %.1f ::: Score %.1f  /  limit %.1f
+Skor %.2f  /  batas %.2f ::: Score %.2f  /  limit %.2f
+Skor Terbaik: %d   Lv Tertinggi: %d   Pencapaian: %d ::: Best Score: %d   Top Lv: %d   Achievements: %d
+Skor: %d (Lv%d) ::: Score: %d (Lv%d)
+Speaker gagal dimulai ::: Speaker failed to start
+Speaker sedang dipakai / tidak ada ::: Speaker in use / not present
+Stream online gagal ::: Online stream failed
+Stream online gagal dimulai ::: Online stream failed to start
+TIDAK menjawab ::: NOT responding
+TTS gagal (HTTP %d) ::: TTS failed (HTTP %d)
+TTS tidak memberi audio ::: TTS returned no audio
+TTT %dx%d - Giliran %c ::: TTT %dx%d - Turn %c
+TWS belum terhubung ::: TWS not connected yet
+Taruh di FFat: /apps/<id>/ ::: Put in FFat: /apps/<id>/
+Taruh di SD:  /apps/<id>/ ::: Put on SD:  /apps/<id>/
+Tema: %s ::: Theme: %s
+Terdeteksi %dx  |  %d sampel tersimpan ::: Detected %dx  |  %d samples saved
+Terdeteksi %dx  |  model hey_nyx di Luckfox ::: Detected %dx  |  hey_nyx model on Luckfox
+Terhubung %ufps ::: Connected %ufps
+Terhubung, tanpa preview ::: Connected, no preview
+Terkirim ::: Sent
+Terminal Luckfox. Tekan Menu untuk pilih perintah.\n ::: Luckfox Terminal. Press Menu to pick a command.\n
+Tidak ada MP3 di /music ::: No MP3 in /music
+Tidak ada lawan. Coba lagi ::: No opponent. Try again
+Tidak ada suara terdengar ::: No sound heard
+Tidak bisa memulai unduhan ::: Can't start download
+Tidak bisa menghubungi broker ::: Can't reach broker
+Tile gagal dimuat ::: Tile failed to load
+Timer %ld jam %ld mnt ::: Timer %ld h %ld min
+Tunggu %d ::: Wait %d
+Tunggu Luckfox ::: Wait for Luckfox
+Tunggu atau tekan Stop dulu ::: Wait or press Stop first
+URL terlalu panjang ::: URL too long
+Uji D%d ::: Test D%d
+Uji D%d %d/6 (%s)... jangan sentuh ::: Test D%d %d/6 (%s)... don't touch
+Ukuran beda dari indeks (%d / %u B) ::: Size differs from index (%d / %u B)
+Ukuran penuh ::: Full size
+Unduh + kirim ::: Download + send
+Unduhan gagal ::: Download failed
+Unduhan terputus (%u / %u B) ::: Download interrupted (%u / %u B)
+Unduhan: %s ::: Download: %s
+Username/password salah ::: Wrong username/password
+Video selesai ::: Video finished
+Waktu: %s x%.2f%s ::: Time: %s x%.2f%s
+Ya ::: Yes
+[Luckfox tidak menjawab]\n ::: [Luckfox not responding]\n
+[gagal: masih ada perintah jalan?]\n ::: [failed: is a command still running?]\n
+[gambar] ::: [image]
+[splfsd lama: update Luckfox dulu]\n ::: [old splfsd: update Luckfox first]\n
+\n[dihentikan]\n ::: \n[stopped]\n
+\n[selesai: %u%s]\n ::: \n[done: %u%s]\n
+alokasi strip rail gagal ::: rail strip allocation failed
+app.elf tidak ditemukan ::: app.elf not found
+begin gagal ::: begin failed
+belum tersambung ::: not connected yet
+bukan landscape ::: not landscape
+bukan pin ADC ::: not an ADC pin
+cache gagal (PSRAM kurang?) ::: cache failed (low PSRAM?)
+daftar halaman berubah ::: page list changed
+daftar isi ZIP rusak ::: ZIP directory corrupted
+dengan gambar ::: with images
+drag tutup ::: drag to close
+f%u e%u RAM%uK/%uK mati %us ::: f%u e%u RAM%uK/%uK off %us
+fps %u.%u  tick %ums  kirim %ums ::: fps %u.%u  tick %ums  send %ums
+gagal ::: failed
+gagal membaca ELF ::: failed to read ELF
+gagal membuat task app ::: failed to create app task
+galeri geser foto ::: gallery photo swipe
+galeri tarik-tutup ::: gallery pull-to-close
+galeri transisi ::: gallery transition
+galeri zoom ::: gallery zoom
+ganti layar ::: screen change
+ganti orientasi ::: orientation change
+header hemat: tolak %lu ::: lite header: rejected %lu
+kepala SD bukan ZIP ::: SD head is not a ZIP
+kepala bukan ZIP ::: head is not a ZIP
+ketuk utk isi ::: tap to fill
+kosong ::: empty
+lebih cepat ::: faster
+manifest.txt tidak valid ::: invalid manifest.txt
+mohon tunggu ::: please wait
+pager mati ::: pager off
+pembaruan %u | lagu %d | eksplorasi %d%% ::: update %u | song %d | exploration %d%%
+push dari core lain ::: push from another core
+ruang %d%% - hampir penuh ::: space %d%% - almost full
+selisih dari awal ::: difference from start
+tak bisa dibuka ::: can't open
+tanpa gambar ::: no images
+tepi layar sampai mentok. ::: screen edge until it stops.\n
+tidak terhubung ::: not connected
+ukuran ELF tidak wajar ::: abnormal ELF size
+ukuran SD %u != %u ::: SD size %u != %u\n

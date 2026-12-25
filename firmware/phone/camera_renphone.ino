@@ -342,7 +342,7 @@ static void camRecStop(bool quiet) {
   camFile.close();
   if (camIdxOff) { heap_caps_free(camIdxOff); camIdxOff = nullptr; }
   if (camIdxSz)  { heap_caps_free(camIdxSz);  camIdxSz = nullptr; }
-  if (!ok || fr == 0) { SD_MMC.remove(camRecPath); if (!quiet) showToast("Rekaman gagal / kosong", 2000); vibError(); }
+  if (!ok || fr == 0) { SD_MMC.remove(camRecPath); if (!quiet) showToast(RPTR("Rekaman gagal / kosong"), 2000); vibError(); }
   else {
     strncpy(camLastVideo, camRecPath + 1, sizeof(camLastVideo) - 1); camLastVideo[sizeof(camLastVideo) - 1] = 0;   // tanpa '/' depan (format aviPlayFile)
     if (!quiet) {
@@ -520,7 +520,7 @@ static void camLinkStepDown(uint32_t now, int fromRung, bool alive, const char* 
   if (nxt <= 0) { camLinkCeil = 0; camLinkFailed = true; }
   if (alive) { camSendBaud(nxt <= 0 ? (uint32_t)RP_BAUD : CAM_LINK_BAUD[nxt]); camBaudReq = true; camBaudSentAt = now; }
   else camRetryAt = now + 3500;
-  char m[64]; snprintf(m, sizeof(m), "Link turun: %s (%s)", nxt <= 0 ? "921 kbaud" : CAM_LINK_NAME[nxt], why);
+  char m[64]; snprintf(m, sizeof(m), RPTR("Link turun: %s (%s)"), nxt <= 0 ? "921 kbaud" : CAM_LINK_NAME[nxt], why);
   showToast(m, 2200);
 }
 static void camLinkTick(uint32_t now) {
@@ -561,7 +561,7 @@ static void camOpenTick(uint32_t now) {
   if (open && !camOpened) {
     camOpened = true; camPushAll(); camFpsT0 = now; camFpsN = 0; camNeedDraw = true;
     camEnsureStill();
-    char m[48]; snprintf(m, sizeof(m), "%s - foto maks %s", camSensorName(camPidNow()), CAM_RES_NAME[camMaxRes()]);
+    char m[48]; snprintf(m, sizeof(m), RPTR("%s - foto maks %s"), camSensorName(camPidNow()), CAM_RES_NAME[camMaxRes()]);
     showToast(m, 2200);
   }
   if (!open && camOpened && camStatSeen && now - camStatMs < 1000) camOpened = false;     // CAM menutup kamera sendiri
@@ -683,14 +683,14 @@ static bool camIn(int x, int y, int rx, int ry, int rw, int rh) { return x >= rx
 
 static void camStatusMsg(char* o, size_t cap) {
   uint8_t e = camStat[1];
-  if (camNoFw) snprintf(o, cap, "CAM belum mendukung kamera.\nFlash ulang cam_bt_coprocessor.");
+  if (camNoFw) snprintf(o, cap, RPTR("CAM belum mendukung kamera.\nFlash ulang cam_bt_coprocessor."));
   else if (!camStatSeen) snprintf(o, cap, "Menghubungi ESP32-CAM...");
-  else if (e == 1) snprintf(o, cap, "ESP32-CAM tanpa PSRAM.");
-  else if (e == 2) snprintf(o, cap, "RAM CAM kurang.\nMatikan Bluetooth/musik lalu coba lagi.");
-  else if (e == 7) snprintf(o, cap, "Sensor kamera tidak terdeteksi.\nCek kabel flat & pemasangan modul.");
-  else if (e == 4) snprintf(o, cap, "Sensor ini tidak didukung.\n(OV2640/OV3660/OV5640/GC2145)");
-  else if (e == 3) snprintf(o, cap, "Kamera gagal init (0x%02X).\nCek modul kamera & daya 5V.", camStat[2]);
-  else snprintf(o, cap, "Menyalakan kamera...");
+  else if (e == 1) snprintf(o, cap, RPTR("ESP32-CAM tanpa PSRAM."));
+  else if (e == 2) snprintf(o, cap, RPTR("RAM CAM kurang.\nMatikan Bluetooth/musik lalu coba lagi."));
+  else if (e == 7) snprintf(o, cap, RPTR("Sensor kamera tidak terdeteksi.\nCek kabel flat & pemasangan modul."));
+  else if (e == 4) snprintf(o, cap, RPTR("Sensor ini tidak didukung.\n(OV2640/OV3660/OV5640/GC2145)"));
+  else if (e == 3) snprintf(o, cap, RPTR("Kamera gagal init (0x%02X).\nCek modul kamera & daya 5V."), camStat[2]);
+  else snprintf(o, cap, RPTR("Menyalakan kamera..."));
 }
 
 static void camDrawMain(LGFX_Sprite& s) {
@@ -744,7 +744,7 @@ static void camDrawMain(LGFX_Sprite& s) {
     else snprintf(r, sizeof(r), "REC %02lu:%02lu  %luK", (unsigned long)(sec / 60), (unsigned long)(sec % 60), (unsigned long)(camRecBytes / 1024));
     nyxAaRR(s, CAM_RAIL_X / 2 - 50, 4, 100, 18, 6, T().danger); s.setTextColor(TFT_WHITE); camTextC(s, r, CAM_RAIL_X / 2, 9);
   } else if (camMotionOn) {
-    char r[40]; snprintf(r, sizeof(r), "GERAK AKTIF  %d", camMotCount);
+    char r[40]; snprintf(r, sizeof(r), RPTR("GERAK AKTIF  %d"), camMotCount);
     nyxAaRR(s, CAM_RAIL_X / 2 - 60, 4, 120, 18, 6, T().danger); s.setTextColor(TFT_WHITE); camTextC(s, r, CAM_RAIL_X / 2, 9);
   } else if (camShotPending) {
     nyxAaRR(s, CAM_RAIL_X / 2 - 50, 4, 100, 18, 6, 0x2104); s.setTextColor(TFT_WHITE); camTextC(s, RPTR("Mengambil foto..."), CAM_RAIL_X / 2, 9);
@@ -774,7 +774,7 @@ static void camRowValue(int r, char* o, size_t cap) {
   switch (r) {
     case 0: snprintf(o, cap, "%s", CAM_RES_NAME[camEffRes()]); break;
     case 1: snprintf(o, cap, "Q%d%s", camCfg.shotQ, camCfg.shotQ <= 8 ? " tinggi" : (camCfg.shotQ >= 16 ? " hemat" : "")); break;
-    case 2: if (CAM_TIMER_S[camCfg.timer]) snprintf(o, cap, "%d dtk", CAM_TIMER_S[camCfg.timer]); else snprintf(o, cap, "Mati"); break;
+    case 2: if (CAM_TIMER_S[camCfg.timer]) snprintf(o, cap, "%d dtk", CAM_TIMER_S[camCfg.timer]); else snprintf(o, cap, RPTR("Mati")); break;
     case 3: snprintf(o, cap, "%dx", CAM_BURST_N[camCfg.burst]); break;
     case 4: snprintf(o, cap, "%s", CAM_FLASH_NAME[camCfg.flash]); break;
     case 5: snprintf(o, cap, "%+d", camCfg.bright); break;
@@ -783,15 +783,15 @@ static void camRowValue(int r, char* o, size_t cap) {
     case 8: snprintf(o, cap, "%+d", camCfg.sharp); break;
     case 9: snprintf(o, cap, "%s", CAM_WB_NAME[camCfg.wb]); break;
     case 10: snprintf(o, cap, "%s", CAM_FX_NAME[camCfg.effect]); break;
-    case 11: snprintf(o, cap, "%s", camCfg.night ? "Nyala" : "Mati"); break;
+    case 11: snprintf(o, cap, "%s", camCfg.night ? RPTR("Nyala") : RPTR("Mati")); break;
     case 12: snprintf(o, cap, "%+d", camCfg.aelevel); break;
-    case 13: snprintf(o, cap, "%s", camCfg.mirror ? "Nyala" : "Mati"); break;
-    case 14: snprintf(o, cap, "%s", camCfg.flip ? "Nyala" : "Mati"); break;
-    case 15: snprintf(o, cap, "%s", camCfg.grid ? "Nyala" : "Mati"); break;
-    case 16: snprintf(o, cap, "%s", camCfg.hud ? "Nyala" : "Mati"); break;
+    case 13: snprintf(o, cap, "%s", camCfg.mirror ? RPTR("Nyala") : RPTR("Mati")); break;
+    case 14: snprintf(o, cap, "%s", camCfg.flip ? RPTR("Nyala") : RPTR("Mati")); break;
+    case 15: snprintf(o, cap, "%s", camCfg.grid ? RPTR("Nyala") : RPTR("Mati")); break;
+    case 16: snprintf(o, cap, "%s", camCfg.hud ? RPTR("Nyala") : RPTR("Mati")); break;
     case 17: snprintf(o, cap, "%s", CAM_PRV_NAME[camCfg.prv]); break;
     case 18: snprintf(o, cap, "Q%d", camCfg.prvQ); break;
-    case 19: snprintf(o, cap, "%s", camCfg.lenc ? "Nyala" : "Mati"); break;
+    case 19: snprintf(o, cap, "%s", camCfg.lenc ? RPTR("Nyala") : RPTR("Mati")); break;
     case 20: snprintf(o, cap, "%s", CAM_LINK_NAME[camCfg.link]); break;
     case 21: snprintf(o, cap, "%d MHz", CAM_XCLK_MHZ[camCfg.xclk]); break;
     case 22: snprintf(o, cap, "%d dtk", CAM_LAPSE_S[camCfg.lapse]); break;
@@ -876,8 +876,8 @@ static void camDrawSettings(LGFX_Sprite& s) {
     snprintf(l, sizeof(l), "%s  heap CAM %uK (blok %uK)", camSensorName(camPidNow()), camStat[5], camStat[6]); s.setCursor(12, iy); s.print(l); iy += 11;
     snprintf(l, sizeof(l), "CAM %u.%u fps  rx %lu drop %lu rusak %lu", (camStat[7] | (camStat[8] << 8)) / 10, (camStat[7] | (camStat[8] << 8)) % 10,
              (unsigned long)camRx.frames, (unsigned long)camRx.dropped, (unsigned long)(camRx.bad + camRx.oversize)); s.setCursor(12, iy); s.print(l); iy += 11;
-    snprintf(l, sizeof(l), "Link %lu baud  %lu KB/s%s", (unsigned long)camBaudCur, (unsigned long)camKBps, camLinkFailed ? " (cepat gagal)" : (camForce() ? " (PAKSA)" : (camLinkCeil < camCfg.link ? " (turun otomatis)" : ""))); s.setCursor(12, iy); s.print(l); iy += 11;
-    snprintf(l, sizeof(l), "header hemat: tolak %lu", (unsigned long)camRx.hdrMiss); s.setCursor(12, iy); s.print(l);
+    snprintf(l, sizeof(l), "Link %lu baud  %lu KB/s%s", (unsigned long)camBaudCur, (unsigned long)camKBps, camLinkFailed ? RPTR(" (cepat gagal)") : (camForce() ? " (PAKSA)" : (camLinkCeil < camCfg.link ? RPTR(" (turun otomatis)") : ""))); s.setCursor(12, iy); s.print(l); iy += 11;
+    snprintf(l, sizeof(l), RPTR("header hemat: tolak %lu"), (unsigned long)camRx.hdrMiss); s.setCursor(12, iy); s.print(l);
   }
   drawToast(s);
 }

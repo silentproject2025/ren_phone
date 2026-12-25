@@ -230,7 +230,7 @@ static void hpEnsurePages(){
   const bool hasW = homeWidgetsEnd() > STATUS_H + 30;
   const long sig = (long)homeShowN * 131L + (long)homeCols() * 7919L + (long)homeMaxScroll() * 31L + (long)SCR_W * 104729L + (long)homeDockY() + (hasW ? 7L : 0L);
   if(sig == hpSig && hpN > 0) return;
-  if(hpEng.active) hpLeave("daftar halaman berubah", 2);
+  if(hpEng.active) hpLeave(RPTR("daftar halaman berubah"), 2);
   const int clipTop = homeGridClipTop(), bot = homeDockY() - 4;
   const int cols = homeCols();
   hpRows = (homeShowN + cols - 1) / cols;
@@ -755,12 +755,12 @@ static void hpLockPrewarm(){
 void hpLoopGuard(){
   if(!hpEng.active && (curScreen() != SCR_HOME || (locked && !hpLockKeep()) || !hpGeomOk()) && (hpImg0.getBuffer() || hpImg1.getBuffer() || hpImg2.getBuffer()))
     hpImgFreeAll();                   // PSRAM kembali utk app lain (Doom/NES), pola sama dgn homeCacheFree()
-  if(!hpGeomOk()){ if(hpEng.active) hpLeave("bukan landscape", 0); hpWasOn = false; return; }
-  if(hpForeign){ hpForeign = false; hpLeave("push dari core lain", 2); return; }
+  if(!hpGeomOk()){ if(hpEng.active) hpLeave(RPTR("bukan landscape"), 0); hpWasOn = false; return; }
+  if(hpForeign){ hpForeign = false; hpLeave(RPTR("push dari core lain"), 2); return; }
   const bool on = hpOn();
   if(hpEng.active){
     const char* why = hpWhyNot();
-    if(why || !on){ hpLeave(why ? why : "pager mati", 2); return; }
+    if(why || !on){ hpLeave(why ? why : RPTR("pager mati"), 2); return; }
     if(hpCanvasStale && !hpMotionNow() && (uint32_t)(millis() - hpLastFastMs) >= 150UL) hpSyncCanvas();   // diam: canvas sah lagi
     return;
   }

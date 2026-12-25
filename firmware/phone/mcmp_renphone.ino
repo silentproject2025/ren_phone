@@ -189,14 +189,14 @@ void mpSave(){
   wakeResumeMic();
 }
 bool mpBegin(){
-  if(!wifiConnected){ showToast("WiFi belum terhubung"); return false; }
-  if(!mpHost[0]){ showToast(mpFetching ? "Sedang mengambil broker..." : "Broker belum tersedia"); return false; }
+  if(!wifiConnected){ showToast(RPTR("WiFi belum terhubung")); return false; }
+  if(!mpHost[0]){ showToast(mpFetching ? RPTR("Sedang mengambil broker...") : RPTR("Broker belum tersedia")); return false; }
   if(!mpMux) mpMux = xSemaphoreCreateMutex();
   mpFreeAll();
   mpIdx = (uint32_t*)ps_malloc(MP_LOG * 4); mpStamp = (uint32_t*)ps_malloc(MP_LOG * 4);
   mpBlk = (uint8_t*)ps_malloc(MP_LOG); mpDirty = (uint8_t*)ps_malloc(MP_LOG);
   mpShadow = (uint8_t*)ps_malloc((size_t)MC_W * MC_D * MC_H);
-  if(!mpMux || !mpIdx || !mpStamp || !mpBlk || !mpDirty || !mpShadow){ mpFreeAll(); showToast("Memori tidak cukup"); return false; }
+  if(!mpMux || !mpIdx || !mpStamp || !mpBlk || !mpDirty || !mpShadow){ mpFreeAll(); showToast(RPTR("Memori tidak cukup")); return false; }
   memset(mpPeer, 0, sizeof mpPeer); mpClock = 0; mpHaveMe = false;
   Preferences p; if(p.begin("mcmp", false)){ p.putString("room", mpRoom); p.end(); }
   return true;
@@ -216,7 +216,7 @@ void mpStart(){
     mpSaveDirty = false;
   }
   mpOn = true;
-  if(!mpTask && createTaskPsramStack(mpTaskFn, "mcmp", 16384, NULL, &mpStack, &mpTCB, &mpTask, 0) != pdPASS){ mpTask = nullptr; showToast("Gagal memulai jaringan"); }
+  if(!mpTask && createTaskPsramStack(mpTaskFn, "mcmp", 16384, NULL, &mpStack, &mpTCB, &mpTask, 0) != pdPASS){ mpTask = nullptr; showToast(RPTR("Gagal memulai jaringan")); }
 }
 void mpStop(){
   if(!mpOn && !mpShadow) return;
@@ -338,7 +338,7 @@ void mpPanelDraw(LGFX_Sprite& s){
   mpPanelPoll();
   s.fillSprite(T().bg); drawStatusBar(s);
   s.setTextSize(2); s.setTextColor(T().text);
-  s.setCursor(SCR_W / 2 - s.textWidth("Main Bareng") / 2, STATUS_H + 30); s.print("Main Bareng");
+  s.setCursor(SCR_W / 2 - s.textWidth(RPTR("Main Bareng")) / 2, STATUS_H + 30); s.print(RPTR("Main Bareng"));
   s.setTextSize(1); s.setTextColor(T().subtext);
   const char* info = !wifiConnected ? "Sambungkan WiFi dulu" : mpFetching ? "Mengambil broker..." : mpHost[0] ? "Ketuk angka. Room harus sama di kedua board" : "Broker belum tersedia";
   s.setCursor(SCR_W / 2 - s.textWidth(info) / 2, STATUS_H + 60); s.print(info);

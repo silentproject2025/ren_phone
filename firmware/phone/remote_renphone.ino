@@ -1184,9 +1184,9 @@ void drawRemote(LGFX_Sprite& s) {
 
     switch (i) {
       case 0: {
-        if (!rcApUp) { s.setTextColor(T().danger); snprintf(buf, sizeof(buf), "AP mati"); }
-        else if (rcWasViewing) { s.setTextColor(T().good); if (rcCfg.noView) snprintf(buf, sizeof(buf), "Terhubung, tanpa preview"); else snprintf(buf, sizeof(buf), "Terhubung %ufps", (unsigned)rcFpsNow); }
-        else { s.setTextColor(T().good); snprintf(buf, sizeof(buf), "AP aktif"); }
+        if (!rcApUp) { s.setTextColor(T().danger); snprintf(buf, sizeof(buf), RPTR("AP mati")); }
+        else if (rcWasViewing) { s.setTextColor(T().good); if (rcCfg.noView) snprintf(buf, sizeof(buf), RPTR("Terhubung, tanpa preview")); else snprintf(buf, sizeof(buf), RPTR("Terhubung %ufps"), (unsigned)rcFpsNow); }
+        else { s.setTextColor(T().good); snprintf(buf, sizeof(buf), RPTR("AP aktif")); }
         s.setCursor(valX, ty); s.print(buf);
         break;
       }
@@ -1199,7 +1199,7 @@ void drawRemote(LGFX_Sprite& s) {
       case 3: {
         s.setTextColor(rcuReveal ? T().accent : T().subtext);
         if (rcuReveal) snprintf(buf, sizeof(buf), "%.*s", maxc, rcCfg.pass);
-        else snprintf(buf, sizeof(buf), "******** (ketuk)");
+        else snprintf(buf, sizeof(buf), RPTR("******** (ketuk)"));
         s.setCursor(valX, ty); s.print(buf);
         break;
       }
@@ -1235,7 +1235,7 @@ void drawRemote(LGFX_Sprite& s) {
         if (wifiConnected) {
           IPAddress si = WiFi.localIP();
           snprintf(buf, sizeof(buf), "%u.%u.%u.%u", si[0], si[1], si[2], si[3]);
-        } else snprintf(buf, sizeof(buf), "belum tersambung");
+        } else snprintf(buf, sizeof(buf), RPTR("belum tersambung"));
         s.setCursor(valX, ty); s.print(buf);
         break;
       }
@@ -1275,7 +1275,7 @@ static void rcuRowTap(int i) {
       rcSaveCfg();
       rcuReveal = true;
       if (rcApUp) { rcApStop(); rcApStart(); }
-      showToast("Sandi baru dibuat");
+      showToast(RPTR("Sandi baru dibuat"));
       break;
     case 6: rcCfg.autoStart = !rcCfg.autoStart; rcSaveCfg(); break;
     case 7:

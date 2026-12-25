@@ -345,13 +345,13 @@ static void wkFinishJob() {
   const bool stale = wkJGen != wkGen;
   if (!stale && wkJType == WKJ_SEARCH) {
     wkResN = wkJN < 0 ? 0 : wkJN;
-    if (wkJN < 0) snprintf(wkMsg, sizeof(wkMsg), "Gagal mencari (HTTP %d)", wkJCode);
+    if (wkJN < 0) snprintf(wkMsg, sizeof(wkMsg), RPTR("Gagal mencari (HTTP %d)"), wkJCode);
     else strlcpy(wkMsg, wkResN ? "" : RPTR("Tidak ada hasil"), sizeof(wkMsg));
   } else if (!stale && wkJType == WKJ_ARTICLE) {
     if (wkJText && wkJText[0]) {
       wkText = wkJText; wkJText = nullptr; wkImgN = wkJN; wkCols = 0;
       wkSaveArticle();
-    } else snprintf(wkMsg, sizeof(wkMsg), "Gagal memuat (HTTP %d)", wkJCode);
+    } else snprintf(wkMsg, sizeof(wkMsg), RPTR("Gagal memuat (HTTP %d)"), wkJCode);
   } else if (!stale) {                        // IMAGE / DECODE
     const int i = wkJIdx;
     if (wkJPx) wkTakePixels(i);

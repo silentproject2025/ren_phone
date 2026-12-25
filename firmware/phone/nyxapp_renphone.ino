@@ -396,7 +396,7 @@ static void nyxStop() {
     nyx::LeakReport r = nyxMM.release(nyxMemId); nyxMemId = -1;
     Serial.printf("[NyxApp] '%s' keluar: puncak %u B, alokasi %u, ditolak %u, bocor %u blok (%u B), op salah %u%s\n",
                   nyxMf.name, (unsigned)r.peakBytes, (unsigned)r.nAlloc, (unsigned)r.nFail, (unsigned)r.leakBlocks,
-                  (unsigned)r.leakBytes, (unsigned)r.badOps, r.corrupted ? ", HEAP RUSAK" : "");
+                  (unsigned)r.leakBytes, (unsigned)r.badOps, r.corrupted ? RPTR(", HEAP RUSAK") : "");
     if (r.corrupted) showToast("App merusak heap-nya sendiri", 2200);
     else if (r.leakBlocks) { char m[48]; snprintf(m, sizeof(m), "App bocor %u blok", (unsigned)r.leakBlocks); showToast(m, 1800); }
   }
@@ -405,18 +405,18 @@ static void nyxStop() {
 static void nyxLaunch(int idx) {
   if (idx < 0 || idx >= nyxN) return;
 #if !NYXAPP_HAVE_ELF
-  nyxFail("Build firmware ini belum menyertakan ELF loader (lihat docs/features/native-apps.md)");
+  nyxFail(RPTR("Build firmware ini belum menyertakan ELF loader (lihat docs/features/native-apps.md)"));
   return;
 #else
-  if (!nyxAppFs) { nyxFail("Tidak ada SD maupun FFat"); return; }
-  if (!nyxReadManifest(nyxIds[idx])) { nyxFail("manifest.txt tidak valid"); return; }
+  if (!nyxAppFs) { nyxFail(RPTR("Tidak ada SD maupun FFat")); return; }
+  if (!nyxReadManifest(nyxIds[idx])) { nyxFail(RPTR("manifest.txt tidak valid")); return; }
   if (!nyxMMInit) { nyxInitBackends(); nyxMM.init(nyxMemBE); nyxMM.addReclaim(nyxReclaimCb, nullptr, 50); nyxMMInit = true; }
   nyxCurIdx = idx;
 
   // 1) arena memori (quota keras)
   int id = nyxMM.launch(nyxMf.name, nyxMf.memKb * 1024u);
-  if (id == -3) { nyxFail("PSRAM tidak cukup untuk quota app"); return; }
-  if (id < 0) { nyxFail("Gagal membuat arena memori app"); return; }
+  if (id == -3) { nyxFail(RPTR("PSRAM tidak cukup untuk quota app")); return; }
+  if (id < 0) { nyxFail(RPTR("Gagal membuat arena memori app")); return; }
   nyxMemId = id;
 
   // 2) folder data + berkas ELF -> PSRAM
@@ -424,18 +424,18 @@ static void nyxLaunch(int idx) {
   nyxAppFs->mkdir(dataDir);
   char elfPath[96]; snprintf(elfPath, sizeof(elfPath), "/apps/%s/%s", nyxIds[idx], nyxMf.elf);
   File f = nyxAppFs->open(elfPath, FILE_READ);
-  if (!f) { nyxStop(); nyxFail("app.elf tidak ditemukan"); return; }
+  if (!f) { nyxStop(); nyxFail(RPTR("app.elf tidak ditemukan")); return; }
   size_t sz = f.size();
-  if (sz < 64 || sz > NYXAPP_ELF_MAX) { f.close(); nyxStop(); nyxFail("ukuran ELF tidak wajar"); return; }
+  if (sz < 64 || sz > NYXAPP_ELF_MAX) { f.close(); nyxStop(); nyxFail(RPTR("ukuran ELF tidak wajar")); return; }
   nyxElfBuf = (uint8_t*)heap_caps_malloc(sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!nyxElfBuf) { f.close(); nyxStop(); nyxFail("PSRAM tidak cukup untuk ELF"); return; }
+  if (!nyxElfBuf) { f.close(); nyxStop(); nyxFail(RPTR("PSRAM tidak cukup untuk ELF")); return; }
   size_t got = f.read(nyxElfBuf, sz); f.close();
-  if (got != sz) { nyxStop(); nyxFail("gagal membaca ELF"); return; }
+  if (got != sz) { nyxStop(); nyxFail(RPTR("gagal membaca ELF")); return; }
 
   // 3) relokasi ELF ke memori eksekusi
   esp_elf_init(&nyxElf);
   int rr = esp_elf_relocate(&nyxElf, nyxElfBuf, sz);
-  if (rr < 0) { char m[64]; snprintf(m, sizeof(m), "ELF gagal direlokasi (kode %d)", rr); nyxStop(); nyxFail(m); return; }
+  if (rr < 0) { char m[64]; snprintf(m, sizeof(m), RPTR("ELF gagal direlokasi (kode %d)"), rr); nyxStop(); nyxFail(m); return; }
   nyxElfLoaded = true;
 
   // 4) host + task
@@ -445,13 +445,13 @@ static void nyxLaunch(int idx) {
   if (nyxStack && nyxStackBytes != stackBytes) { heap_caps_free(nyxStack); nyxStack = nullptr; }
   nyxStackBytes = stackBytes;
   BaseType_t tr = createTaskPsramStackPrio(nyxTaskFn, "nyxApp", stackBytes, NULL, &nyxStack, &nyxTcb, &nyxTask, 0, 2);
-  if (tr != pdPASS) { nyxTask = nullptr; nyxStop(); nyxFail("gagal membuat task app"); return; }
+  if (tr != pdPASS) { nyxTask = nullptr; nyxStop(); nyxFail(RPTR("gagal membuat task app")); return; }
 
   int rc = nyxCall(NYXC_START, NYXAPP_START_MS);
   if (rc != 0) {
     char m[72];
-    if (rc == -9) snprintf(m, sizeof(m), "App macet saat start (watchdog)");
-    else snprintf(m, sizeof(m), "App gagal start (kode %d)", rc);
+    if (rc == -9) snprintf(m, sizeof(m), RPTR("App macet saat start (watchdog)"));
+    else snprintf(m, sizeof(m), RPTR("App gagal start (kode %d)"), rc);
     nyxStop(); nyxFail(m); return;
   }
   nyxTouchDown = nyxTouchNew = nyxTouchRel = false;
@@ -510,15 +510,15 @@ static void nyxDrawList(LGFX_Sprite& s) {
   int top = 26 + 22, bot = backY() - 4;
 #if !NYXAPP_HAVE_ELF
   nyxAaRR(s, 8, top, SCR_W - 16, 30, 8, blend565(T().bg, 0xFD20, 70));
-  s.setTextColor(T().text); s.setTextSize(1); s.setCursor(16, top + 6); s.print("Build ini belum punya ELF loader.");
+  s.setTextColor(T().text); s.setTextSize(1); s.setCursor(16, top + 6); s.print(RPTR("Build ini belum punya ELF loader."));
   s.setTextColor(T().subtext); s.setCursor(16, top + 18); s.print("Lihat docs/features/native-apps.md");
   top += 36;
 #endif
-  if (!nyxAppFs) { s.setTextColor(T().subtext); s.setCursor(12, top + 10); s.print("SD & FFat tidak terbaca."); return; }
+  if (!nyxAppFs) { s.setTextColor(T().subtext); s.setCursor(12, top + 10); s.print(RPTR("SD & FFat tidak terbaca.")); return; }
   if (nyxN == 0) {
     s.setTextColor(T().subtext); s.setTextSize(1);
-    s.setCursor(12, top + 10); s.print("Belum ada app.");
-    s.setCursor(12, top + 24); s.print(nyxFsFlash ? "Taruh di FFat: /apps/<id>/" : "Taruh di SD:  /apps/<id>/");
+    s.setCursor(12, top + 10); s.print(RPTR("Belum ada app."));
+    s.setCursor(12, top + 24); s.print(nyxFsFlash ? RPTR("Taruh di FFat: /apps/<id>/") : RPTR("Taruh di SD:  /apps/<id>/"));
     s.setCursor(12, top + 36); s.print("  manifest.txt  +  app.elf");
     s.setCursor(12, top + 52); s.print(RPTR("Atau pasang lewat Store (kanan atas)."));   // NYXSTORE_V1
     return;
@@ -541,14 +541,14 @@ static void nyxDrawErr(LGFX_Sprite& s) {
   iosTitle(s, 8, 26, "Nyx Apps");
   nyxAaRR(s, 8, 52, SCR_W - 16, 64, 10, blend565(T().bg, 0xF800, 60));
   s.setTextSize(1); s.setTextColor(T().text);
-  s.setCursor(16, 60); s.print("App tidak bisa dijalankan:");
+  s.setCursor(16, 60); s.print(RPTR("App tidak bisa dijalankan:"));
   s.setTextColor(T().subtext);
   int y = 76; const char* p = nyxErr; char line[48];
   while (*p && y < 108) {
     int n = 0; while (p[n] && n < 40) n++;
     memcpy(line, p, (size_t)n); line[n] = 0; s.setCursor(16, y); s.print(line); y += 12; p += n;
   }
-  s.setTextColor(T().subtext); s.setCursor(16, 126); s.print("Ketuk di mana saja untuk kembali.");
+  s.setTextColor(T().subtext); s.setCursor(16, 126); s.print(RPTR("Ketuk di mana saja untuk kembali."));
 }
 
 void drawNyxApp(LGFX_Sprite& s) {
@@ -568,7 +568,7 @@ void drawNyxApp(LGFX_Sprite& s) {
     int rc = nyxCall(NYXC_FRAME, NYXAPP_FRAME_MS);
     s.clearClipRect(); s.setTextSize(1); nyxS = nullptr;
     if (rc == -9) {
-      nyxStop(); nyxFail("App dihentikan watchdog (satu frame > 250 ms)");
+      nyxStop(); nyxFail(RPTR("App dihentikan watchdog (satu frame > 250 ms)"));
     } else if (nyxHost.quitReq) {
       navBack();
     }

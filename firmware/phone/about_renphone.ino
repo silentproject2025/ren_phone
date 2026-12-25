@@ -554,7 +554,7 @@ static void nlfAboutRows() {
   for (int i = 0; i < NLF_PHASES; i++) if (!nlfNote[i]) any = true;
   aboutHead("Luckfox Score");
   if (any) { snprintf(a, sizeof(a), "%u", (unsigned)nlfTotal); aboutAdd("Total Luckfox", a); }
-  else aboutAdd("Total Luckfox", "tidak terhubung");
+  else aboutAdd("Total Luckfox", RPTR("tidak terhubung"));
   for (int i = 0; i < NLF_PHASES; i++) {
     if (nlfNote[i]) { aboutAdd(nlfName[i], why[nlfNote[i] > 4 ? 1 : nlfNote[i]]); continue; }
     switch (i) {
@@ -562,7 +562,7 @@ static void nlfAboutRows() {
       case NLF_PING: snprintf(a, sizeof(a), "%u  (%.2f ms)", (unsigned)nlfSc[i], nlfRaw[i] / 1000.0f); break;
       case NLF_CPU:  snprintf(a, sizeof(a), "%u  (%.1f M it/s)", (unsigned)nlfSc[i], nlfRaw[i] / 1000.0f); break;
       case NLF_RAM:  snprintf(a, sizeof(a), "%u  (%.0f MB/s)", (unsigned)nlfSc[i], nlfRaw[i] / 1024.0f); break;
-      case NLF_DISK: snprintf(a, sizeof(a), "%u  (tulis %.1f MB/s, baca %.1f)", (unsigned)nlfSc[i], nlfRaw[i] / 1024.0f, nlfAux[i] / 1024.0f); break;
+      case NLF_DISK: snprintf(a, sizeof(a), RPTR("%u  (tulis %.1f MB/s, baca %.1f)"), (unsigned)nlfSc[i], nlfRaw[i] / 1024.0f, nlfAux[i] / 1024.0f); break;
       default: {
         const float ms = nlfRaw[i] ? 100000.0f / nlfRaw[i] : 0.0f;
         if (nlfAux[i] && ms > 0.0f) snprintf(a, sizeof(a), "%u  (%.0f fps, %.1fx CPU)", (unsigned)nlfSc[i], nlfRaw[i] / 100.0f, (nlfAux[i] / 10.0f) / ms);
@@ -584,7 +584,7 @@ static void nscAboutRows() {
   snprintf(a, sizeof(a), "%u  (%.0f MB/s)",   (unsigned)nscSc[2], nscRaw[2] / 1024.0f); aboutAdd("RAM internal", a);
   snprintf(a, sizeof(a), "%u  (%.1f MB/s)",   (unsigned)nscSc[3], nscRaw[3] / 1024.0f); aboutAdd("PSRAM", a);
   snprintf(a, sizeof(a), "%u  (%u /s)",       (unsigned)nscSc[4], (unsigned)nscRaw[4]); aboutAdd("Render UI", a);
-  snprintf(a, sizeof(a), "%u MHz", (unsigned)nscMHz); aboutAdd("Clock saat tes", a);
+  snprintf(a, sizeof(a), "%u MHz", (unsigned)nscMHz); aboutAdd(RPTR("Clock saat tes"), a);
 #if RP_SD_REMOTE
   nlfAboutRows();   // LFX_SCORE_V1
 #endif
@@ -595,21 +595,21 @@ static void aboutRefresh() {
   aboutRowN = 0;
 
   // ---- Perangkat ----
-  aboutHead("Perangkat");
+  aboutHead(RPTR("Perangkat"));
   { const char* on = ownerName(); const char* nm = (on && *on) ? on : "-";          // CREATOR_BADGE_V1
-    if (creatorIsMe()) aboutAdd("Kreator", nm); else aboutAdd("Pemilik", nm); }
-  aboutAdd("Papan", RP_BOARD_NAME);
-  aboutAdd("Layar", RP_DISP_NAME);
+    if (creatorIsMe()) aboutAdd("Kreator", nm); else aboutAdd(RPTR("Pemilik"), nm); }
+  aboutAdd(RPTR("Papan"), RP_BOARD_NAME);
+  aboutAdd(RPTR("Layar"), RP_DISP_NAME);
 
   // ---- Perangkat Lunak ----
-  aboutHead("Perangkat Lunak");
+  aboutHead(RPTR("Perangkat Lunak"));
   { char vl[16]; otaVersionLabel(vl, sizeof(vl)); int bn = otaBuildNum();
     if (bn > 0) snprintf(a, sizeof(a), "%s (build %d)", vl, bn); else snprintf(a, sizeof(a), "%s", vl); }
-  aboutAdd("Versi firmware", a); aboutVerIdx = aboutRowN - 1;   // DEVPINS_V2
+  aboutAdd(RPTR("Versi firmware"), a); aboutVerIdx = aboutRowN - 1;   // DEVPINS_V2
   snprintf(a, sizeof(a), "%s %s", __DATE__, __TIME__);
-  aboutAdd("Waktu build", a);
+  aboutAdd(RPTR("Waktu build"), a);
 #if RP_LIBS_PROFILE != 0   // LIBS_PERF_UI_V1
-  aboutAdd("Profil library", rpLibsProfileName());
+  aboutAdd(RPTR("Profil library"), rpLibsProfileName());
 #endif
   {
     uint64_t sk = ESP.getSketchSize(), fr = ESP.getFreeSketchSpace();
@@ -618,20 +618,20 @@ static void aboutRefresh() {
   }
 
   // ---- Prosesor ----
-  aboutHead("Prosesor");
+  aboutHead(RPTR("Prosesor"));
   snprintf(a, sizeof(a), "%s rev %d, %d core", ESP.getChipModel(), (int)ESP.getChipRevision(), (int)ESP.getChipCores());
   aboutAdd("Chip", a);
   snprintf(a, sizeof(a), "%u MHz", (unsigned)ESP.getCpuFreqMHz());
   aboutAdd("CPU", a);
   float tC = temperatureRead();
   snprintf(a, sizeof(a), "%.1f C", tC);
-  aboutAdd("Suhu chip", a);
+  aboutAdd(RPTR("Suhu chip"), a);
   nscAboutRows();   // NYXSCORE_V1
 
   // ---- Memori ----
-  aboutHead("Memori");
+  aboutHead(RPTR("Memori"));
   aboutFmtBytes(a, sizeof(a), ESP.getFlashChipSize());
-  aboutAdd("Flash", a);
+  aboutAdd(RPTR("Flash"), a);
   {
     uint64_t tot = ESP.getHeapSize(), fr = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     int pct = aboutUsage(a, sizeof(a), (fr <= tot) ? (tot - fr) : 0, tot);
@@ -656,20 +656,20 @@ static void aboutRefresh() {
   }
 
   // ---- Daya ----
-  aboutHead("Daya");
+  aboutHead(RPTR("Daya"));
   if (battCharging) snprintf(a, sizeof(a), "%d%% (%.2f V) %s", battPercent, battVoltage, RPTR("mengisi"));
   else              snprintf(a, sizeof(a), "%d%% (%.2f V)", battPercent, battVoltage);
-  aboutLevel("Baterai", a, battPercent);
+  aboutLevel(RPTR("Baterai"), a, battPercent);
 
   // ---- Jaringan ----
-  aboutHead("Jaringan");
+  aboutHead(RPTR("Jaringan"));
   if (WiFi.status() == WL_CONNECTED) {
     String ssid = WiFi.SSID();
     snprintf(a, sizeof(a), "%s", ssid.c_str());
     aboutAdd("WiFi", a);
     IPAddress ip = WiFi.localIP();
     snprintf(a, sizeof(a), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
-    aboutAdd("Alamat IP", a);
+    aboutAdd(RPTR("Alamat IP"), a);
   } else {
     aboutAdd("WiFi", RPTR("Tidak tersambung"));
   }
@@ -680,10 +680,10 @@ static void aboutRefresh() {
   aboutAdd("MAC", a);
 
   // ---- Sistem ----
-  aboutHead("Sistem");
+  aboutHead(RPTR("Sistem"));
   nyxAboutRows();   // NYX-EXTRAS-V1: reset terakhir, layar & RAM saat crash, backtrace
   aboutFmtUptime(a, sizeof(a), millis());
-  aboutAdd("Waktu aktif", a);
+  aboutAdd(RPTR("Waktu aktif"), a);
 
   // ---- tiga petak ringkasan ----
   snprintf(aboutTileV[0], sizeof(aboutTileV[0]), "%d%%", battPercent);
@@ -1067,7 +1067,7 @@ static void nlfFinish() {
   nlfSave();
   Serial.printf("[LFX-SCORE] total=%u retry=%u\n", (unsigned)nlfTotal, (unsigned)nlfRetry);
   char b[40];
-  if (w) snprintf(b, sizeof b, "Luckfox Score: %u", (unsigned)nlfTotal); else snprintf(b, sizeof b, "Luckfox tidak terhubung");
+  if (w) snprintf(b, sizeof b, "Luckfox Score: %u", (unsigned)nlfTotal); else snprintf(b, sizeof b, RPTR("Luckfox tidak terhubung"));
   showToast(b, 1600);
   aboutRefresh(); aboutClampScroll();
   needRedraw = true;
@@ -1456,7 +1456,7 @@ void aboutTouch(int x, int y, bool held, bool isNew) {
       devTitleLast = now;
       if (++devTitleTaps >= 7) { devTitleTaps = 0; devoptUnlock(); return; }
       if (devTitleTaps >= 3) {                             // DEVPINS_V2: umpan balik hitung mundur ala "Build number"
-        char b[32]; snprintf(b, sizeof b, "Opsi Developer: %d lagi", 7 - devTitleTaps);
+        char b[32]; snprintf(b, sizeof b, RPTR("Opsi Developer: %d lagi"), 7 - devTitleTaps);
         showToast(b, 900);
       }
       aboutScroll = 0; aboutDragging = false; needRedraw = true;

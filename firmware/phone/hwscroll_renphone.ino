@@ -538,7 +538,7 @@ static bool hwsGenPush(){
   if(why){ if(hwsGen.active) hwsGenLeave(why, 0); hwsGenValid = false; return false; }
   if(!hwsGenAlloc()){ hwsGenValid = false; return false; }
   const int scr = (int)curScreen();
-  if(scr != hwsGenScreen){ if(hwsGen.active) hwsGenLeave("ganti layar", 0); hwsGenValid = false; hwsGenScreen = scr; }
+  if(scr != hwsGenScreen){ if(hwsGen.active) hwsGenLeave(RPTR("ganti layar"), 0); hwsGenValid = false; hwsGenScreen = scr; }
   hwsHashCanvas();
   const bool was = hwsGen.active;
   const int r = hwsGen.gen(hwsSink, hwsSm, hwsSs, hwsNm, hwsNs, SCR_H, SCR_W, HWS_RW, hwsModeGet() == 2, hwsGenValid);
@@ -617,7 +617,7 @@ bool hwsFrame(){
   if(!homeCacheValid){
     homeCacheValid = homeCacheBuild();
     hwsCacheIcon = false;
-    if(!homeCacheValid){ if(hwsEng.active) hwsLeave("cache gagal (PSRAM kurang?)", 0); else hwsNote("cache gagal (PSRAM kurang?)"); return false; }
+    if(!homeCacheValid){ if(hwsEng.active) hwsLeave(RPTR("cache gagal (PSRAM kurang?)"), 0); else hwsNote(RPTR("cache gagal (PSRAM kurang?)")); return false; }
   }
   if(!hwsCacheIcon){   // ikon cari (tertutup) ikut bergulir bersama konten -> tempel ke cache
     drawSearchBar(homeCache, homeSearchBar, homeSearchRightX(), STATUS_H + 2, homeSearchInput, "Cari app...");
@@ -627,7 +627,7 @@ bool hwsFrame(){
   const bool rail = hwsRailWanted();
   hwsRailSc = homeScrollY;
   if(!hwsEng.active){
-    if(!hwsStripEnsure(hwsGeomCur.H)){ hwsNote("alokasi strip rail gagal"); return false; }
+    if(!hwsStripEnsure(hwsGeomCur.H)){ hwsNote(RPTR("alokasi strip rail gagal")); return false; }
     hwsEng.nFast = hwsEng.nFull = hwsEng.nSlow = hwsEng.nRows = 0;
     hwsEng.enter(hwsSink, hwsGeomCur, px, homeCacheH, rail);
     Serial.printf("[hws] masuk: mode=%d(%s) B0=%d H=%d D=%d TFA=%d BFA=%d px=%d\n", hwsModeGet(), hwsModeText(hwsModeGet()),
@@ -696,7 +696,7 @@ void hwsLoopGuard(){
   if(hwsGen.active){ const char* gw = hwsGenWhyNot(); if(gw){ hwsGenLeave(gw, 2); return; } }
   else if(hwsGenValid && hwsGenWhyNot()) hwsGenValid = false;
 #endif
-  if(hwsForeign){ hwsForeign = false; hwsLeave("push dari core lain", 2); return; }
+  if(hwsForeign){ hwsForeign = false; hwsLeave(RPTR("push dari core lain"), 2); return; }
   if(!hwsEng.active){ hwsPrewarm(); return; }
   const char* why = hwsWhyNot();
   if(why){ hwsLeave(why, 2); return; }

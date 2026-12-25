@@ -90,7 +90,7 @@ static bool screenshotSaveNow() {
 
   uint8_t* row = (uint8_t*)heap_caps_malloc(rowSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!row) row = (uint8_t*)malloc(rowSize);
-  if (!row) { f.close(); SD_MMC.remove(path); showToast("RAM tidak cukup"); vibError(); return false; }
+  if (!row) { f.close(); SD_MMC.remove(path); showToast(RPTR("RAM tidak cukup")); vibError(); return false; }
 
   bool ok = true;
   for (int y = h - 1; y >= 0 && ok; y--) {
@@ -106,7 +106,7 @@ static bool screenshotSaveNow() {
   }
   free(row);
   f.close();
-  if (!ok) { SD_MMC.remove(path); showToast("Screenshot gagal (SD penuh?)"); vibError(); return false; }
+  if (!ok) { SD_MMC.remove(path); showToast(RPTR("Screenshot gagal (SD penuh?)")); vibError(); return false; }
 
   nyxShotThumbCapture(path);   // NYX-EXTRAS-V1: thumbnail di pojok (ketuk = Galeri)
   if (!nyxShotThumbActive()) { showToast(RPTR("Screenshot tersimpan di /screenshot"), 1800); vibSuccess(); }
@@ -662,7 +662,7 @@ void drawMemo(LGFX_Sprite& s) {
     snprintf(tb, sizeof(tb), "%s / %s", a, b);
     s.setTextColor(T().accent);
   } else {
-    snprintf(tb, sizeof(tb), "Ketuk untuk merekam");
+    snprintf(tb, sizeof(tb), RPTR("Ketuk untuk merekam"));
     s.setTextColor(T().subtext);
   }
   s.setCursor(mlRecCx - s.textWidth(tb) / 2, mlTimeY); s.print(tb);
@@ -1084,7 +1084,7 @@ void drawWeatherWidget(LGFX_Sprite& s, int x, int y, int w, int h) {
     nyxAaCircleRing(s, txn + twn + 4, icy - 6, 2, T().text);
     s.setCursor(txn + twn + 9, icy - 8); s.print("C");
     uiText(s, x + 12, y + h - 30, wxDesc(wxCode), T().text, false, true);
-    char dn[28]; snprintf(dn, sizeof(dn), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
+    char dn[28]; snprintf(dn, sizeof(dn), RPTR("%d/%d C  Hujan %d%%"), (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
     s.setTextColor(T().subtext);
     s.setCursor(x + 12, y + h - 15); s.print(dn);
     return;
@@ -1105,11 +1105,11 @@ void drawWeatherWidget(LGFX_Sprite& s, int x, int y, int w, int h) {
   int dx = tx + tw + 9 + 6 + 14;
   uiText(s, dx, cy - 11, wxDesc(wxCode), T().text, false, true);   // UI-POLISH-V2: deskripsi tebal
   char dl[48];
-  snprintf(dl, sizeof(dl), "%d/%d C  Hujan %d%%  RH %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain, wxHum);
+  snprintf(dl, sizeof(dl), RPTR("%d/%d C  Hujan %d%%  RH %d%%"), (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain, wxHum);
   s.setTextColor(T().subtext);
   s.setCursor(dx, cy + 2);
   if (dx + s.textWidth(dl) > x + w - 8) {                 // layar sempit (portrait): ringkas
-    snprintf(dl, sizeof(dl), "%d/%d C  Hujan %d%%", (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
+    snprintf(dl, sizeof(dl), RPTR("%d/%d C  Hujan %d%%"), (int)lroundf(wxMax), (int)lroundf(wxMin), wxRain);
   }
   s.print(dl);
 }

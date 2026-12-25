@@ -1226,9 +1226,9 @@ static void musLyPoll(uint32_t now) {
 // =====================================================================
 static bool musStartTrack(int idx, int prevHow) {
   int n = (int)musList.size();
-  if (n == 0) { musToast("Tidak ada MP3 di /music"); return false; }
-  if (!musOutSpk && !musCamAlive) { musToast("Modul BT tidak terdeteksi"); return false; }
-  if (!musOutSpk && !musBtConn)   { musToast("TWS belum terhubung"); return false; }
+  if (n == 0) { musToast(RPTR("Tidak ada MP3 di /music")); return false; }
+  if (!musOutSpk && !musCamAlive) { musToast(RPTR("Modul BT tidak terdeteksi")); return false; }
+  if (!musOutSpk && !musBtConn)   { musToast(RPTR("TWS belum terhubung")); return false; }
   if (idx < 0) idx = n - 1;
   if (idx >= n) idx = 0;
 
@@ -1236,16 +1236,16 @@ static bool musStartTrack(int idx, int prevHow) {
   uint32_t sr = 0, kbps = 0, off = 0, fsz = 0;
   if (musUseFfat) {                             // SPK_FFAT_V1: lagu di flash internal
     MusFfInfo inf; inf.path = musList[idx].c_str(); inf.sr = inf.kbps = inf.off = inf.size = 0; inf.ok = -1;
-    if (!mffRun(musFfInfoFn, &inf)) { musToast("FFat tidak merespons"); return false; }
-    if (inf.ok < 0) { musToast("Gagal membuka file"); return false; }
-    if (inf.ok == 0) { musToast("Bukan MP3 Layer III"); return false; }
+    if (!mffRun(musFfInfoFn, &inf)) { musToast(RPTR("FFat tidak merespons")); return false; }
+    if (inf.ok < 0) { musToast(RPTR("Gagal membuka file")); return false; }
+    if (inf.ok == 0) { musToast(RPTR("Bukan MP3 Layer III")); return false; }
     sr = inf.sr; kbps = inf.kbps; off = inf.off; fsz = inf.size;
   } else {
     musFile = SD_MMC.open(musList[idx].c_str(), FILE_READ);
-    if (!musFile) { musToast("Gagal membuka file"); return false; }
+    if (!musFile) { musToast(RPTR("Gagal membuka file")); return false; }
     if (!musParseMp3(&sr, &kbps, &off)) {
       musFile.close();
-      musToast("Bukan MP3 Layer III");
+      musToast(RPTR("Bukan MP3 Layer III"));
       return false;
     }
     fsz = (uint32_t)musFile.size();
@@ -1253,7 +1253,7 @@ static bool musStartTrack(int idx, int prevHow) {
   uint64_t body = (fsz > off) ? (fsz - off) : fsz;
   musDurMs = kbps ? (uint32_t)((body * 8ULL) / kbps) : 0;   // bytes*8 / kbps = ms
   musKbps = kbps; musSr = sr;
-  if (sr != 44100 && !musOutSpk) musToast("MP3 bukan 44.1kHz, nada bergeser");
+  if (sr != 44100 && !musOutSpk) musToast(RPTR("MP3 bukan 44.1kHz, nada bergeser"));
   // JANGAN kirim tag ID3 ke CAM: cover JPEG ratusan KB di dalamnya penuh pola 0xFF yg mirip sync-word MP3 ->
   // decoder Helix memproses sampah, beban CPU/stack melonjak (khas file kbps tinggi yg bawa cover besar).
   if (!musUseFfat) { if (off > 0 && off < (uint32_t)musFile.size()) musFile.seek(off); else musFile.seek(0); }
@@ -1267,12 +1267,12 @@ static bool musStartTrack(int idx, int prevHow) {
   if (musOutSpk) {                              // output speaker: decode di S3 (spkTask), tanpa CAM
     char pth[128]; strncpy(pth, musList[idx].c_str(), sizeof(pth) - 1); pth[sizeof(pth) - 1] = 0;
     musFile.close();                            // spkTask membuka file-nya sendiri
-    if (!spkPlay(pth, false, off)) { musToast("Speaker gagal dimulai"); return false; }
+    if (!spkPlay(pth, false, off)) { musToast(RPTR("Speaker gagal dimulai")); return false; }
   } else {
     if (musUseFfat) {                           // BT_FFAT_V1
       MusBtFfOp op; op.path = musList[idx].c_str(); op.off = off; op.dst = nullptr; op.n = 0; op.ret = 0;
-      if (!mffRun(musBtFfOpenFn, &op)) { musToast("FFat tidak merespons"); return false; }
-      if (op.ret != 1) { musToast("Gagal membuka file"); return false; }
+      if (!mffRun(musBtFfOpenFn, &op)) { musToast(RPTR("FFat tidak merespons")); return false; }
+      if (op.ret != 1) { musToast(RPTR("Gagal membuka file")); return false; }
       musBtFfOpen = true; musBtFfFail = 0;
     }
     rpSend(Serial1, RP_BEGIN, &sq, 1);
@@ -1327,10 +1327,10 @@ static int musNetNext(int dir, bool autoNext) {
 // JAM_UI_V1: putar lagu online ke-idx. BT_NET_V1: output SPK = spkTask; output BT = mbTaskFn -> ring -> CAM -> TWS
 static bool musStartNet(int idx, int prevHow) {
   int n = jamCount();
-  if (n <= 0)    { musToast("Daftar online kosong"); return false; }
-  if (!musOutSpk && !musCamAlive) { musToast("Modul BT tidak terdeteksi"); return false; }   // BT_NET_V1
-  if (!musOutSpk && !musBtConn)   { musToast("TWS belum terhubung"); return false; }
-  if (WiFi.status() != WL_CONNECTED) { musToast("WiFi belum terhubung"); return false; }
+  if (n <= 0)    { musToast(RPTR("Daftar online kosong")); return false; }
+  if (!musOutSpk && !musCamAlive) { musToast(RPTR("Modul BT tidak terdeteksi")); return false; }   // BT_NET_V1
+  if (!musOutSpk && !musBtConn)   { musToast(RPTR("TWS belum terhubung")); return false; }
+  if (WiFi.status() != WL_CONNECTED) { musToast(RPTR("WiFi belum terhubung")); return false; }
   if (idx < 0) idx = n - 1;
   if (idx >= n) idx = 0;
   musCloseFile();
@@ -1344,10 +1344,10 @@ static bool musStartNet(int idx, int prevHow) {
   strncpy(musNetImg, jamImg(idx), sizeof(musNetImg) - 1); musNetImg[sizeof(musNetImg) - 1] = 0;
   musNetDurSec = (int)jamDurSec(idx);
   if (musOutSpk) {
-    if (!spkPlayUrl(jamUrl(idx))) { musToast("Speaker gagal dimulai"); return false; }
+    if (!spkPlayUrl(jamUrl(idx))) { musToast(RPTR("Speaker gagal dimulai")); return false; }
   } else {                                      // BT_NET_V1
     uint8_t sq = musSeq;
-    if (!musNetBtStart(jamUrl(idx))) { musToast("Stream online gagal dimulai"); return false; }
+    if (!musNetBtStart(jamUrl(idx))) { musToast(RPTR("Stream online gagal dimulai")); return false; }
     rpSend(Serial1, RP_BEGIN, &sq, 1);
   }
   musNetMode = true; musNetCur = idx;
@@ -1372,13 +1372,13 @@ static void musSendPause(bool pause) {
 // WAV dikirim UTUH ke CAM; CAM mengenali "RIFF" lalu melewati decoder Helix
 // dan me-resample ke 44,1 kHz stereo. Tidak menyentuh playlist/RYNE.
 static void musPlayWav(const char* path) {
-  if (!musOutSpk && !musCamAlive) { musToast("Modul BT tidak terdeteksi"); return; }
-  if (!musOutSpk && !musBtConn)   { musToast("TWS belum terhubung"); return; }
+  if (!musOutSpk && !musCamAlive) { musToast(RPTR("Modul BT tidak terdeteksi")); return; }
+  if (!musOutSpk && !musBtConn)   { musToast(RPTR("TWS belum terhubung")); return; }
   musCloseFile();
   musFile = SD_MMC.open(path, FILE_READ);
-  if (!musFile) { musToast("Gagal membuka memo"); return; }
+  if (!musFile) { musToast(RPTR("Gagal membuka memo")); return; }
   uint32_t sz = (uint32_t)musFile.size();
-  if (sz <= 44) { musFile.close(); musToast("Memo kosong"); return; }
+  if (sz <= 44) { musFile.close(); musToast(RPTR("Memo kosong")); return; }
   musFile.seek(0);
   musEndCurrent(3);                              // bukukan lagu yg sedang jalan (kalau ada)
   musWavMode = true;
@@ -1388,7 +1388,7 @@ static void musPlayWav(const char* path) {
   musCredit = 0; musSentSince = 0;
   if (musOutSpk) {
     musFile.close();
-    if (!spkPlay(path, true, 0)) { musToast("Speaker gagal dimulai"); musWavMode = false; return; }
+    if (!spkPlay(path, true, 0)) { musToast(RPTR("Speaker gagal dimulai")); musWavMode = false; return; }
   } else {
     rpSend(Serial1, RP_BEGIN, &sq, 1);
   }
@@ -1403,7 +1403,7 @@ static void musPlayWav(const char* path) {
 static void musPlayRam() {
   uint8_t* b = musRamPend; uint32_t len = musRamPendLen;   // musRamPend baru dikosongkan SETELAH musRamBuf terisi (lihat aiStreamAppend)
   if (!b || len <= 44) { if (b) heap_caps_free(b); musRamPend = nullptr; musRamPendLen = 0; musRamPendCap = 0; musRamPendOpen = false; return; }
-  if (!musCamAlive || !musBtConn) { heap_caps_free(b); musRamPend = nullptr; musRamPendLen = 0; musRamPendCap = 0; musRamPendOpen = false; musToast("TWS belum terhubung"); return; }
+  if (!musCamAlive || !musBtConn) { heap_caps_free(b); musRamPend = nullptr; musRamPendLen = 0; musRamPendCap = 0; musRamPendOpen = false; musToast(RPTR("TWS belum terhubung")); return; }
   musCloseFile();                                // lepas sumber sebelumnya
   if (musRamMtx) xSemaphoreTake(musRamMtx, portMAX_DELAY);
   musRamBuf = b; musRamLen = len; musRamPos = 0;
@@ -1590,7 +1590,7 @@ static void musFastTick() {
     if (camLastRxMs > camBaudSwitchedAt + 200) { camBaudSwitchedAt = 0; musFastErr0 = musCamRxErr; musFastErrAt = now; }
     else if (now - camBaudSwitchedAt > 1500) {
       Serial1.updateBaudRate(RP_BAUD); camBaudCur = RP_BAUD; camBaudSwitchedAt = 0; musFastFailed = true;
-      musToast("Link cepat gagal, pakai 921k");
+      musToast(RPTR("Link cepat gagal, pakai 921k"));
     }
     return;
   }
@@ -1604,7 +1604,7 @@ static void musFastTick() {
       musFastFailed = true;
       uint8_t pl[4] = { (uint8_t)RP_BAUD, (uint8_t)(RP_BAUD >> 8), (uint8_t)(RP_BAUD >> 16), (uint8_t)(RP_BAUD >> 24) };
       rpSend(Serial1, RP_CAM_BAUD, pl, 4);
-      musToast("Link cepat tdk stabil, pakai 921k");
+      musToast(RPTR("Link cepat tdk stabil, pakai 921k"));
       musFastErr0 = musCamRxErr; musFastErrAt = now;
     }
   }
@@ -1658,7 +1658,7 @@ static void musTask(void* arg) {
               if (de && !musCamDecErr && musLoaded) {
                 musCamDecErr = true;
                 char tb[48];
-                snprintf(tb, sizeof(tb), "Decoder CAM gagal (RAM %uK)", (unsigned)musCamBlkKb);
+                snprintf(tb, sizeof(tb), RPTR("Decoder CAM gagal (RAM %uK)"), (unsigned)musCamBlkKb);
                 musToast(tb);
                 musPost('s', 0, nullptr);
               }
@@ -1722,7 +1722,7 @@ static void musTask(void* arg) {
     if (musHello) {
       musHello = false;
       musFastFailed = false;                      // CAM baru boot (mungkin baru di-flash): boleh coba link cepat lagi
-      if (musLoaded) { musLoaded = false; musStreaming = false; musExt = false; musNetBtHalt(false); musCloseFile(); musToast("Modul BT restart"); }   // BT_NET_V1
+      if (musLoaded) { musLoaded = false; musStreaming = false; musExt = false; musNetBtHalt(false); musCloseFile(); musToast(RPTR("Modul BT restart")); }   // BT_NET_V1
       uint8_t v = (uint8_t)musVol; rpSend(Serial1, RP_VOLUME, &v, 1);
       if (!musBtOn) { uint8_t m = 0; rpSend(Serial1, RP_BTMODE, &m, 1); }
     } else if (musCamAlive && !prevAlive) {
@@ -1750,12 +1750,12 @@ static void musTask(void* arg) {
       musNetBtHalt(false);
       musLoaded = false; musStreaming = false;
       rpSend(Serial1, RP_STOP, nullptr, 0);
-      musToast("Stream online gagal");
+      musToast(RPTR("Stream online gagal"));
     }
     if (musOutSpk && musLoaded && !musExt) {      // output speaker: waktu putar & habis/gagal datang dari spkTask
       musPlayedMs = spkPlayedMs();
-      if (spkTakePreempt()) { musLoaded = false; musStreaming = false; musWavMode = false; musToast("Musik dihentikan (telepon)"); }
-      else if (spkTakeFail()) { musLoaded = false; musStreaming = false; musWavMode = false; musToast(musNetMode ? "Stream online gagal" : "Speaker gagal dimulai"); }
+      if (spkTakePreempt()) { musLoaded = false; musStreaming = false; musWavMode = false; musToast(RPTR("Musik dihentikan (telepon)")); }
+      else if (spkTakeFail()) { musLoaded = false; musStreaming = false; musWavMode = false; musToast(musNetMode ? RPTR("Stream online gagal") : RPTR("Speaker gagal dimulai")); }
       else if (spkTakeEnded()) musEnded = true;
     }
     if (musEnded && musWavMode) {                 // memo selesai: berhenti, JANGAN lanjut ke playlist
@@ -2440,8 +2440,8 @@ void musicLoopPoll() {
   if (jamTakeDone()) {                           // JAM_UI_V1: pencarian online selesai
     int jr = jamLastResult();
     if (onScr && jr < 0) {                       // AUDIUS_V1: nama sumber ikut pesan
-      static char em[40]; snprintf(em, sizeof(em), "Gagal ambil data %s", jamSrcName());
-      showToast(jr == -1 ? "WiFi belum terhubung" : (jr == -3 ? "RAM tidak cukup" : em));
+      static char em[40]; snprintf(em, sizeof(em), RPTR("Gagal ambil data %s"), jamSrcName());
+      showToast(jr == -1 ? RPTR("WiFi belum terhubung") : (jr == -3 ? RPTR("RAM tidak cukup") : em));
     }
     needRedraw = true;
   }
@@ -2867,7 +2867,7 @@ static void musDrawPlayer(LGFX_Sprite& s) {
     nyxAaCircle(s, mTitX + 3, mCovY + 4, 3, lc);
     s.setTextSize(1); s.setTextColor(lc);
     s.setCursor(mTitX + 11, mCovY);
-    s.print(musNetMode ? "ONLINE" : (playing ? "SEDANG DIPUTAR" : (musLoaded ? "DIJEDA" : "SIAP")));
+    s.print(musNetMode ? "ONLINE" : (playing ? RPTR("SEDANG DIPUTAR") : (musLoaded ? "DIJEDA" : "SIAP")));
   }
 
   // judul: kalau muat -> diam di tengah/kiri. Kalau kepanjangan -> SATU salinan saja yang
@@ -2924,7 +2924,7 @@ static void musDrawPlayer(LGFX_Sprite& s) {
   if (!musOutSpk && !musCamAlive) {                    // diagnosa: apa yg masuk dari CAM?
     char dg[56];
     // muat 1 baris layar: f=frame sah, e=frame rusak, RAM = heap bebas/blok terbesar CAM pada status TERAKHIR sebelum diam, mati = detik sejak status terakhir
-    snprintf(dg, sizeof(dg), "f%u e%u RAM%uK/%uK mati %us", (unsigned)musRxFrames, (unsigned)musRxErr,
+    snprintf(dg, sizeof(dg), RPTR("f%u e%u RAM%uK/%uK mati %us"), (unsigned)musRxFrames, (unsigned)musRxErr,
              (unsigned)musCamHeapKb, (unsigned)musCamBlkKb, (unsigned)((millis() - musLastStatusMs) / 1000));
     s.setTextColor(T().danger); s.setCursor(mTitX, mVibeY >= 0 ? mVibeY : mSubY + 11); s.print(dg);
   } else if (musRstMsg[0] && millis() - musRstAt < 120000) {   // CAM baru restart krn crash/brownout: tampil 2 menit
@@ -3299,7 +3299,7 @@ static void musDrawBig(LGFX_Sprite& s) {
     uint16_t lc = playing ? acc : (uint16_t)T().subtext;
     nyxAaCircle(s, mBgTx + 3, mBgY + 4, 3, lc);
     s.setTextColor(lc); s.setCursor(mBgTx + 11, mBgY);
-    s.print(musNetMode ? "ONLINE" : (playing ? "SEDANG DIPUTAR" : (musLoaded ? "DIJEDA" : "SIAP")));
+    s.print(musNetMode ? "ONLINE" : (playing ? RPTR("SEDANG DIPUTAR") : (musLoaded ? "DIJEDA" : "SIAP")));
   }
   s.setTextSize(2);
   int n = musWrapLines(s, title, mBgTx, ty, mBgTw, 18, mBgLines, (uint16_t)T().text);
@@ -3377,7 +3377,7 @@ static void musDrawList(LGFX_Sprite& s) {   // MUS_FLAT_V1: baris datar + garis 
   int n = musListCount();
   musLsSet(musLsGet());                             // MUS_UX_V1: rapikan posisi (daftar bisa menyusut)
   musHead(s, RPTR("Daftar Lagu"));
-  char cnt[16]; snprintf(cnt, sizeof(cnt), "%d lagu", n);
+  char cnt[16]; snprintf(cnt, sizeof(cnt), RPTR("%d lagu"), n);
   s.setTextSize(1); s.setTextColor(T().subtext);
   s.setCursor(SCR_W - 12 - s.textWidth(cnt), mHdrY + 5); s.print(cnt);
 
@@ -3862,14 +3862,14 @@ static void musDrawJam(LGFX_Sprite& s) {
       s.setTextColor(T().text);    s.setCursor(12, tY);      s.print(RPTR("Playlist masih kosong."));
       s.setTextColor(T().subtext); s.setCursor(12, tY + 14); s.print(RPTR("Ketuk tombol + di lagu online, atau + Playlist di pemutar."));
     } else if (jamSrc == JAM_SRC_JAMENDO && strcmp(JAM_CLIENT_ID, "ISI_CLIENT_ID_KAMU") == 0) {   // AUDIUS_V1
-      s.setTextColor(T().danger);  s.setCursor(12, tY);      s.print("JAM_CLIENT_ID belum diisi.");
-      s.setTextColor(T().subtext); s.setCursor(12, tY + 14); s.print("Daftar gratis: devportal.jamendo.com");
+      s.setTextColor(T().danger);  s.setCursor(12, tY);      s.print(RPTR("JAM_CLIENT_ID belum diisi."));
+      s.setTextColor(T().subtext); s.setCursor(12, tY + 14); s.print(RPTR("Daftar gratis: devportal.jamendo.com"));
       s.setCursor(12, tY + 28);                              s.print(RPTR("Atau ketuk chip sumber -> Audius (tanpa kunci)."));
     } else if (WiFi.status() != WL_CONNECTED) {
       s.setTextColor(T().text);    s.setCursor(12, tY);      s.print(RPTR("WiFi belum terhubung."));
       s.setTextColor(T().subtext); s.setCursor(12, tY + 14); s.print(RPTR("Sambungkan lewat Setting, lalu ketuk Cari."));
     } else if (jamLastResult() < 0) {
-      s.setTextColor(T().danger);  s.setCursor(12, tY);      { char em[40]; snprintf(em, sizeof(em), "Gagal ambil data %s.", jamSrcName()); s.print(jamLastResult() == -3 ? "RAM tidak cukup." : em); }
+      s.setTextColor(T().danger);  s.setCursor(12, tY);      { char em[40]; snprintf(em, sizeof(em), RPTR("Gagal ambil data %s."), jamSrcName()); s.print(jamLastResult() == -3 ? RPTR("RAM tidak cukup.") : em); }
       s.setTextColor(T().subtext); s.setCursor(12, tY + 14); s.print(RPTR("Ketuk Cari untuk mencoba lagi."));
     } else if (musJamOpened || musJamTag == -1) {
       s.setTextColor(T().subtext); s.setCursor(12, tY);      s.print(RPTR("Tidak ada hasil."));
@@ -3971,7 +3971,7 @@ static void musDrawScan(LGFX_Sprite& s) {   // MUS_FLAT_V1
     s.print(RPTR("Memindai")); for (int i = 0; i < d; i++) s.print(".");
   } else {
     s.setTextColor(T().subtext);
-    s.print(musScanCount); s.print(" perangkat. Ketuk untuk menyambung.");
+    s.print(musScanCount); s.print(RPTR(" perangkat. Ketuk untuk menyambung."));
   }
 
   int rows = musScanRows();
@@ -4174,7 +4174,7 @@ static void ryvDraw(LGFX_Sprite& s) {
   int mc = g.aw / 6; if (mc > 90) mc = 90;
   strncpy(ln, b, mc); ln[mc] = 0;
   s.setTextColor(T().text); s.setCursor(g.ax, g.fy); s.print(ln);
-  snprintf(b, sizeof(b), "pembaruan %u | lagu %d | eksplorasi %d%%", (unsigned)R->nUpd, R->nPl, (int)((0.04f + 0.12f * expf(-(float)R->nUpd / 150.f)) * 100.f + 0.5f));
+  snprintf(b, sizeof(b), RPTR("pembaruan %u | lagu %d | eksplorasi %d%%"), (unsigned)R->nUpd, R->nPl, (int)((0.04f + 0.12f * expf(-(float)R->nUpd / 150.f)) * 100.f + 0.5f));
   strncpy(ln, b, mc); ln[mc] = 0;
   s.setTextColor(T().subtext); s.setCursor(g.ax, g.fy + 10); s.print(ln);
 }
