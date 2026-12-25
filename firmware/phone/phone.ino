@@ -4510,7 +4510,7 @@ void navDrawLower(LGFX_Sprite& spr,int sx,int edge){
 // Home memanggil navZoomArm() sesaat sebelum navPush(); playNavTransition(PUSH) memakainya SEKALI.
 // Kalau tidak di-arm (buka dari App Switcher, notifikasi, dll) -> tetap animasi geser lama.
 #ifndef NAV_ZOOM_MS
-#define NAV_ZOOM_MS 300UL   // NAV_IOS_V1b   // NAV_IOS_V1: 340 -> 380   // SMOOTH-ZOOM: 300->340 (kurva quad + strip delta, lebih banyak frame antara)
+#define NAV_ZOOM_MS 400UL   // NAV_IOS_V1b   // NAV_IOS_V1: 340 -> 380   // SMOOTH-ZOOM: 300->340 (kurva quad + strip delta, lebih banyak frame antara)
 #endif
 bool navZoomArmed=false;
 unsigned long navZoomArmMs=0;
@@ -4597,7 +4597,15 @@ void navZoomCorners(bool fromShot,int x0,int y0,int w,int h,int rr,int bx0,int b
 #ifndef UNLOCK_ZOOM_MS
 #define UNLOCK_ZOOM_MS 280UL   // UNLOCK_FAST_V1: zoom buka-kunci (navZoomPlain) lebih singkat dari buka-app
 #endif
+// NAV_SPLASH_V1: kotak zoom menampilkan ikon app di tengah (gaya splash Android 12)
+#define NAV_SPLASH_TO 0.75f                 // sampai sebesar ini kotak+ikon, sesudahnya isi app
+int appIndexForScreen(Screen s);
+void navZoomSplash(int ai,int x,int y,int w,int h,int rr,uint16_t col);
+static int navZoomSAi=-1;
 void navPlayZoomOpen(){
+  const int splashAi = navZoomPlain ? -1 : appIndexForScreen(curScreen());
+  navZoomSAi = splashAi;
+  const float splitAt = splashAi>=0 ? NAV_SPLASH_TO : 0.5f;
   const bool rnd=!navZoomPlain;   // NAV_ROUND_V1
   if(rnd) canvas.pushSprite(&transShot,0,0);   // NAV_ROUND_V1: salinan Home (canvas msh berisi layar lama) utk mengisi sudut membulat
   renderCurrentFrame();   // canvas = layar BARU; panel masih menampilkan Home (frame terakhir)
@@ -4631,9 +4639,9 @@ void navPlayZoomOpen(){
       lx0=x0; ly0=y0; lx1=x1; ly1=y1;
       int w=x1-x0, h=y1-y0;
       const int rrc=navZoomRadius(ez,orad);             // NAV_ROUND_V1: radius sudut mulus ikon -> 18 -> 0
-      if(ez<0.5f && !edge){   // NAV_CORNER_V1: dari tepi -> langsung isi app, tanpa balok
+      if(ez<splitAt && !edge){   // NAV_CORNER_V1: dari tepi -> langsung isi app, tanpa balok
         int rr=rrc; if(rr>w/2) rr=w/2; if(rr>h/2) rr=h/2; if(rr<0) rr=0;
-        display.fillRoundRect(x0,y0,w,h,rr,blend565(col,dst,(uint8_t)(ez*2.0f*190.0f)));
+        navZoomSplash(splashAi,x0,y0,w,h,rr,blend565(col,dst,(uint8_t)(ez/splitAt*190.0f)));
         prr=0;
       } else {
         if(!inApp){
@@ -4681,6 +4689,8 @@ void navPlayZoomClose(){
     edge=navZoomAppOrigin(navZoomCloseApp,ox,oy,ow,oh,orad);   // NAV_CORNER_V1: ikon tak kelihatan -> ke pojok/tepi bawah
   }
   navTapWatchBegin(); bool cut=false;   // NAV_FAST_V1
+  const int splashAi = navZoomPlain ? -1 : (navZoomCloseApp>=0 ? navZoomCloseApp : navZoomSAi);   // NAV_SPLASH_V1
+  const float splitAt = splashAi>=0 ? NAV_SPLASH_TO : 0.5f;
   const uint16_t col=navZoomSCol, dst=T().bg;
   const unsigned long t0=millis();
   int px0=0,py0=0,px1=SCR_W,py1=SCR_H;            // rect frame sebelumnya (selalu mengandung rect baru)
@@ -4705,14 +4715,14 @@ void navPlayZoomClose(){
       navZoomPushHome(px0,y1,px1-px0,py1-y1);      // strip bawah
       navZoomPushHome(px0,y0,x0-px0,h);            // strip kiri
       navZoomPushHome(x1,y0,px1-x1,h);             // strip kanan
-      if(ez<0.5f && !edge){
+      if(ez<splitAt && !edge){
         int rr=navZoomRadius(ez,orad);             // NAV_ROUND_V1
         if(rr>w/2) rr=w/2; if(rr>h/2) rr=h/2; if(rr<0) rr=0;
         if(rr>0){                                  // pojok yg terpotong lengkungan balok -> kembalikan isi Home
           navZoomPushHome(x0,y0,rr,rr); navZoomPushHome(x1-rr,y0,rr,rr);
           navZoomPushHome(x0,y1-rr,rr,rr); navZoomPushHome(x1-rr,y1-rr,rr,rr);
         }
-        display.fillRoundRect(x0,y0,w,h,rr,blend565(col,dst,(uint8_t)(ez*2.0f*190.0f)));
+        navZoomSplash(splashAi,x0,y0,w,h,rr,blend565(col,dst,(uint8_t)(ez/splitAt*190.0f)));
         prr=0;
       } else if(rnd){                              // NAV_ROUND_V1: jendela berisi app tetap bersudut bulat
         if(prr>=2) navZoomCorners(true,px0,py0,px1-px0,py1-py0,prr,x0,y0,x1,y1);   // sudut lama yg kini di dalam jendela -> isi app lagi
@@ -11458,6 +11468,24 @@ uint16_t zoomIconCol(int ai){   // ICONZOOM_V1: sama dgn aturan di drawAppIcon()
   int st = iconStyleGet();
   if(st != 0 && nyxIconHas(apps[ai].sym)) c = (st == 1) ? (uint16_t)0x1082 : (uint16_t)0xF7BE;
   return c;
+}
+// NAV_SPLASH_V1: kotak + ikon disusun di sprite dulu lalu dikirim sekali (tanpa kedip)
+void navZoomSplash(int ai,int x,int y,int w,int h,int rr,uint16_t col){
+  static LGFX_Sprite sp(&display);
+  int r=min(w,h)/2; if(r>30) r=30;
+  if(ai>=0 && r>=6){
+    sp.setPsram(true); sp.setColorDepth(16);
+    if(sp.createSprite(w,h)){
+      const uint16_t key=0x0021;                    // warna tembus utk sudut membulat
+      sp.fillSprite(key);
+      sp.fillRoundRect(0,0,w,h,rr,col);
+      drawAppIcon(sp,apps[ai].sym,w/2,h/2,r,apps[ai].color);
+      sp.pushSprite(x,y,key);
+      sp.deleteSprite();
+      return;
+    }
+  }
+  display.fillRoundRect(x,y,w,h,rr,col);           // tanpa ikon / PSRAM kurang: kotak polos seperti dulu
 }
 void navZoomFallbackArm(Screen s){
   int ai=appIndexForScreen(s);
