@@ -92,7 +92,7 @@ kdoom()   { [ -n "$DP" ] && kill $DP 2>/dev/null; }
 # DOOM_PLAY_V1: tanda untuk ESP32 bahwa "main DOOM dari HP" siap (updater ini + program doom terpasang).
 # Ditulis hanya saat berubah, supaya flash tidak ditulis tiap TICK.
 playcap() {
-  if [ -x "$PROG/doom" ]; then [ -f "$UP/play.ok" ] || echo 1 >"$UP/play.ok"; else rm -f "$UP/play.ok"; fi
+  if [ -f "$PROG/doom" ]; then [ -f "$UP/play.ok" ] || echo 1 >"$UP/play.ok"; else rm -f "$UP/play.ok"; fi
 }
 # WPPREP_V1: tanda utk ESP32 bahwa program wpprep terpasang (/.update/wpp.ok), sama seperti playcap utk doom.
 wppcap() {
@@ -191,8 +191,8 @@ perf_off() {
 play() {
   wad=$(tr -d '\r' <"$UP/PLAY" | head -n 1); rm -f "$UP/PLAY"
   case "$wad" in ''|*[!A-Za-z0-9._-]*) state playerr badname; return ;; esac
-  d=$(path_of doom)
-  if [ ! -x "$d" ] || [ ! -f "$ROOT/$wad" ]; then state playerr nofile "$wad"; return; fi
+  d=$(xbin "$(path_of doom)") || d=   # NOEXEC_SD_V1: doom di kartu SD disalin ke /tmp
+  if [ -z "$d" ] || [ ! -f "$ROOT/$wad" ]; then state playerr nofile "$wad"; return; fi
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
   hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
   sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
