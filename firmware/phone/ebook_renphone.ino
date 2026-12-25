@@ -807,7 +807,7 @@ static bool ebkLoadChapter(int ch, int dir) {
   ebkFreeImg();                                              // gambar bab lama tidak berlaku lagi
   for (int guard = 0; guard < nch && ch >= 0 && ch < nch; guard++, ch += dir) {
     int r = ebBookLoadCh(&ebkBook, ch);
-    if (r != EB_OK) { showToast(ebErrStr(r)); break; }
+    if (r != EB_OK) { showToast(RPTR(ebErrStr(r))); break; }
     if (ebkBook.textLen > 0) return true;
   }
   if (orig >= 0 && orig < nch) ebBookLoadCh(&ebkBook, orig);   // gagal: kembali ke bab semula
@@ -909,7 +909,7 @@ static void ebkDoOpen() {
   int r = ebBookOpen(&ebkBook, rd, ebkLib[idx].epub ? EB_KIND_EPUB : ebkLib[idx].md ? EB_KIND_MD : EB_KIND_TXT);
   if (r != EB_OK) {
     ebkFile.close();
-    showToast(ebErrStr(r));
+    showToast(RPTR(ebErrStr(r)));
     ebkMode = EBK_LIB; needRedraw = true; return;
   }
   ebkOpened = true;
@@ -1163,7 +1163,7 @@ static void ebkDrawMenu(LGFX_Sprite& s, int palIdx) {
     int bx = ebkBtnX(0, i), by = ebkBtnY(0), bw = ebkBtnW(0);
     nyxAaRR(s, bx, by, bw, 26, 8, i == 3 ? blend565(pal.bg, 0xF800, 110) : line);
     s.setTextColor(pal.text);
-    s.setCursor(bx + (bw - s.textWidth(lb[i])) / 2, by + 9); s.print(lb[i]);
+    s.setCursor(bx + (bw - s.textWidth(RPTR(lb[i]))) / 2, by + 9); s.print(RPTR(lb[i]));
   }
   char l1[24], l2[24];
   snprintf(l1, sizeof(l1), "Rata: %s", ebkJustify ? RPTR("Ya") : "Tdk");

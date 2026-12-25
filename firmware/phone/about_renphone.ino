@@ -1305,7 +1305,7 @@ void drawAbout(LGFX_Sprite& s) {
   if (aboutEggOpen) { eggDraw(s); return; }                // EGG_ABOUT_V1
   glassBackdrop(s);
   drawStatusBar(s);
-  iosTitle(s, 8, ABOUT_TITLE_Y, "About Phone");
+  iosTitle(s, 8, ABOUT_TITLE_Y, RPTR("About Phone"));
 
   const int top = aboutViewTop(), bot = aboutViewBottom();
   const int px = 8, pw = SCR_W - 16;

@@ -293,7 +293,7 @@ static void inaLearnFinish() {
   inaCapLearn = (inaCapLearn > 0) ? (inaCapLearn * 0.6f + est * 0.4f) : est;
   inaCountersDirty = true;
   inaSaveCounters(true);
-  char b[40]; snprintf(b, sizeof(b), "Kapasitas terukur %.0f mAh", (double)inaCapLearn);
+  char b[40]; snprintf(b, sizeof(b), RPTR("Kapasitas terukur %.0f mAh"), (double)inaCapLearn);
   showToast(b);
 }
 
@@ -933,8 +933,8 @@ static void inaDrawGraph(LGFX_Sprite& s, int top, int bottom) {
     s.setTextSize(1);
   }
   char b[48];
-  if (m == 1) snprintf(b, sizeof(b), "min %.2f  rata %.2f  maks %.2f V", mn, sum / n, mx);
-  else snprintf(b, sizeof(b), "min %.0f  rata %.0f  maks %.0f %s", mn, sum / n, mx, (m == 0) ? "mA" : "mW");
+  if (m == 1) snprintf(b, sizeof(b), RPTR("min %.2f  rata %.2f  maks %.2f V"), mn, sum / n, mx);
+  else snprintf(b, sizeof(b), RPTR("min %.0f  rata %.0f  maks %.0f %s"), mn, sum / n, mx, (m == 0) ? "mA" : "mW");
   rpFit(s, b, sizeof(b), gw - 16);
   s.setTextColor(T().subtext); s.setCursor(gx + 8, gy + gh - 15); s.print(b);
 }
@@ -971,7 +971,7 @@ static void inaRowInfo(uint8_t tab, uint8_t row, char* lb, char* vb, int n) {
     switch (row) {
       case 0: snprintf(lb, n, "Kapasitas"); snprintf(vb, n, "%u mAh", (unsigned)inaCapMah); break;
       case 1: snprintf(lb, n, "R dalam"); snprintf(vb, n, "%u mOhm", (unsigned)inaRintMohm); break;
-      case 2: snprintf(lb, n, RPTR("Arah arus")); snprintf(vb, n, "%s", inaInvert ? "Dibalik" : "Normal"); break;
+      case 2: snprintf(lb, n, RPTR("Arah arus")); snprintf(vb, n, "%s", inaInvert ? RPTR("Dibalik") : "Normal"); break;
       case 3: snprintf(lb, n, "Pin Vbat"); snprintf(vb, n, "%s", inaVside ? "VIN-" : "VIN+"); break;
     }
   }
@@ -1051,7 +1051,7 @@ void drawBatteryApp(LGFX_Sprite& s) {
       int x = 6 + i * tw; bool act = (i == inaTab);
       if (act) nyxAaRR(s, x + 2, INA_TAB_Y + 2, tw - 4, INA_TAB_H - 4, (INA_TAB_H - 4) / 2, T().accent);
       s.setTextColor(act ? appIconInk(T().accent) : T().subtext);
-      s.setCursor(x + (tw - (int)s.textWidth(INA_TAB_NAME[i])) / 2, INA_TAB_Y + (INA_TAB_H - 8) / 2); s.print(INA_TAB_NAME[i]);
+      s.setCursor(x + (tw - (int)s.textWidth(RPTR(INA_TAB_NAME[i]))) / 2, INA_TAB_Y + (INA_TAB_H - 8) / 2); s.print(RPTR(INA_TAB_NAME[i]));
     }
   }
 

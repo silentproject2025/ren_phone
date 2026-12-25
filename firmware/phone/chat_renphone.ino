@@ -206,7 +206,7 @@ static bool chatBgReady() { return chatBgMode != CHAT_BG_OFF && chatConfigured()
 
 static const char* chatBgLabel(int m) {
   static const char* L[4] = { "Mati", "Terus", "Berkala", "Hybrid" };
-  return L[(m >= 0 && m < 4) ? m : 0];
+  return RPTR(L[(m >= 0 && m < 4) ? m : 0]);
 }
 
 static void chatBgSave() {
@@ -1098,7 +1098,7 @@ void drawChat(LGFX_Sprite& s) {
         nyxAaCircle(s, bx + 14 + k * 10, by + 10 - dy, 3, dc);
       }
       char who[CHAT_USER_LEN + 12];
-      snprintf(who, sizeof(who), "%s mengetik", chatPeerName[0] ? chatPeerName : "Seseorang");
+      snprintf(who, sizeof(who), RPTR("%s mengetik"), chatPeerName[0] ? chatPeerName : RPTR("Seseorang"));
       s.setTextColor(T().subtext);
       s.setCursor(bx + 46 + 6, by + 6); s.print(who);
     }
@@ -1224,7 +1224,7 @@ void drawChat(LGFX_Sprite& s) {
     nyxAaRR(s, 4, ry, SCR_W - 8, 16, 5, T().surface2);
     s.fillRect(8, ry + 3, 2, 10, T().accent);
     char rl[72]; int rmax = (SCR_W - 52) / 6; if (rmax > 70) rmax = 70;
-    snprintf(rl, sizeof(rl), "Membalas %s: %s", chatReplyName, chatReplyQuote);
+    snprintf(rl, sizeof(rl), RPTR("Membalas %s: %s"), chatReplyName, chatReplyQuote);
     if ((int)strlen(rl) > rmax && rmax > 3) { emjCutZ(rl, rmax - 2); strcat(rl, ".."); }
     s.setTextColor(T().subtext); s.setCursor(14, ry + 4); s.print(rl);
     s.setTextColor(T().danger); s.setCursor(SCR_W - 18, ry + 4); s.print("x");

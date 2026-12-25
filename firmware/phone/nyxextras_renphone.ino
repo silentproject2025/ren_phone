@@ -186,7 +186,7 @@ void nyxAboutRows() {
   if (nyxRstHaveCrumb && nyxRstAbnormal) {
     snprintf(a, sizeof(a), "%s", nyxRstScr);
     aboutAdd(RPTR("Layar saat itu"), a);
-    snprintf(a, sizeof(a), "%uK bebas (min %uK)", (unsigned)(nyxRstFree / 1024), (unsigned)(nyxRstMin / 1024));
+    snprintf(a, sizeof(a), RPTR("%uK bebas (min %uK)"), (unsigned)(nyxRstFree / 1024), (unsigned)(nyxRstMin / 1024));
     aboutAdd(RPTR("RAM saat itu"), a);
   }
   if (nyxRstPc[0]) {
@@ -348,7 +348,7 @@ static void nyxSetBrightPct(long v) {
   if (v > 100) v = 100;
   brightness = (int)(10 + (v - 10) * 245L / 90L);
   display.setBrightness((uint8_t)brightness);
-  char b[32]; snprintf(b, sizeof(b), "Kecerahan %ld%%", v);
+  char b[32]; snprintf(b, sizeof(b), RPTR("Kecerahan %ld%%"), v);
   showToast(b, 1200);
 }
 
@@ -563,8 +563,8 @@ static void nyxTimerStart(long sec) {
   swStopRing();
   char b[40];
   if (sec >= 3600) snprintf(b, sizeof(b), RPTR("Timer %ld jam %ld mnt"), sec / 3600, (sec % 3600) / 60);
-  else if (sec >= 60) snprintf(b, sizeof(b), "Timer %ld mnt %ld dtk", sec / 60, sec % 60);
-  else snprintf(b, sizeof(b), "Timer %ld dtk", sec);
+  else if (sec >= 60) snprintf(b, sizeof(b), RPTR("Timer %ld mnt %ld dtk"), sec / 60, sec % 60);
+  else snprintf(b, sizeof(b), RPTR("Timer %ld dtk"), sec);
   diNotify('t', String(b), T().accent, 2500, false, "", SCR_STOPWATCH, true);
   showToast(b, 1800);
 }

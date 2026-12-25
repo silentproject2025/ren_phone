@@ -700,7 +700,7 @@ static int vaWsPoll() {
           int code = n >= 2 ? ((cb[0] << 8) | cb[1]) : 0;
           char rs[40]; size_t rn = n > 2 ? n - 2 : 0; if (rn > sizeof(rs) - 1) rn = sizeof(rs) - 1;
           memcpy(rs, cb + 2, rn); rs[rn] = 0;
-          char m[64]; snprintf(m, sizeof(m), "Ditutup server (%d) %s", code, rs);
+          char m[64]; snprintf(m, sizeof(m), RPTR("Ditutup server (%d) %s"), code, rs);
           if (vaSearchOn && code == 1011) { vaSearchOn = false; snprintf(m, sizeof(m), RPTR("Pencarian ditolak server (kuota?), dimatikan")); }   // VA_SEARCH_V1: tidak disimpan; ketuk lagi = tanpa pencarian
           vaSetErr(m);
         }

@@ -1180,7 +1180,7 @@ void drawRemote(LGFX_Sprite& s) {
     if (y + RCU_ROW_H < top || y > bot) continue;
     int ty = y + 9;
     s.setTextColor(T().text);
-    s.setCursor(xl, ty); s.print(RCU_LBL[i]);
+    s.setCursor(xl, ty); s.print(RPTR(RCU_LBL[i]));
 
     switch (i) {
       case 0: {

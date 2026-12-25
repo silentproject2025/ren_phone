@@ -544,7 +544,7 @@ static void gutSetErr(int rc) {
     case -6: strcpy(gutMsg, RPTR("Gagal menulis data (kode -10).")); break;
     case 404: strcpy(gutMsg, RPTR("Berkas tidak tersedia (404).")); break;
     case 403: case 429: strcpy(gutMsg, RPTR("Ditolak server. Coba lagi nanti.")); break;
-    default: snprintf(gutMsg, sizeof(gutMsg), "Server membalas HTTP %d.", rc); break;
+    default: snprintf(gutMsg, sizeof(gutMsg), RPTR("Server membalas HTTP %d."), rc); break;
   }
 }
 
@@ -612,7 +612,7 @@ static void gutMarkHave(int base, int k) {
 static bool gutFileLooksOk(const char* path, bool isEpub, char* why, int whyCap) {
   why[0] = 0;
   File c = SD_MMC.open(path, FILE_READ);
-  if (!c) { snprintf(why, (size_t)whyCap, "tak terbaca"); return false; }
+  if (!c) { snprintf(why, (size_t)whyCap, RPTR("tak terbaca")); return false; }
   uint32_t sz = (uint32_t)c.size();
   if (sz == 0) { c.close(); snprintf(why, (size_t)whyCap, RPTR("kosong")); return false; }
   uint8_t h[4] = { 0, 0, 0, 0 };
@@ -631,7 +631,7 @@ static bool gutFileLooksOk(const char* path, bool isEpub, char* why, int whyCap)
       uint32_t co = 0, cs = 0;
       c.seek(sz - (uint32_t)tn);
       int nr = c.read(tail, (size_t)tn);
-      if (nr != tn || !gutZipEocd(tail, tn, sz, &co, &cs)) { ok = false; snprintf(why, (size_t)whyCap, "ujung ZIP hilang (terpotong?)"); }
+      if (nr != tn || !gutZipEocd(tail, tn, sz, &co, &cs)) { ok = false; snprintf(why, (size_t)whyCap, RPTR("ujung ZIP hilang (terpotong?)")); }
       else {
         uint8_t sg[4] = { 0, 0, 0, 0 };
         c.seek(co); c.read(sg, 4);
@@ -1210,7 +1210,7 @@ static void gutDrawDetail(LGFX_Sprite& s) {
   if (au[0]) { s.setTextColor(T().subtext); s.setCursor(12, y); s.print(au); y += 18; }
   gutFmtCount(cnt, sizeof(cnt), it.dl);
   char l1[48], l2[48], l3[64];
-  snprintf(l1, sizeof(l1), "Bahasa : %s", it.lang[0] ? it.lang : "--");
+  snprintf(l1, sizeof(l1), RPTR("Bahasa : %s"), it.lang[0] ? it.lang : "--");
   snprintf(l2, sizeof(l2), RPTR("Unduhan: %s"), cnt);
   if (it.epub[0]) snprintf(l3, sizeof(l3), RPTR("Format : EPUB (%s)"), gutLight ? RPTR("tanpa gambar") : RPTR("dengan gambar"));
   else            snprintf(l3, sizeof(l3), RPTR("Format : TXT (maks 3 MB)"));
@@ -1241,7 +1241,7 @@ static void gutDrawProgress(LGFX_Sprite& s) {
   else { int seg = bw / 4, pos = (int)((millis() / 6) % (uint32_t)(bw + seg)) - seg; int x0 = 12 + (pos < 0 ? 0 : pos), x1 = 12 + (pos + seg > bw ? bw : pos + seg); if (x1 - x0 > 4) nyxAaRR(s, x0, by, x1 - x0, 8, 4, T().accent); }
   char sz[24], sz2[24], line[64];
   s.setTextColor(T().subtext);
-  if (gutPhase == GUT_PH_CONNECT) { snprintf(line, sizeof(line), "Menghubungi server%.*s", (int)((millis() / 300) % 4), "..."); }
+  if (gutPhase == GUT_PH_CONNECT) { snprintf(line, sizeof(line), RPTR("Menghubungi server%.*s"), (int)((millis() / 300) % 4), "..."); }
   else if (gutPhase == GUT_PH_DOWNLOAD) {
     ebkFmtSize(sz, sizeof(sz), got);
     if (tot > 0) { ebkFmtSize(sz2, sizeof(sz2), tot); snprintf(line, sizeof(line), "%s / %s  (%u%%)", sz, sz2, (unsigned)((uint64_t)got * 100 / tot)); }
@@ -1258,7 +1258,7 @@ static void gutDrawProgress(LGFX_Sprite& s) {
       char sp[64]; char rt[16] = "";
       if (gutParActive) snprintf(rt, sizeof(rt), "  x2");
       else if (gutRetries) snprintf(rt, sizeof(rt), RPTR("  ulang %ux"), (unsigned)gutRetries);
-      if (!bps) snprintf(sp, sizeof(sp), "menunggu data...%s", rt);
+      if (!bps) snprintf(sp, sizeof(sp), RPTR("menunggu data...%s"), rt);
       else if (tot > got) snprintf(sp, sizeof(sp), RPTR("%u KB/s  sisa ~%u dtk%s"), (unsigned)(bps / 1024), (unsigned)((tot - got) / bps + 1), rt);
       else snprintf(sp, sizeof(sp), "%u KB/s%s", (unsigned)(bps / 1024), rt);
       s.setTextColor(T().subtext); s.setCursor(12, by + 32); s.print(sp);

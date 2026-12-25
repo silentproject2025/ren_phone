@@ -1164,7 +1164,7 @@ static void galDelDirStep() {
 static void galDrawDelProgress(LGFX_Sprite& s) {
   if (!galDelBusy) return;
   char m[32];
-  snprintf(m, sizeof(m), "Menghapus %d/%d", galDelDone, galDelTotal);
+  snprintf(m, sizeof(m), RPTR("Menghapus %d/%d"), galDelDone, galDelTotal);
   int w = 150, x = (SCR_W - w) / 2, y = SCR_H / 2 - 12;
   iosRR(s, x, y, w, 24, 8, T().accent);
   s.setTextColor(TFT_BLACK); s.setTextSize(1);
@@ -1554,7 +1554,7 @@ static void galDrawAlbums(LGFX_Sprite& s) {
   if (galScanActive) {                                      // indikator pemindaian di samping judul
     static const char* dd[4] = { "Memindai", "Memindai.", "Memindai..", "Memindai..." };
     s.setTextColor(T().subtext); s.setTextSize(1);
-    s.setCursor(66, 27); s.print(dd[(millis() / 300) % 4]);
+    s.setCursor(66, 27); s.print(RPTR(dd[(millis() / 300) % 4]));
   }
   if (galAlbumCount == 0) {
     s.setTextColor(T().subtext);
@@ -1619,7 +1619,7 @@ static void galDrawGrid(LGFX_Sprite& s) {
     bool arm = millis() < galDirDelArmUntil;
     iosRR(s, SCR_W - 60, 23, 52, 16, 6, arm ? T().danger : T().surface2);
     s.setTextColor(arm ? 0xFFFF : T().subtext);
-    const char* dl = arm ? RPTR("Yakin?") : "Hapus";
+    const char* dl = arm ? RPTR("Yakin?") : RPTR("Hapus");
     s.setCursor(SCR_W - 60 + 26 - s.textWidth(dl) / 2, 27); s.print(dl);
     s.setTextColor(T().subtext);
   }
@@ -1751,7 +1751,7 @@ static void galDrawViewer(LGFX_Sprite& s) {
     }
     bool armed = millis() < galDelArmUntil;
     drawGlassPanel(s, SCR_W - 64, backY(), 60, BACK_H, 8, armed ? T().danger : 0x4208, 150);
-    const char* l = armed ? RPTR("Yakin?") : "Hapus";
+    const char* l = armed ? RPTR("Yakin?") : RPTR("Hapus");
     s.setTextColor(armed ? 0xFFFF : T().danger);
     s.setCursor(SCR_W - 64 + 30 - s.textWidth(l) / 2, backY() + 8); s.print(l);
     drawGlassPanel(s, SCR_W - 128, backY(), 60, BACK_H, 8, 0x4208, 150);

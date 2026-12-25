@@ -2359,7 +2359,7 @@ bool homeMusTimeStr(char* out, int cap, int mode) {
   if (!musStarted || !musLoaded || musDurMs == 0) return false;
   char a[12], b[12];
   musFmtTime(a, musPlayedMs); musFmtTime(b, musDurMs);
-  if (mode == 1) snprintf(out, cap, "Dijeda %s", a);
+  if (mode == 1) snprintf(out, cap, RPTR("Dijeda %s"), a);
   else if (mode == 2) snprintf(out, cap, "%s", a);
   else snprintf(out, cap, "%s / %s", a, b);
   return true;
@@ -2867,7 +2867,7 @@ static void musDrawPlayer(LGFX_Sprite& s) {
     nyxAaCircle(s, mTitX + 3, mCovY + 4, 3, lc);
     s.setTextSize(1); s.setTextColor(lc);
     s.setCursor(mTitX + 11, mCovY);
-    s.print(musNetMode ? "ONLINE" : (playing ? RPTR("SEDANG DIPUTAR") : (musLoaded ? "DIJEDA" : "SIAP")));
+    s.print(musNetMode ? "ONLINE" : (playing ? RPTR("SEDANG DIPUTAR") : (musLoaded ? RPTR("DIJEDA") : RPTR("SIAP"))));
   }
 
   // judul: kalau muat -> diam di tengah/kiri. Kalau kepanjangan -> SATU salinan saja yang
@@ -2933,7 +2933,7 @@ static void musDrawPlayer(LGFX_Sprite& s) {
     nyxAaCircle(s, mTitX + 3, mVibeY + 4, 3, T().accent2);
     char vb[40];
     if (vp > 0) snprintf(vb, sizeof(vb), "Vibe: %s %d%%", RY_VIBE_NAME[vi], vp);
-    else        snprintf(vb, sizeof(vb), "Vibe: mempelajari...");
+    else        snprintf(vb, sizeof(vb), RPTR("Vibe: mempelajari..."));
     s.setTextColor(T().text); s.setCursor(mTitX + 12, mVibeY); s.print(vb);
   }
 
@@ -3299,7 +3299,7 @@ static void musDrawBig(LGFX_Sprite& s) {
     uint16_t lc = playing ? acc : (uint16_t)T().subtext;
     nyxAaCircle(s, mBgTx + 3, mBgY + 4, 3, lc);
     s.setTextColor(lc); s.setCursor(mBgTx + 11, mBgY);
-    s.print(musNetMode ? "ONLINE" : (playing ? RPTR("SEDANG DIPUTAR") : (musLoaded ? "DIJEDA" : "SIAP")));
+    s.print(musNetMode ? "ONLINE" : (playing ? RPTR("SEDANG DIPUTAR") : (musLoaded ? RPTR("DIJEDA") : RPTR("SIAP"))));
   }
   s.setTextSize(2);
   int n = musWrapLines(s, title, mBgTx, ty, mBgTw, 18, mBgLines, (uint16_t)T().text);
@@ -4158,7 +4158,7 @@ static void ryvDraw(LGFX_Sprite& s) {
   for (int i = 0; i < 3; i++) {
     int x, y, w, h; ryvTabRect(i, &x, &y, &w, &h); bool on = (ryvTab == i);
     if (on) nyxAaRR(s, x, y, w, h, 5, T().accent); else nyxAaRRRing(s, x, y, w, h, 5, musLn());   // MUS_FLAT_V1
-    s.setTextColor(on ? (uint16_t)T().bg : (uint16_t)T().text); s.setCursor(x + (w - (int)strlen(tn[i]) * 6) / 2, y + 5); s.print(tn[i]);
+    s.setTextColor(on ? (uint16_t)T().bg : (uint16_t)T().text); s.setCursor(x + (w - (int)strlen(RPTR(tn[i])) * 6) / 2, y + 5); s.print(RPTR(tn[i]));
   }
   RyneEngine* R = ryne;
   if (!R) {
@@ -4169,7 +4169,7 @@ static void ryvDraw(LGFX_Sprite& s) {
   if (ryvTab == 0) ryvDrawVibe(s); else if (ryvTab == 1) ryvDrawTaste(s); else ryvDrawSongs(s);
   char b[96], ln[96];
   if (ryvInfo[0]) { strncpy(b, ryvInfo, sizeof(b) - 1); b[sizeof(b) - 1] = 0; }
-  else if (ryvTab == 0) { int t = R->vibeTop(); if (t < 0 || t >= RY_NV) t = 0; snprintf(b, sizeof(b), "Vibe: %s, yakin %d%%", RY_VIBE_NAME[t], (int)(R->vibeConf() * 100.f + 0.5f)); }
+  else if (ryvTab == 0) { int t = R->vibeTop(); if (t < 0 || t >= RY_NV) t = 0; snprintf(b, sizeof(b), RPTR("Vibe: %s, yakin %d%%"), RY_VIBE_NAME[t], (int)(R->vibeConf() * 100.f + 0.5f)); }
   else strcpy(b, ryvTab == 1 ? RPTR("Ketuk sel utk nilainya") : RPTR("Ketuk titik utk detail lagu"));
   int mc = g.aw / 6; if (mc > 90) mc = 90;
   strncpy(ln, b, mc); ln[mc] = 0;
@@ -5121,7 +5121,7 @@ static void musLyDraw(LGFX_Sprite& s) {
     char m[64];
     if (st == LY_FS || st == LY_WAIT || st == LY_NET) {
       int dots = (int)((now / 350) % 4);
-      snprintf(m, sizeof(m), "Mencari lirik%.*s", dots, "...");
+      snprintf(m, sizeof(m), RPTR("Mencari lirik%.*s"), dots, "...");
       musLyCenterMsg(s, m, 0, blend565(bg, tx, lyA(0.8f * fade)), 2);
       animating = true;
     } else if (st == LY_MISS) {

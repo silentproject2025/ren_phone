@@ -329,7 +329,7 @@ void mpDraw(LGFX_Sprite& s, int dx0, int dy0, int dw, int dh){
     }
     s.clearClipRect();
   }
-  char t[32]; snprintf(t, sizeof t, "Room %s  %s %d", mpRoom, mpLinked ? "teman:" : "menyambung...", online);
+  char t[32]; snprintf(t, sizeof t, "Room %s  %s %d", mpRoom, mpLinked ? "teman:" : RPTR("menyambung..."), online);
   s.setTextSize(1); s.setTextColor(TFT_WHITE, TFT_BLACK); s.setCursor(dx0 + dw - s.textWidth(t) - 4, dy0 + 4); s.print(t);
 }
 

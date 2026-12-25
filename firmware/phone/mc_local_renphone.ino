@@ -157,7 +157,7 @@ static void mclGeom();
 static void mclGeomInit(){ mclGeom(); }
 
 static void mclStart(){
-  if(!mclReady){ showToast("Butuh PSRAM"); return; }
+  if(!mclReady){ showToast(RPTR("Butuh PSRAM")); return; }
   if(!mclAlloc()){ showToast(RPTR("Memori tidak cukup")); return; }
   mc_gfx_init(mclG);
   if(mclMp || !mclLoad()){

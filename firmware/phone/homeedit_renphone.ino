@@ -65,7 +65,7 @@ void drawHomeEdit(LGFX_Sprite& s) {
       const char* bl = isTog ? (on ? RPTR("Tampil") : RPTR("Sembunyi")) : (r == 4 ? (on ? RPTR("Ringkas") : RPTR("Standar")) : (on ? RPTR("Besar") : "Normal"));
       bool dim = isTog && !on;
       s.setTextSize(1); s.setTextColor(dim ? T().subtext : T().text);
-      s.setCursor(18, y + HE_RH / 2 - 4); s.print(wl[r]);
+      s.setCursor(18, y + HE_RH / 2 - 4); s.print(RPTR(wl[r]));
       int by = y + (HE_RH - 22) / 2;
       drawGlassPanel(s, heVisX(), by, heVisW(), 22, 8, dim ? T().surface2 : T().accent, 190);
       s.setTextColor(dim ? T().subtext : T().text);

@@ -464,6 +464,7 @@ void drawNotifShade(LGFX_Sprite& s){
           int ax,aw; nsActGeom(an,i,ax,aw);
           const char* lbl = ids[i]==0 ? "Buka" : (ids[i]==1 ? "Hapus" : "Batal");
           char buf[16]; if(ids[i]==1 && rw.head && rw.cnt>1){ snprintf(buf,sizeof(buf),RPTR("Hapus %d"),(int)rw.cnt); lbl=buf; }
+          lbl=RPTRD(lbl);
           nyxAaRR(s, ax,y+10,aw,NS_ROW_H-20,10, ids[i]==1 ? T().danger : T().surface2);
           s.setTextColor(ids[i]==1 ? 0xFFFF : T().text); s.setTextSize(1);
           s.setCursor(ax+(aw-s.textWidth(lbl))/2, y+NS_ROW_H/2-4); s.print(lbl);
@@ -807,7 +808,7 @@ void drawDiMenu(LGFX_Sprite& s){
   for(int i=0;i<3;i++){
     s.setTextColor(i==2? T().danger : T().text); s.setTextSize(1);
     s.setCursor(diMenuX+10, diMenuY+i*rowH+rowH/2-4);
-    s.print(items[i]);
+    s.print(RPTR(items[i]));
     if(i<2) s.drawFastHLine(diMenuX+6, diMenuY+(i+1)*rowH, DI_MENU_W-12, T().divider);
   }
 }

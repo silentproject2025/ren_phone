@@ -2778,7 +2778,7 @@ static bool webAuthOk() {
   if (webLocked()) {
     uint32_t left = webLockLeftS();
     webServer.sendHeader("Retry-After", String(left));
-    webServer.send(429, "text/plain", String("Terlalu banyak percobaan. Coba lagi ") + String(left) + " detik lagi.");
+    webServer.send(429, "text/plain", String(RPTR("Terlalu banyak percobaan. Coba lagi ")) + String(left) + RPTR(" detik lagi."));
     return false;
   }
   webServer.requestAuthentication(BASIC_AUTH, "Accretion Phone");
@@ -2804,7 +2804,7 @@ static bool webFmActive() {
 }
 static bool webGuard(bool write) {
   if (!webFmActive()) {
-    webServer.send(403, "text/plain", "Web File Manager nonaktif. Buka File Explorer di HP untuk mengaktifkannya.");
+    webServer.send(403, "text/plain", RPTR("Web File Manager nonaktif. Buka File Explorer di HP untuk mengaktifkannya."));
     return false;
   }
   if (!webAuthOk()) return false;
@@ -2841,10 +2841,10 @@ void handleWebPasswdPost() {
   webCredLoad();
   String old = webServer.arg("old"), nu = webServer.arg("user"), np = webServer.arg("pw"), np2 = webServer.arg("pw2");
   nu.trim();
-  if (webLocked()) { webPasswdSend(String(RPTR("Terlalu banyak percobaan. Coba lagi ")) + String(webLockLeftS()) + " detik lagi.", false, 429); return; }
+  if (webLocked()) { webPasswdSend(String(RPTR("Terlalu banyak percobaan. Coba lagi ")) + String(webLockLeftS()) + RPTR(" detik lagi."), false, 429); return; }
   if (old.length() == 0 || !webVerifyPlain(webUser, strlen(webUser), old.c_str(), old.length())) {
     webNoteFail();                                                       // percobaan sandi lama yg salah ikut dihitung utk penguncian
-    if (webLocked()) { webPasswdSend(String(RPTR("Terlalu banyak percobaan. Coba lagi ")) + String(webLockLeftS()) + " detik lagi.", false, 429); return; }
+    if (webLocked()) { webPasswdSend(String(RPTR("Terlalu banyak percobaan. Coba lagi ")) + String(webLockLeftS()) + RPTR(" detik lagi."), false, 429); return; }
     webPasswdSend(RPTR("Sandi saat ini salah."), false, 403); return;
   }
   webNoteOk();
@@ -2871,25 +2871,25 @@ void handleWebRoot() {
   html += "table{width:100%;border-collapse:collapse;margin-top:10px;} td,th{padding:10px;text-align:left;border-bottom:1px solid #333;}</style>";
   html += "</head><body><h2>ESP32 Web File Manager</h2>";
   
-  html += "<div class='card'><h3>Upload File ke ESP32</h3>";   // FFAT_UPLOAD_V1 / WEBFM_UPLOAD_UX_V1
+  html += String("<div class='card'><h3>") + String(uiLang==LANG_ID?"Upload File ke ESP32":"Upload Files to ESP32") + String("</h3>");   // FFAT_UPLOAD_V1 / WEBFM_UPLOAD_UX_V1
   html += "<select id='fsT' style='margin-bottom:10px;padding:8px;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;'>";
   if (sdReady) html += String("<option value='sd'") + (" selected") + ">SD Card</option>";
-  if (ffatReady) html += String("<option value='ffat'") + ((!sdReady ? " selected" : "")) + ">Flash internal (FFat) &mdash; sisa " + String((unsigned long)(FFat.totalBytes()-FFat.usedBytes())/1024) + " KB</option>";
+  if (ffatReady) html += String("<option value='ffat'") + ((!sdReady ? " selected" : "")) + ">" + String(RPTR("Flash internal (FFat) &mdash; sisa ")) + " + String((unsigned long)(FFat.totalBytes()-FFat.usedBytes())/1024) + " KB</option>";
   html += "</select><br>";
-  html += "<input id='dirT' type='text' value='" + String("") + "' placeholder='Folder tujuan (opsional), mis. /apps/hello' style='margin-bottom:10px;padding:8px;width:90%;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;'>";   // NYXFS_DUAL_V1
-  html += "<div id='dz'><b>Tarik &amp; lepas</b> file atau folder ke sini<br><span style='font-size:12px'>atau ketuk area ini untuk memilih file</span></div>";
-  html += "<button type='button' id='bF' class='ubt'>Pilih file</button><button type='button' id='bD' class='ubt'>Pilih folder</button>";
+  html += "<input id='dirT' type='text' value='" + String("") + String("' placeholder='") + String(uiLang==LANG_ID?"Folder tujuan (opsional), mis. /apps/hello":"Destination folder (optional), e.g. /apps/hello") + String("' style='margin-bottom:10px;padding:8px;width:90%;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;'>");   // NYXFS_DUAL_V1
+  html += String("<div id='dz'>") + String(uiLang==LANG_ID?"<b>Tarik &amp; lepas</b> file atau folder ke sini<br>":"<b>Drag &amp; drop</b> files or folders here<br>") + String("<span style='font-size:12px'>") + String(uiLang==LANG_ID?"atau ketuk area ini untuk memilih file":"or tap this area to choose files") + String("</span></div>");
+  html += String("<button type='button' id='bF' class='ubt'>") + String(uiLang==LANG_ID?"Pilih file":"Choose files") + String("</button><button type='button' id='bD' class='ubt'>") + String(uiLang==LANG_ID?"Pilih folder":"Choose folder") + String("</button>");
   html += "<input type='file' id='fi' multiple style='display:none'><input type='file' id='fd' webkitdirectory style='display:none'>";
   html += "<div id='ul'></div><div id='sm'></div><script src='/up.js'></script></div>";
 
   html += "<div class='card'><h3>Gemini API Key</h3>";
   bool hasKeyWeb = (geminiApiKey.length() > 0 && geminiApiKey != "YOUR_GEMINI_API_KEY_HERE");
   html += "<p>Status: <b style='color:" + String(hasKeyWeb?"#4caf50":"#ff5252") + "'>" + String(hasKeyWeb?RPTR("Sudah diisi"):RPTR("Belum diisi")) + "</b></p>";
-  if (!sdReady) html += "<p style='color:#ffca28;font-size:13px;'>SD Card tidak terdeteksi -- key akan disimpan di NVS (flash internal).</p>";
-  html += "<a href='/apikey' class='btn' style='display:inline-block;text-decoration:none;'>Atur API Key</a>";
+  if (!sdReady) html += String("<p style='color:#ffca28;font-size:13px;'>") + String(uiLang==LANG_ID?"SD Card tidak terdeteksi -- key akan disimpan di NVS (flash internal).":"SD card not detected -- the key will be saved in NVS (internal flash).") + String("</p>");
+  html += String("<a href='/apikey' class='btn' style='display:inline-block;text-decoration:none;'>") + String(uiLang==LANG_ID?"Atur API Key":"Set API Key") + String("</a>");
   html += "</div>";
-  html += "<div class='card'><h3>Login Web File Manager</h3><p>Nama pengguna: <b>" + String(webAuthUser()) + "</b></p>";   // WEBPW_WEB_V1
-  html += "<a href='/passwd' class='btn' style='display:inline-block;text-decoration:none;'>Ubah login</a></div>";
+  html += String("<div class='card'><h3>Login Web File Manager</h3><p>") + String(uiLang==LANG_ID?"Nama pengguna: ":"Username: ") + String("<b>") + String(webAuthUser()) + "</b></p>";   // WEBPW_WEB_V1
+  html += String("<a href='/passwd' class='btn' style='display:inline-block;text-decoration:none;'>") + String(uiLang==LANG_ID?"Ubah login":"Change login") + String("</a></div>");
 
   // v47: kartu status Wallpaper Home Screen. Sengaja gak bikin halaman
   // upload terpisah -- manfaatin form Upload yg SUDAH ADA di atas: user
@@ -2900,25 +2900,25 @@ void handleWebRoot() {
   // WALLPAPER_2WAY_V1: dua slot (horizontal / vertikal) + cadangan umum. Aktif = yang cocok dgn orientasi layar sekarang.
   html += "<div class='card'><h3>Wallpaper Home Screen</h3>";
   html += "<p>Status: <b style='color:" + String(wallpaperReady?"#4caf50":"#ff5252") + "'>" + String(wallpaperReady?RPTR("Aktif"):RPTR("Belum diset (pakai warna solid tema)")) + "</b>";
-  html += " <span style='color:#aaa;font-size:13px;'>(layar sekarang: " + String(SCR_W>=SCR_H?"horizontal":"vertikal") + ")</span></p>";
+  html += " <span style='color:#aaa;font-size:13px;'>(" + String(RPTR("layar sekarang: ")) + String(SCR_W>=SCR_H?"horizontal":"vertikal") + ")</span></p>";
   {
     const char* wpF[3]  = { WALLPAPER_FILE_L, WALLPAPER_FILE_P, WALLPAPER_FILE };
-    const char* wpLb[3] = { "Horizontal", "Vertikal", "Umum (cadangan)" };
+    const char* wpLb[3] = { "Horizontal", "Vertikal", RPTR("Umum (cadangan)") };
     for (int i = 0; i < 3; i++) {
       bool has = wallpaperFileExists(wpF[i]);
-      html += "<p>" + String(wpLb[i]) + ": <b style='color:" + String(has?"#4caf50":"#888") + "'>" + String(has?RPTR("ada"):RPTR("kosong")) + "</b> <span style='color:#aaa;font-size:13px;'>" + String(wpF[i] + 1) + "</span>";
-      if (has) html += " <a href='/delete?file=" + String(wpF[i]) + "' class='btn' style='background:#ff5252;display:inline-block;text-decoration:none;' onclick=\"return confirm('Hapus wallpaper?')\">Hapus</a>";
+      html += "<p>" + String(RPTR(wpLb[i])) + ": <b style='color:" + String(has?"#4caf50":"#888") + "'>" + String(has?RPTR("ada"):RPTR("kosong")) + "</b> <span style='color:#aaa;font-size:13px;'>" + String(wpF[i] + 1) + "</span>";
+      if (has) html += " <a href='/delete?file=" + String(wpF[i]) + "' class='btn' style='background:#ff5252;display:inline-block;text-decoration:none;' onclick=\"return confirm('" + String(RPTR("Hapus wallpaper?")) + "')\">" + RPTR("Hapus") + "</a>";
       html += "</p>";
     }
   }
-  html += "<p style='color:#aaa;font-size:13px;'>Upload JPG lewat form Upload di atas dgn nama file PERSIS <b>wallpaper1.jpg</b> (vertikal) dan/atau <b>wallpaper2.jpg</b> (horizontal). Wallpaper otomatis ikut orientasi layar. Kalau salah satunya kosong, dipakai <b>wallpaper.jpg</b> (kalau ada). Gaya \"cover\": tepinya dipotong biar nutup penuh layar. Ukuran pas untuk layar ini: ";
+  html += String("<p style='color:#aaa;font-size:13px;'>Upload JPG lewat form Upload di atas dgn nama file PERSIS <b>wallpaper1.jpg</b> (vertikal) dan/atau <b>wallpaper2.jpg</b> (horizontal). Wallpaper otomatis ikut orientasi layar. Kalau salah satunya kosong, dipakai <b>wallpaper.jpg</b> (kalau ada). Gaya \"cover\": tepinya dipotong biar nutup penuh layar. ") + String(uiLang==LANG_ID?"Ukuran":"Size") + String(" pas untuk layar ini: ");
   { int lo = SCR_W < SCR_H ? SCR_W : SCR_H, hi = SCR_W < SCR_H ? SCR_H : SCR_W;
     html += String(hi) + "x" + String(lo) + " (horizontal), " + String(lo) + "x" + String(hi) + " (vertikal). "; }
   html += sdReady ? RPTR("Akan disimpan ke SD Card.") : (ffatReady ? RPTR("SD Card tidak terdeteksi -- akan disimpan ke flash internal (FFat) sbg fallback.") : RPTR("SD Card & FFat sama2 tidak tersedia -- upload wallpaper belum bisa dipakai."));
   html += "</p>";
   html += "</div>\n\n";
 
-  html += "<div class='card'><h3>Daftar File SD Card</h3><table><tr><th>Nama File</th><th>Ukuran</th><th>Aksi</th></tr>";
+  html += String("<div class='card'><h3>") + String(uiLang==LANG_ID?"Daftar File SD Card":"SD Card Files") + String("</h3><table><tr><th>") + String(uiLang==LANG_ID?"Nama File":"File Name") + String("</th><th>") + String(uiLang==LANG_ID?"Ukuran":"Size") + String("</th><th>") + String(uiLang==LANG_ID?"Aksi":"Actions") + String("</th></tr>");
   if (sdReady) {
     File root = SD_MMC.open("/");
     File f = root.openNextFile();
@@ -2940,21 +2940,21 @@ void handleWebRoot() {
         }
 
         html += "<a href='/download?file=" + fnameSafe + "'>Download</a> | ";
-        html += "<a href='/delete?file=" + fnameSafe + "' style='color:#ff5252' onclick=\"return confirm('Hapus file " + fnameSafe + "?')\">Hapus</a></td></tr>";
+        html += "<a href='/delete?file=" + fnameSafe + "' style='color:#ff5252' onclick=\"return confirm('" + String(RPTR("Hapus file ")) + fnameSafe + "?')\">" + RPTR("Hapus") + "</a></td></tr>";
       }
       f = root.openNextFile();
     }
-    if(count==0) html += "<tr><td colspan='3'>SD Card Kosong</td></tr>";
+    if(count==0) html += String("<tr><td colspan='3'>") + String(uiLang==LANG_ID?"SD Card Kosong":"SD card is empty") + String("</td></tr>");
   } else {
-    html += "<tr><td colspan='3'>SD Card Tidak Terdeteksi</td></tr>";
+    html += String("<tr><td colspan='3'>") + String(uiLang==LANG_ID?"SD Card Tidak Terdeteksi":"SD card not detected") + String("</td></tr>");
   }
   html += "</table></div>";
 
   // FFAT_UPLOAD_V1: daftar file di flash internal (FFat)
   if (ffatReady) {
-    html += "<div class='card'><h3>Daftar File Flash (FFat)</h3>";
-    html += "<p style='color:#aaa;font-size:13px;'>Terpakai " + String((unsigned long)FFat.usedBytes()/1024) + " KB dari " + String((unsigned long)FFat.totalBytes()/1024) + " KB</p>";
-    html += "<table><tr><th>Nama File</th><th>Ukuran</th><th>Aksi</th></tr>";
+    html += String("<div class='card'><h3>") + String(uiLang==LANG_ID?"Daftar File Flash (FFat)":"Flash Files (FFat)") + String("</h3>");
+    html += String("<p style='color:#aaa;font-size:13px;'>") + String(uiLang==LANG_ID?"Terpakai ":"Used ") + String((unsigned long)FFat.usedBytes()/1024) + String(uiLang==LANG_ID?" KB dari ":" KB of ") + String((unsigned long)FFat.totalBytes()/1024) + " KB</p>";
+    html += String("<table><tr><th>") + String(uiLang==LANG_ID?"Nama File":"File Name") + String("</th><th>") + String(uiLang==LANG_ID?"Ukuran":"Size") + String("</th><th>") + String(uiLang==LANG_ID?"Aksi":"Actions") + String("</th></tr>");
     File rootF = FFat.open("/");
     File ff = rootF.openNextFile();
     int cntF = 0;
@@ -2966,7 +2966,7 @@ void handleWebRoot() {
         String fnS = escapeHtml(fn);
         html += "<tr><td>" + fnS + "</td><td>" + String((unsigned long)ff.size()) + " B</td><td>";
         html += "<a href='/download?fs=ffat&file=" + fnS + "'>Download</a> | ";
-        html += "<a href='/delete?fs=ffat&file=" + fnS + "' style='color:#ff5252' onclick=\"return confirm('Hapus file " + fnS + "?')\">Hapus</a></td></tr>";
+        html += "<a href='/delete?fs=ffat&file=" + fnS + "' style='color:#ff5252' onclick=\"return confirm('" + String(RPTR("Hapus file ")) + fnS + "?')\">" + RPTR("Hapus") + "</a></td></tr>";
       }
       ff = rootF.openNextFile();
     }
@@ -3007,29 +3007,36 @@ void handleWebEditGet() {
     // v44: dulu kalau file gak ketemu, textarea tetap muncul kosong seolah2
     // filenya ada isinya cuma lagi kosong -- membingungkan. Sekarang dikasih
     // pesan yg jelas.
-    html += "<div class='warn'>File tidak ditemukan di SD Card.</div>";
-    html += "<a href='/' class='btn-back'>&lt; Kembali</a>";
+    html += "<div class='warn'>" + String(uiLang==LANG_ID?"File tidak ditemukan di SD Card.":"File not found on the SD card.") + "</div>";
+    html += "<a href='/' class='btn-back'>" + String(uiLang==LANG_ID?"&lt; Kembali":"&lt; Back") + "</a>";
   } else if (!looksLikeText(content)) {
     // v44: file ADA tapi isinya sepertinya biner (banyak byte non-teks) --
     // daripada nampilin karakter sampah spt sebelumnya, kasih peringatan +
     // opsi Download supaya user bisa cek/ambil file aslinya tanpa risiko
     // salah save & malah bikin file itu rusak beneran.
+    if (uiLang==LANG_EN) {
+      html += "<div class='warn'>This file does not look like plain text (binary data detected), so the editor does not show its contents. "
+              "If you still want to edit it as text, use the Save button below carefully -- it will OVERWRITE the file with whatever you type.</div>";
+      html += "<a href='/download?file=" + fnameSafe + "' class='btn-back'>Download original file</a>";
+      html += "<a href='/' class='btn-back'>&lt; Back</a>";
+    } else {
     html += "<div class='warn'>File ini sepertinya BUKAN file teks biasa (isinya terdeteksi berupa data biner). "
             "Menampilkannya sbg teks cuma akan kelihatan seperti karakter acak, jadi editor tidak menampilkan isinya. "
             "Kalau memang mau edit sbg teks, gunakan tombol Simpan di bawah dgn hati-hati -- ini akan MENIMPA file dgn apapun yg kamu ketik.</div>";
     html += "<a href='/download?file=" + fnameSafe + "' class='btn-back'>Download File Asli</a>";
-    html += "<a href='/' class='btn-back'>&lt; Kembali</a>";
+    html += "<a href='/' class='btn-back'>" + String(uiLang==LANG_ID?"&lt; Kembali":"&lt; Back") + "</a>";
+    }
     html += "<form method='POST' action='/save' style='margin-top:14px;'>";
     html += "<input type='hidden' name='file' value='" + fnameSafe + "'>";
-    html += "<textarea name='content' placeholder='(kosong -- isi biner tidak ditampilkan)'></textarea><br>";
-    html += "<input type='submit' class='btn' value='Simpan File'>";
+    html += "<textarea name='content' placeholder='" + String(uiLang==LANG_ID?"(kosong -- isi biner tidak ditampilkan)":"(empty -- binary content is not shown)") + "'></textarea><br>";
+    html += "<input type='submit' class='btn' value='" + String(uiLang==LANG_ID?"Simpan File":"Save File") + "'>";
     html += "</form>";
   } else {
     html += "<form method='POST' action='/save'>";
     html += "<input type='hidden' name='file' value='" + fnameSafe + "'>";
     html += "<textarea name='content'>" + escapeHtml(content) + "</textarea><br>";
-    html += "<a href='/' class='btn-back'>&lt; Batal</a>";
-    html += "<input type='submit' class='btn' value='Simpan File'>";
+    html += "<a href='/' class='btn-back'>" + String(uiLang==LANG_ID?"&lt; Batal":"&lt; Cancel") + "</a>";
+    html += "<input type='submit' class='btn' value='" + String(uiLang==LANG_ID?"Simpan File":"Save File") + "'>";
     html += "</form>";
   }
   html += "</body></html>";
@@ -3268,15 +3275,15 @@ void handleApiKeyGet() {
   html += ".btn-back{background:#555;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block;margin-right:10px;font-size:14px;}</style>";
   html += "</head><body><h2>Gemini API Key</h2>";
   html += "<div class='card'>";
-  html += "<p>Status saat ini: <b>" + preview + "</b></p>";
-  html += "<p style='color:#aaa;font-size:13px;'>Tersimpan di: " + storeInfo + "</p>";
+  html += String("<p>") + String(uiLang==LANG_ID?"Status saat ini: ":"Current status: ") + String("<b>") + preview + "</b></p>";
+  html += String("<p style='color:#aaa;font-size:13px;'>") + String(uiLang==LANG_ID?"Tersimpan di: ":"Saved in: ") + storeInfo + "</p>";
   html += "<form method='POST' action='/apikey_save'>";
-  html += "<label>Tempel API Key baru (kosongkan kalau tidak mau ganti):</label>";
+  html += String("<label>") + String(uiLang==LANG_ID?"Tempel API Key baru (kosongkan kalau tidak mau ganti):":"Paste a new API key (leave empty to keep the current one):") + String("</label>");
   html += "<input type='text' name='key' placeholder='AIza...' autocomplete='off'>";
-  html += "<br><a href='/' class='btn-back'>&lt; Kembali</a>";
-  html += "<input type='submit' class='btn' value='Simpan'>";
+  html += String("<br><a href='/' class='btn-back'>") + String(uiLang==LANG_ID?"&lt; Kembali":"&lt; Back") + String("</a>");
+  html += String("<input type='submit' class='btn' ") + String(uiLang==LANG_ID?"value='Simpan'":"value='Save'") + String(">");
   html += "</form>";
-  html += "<p style='color:#777;font-size:12px;margin-top:14px;'>Dapatkan API key gratis di aistudio.google.com/app/apikey</p>";
+  html += String("<p style='color:#777;font-size:12px;margin-top:14px;'>") + String(uiLang==LANG_ID?"Dapatkan API key gratis di ":"Get a free API key at ") + String("aistudio.google.com/app/apikey</p>");
   html += "</div></body></html>";
 
   webServer.send(200, "text/html", html);
@@ -3306,7 +3313,7 @@ void startWebServer(){
     if (!webGuard(true)) return;   // WEBAUTH_V1
     if (webServer.arg("ajax") == "1") {   // WEBFM_UPLOAD_UX_V1
       if (webUpOk) webServer.send(200, "text/plain", "OK");
-      else webServer.send(507, "text/plain", "Gagal menyimpan (penyimpanan penuh / tidak bisa menulis)");
+      else webServer.send(507, "text/plain", RPTR("Gagal menyimpan (penyimpanan penuh / tidak bisa menulis)"));
       return;
     }
     webServer.sendHeader("Location", "/");
@@ -5264,7 +5271,7 @@ void showToast(const char* msg,int ms){
   unsigned long nowMs=millis();
   bool held = toastMsg.length() && nowMs<toastUntil && (toastUntil-nowMs)>TOAST_OUT_MS;
   if(!held) toastStartMs=nowMs;
-  toastMsg=msg; toastUntil=nowMs+(unsigned long)ms+TOAST_OUT_MS;
+  toastMsg=RPTRD(msg); toastUntil=nowMs+(unsigned long)ms+TOAST_OUT_MS;
 }
 void drawToast(LGFX_Sprite& s){
   unsigned long now=millis();
@@ -7509,7 +7516,7 @@ int ccPanelH(){
 }
 
 void ccActWifi(){      // CC_DEFER_V1
-  showToast(wifiConnected ? RPTR("Mematikan Wi-Fi...") : (wifiConnecting ? RPTR("Membatalkan...") : "Menyambung Wi-Fi..."));
+  showToast(wifiConnected ? RPTR("Mematikan Wi-Fi...") : (wifiConnecting ? RPTR("Membatalkan...") : RPTR("Menyambung Wi-Fi...")));
   ccDeferAct=1; needRedraw=true;
 }
 void ccActAirplane(){  // CC_DEFER_V1
@@ -8190,7 +8197,7 @@ static void ccDrawLiveH_impl(LGFX_Sprite& s, int ph, bool withToast){
       drawCCIcon(s, i, ccx, ccy, ir, a>0.5f, icC, fillC);
       s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
       // CC_UX_V3: label = status (nama Wi-Fi, nama tema, status BT), dipotong ".." supaya tetap di dalam kolom
-      char lbuf[20]; strlcpy(lbuf, ccLbl[i], sizeof(lbuf));
+      char lbuf[20]; strlcpy(lbuf, RPTR(ccLbl[i]), sizeof(lbuf));
       if(i==0 && wifiConnected && ccSsid()[0]) strlcpy(lbuf, ccSsid(), sizeof(lbuf));
       else if(i==3) strlcpy(lbuf, themes[themeIdx].name, sizeof(lbuf));
       else if(i==4) strlcpy(lbuf, autoRotateEnabled ? "Auto" : RPTR("Kunci"), sizeof(lbuf));   // SYSUI_UX_V1
@@ -10051,7 +10058,7 @@ static void swDrawCard(LGFX_Sprite& s,int ai,int bx,int by,int dyOff,float ci,bo
   unsigned long ago=millis()-appLastUsedMs[ai];
   char ag[16];
   if(appLastUsedMs[ai]==0 || ago<60000UL) snprintf(ag,sizeof(ag),RPTR("baru saja"));   // appLastUsedMs=0 (kartu hantu) -> jangan tampil "jam lalu" raksasa
-  else if(ago<3600000UL) snprintf(ag,sizeof(ag),"%lu mnt lalu",ago/60000UL);
+  else if(ago<3600000UL) snprintf(ag,sizeof(ag),RPTR("%lu mnt lalu"),ago/60000UL);
   else snprintf(ag,sizeof(ag),RPTR("%lu jam lalu"),ago/3600000UL);
   s.setTextColor(T().subtext); s.setCursor(nmX, y0+16); s.print(ag);
   // preview besar (1:1 dari thumbnail, tanpa skala -> murah digambar)
@@ -12124,8 +12131,8 @@ void drawTttSetup(LGFX_Sprite& s){
     bool sel=(tttMode==i);
     iosRR(s,bx,by,bw,bh,6,sel?T().accent:T().surface2);
     s.setTextColor(sel?T().bg:T().text); s.setTextSize(1);
-    int lw=s.textWidth(modeLabels[i]);
-    s.setCursor(bx+bw/2-lw/2,by+bh/2-4); s.print(modeLabels[i]);
+    int lw=s.textWidth(RPTR(modeLabels[i]));
+    s.setCursor(bx+bw/2-lw/2,by+bh/2-4); s.print(RPTR(modeLabels[i]));
   }
 
   s.setTextColor(T().subtext); s.setCursor(8,tttSizeLabelY()); s.print(RPTR("Ukuran papan (= tingkat kesulitan):"));
@@ -12140,8 +12147,8 @@ void drawTttSetup(LGFX_Sprite& s){
     s.setTextColor(sel?T().bg:T().text); s.setTextSize(1);
     int lw=s.textWidth(sizeLabels[i]);
     s.setCursor(bx+sbw/2-lw/2,sby+5); s.print(sizeLabels[i]);
-    int dl=s.textWidth(diffLabels[i]);
-    s.setCursor(bx+sbw/2-dl/2,sby+17); s.print(diffLabels[i]);
+    int dl=s.textWidth(RPTR(diffLabels[i]));
+    s.setCursor(bx+sbw/2-dl/2,sby+17); s.print(RPTR(diffLabels[i]));
   }
 
   int stY=tttStartBtnY(), stH=tttStartBtnH();
@@ -13227,7 +13234,7 @@ static void rpTouchEdgeWizard(){
         display.fillRoundRect(bx[k],by,bw,bh,8,bc[k]);
         display.setTextColor(TFT_WHITE,bc[k]);
         display.setTextDatum(lgfx::textdatum_t::middle_center);
-        display.drawString(bl[k],bx[k]+bw/2,by+bh/2);
+        display.drawString(RPTR(bl[k]),bx[k]+bw/2,by+bh/2);
         display.setTextDatum(lgfx::textdatum_t::top_left);
       }
       display.endWrite();
@@ -13776,14 +13783,14 @@ void drawSettings(LGFX_Sprite& s){
       case SR_ICST: {   // ICONSTYLE_V1: pil 3 pilihan Warna / Hitam / Putih
         int m=iconStyleGet();
         settPrintFit(s,xl,ty-4,RPTR("Gaya Ikon"),xr-150-8-xl,T().text);
-        settPrintFit(s,xl,ty+6,iconStyleText(m),xr-150-8-xl,T().subtext);
+        settPrintFit(s,xl,ty+6,RPTR(iconStyleText(m)),xr-150-8-xl,T().subtext);
         int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/3;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
         nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
         const char* il[3]={"Warna","Hitam","Putih"};
         for(int k=0;k<3;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
-          s.setCursor(sx+k*segW+segW/2-s.textWidth(il[k])/2,sy+7); s.print(il[k]);
+          s.setCursor(sx+k*segW+segW/2-s.textWidth(RPTR(il[k]))/2,sy+7); s.print(RPTR(il[k]));
         }
         } break;
 #if RP_LFX_LINK
@@ -13843,7 +13850,7 @@ void drawSettings(LGFX_Sprite& s){
         const char* hl[3]={"Mati","Auto","Balik"};
         for(int k=0;k<3;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
-          s.setCursor(sx+k*segW+segW/2-s.textWidth(hl[k])/2,sy+7); s.print(hl[k]);
+          s.setCursor(sx+k*segW+segW/2-s.textWidth(RPTR(hl[k]))/2,sy+7); s.print(RPTR(hl[k]));
         }
         } break;
       case SR_KBTAP: {   // KB_TAPOFF_V1: [-] nilai [+]
@@ -13881,7 +13888,7 @@ void drawSettings(LGFX_Sprite& s){
       case SR_SCAN:
         settPrintFit(s,xl,ty,RPTR("Pindai Jaringan"),xr-xl-(wifiScanning?76:0),wifiScanning?T().subtext:T().accent);   // SETT_FIT_V1
         if(wifiScanning){
-          int dots=(int)((millis()/300)%4); char sb[12]="Memindai"; for(int d=0;d<dots;d++) strcat(sb,".");
+          int dots=(int)((millis()/300)%4); char sb[16]; strlcpy(sb,RPTR("Memindai"),sizeof(sb)); for(int d=0;d<dots;d++) strcat(sb,".");
           settTextR(s,xr,ty,sb,T().subtext); needRedraw=true; // animasi titik selagi memindai
         }
         break;
@@ -13939,11 +13946,11 @@ void drawSettings(LGFX_Sprite& s){
         settChevron(s,xr-4,acy,T().subtext);
         } break;
       case SR_BACKUP:
-        s.setTextColor(T().text); s.setCursor(xl,ty); s.print("Backup & Restore");
+        s.setTextColor(T().text); s.setCursor(xl,ty); s.print(RPTR("Backup & Restore"));
         settChevron(s,xr-4,ty+4,T().subtext);
         break;
       case SR_ABOUT: {
-        s.setTextColor(T().text); s.setCursor(xl,ty); s.print("About Phone");
+        s.setTextColor(T().text); s.setCursor(xl,ty); s.print(RPTR("About Phone"));
         settChevron(s,xr-4,ty+4,T().subtext);
         char vl[16]; otaVersionLabel(vl,sizeof(vl));   // SETT_UX_V1
         settTextR(s,xr-12,ty,vl,T().subtext);
@@ -15722,7 +15729,7 @@ void drawFileExplorer(LGFX_Sprite& s){
 
   if(!expAvail()){   // FM_FFAT_V1
     s.setTextColor(T().danger);s.setTextSize(2);s.setCursor(20,80);
-    if(expUseFfat) s.print("FFat Tdk Siap"); else s.print(RPTR("SD Card Tdk Siap"));
+    if(expUseFfat) s.print(RPTR("FFat Tdk Siap")); else s.print(RPTR("SD Card Tdk Siap"));
     drawBack(s);drawToast(s);
     return;
   }
@@ -15771,7 +15778,7 @@ void drawFileExplorer(LGFX_Sprite& s){
     nyxAaRR(s,SCR_W-44,itemY+3,36,20,10,armed ? T().danger : T().surface2);
     s.setTextColor(armed ? 0xFFFF : T().danger);
     s.setCursor(armed ? SCR_W-41 : SCR_W-38, itemY+8);
-    s.print(armed ? RPTR("Yakin?") : "Hps");
+    s.print(armed ? RPTR("Yakin?") : RPTR("Hps"));
   }
 
   if(upRow && expEntryCount == 0 && per >= 2){
@@ -16725,8 +16732,8 @@ static void updFmtSize(char* out, size_t n, size_t b){
   } else snprintf(out, n, "%u KB", (unsigned)(b/1024UL));
 }
 static void updFmtDur(char* out, size_t n, unsigned long sec){
-  if(sec >= 60) snprintf(out, n, "%lu mnt %lu dtk", sec/60, sec%60);
-  else          snprintf(out, n, "%lu dtk", sec);
+  if(sec >= 60) snprintf(out, n, RPTR("%lu mnt %lu dtk"), sec/60, sec%60);
+  else          snprintf(out, n, RPTR("%lu dtk"), sec);
 }
 // label fase di bawah judul (mis. "Menulis ke flash", "Memverifikasi firmware...")
 // UPD_RING_V1: cincin akresi (progres) + 3 komet (menunggu).
@@ -16933,7 +16940,7 @@ void updShowResult(bool success, const String& reason){
     char sz[16], du[24], sm[64];
     updFmtSize(sz, sizeof(sz), updTotalBytes);
     updFmtDur(du, sizeof(du), (millis()-updT0)/1000UL);
-    snprintf(sm, sizeof(sm), "%s terpasang dalam %s", sz, du);
+    snprintf(sm, sizeof(sm), RPTR("%s terpasang dalam %s"), sz, du);
     display.setTextColor(0xBDF7);
     display.setCursor((SCR_W-display.textWidth(sm))/2, cy+68);
     display.print(sm);
@@ -22307,7 +22314,7 @@ void infItemTick(){
         // -- pola sederhana ala Doom/Quake: ambil = langsung aktif N detik.
         case INF_ITEM_QUAD:
           infQuadUntil=millis()+INF_POWERUP_DURATION_MS;
-          diNotify('Q',"Damage x"+String(INF_QUAD_MULT)+" aktif!",INF_ITEM_QUAD_COL,1600,false,"",SCR_INF,false);
+          diNotify('Q',"Damage x"+String(INF_QUAD_MULT)+RPTR(" aktif!"),INF_ITEM_QUAD_COL,1600,false,"",SCR_INF,false);
           break;
         case INF_ITEM_SPEED:
           infSpeedUntil=millis()+INF_POWERUP_DURATION_MS;
@@ -23440,7 +23447,7 @@ void drawInf(LGFX_Sprite& s){
   // -- ditaruh persis di atas bar NYAWA, gak nabrak elemen lain.
   {
     char wbuf[24];
-    if(infWeaponSlot==INF_WEAPON_PISTOL) snprintf(wbuf,sizeof(wbuf),"%s: TAK TERBATAS",infWeaponName(infWeaponSlot));
+    if(infWeaponSlot==INF_WEAPON_PISTOL) snprintf(wbuf,sizeof(wbuf),RPTR("%s: TAK TERBATAS"),infWeaponName(infWeaponSlot));
     else snprintf(wbuf,sizeof(wbuf),"%s: %d",infWeaponName(infWeaponSlot),infAmmo[infWeaponSlot]);
     s.setTextColor(infWeaponColor()); s.setTextSize(1);
     s.setCursor(hbX,hbY-24); s.print(wbuf);
@@ -23545,8 +23552,8 @@ void drawInf(LGFX_Sprite& s){
       s.setCursor(SCR_W/2-rtw/2,by+38); s.print(RPTR("Rekor baru!"));
     }
     int gbx,gby,gbw,gbh;
-    char lvTopLbl[32]; snprintf(lvTopLbl,sizeof(lvTopLbl),"LV TERTINGGI (Lv%d)",infMaxLevelReached);
-    char lvPrevLbl[32]; snprintf(lvPrevLbl,sizeof(lvPrevLbl),"LV SEBELUMNYA (Lv%d)",infLevel);
+    char lvTopLbl[32]; snprintf(lvTopLbl,sizeof(lvTopLbl),RPTR("LV TERTINGGI (Lv%d)"),infMaxLevelReached);
+    char lvPrevLbl[32]; snprintf(lvPrevLbl,sizeof(lvPrevLbl),RPTR("LV SEBELUMNYA (Lv%d)"),infLevel);
     infGameOverBtnRectAt(0,by,gbx,gby,gbw,gbh);
     infDrawMenuButton(s,gbx,gby,gbw,gbh,lvTopLbl,true);
     infGameOverBtnRectAt(1,by,gbx,gby,gbw,gbh);
@@ -23859,8 +23866,8 @@ void drawNumPad(LGFX_Sprite& s){
         nyxAaRRRing(s,x,y,kw,kh,kh/2, blend565(kc, special ? (uint16_t)0xFFFF : T().text, 50));
       }
       s.setTextColor(special? T().bg : T().text); s.setTextSize(1);
-      int tw=s.textWidth(label);
-      s.setCursor(x+kw/2-tw/2,y+kh/2-4); s.print(label);
+      int tw=s.textWidth(RPTR(label));
+      s.setCursor(x+kw/2-tw/2,y+kh/2-4); s.print(RPTR(label));
     }
   }
 }
@@ -25489,7 +25496,7 @@ void drawNeoList(LGFX_Sprite& s){
       String nm=o.name; if((int)nm.length()>28) nm=nm.substring(0,28);
       s.setCursor(12,ry+8); s.print(nm);
       char sub[64];
-      snprintf(sub,sizeof(sub),"~%d-%dm%s",(int)o.diamMinM,(int)o.diamMaxM, o.hazardous?"  [BERBAHAYA]":"");
+      snprintf(sub,sizeof(sub),"~%d-%dm%s",(int)o.diamMinM,(int)o.diamMaxM, o.hazardous?RPTR("  [BERBAHAYA]"):"");
       s.setTextColor(T().subtext); s.setCursor(12,ry+rowH-16); s.print(sub);
     }
   }
@@ -27010,7 +27017,7 @@ static int hwmonCoreCard(LGFX_Sprite& s, int x, int y, int w, int gh, const char
 
   s.setTextColor(T().subtext);
   s.setCursor(rx, y + ih - 16);
-  char mm[28]; snprintf(mm, sizeof(mm), "min %d%%  maks %d%%", mn, mx);
+  char mm[28]; snprintf(mm, sizeof(mm), RPTR("min %d%%  maks %d%%"), mn, mx);
   s.print(mm);
   return ih;
 }
@@ -27087,7 +27094,7 @@ static void drawHwmonLfx(LGFX_Sprite& s, int top, int gh) {
     if (ok && L.tempC10 > -1000) snprintf(c0, sizeof c0, "%.1fC", L.tempC10 / 10.0f); else strcpy(c0, "-");
     if (ok) { unsigned u = L.uptimeS; snprintf(c1, sizeof c1, "%02u:%02u:%02u", u / 3600, (u % 3600) / 60, u % 60); } else strcpy(c1, "-");
     if (ok) snprintf(c2, sizeof c2, "%d.%02d", L.load100 / 100, L.load100 % 100); else strcpy(c2, "-");
-    if (ok) snprintf(c3, sizeof c3, "OK r%u", (unsigned)lfxSD.linkRetries()); else strcpy(c3, "putus");
+    if (ok) snprintf(c3, sizeof c3, "OK r%u", (unsigned)lfxSD.linkRetries()); else strcpy(c3, RPTR("putus"));
     const int cw = (SCR_W - 12 - 3 * 6) / 4;
     const float tc = L.tempC10 / 10.0f;
     const uint16_t tcol = !ok ? T().text : tc >= 80.0f ? T().danger : tc >= 65.0f ? (uint16_t)0xFD20 : T().text;

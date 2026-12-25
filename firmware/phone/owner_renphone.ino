@@ -631,7 +631,7 @@ static void ownerDrawMain(LGFX_Sprite& s) {
       if (i == 0) { if (!ownerHasAv) v = RPTR("Belum ada foto"); }
       else if (i == 1) v = String(ownerNameBuf);
       else if (i == 2) { if (un[0]) { v = String("@") + un; vc = T().accent; } else v = RPTR("Belum diatur"); }
-      else if (i == 3) v = String(ownerStyleName[ownerFrameStyle]);
+      else if (i == 3) v = String(RPTR(ownerStyleName[ownerFrameStyle]));
       else { uint32_t tot = 0; for (int k = 0; k < OWNER_STAT_MAX; k++) tot += ownerCnt[k]; v = String((unsigned)tot) + " " + RPTR("kali"); }
       if (v.length()) {
         int vr = xr - 12;
@@ -710,7 +710,7 @@ static void ownerDrawPick(LGFX_Sprite& s) {
   for (int i = 0; i < OWNER_STYLE_N; i++) {
     int x = op_rx + (i % 3) * (op_cw + 6), y = op_cy0 + (i / 3) * op_cstride;
     bool sel = (i == ownerFrameStyle);
-    ownerBtn(s, x, y, op_cw, op_ch, ownerStyleName[i], sel ? T().accent : T().surface2, T().text);
+    ownerBtn(s, x, y, op_cw, op_ch, RPTR(ownerStyleName[i]), sel ? T().accent : T().surface2, T().text);
   }
   s.setTextSize(1); s.setTextColor(T().subtext);
   s.setCursor(op_rx, op_lblY2); s.print(ownerFrameStyle == 4 ? RPTR("Warna (tidak dipakai di Pelangi)") : RPTR("Warna"));
@@ -771,7 +771,7 @@ static void ownerDrawStats(LGFX_Sprite& s) {
   for (int i = 0; i < OWNER_STAT_MAX; i++) total += ownerCnt[i];
   ownerFmtDur(a, sizeof(a), ownerSessionSec());  ownerStatRow(s, top + 8,  RPTR("Aktif sesi ini"), a);
   ownerFmtDur(a, sizeof(a), ownerUpTotal());     ownerStatRow(s, top + 24, RPTR("Total waktu aktif"), a);
-  snprintf(a, sizeof(a), "%u kali", (unsigned)total); ownerStatRow(s, top + 40, "Total app dibuka", a);
+  snprintf(a, sizeof(a), RPTR("%u kali"), (unsigned)total); ownerStatRow(s, top + 40, RPTR("Total app dibuka"), a);
   s.drawFastHLine(14, top + 54, SCR_W - 28, T().divider);
 
   s.setTextSize(1); s.setTextColor(T().accent);

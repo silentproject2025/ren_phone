@@ -3959,7 +3959,7 @@ static void chsNewGameLocal() {
 static void chsAiSeats() {                      // kursi mode lawan AI: user = chsRole, AI = sisanya
   chsRole = chsAiUserWhite ? 1 : 2;
   const char* me = chatName.length() ? chatName.c_str() : RPTR("Kamu");
-  char an[24]; snprintf(an, sizeof(an), "AI %s", chsLvName[chsAiLevel]);
+  char an[24]; snprintf(an, sizeof(an), "AI %s", RPTR(chsLvName[chsAiLevel]));
   if (chsRole == 1) { strcpy(chsWPid, chsPid); strcpy(chsBPid, "ai"); strncpy(chsWName, me, 23); chsWName[23] = 0; strcpy(chsBName, an); }
   else              { strcpy(chsBPid, chsPid); strcpy(chsWPid, "ai"); strncpy(chsBName, me, 23); chsBName[23] = 0; strcpy(chsWName, an); }
 }
@@ -4029,7 +4029,7 @@ static void chsStartHot() {
   chsVsAI = true; chsHot = true; chsGem = false; chsAfkAI = false; chsAiQueued = false;
   chsRole = 1;                                                    // papan selalu Putih di bawah
   strcpy(chsWPid, chsPid); strcpy(chsBPid, "hot");
-  strcpy(chsWName, "Putih"); strcpy(chsBName, "Hitam");
+  strcpy(chsWName, RPTR("Putih")); strcpy(chsBName, RPTR("Hitam"));
   chsGenNo = 0; chsNewGameLocal();
   chsClaimW = chsClaimB = false; chsRemoteGen = 0; chsRemotePly = 0; chsRemoteRes[0] = 0;
   chsSendG = false; chsPubSeat = 0;
@@ -4302,7 +4302,7 @@ static void chsGemStatSave() {
 
 static void chsGemSeats() {                       // kursi: chsRole = kursi MESIN (papan dilihat dari sisi mesin)
   chsRole = chsGemEngWhite ? 1 : 2;
-  char an[24]; snprintf(an, sizeof(an), "AI %s", chsLvName[chsAiLevel]);
+  char an[24]; snprintf(an, sizeof(an), "AI %s", RPTR(chsLvName[chsAiLevel]));
   if (chsRole == 1) { strcpy(chsWPid, chsPid); strcpy(chsBPid, "gem"); strncpy(chsWName, an, 23); chsWName[23] = 0; strcpy(chsBName, "Gemini"); }
   else              { strcpy(chsBPid, chsPid); strcpy(chsWPid, "gem"); strncpy(chsBName, an, 23); chsBName[23] = 0; strcpy(chsWName, "Gemini"); }
 }
@@ -4768,8 +4768,8 @@ static const char* chsEndText() {
     case 4: return RPTR("Seri: bidak tidak cukup");
     case 5: return RPTR("Seri: batas 280 langkah");
     case 7: return RPTR("Seri: ulangan tiga posisi");
-    case 6: if (chsGem && chsGemForfeit) return chsRes[1] == 'W' ? "Gemini (putih) 3x tak sah. Kalah" : "Gemini (hitam) 3x tak sah. Kalah";
-            return chsRes[1] == 'W' ? "Putih menyerah. Hitam menang" : "Hitam menyerah. Putih menang";
+    case 6: if (chsGem && chsGemForfeit) return chsRes[1] == 'W' ? RPTR("Gemini (putih) 3x tak sah. Kalah") : RPTR("Gemini (hitam) 3x tak sah. Kalah");
+            return chsRes[1] == 'W' ? RPTR("Putih menyerah. Hitam menang") : RPTR("Hitam menyerah. Putih menang");
   }
   return "";
 }
@@ -4793,7 +4793,7 @@ static const char* chsEndShort() {
   if (r == 1) return RPTR("Kamu menang!");
   if (r == -1) return RPTR("Kamu kalah");
   if (r == 0) return RPTR("Seri");
-  return "Selesai";
+  return RPTR("Selesai");
 }
 
 static void chsChip(LGFX_Sprite& s, int cx, int cy, bool white, bool active) {   // penanda warna pemain
@@ -4873,7 +4873,7 @@ static void chsDrawSetup(LGFX_Sprite& s) {
     iosRR(s, x0, by2, gw, 24, 7, chsPressCol(6, (uint16_t)T().accent));
     s.setTextColor(T().bg); chsPrintC(s, x0, gw, by2 + 8, RPTR("Lawan AI"));
     iosRR(s, x1, by2, gw, 24, 7, chsPressCol(7, (uint16_t)T().surface2));
-    s.setTextColor(T().accent); chsPrintC(s, x1, gw, by2 + 8, chsLvName[chsAiLevel]);
+    s.setTextColor(T().accent); chsPrintC(s, x1, gw, by2 + 8, RPTR(chsLvName[chsAiLevel]));
     iosRR(s, x3, by2, gw, 24, 7, chsPressCol(11, (uint16_t)T().surface2));
     s.setTextColor(T().accent); chsPrintC(s, x3, gw, by2 + 8, RPTR("2 Pemain"));
     iosRR(s, x2, by2, gw, 24, 7, chsPressCol(8, (uint16_t)T().surface2));
@@ -4901,7 +4901,7 @@ static void chsStatusText(char* line, size_t n, uint16_t* sc) {
     else if (chsGemPaused && chsGemMsg[0])       { chsClip(chsGemMsg, eb, 46); t = eb; c = T().danger; }
     else if (chsGemPaused)                       { t = RPTR("Jeda"); c = T().subtext; }
     else if (chsWhite == chsGemEngWhite)         { t = "Mesin berpikir..."; c = T().accent; }
-    else { snprintf(eb, sizeof(eb), "Gemini berpikir %us", (unsigned)((millis() - chsGemReqMs) / 1000UL)); t = eb; c = T().accent; }
+    else { snprintf(eb, sizeof(eb), RPTR("Gemini berpikir %us"), (unsigned)((millis() - chsGemReqMs) / 1000UL)); t = eb; c = T().accent; }
   }
   else if (chsHot) {
     if (chsEnd)                       { t = chsEndShort(); c = T().good; }
@@ -5461,7 +5461,7 @@ static void chsVwDrawNps(LGFX_Sprite& s) {
   if (chsLsMs) {                                       // hanya pencarian >= 100 ms (yg lebih singkat: NPS-nya tak bermakna)
     uint32_t nps = (uint32_t)(((uint64_t)chsLsNm + chsLsNh) * 1000ULL / chsLsMs);
     chsFmtK(k1, sizeof(k1), nps);
-    snprintf(b, sizeof(b), "Terakhir: d%d  %u ms  NPS %s", chsLsD, (unsigned)chsLsMs, k1);
+    snprintf(b, sizeof(b), RPTR("Terakhir: d%d  %u ms  NPS %s"), chsLsD, (unsigned)chsLsMs, k1);
     s.setTextColor(T().text); s.setCursor(x, y); chsClip(b, ln, mc); s.print(ln); y += 10;
     chsFmtK(k1, sizeof(k1), chsLsNm); chsFmtK(k2, sizeof(k2), chsLsNh);
     if (chsLsCores == 2) snprintf(b, sizeof(b), "node %s utama + %s core 2", k1, k2); else snprintf(b, sizeof(b), "node %s (1 core)", k1);
@@ -5490,9 +5490,9 @@ static void chsVwDrawNps(LGFX_Sprite& s) {
   } else if (chsDpOk) {
     char t1[3][12], t2[3][12]; uint32_t sa = 0, sb = 0; bool capped = false;
     for (int i = 0; i < 3; i++) { chsFmtSec(t1[i], 12, chsDpMs[0][i]); chsFmtSec(t2[i], 12, chsDpMs[1][i]); sa += chsDpMs[0][i]; sb += chsDpMs[1][i]; if (chsDpD[0][i] < CHS_DEP_TARGET || chsDpD[1][i] < CHS_DEP_TARGET) capped = true; }
-    snprintf(b, sizeof(b), "D%d 1c: %s/%s/%s dtk", CHS_DEP_TARGET, t1[0], t1[1], t1[2]);
+    snprintf(b, sizeof(b), RPTR("D%d 1c: %s/%s/%s dtk"), CHS_DEP_TARGET, t1[0], t1[1], t1[2]);
     s.setTextColor(T().text); s.setCursor(x, y); chsClip(b, ln, mc); s.print(ln); y += 10;
-    snprintf(b, sizeof(b), "D%d 2c: %s/%s/%s dtk", CHS_DEP_TARGET, t2[0], t2[1], t2[2]);
+    snprintf(b, sizeof(b), RPTR("D%d 2c: %s/%s/%s dtk"), CHS_DEP_TARGET, t2[0], t2[1], t2[2]);
     s.setCursor(x, y); chsClip(b, ln, mc); s.print(ln); y += 10;
     double r = sb ? (double)sa / (double)sb : 0.0;
     snprintf(b, sizeof(b), RPTR("Waktu: %s x%.2f%s"), r > 1.05 ? RPTR("lebih cepat") : (r < 0.95 ? RPTR("LEBIH LAMBAT") : "sama"), r, capped ? " *batas" : "");
@@ -5540,7 +5540,7 @@ static void chsDrawNet(LGFX_Sprite& s) {
   for (int i = 0; i < 4; i++) {
     int x, y, w, h; chsVwTabRect(i, &x, &y, &w, &h); bool on = (chsVw == i);
     iosRR(s, x, y, w, h, 7, on ? (uint16_t)T().accent : (uint16_t)T().surface2);
-    s.setTextColor(on ? (uint16_t)T().bg : (uint16_t)T().text); chsPrintC(s, x, w, y + 5, tn[i]);
+    s.setTextColor(on ? (uint16_t)T().bg : (uint16_t)T().text); chsPrintC(s, x, w, y + 5, RPTR(tn[i]));
   }
   { int x, y, w, h; chsVwTabRect(4, &x, &y, &w, &h);
     iosRR(s, x, y, w, h, 7, chsVwDelta ? (uint16_t)T().accent : (uint16_t)T().surface2);

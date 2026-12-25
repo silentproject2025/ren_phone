@@ -346,7 +346,7 @@ static void camRecStop(bool quiet) {
   else {
     strncpy(camLastVideo, camRecPath + 1, sizeof(camLastVideo) - 1); camLastVideo[sizeof(camLastVideo) - 1] = 0;   // tanpa '/' depan (format aviPlayFile)
     if (!quiet) {
-      char m[64]; snprintf(m, sizeof(m), "%s: %lu frame, %lu dtk", camLapse ? "Timelapse" : "Video", (unsigned long)fr, (unsigned long)(dur / 1000));
+      char m[64]; snprintf(m, sizeof(m), RPTR("%s: %lu frame, %lu dtk"), camLapse ? "Timelapse" : "Video", (unsigned long)fr, (unsigned long)(dur / 1000));
       showToast(m, 2400); vibSuccess();
     }
   }
@@ -684,7 +684,7 @@ static bool camIn(int x, int y, int rx, int ry, int rw, int rh) { return x >= rx
 static void camStatusMsg(char* o, size_t cap) {
   uint8_t e = camStat[1];
   if (camNoFw) snprintf(o, cap, RPTR("CAM belum mendukung kamera.\nFlash ulang cam_bt_coprocessor."));
-  else if (!camStatSeen) snprintf(o, cap, "Menghubungi ESP32-CAM...");
+  else if (!camStatSeen) snprintf(o, cap, RPTR("Menghubungi ESP32-CAM..."));
   else if (e == 1) snprintf(o, cap, RPTR("ESP32-CAM tanpa PSRAM."));
   else if (e == 2) snprintf(o, cap, RPTR("RAM CAM kurang.\nMatikan Bluetooth/musik lalu coba lagi."));
   else if (e == 7) snprintf(o, cap, RPTR("Sensor kamera tidak terdeteksi.\nCek kabel flat & pemasangan modul."));
@@ -713,7 +713,7 @@ static void camDrawMain(LGFX_Sprite& s) {
   // rail kanan
   s.fillRectAlpha(CAM_RAIL_X, 0, SCR_W - CAM_RAIL_X, SCR_H, 150, TFT_BLACK);
   s.setTextSize(1);
-  camBtn(s, CAM_RAIL_X + 4, 6, 46, 28, CAM_MODE_NAME[camMode], false);
+  camBtn(s, CAM_RAIL_X + 4, 6, 46, 28, RPTR(CAM_MODE_NAME[camMode]), false);
   int cx = CAM_RAIL_X + 27, cy = 112 + CAM_VOFF;
   bool busy = camRec || camMotionOn || camShotPending || camCdUntil;
   uint16_t sc = (camRec || camMotionOn) ? (uint16_t)T().danger : (uint16_t)TFT_WHITE;
@@ -772,17 +772,17 @@ static const char* const CAM_ROW_LABEL[25] = {
 };
 static void camRowValue(int r, char* o, size_t cap) {
   switch (r) {
-    case 0: snprintf(o, cap, "%s", CAM_RES_NAME[camEffRes()]); break;
-    case 1: snprintf(o, cap, "Q%d%s", camCfg.shotQ, camCfg.shotQ <= 8 ? " tinggi" : (camCfg.shotQ >= 16 ? " hemat" : "")); break;
-    case 2: if (CAM_TIMER_S[camCfg.timer]) snprintf(o, cap, "%d dtk", CAM_TIMER_S[camCfg.timer]); else snprintf(o, cap, RPTR("Mati")); break;
+    case 0: snprintf(o, cap, "%s", RPTR(CAM_RES_NAME[camEffRes()])); break;
+    case 1: snprintf(o, cap, "Q%d%s", camCfg.shotQ, camCfg.shotQ <= 8 ? RPTR(" tinggi") : (camCfg.shotQ >= 16 ? RPTR(" hemat") : "")); break;
+    case 2: if (CAM_TIMER_S[camCfg.timer]) snprintf(o, cap, RPTR("%d dtk"), CAM_TIMER_S[camCfg.timer]); else snprintf(o, cap, RPTR("Mati")); break;
     case 3: snprintf(o, cap, "%dx", CAM_BURST_N[camCfg.burst]); break;
-    case 4: snprintf(o, cap, "%s", CAM_FLASH_NAME[camCfg.flash]); break;
+    case 4: snprintf(o, cap, "%s", RPTR(CAM_FLASH_NAME[camCfg.flash])); break;
     case 5: snprintf(o, cap, "%+d", camCfg.bright); break;
     case 6: snprintf(o, cap, "%+d", camCfg.contrast); break;
     case 7: snprintf(o, cap, "%+d", camCfg.sat); break;
     case 8: snprintf(o, cap, "%+d", camCfg.sharp); break;
-    case 9: snprintf(o, cap, "%s", CAM_WB_NAME[camCfg.wb]); break;
-    case 10: snprintf(o, cap, "%s", CAM_FX_NAME[camCfg.effect]); break;
+    case 9: snprintf(o, cap, "%s", RPTR(CAM_WB_NAME[camCfg.wb])); break;
+    case 10: snprintf(o, cap, "%s", RPTR(CAM_FX_NAME[camCfg.effect])); break;
     case 11: snprintf(o, cap, "%s", camCfg.night ? RPTR("Nyala") : RPTR("Mati")); break;
     case 12: snprintf(o, cap, "%+d", camCfg.aelevel); break;
     case 13: snprintf(o, cap, "%s", camCfg.mirror ? RPTR("Nyala") : RPTR("Mati")); break;
@@ -794,8 +794,8 @@ static void camRowValue(int r, char* o, size_t cap) {
     case 19: snprintf(o, cap, "%s", camCfg.lenc ? RPTR("Nyala") : RPTR("Mati")); break;
     case 20: snprintf(o, cap, "%s", CAM_LINK_NAME[camCfg.link]); break;
     case 21: snprintf(o, cap, "%d MHz", CAM_XCLK_MHZ[camCfg.xclk]); break;
-    case 22: snprintf(o, cap, "%d dtk", CAM_LAPSE_S[camCfg.lapse]); break;
-    case 23: snprintf(o, cap, "%s", CAM_SENS_NAME[camCfg.motion]); break;
+    case 22: snprintf(o, cap, RPTR("%d dtk"), CAM_LAPSE_S[camCfg.lapse]); break;
+    case 23: snprintf(o, cap, "%s", RPTR(CAM_SENS_NAME[camCfg.motion])); break;
     default: o[0] = 0; break;
   }
 }
@@ -853,13 +853,13 @@ static void camDrawSettings(LGFX_Sprite& s) {
   for (int t = 0; t < 4; t++) {
     int x = 8 + t * 76; bool on = (t == camTab);
     nyxAaRR(s, x, 28, 72, 17, 6, on ? (uint16_t)T().accent : (uint16_t)T().surface);
-    s.setTextColor(on ? (uint16_t)TFT_BLACK : (uint16_t)T().text); camTextC(s, CAM_TAB_NAME[t], x + 36, 33);
+    s.setTextColor(on ? (uint16_t)TFT_BLACK : (uint16_t)T().text); camTextC(s, RPTR(CAM_TAB_NAME[t]), x + 36, 33);
   }
   int y = CAM_SET_Y0;
   for (int i = 0; i < 8; i++) {
     int r = CAM_TAB_ROWS[camTab][i]; if (r < 0) break;
     nyxAaRR(s, 8, y, SCR_W - 16, CAM_SET_RH - 3, 6, T().surface);
-    s.setTextColor(T().text); s.setCursor(16, y + 8); s.print(CAM_ROW_LABEL[r]);
+    s.setTextColor(T().text); s.setCursor(16, y + 8); s.print(RPTR(CAM_ROW_LABEL[r]));
     if (r == 24) { s.setTextColor(T().danger); s.setCursor(SCR_W - 70, y + 8); s.print(RPTR("Tekan")); }
     else {
       char v[28]; camRowValue(r, v, sizeof(v));
@@ -874,7 +874,7 @@ static void camDrawSettings(LGFX_Sprite& s) {
     int iy = y + 4; s.setTextColor(T().subtext);
     char l[80];
     snprintf(l, sizeof(l), "%s  heap CAM %uK (blok %uK)", camSensorName(camPidNow()), camStat[5], camStat[6]); s.setCursor(12, iy); s.print(l); iy += 11;
-    snprintf(l, sizeof(l), "CAM %u.%u fps  rx %lu drop %lu rusak %lu", (camStat[7] | (camStat[8] << 8)) / 10, (camStat[7] | (camStat[8] << 8)) % 10,
+    snprintf(l, sizeof(l), RPTR("CAM %u.%u fps  rx %lu drop %lu rusak %lu"), (camStat[7] | (camStat[8] << 8)) / 10, (camStat[7] | (camStat[8] << 8)) % 10,
              (unsigned long)camRx.frames, (unsigned long)camRx.dropped, (unsigned long)(camRx.bad + camRx.oversize)); s.setCursor(12, iy); s.print(l); iy += 11;
     snprintf(l, sizeof(l), "Link %lu baud  %lu KB/s%s", (unsigned long)camBaudCur, (unsigned long)camKBps, camLinkFailed ? RPTR(" (cepat gagal)") : (camForce() ? " (PAKSA)" : (camLinkCeil < camCfg.link ? RPTR(" (turun otomatis)") : ""))); s.setCursor(12, iy); s.print(l); iy += 11;
     snprintf(l, sizeof(l), RPTR("header hemat: tolak %lu"), (unsigned long)camRx.hdrMiss); s.setCursor(12, iy); s.print(l);

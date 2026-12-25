@@ -170,14 +170,14 @@ void drawTerm(LGFX_Sprite& s) {
     termChip(s, W - 90, kbY() - 28, 84, "Jalankan", blue, TB_RUN);
   } else if (termAsk >= 0) {
     termText(s, by - 24);
-    s.setTextColor(red); s.setCursor(8, by - 18); s.printf("Jalankan \"%s\"?", TERM_CAT[termAsk].label);
+    s.setTextColor(red); s.setCursor(8, by - 18); s.printf(RPTR("Jalankan \"%s\"?"), TERM_CAT[termAsk].label);
     termChip(s, 6, by, half, RPTR("Batal"), gray, TB_NO);
     termChip(s, 12 + half, by, half, "Jalankan", red, TB_YES);
   } else if (termView == TV_CAT) {
     const int per = W >= 400 ? TERM_NCAT : 3, cw = (W - 12 - (per - 1) * 5) / per;
     int y = TERM_TOP + 2;
     for (int i = 0; i < TERM_NCAT; i++)
-      termChip(s, 6 + (i % per) * (cw + 5), y + (i / per) * 28, cw, TERM_CATN[i], i == termSel ? on : gray, TB_CAT + i);
+      termChip(s, 6 + (i % per) * (cw + 5), y + (i / per) * 28, cw, RPTR(TERM_CATN[i]), i == termSel ? on : gray, TB_CAT + i);
     y += ((TERM_NCAT + per - 1) / per) * 28 + 8;
     int x = 6;
     for (int i = 0; i < TERM_N; i++) {

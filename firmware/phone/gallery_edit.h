@@ -263,17 +263,17 @@ static void geDrawCtx(LGFX_Sprite& s) {
       if (i < 2) geIconRot(s, x + (w - 6) / 2, c0 + 26, i ? 1 : -1, 0xFFFF);
       else if (i < 4) geIconFlip(s, x + (w - 6) / 2, c0 + 24, i == 3, 0xFFFF);
       else { nyxAaCircleRing(s, x + (w - 6) / 2, c0 + 24, 8, 0xFFFF); s.fillRect(x + (w - 6) / 2 - 3, c0 + 15, 8, 4, 0x2124); nyxAaTri(s, x + (w - 6) / 2 + 5, c0 + 13, x + (w - 6) / 2 + 5, c0 + 20, x + (w - 6) / 2 - 2, c0 + 17, 0xFFFF); }
-      s.setTextColor(0xFFFF); s.setCursor(x + (w - 6 - s.textWidth(L[i])) / 2, c0 + 46); s.print(L[i]);
+      s.setTextColor(0xFFFF); s.setCursor(x + (w - 6 - s.textWidth(RPTR(L[i]))) / 2, c0 + 46); s.print(RPTR(L[i]));
     }
   } else if (geTab == GE_TAB_CROP) {
-    for (int i = 0; i < 5; i++) geChip(s, i * SCR_W / 5 + 3, c0 + 4, SCR_W / 5 - 6, 28, geRatioName[i], i == geRatio);
+    for (int i = 0; i < 5; i++) geChip(s, i * SCR_W / 5 + 3, c0 + 4, SCR_W / 5 - 6, 28, RPTR(geRatioName[i]), i == geRatio);
     geChip(s, 3, c0 + 38, SCR_W / 3 - 6, 28, "Smart Crop", geSmart);
     geChip(s, SCR_W / 3 + 3, c0 + 38, SCR_W / 3 - 6, 28, geP.v[GE_HALF] ? RPTR("Hasil: 1/2") : RPTR("Hasil: penuh"), geP.v[GE_HALF] != 0);
     geChip(s, 2 * SCR_W / 3 + 3, c0 + 38, SCR_W / 3 - 6, 28, RPTR("Reset potong"), false);
   } else if (geTab == GE_TAB_ADJ) {
     for (int i = 0; i < 6; i++) {
       const bool on = (i < 5) ? (i == geAdj) : geP.v[GE_AUTO] != 0;
-      geChip(s, i * SCR_W / 6 + 2, c0 + 2, SCR_W / 6 - 4, 26, geAdjName[i], on);
+      geChip(s, i * SCR_W / 6 + 2, c0 + 2, SCR_W / 6 - 4, 26, RPTR(geAdjName[i]), on);
       if (i < 5 && geP.v[geAdjIdx[i]] != 0 && i != geAdj) nyxAaCircle(s, i * SCR_W / 6 + SCR_W / 12, c0 + 31, 2, T().accent);   // titik = sudah diubah
     }
     geDrawSlider(s);
@@ -283,7 +283,7 @@ static void geDrawCtx(LGFX_Sprite& s) {
       if (x + GE_TH < 0 || x > SCR_W) continue;
       if (f == geP.v[GE_FILTER]) nyxAaRR(s, x - 2, c0 - 1, GE_TH + 4, GE_TH + 4, 6, T().accent);
       s.pushImage(x, c0 + 1, GE_TH, GE_TH, (lgfx::swap565_t*)(geThumb + (size_t)f * GE_TH * GE_TH));
-      s.setTextColor(f == geP.v[GE_FILTER] ? 0xFFFF : 0xBDF7); s.setCursor(x + (GE_TH - s.textWidth(geFiltName[f])) / 2, c0 + GE_TH + 5); s.print(geFiltName[f]);
+      s.setTextColor(f == geP.v[GE_FILTER] ? 0xFFFF : 0xBDF7); s.setCursor(x + (GE_TH - s.textWidth(RPTR(geFiltName[f]))) / 2, c0 + GE_TH + 5); s.print(RPTR(geFiltName[f]));
     }
     geDrawSlider(s);
   }
@@ -329,7 +329,7 @@ static void geDraw(LGFX_Sprite& s) {
     if (on) nyxAaRR(s, x + 4, geTabY(), w - 8, GE_TAB_H, 9, 0x2124);
     const uint16_t col = on ? (uint16_t)T().accent : (uint16_t)0xBDF7;
     geIconTab(s, i, x + w / 2, geTabY() + 13, col);
-    s.setTextColor(col); s.setCursor(x + (w - s.textWidth(TABS[i])) / 2, geTabY() + 27); s.print(TABS[i]);
+    s.setTextColor(col); s.setCursor(x + (w - s.textWidth(RPTR(TABS[i]))) / 2, geTabY() + 27); s.print(RPTR(TABS[i]));
   }
   if (geBusy) {
     nyxAaRR(s, SCR_W / 2 - 62, SCR_H / 2 - 16, 124, 30, 8, 0x1082);

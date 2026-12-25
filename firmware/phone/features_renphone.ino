@@ -715,7 +715,7 @@ void drawMemo(LGFX_Sprite& s) {
   drawGlassPanel(s, mlBtn1X, mlBtnY, mlBtnW, mlBtnH, 8, playing ? T().danger : T().accent, haveSel || playing ? 210 : 90);
   s.setTextColor(haveSel || playing ? T().bg : T().subtext);
   s.setCursor(mlBtn1X + mlBtnW / 2 - s.textWidth(l1) / 2, mlBtnY + 8); s.print(l1);
-  const char* l2 = armed ? RPTR("Yakin?") : "Hapus";
+  const char* l2 = armed ? RPTR("Yakin?") : RPTR("Hapus");
   drawGlassPanel(s, mlBtn2X, mlBtnY, mlBtnW, mlBtnH, 8, armed ? T().danger : T().surface2, haveSel ? 200 : 90);
   s.setTextColor(armed ? T().bg : (haveSel ? T().danger : T().subtext));
   s.setCursor(mlBtn2X + mlBtnW / 2 - s.textWidth(l2) / 2, mlBtnY + 8); s.print(l2);

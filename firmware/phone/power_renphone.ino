@@ -75,8 +75,8 @@ void drawPowerMenu(LGFX_Sprite& s) {
     if (pwrPress == i) c = blend565(c, 0xFFFF, 70);                 // feedback tekan
     nyxAaRR(s, bx, by, bw, bh, 12, c);
     s.setTextColor(i == 2 ? T().text : appIconInk(bg[i]));
-    s.setCursor(bx + bw / 2 - s.textWidth(lbl[i]) / 2, by + bh / 2 - 4);
-    s.print(lbl[i]);
+    s.setCursor(bx + bw / 2 - s.textWidth(RPTR(lbl[i])) / 2, by + bh / 2 - 4);
+    s.print(RPTR(lbl[i]));
   }
   drawToast(s);
 }

@@ -72,12 +72,12 @@ static void zipLfxTick() {
   }
   if (s != zl.last) { zl.last = s; zl.seen = millis(); }
   char b[64];
-  if (st == 'D') { snprintf(b, sizeof b, "%u diekstrak, %u dilewati", ok, skip); zipLfxEnd(b, true); }
+  if (st == 'D') { snprintf(b, sizeof b, RPTR("%u diekstrak, %u dilewati"), ok, skip); zipLfxEnd(b, true); }
   else if (st == 'F') zipLfxEnd(msg, false);
   else if (millis() - zl.seen > 30000) zipLfxEnd(RPTR("Ekstrak di Luckfox berhenti"), false);
   else if (millis() - zl.toastAt > 1500) {
     zl.toastAt = millis();
-    snprintf(b, sizeof b, "Luckfox mengekstrak %u/%u", i + 1 > n ? n : i + 1, n);
+    snprintf(b, sizeof b, RPTR("Luckfox mengekstrak %u/%u"), i + 1 > n ? n : i + 1, n);
     showToast(b); needRedraw = true;
   }
 }
@@ -104,7 +104,7 @@ static void zipxStep() {
   if (zx.st == 0) {
     if (zx.i >= z->n) {
       ebZipClose(z); EB_FREE(z); zx.in.close(); zx.on = false;
-      char b[48]; snprintf(b, sizeof b, "%d diekstrak, %d dilewati", zx.ok, zx.lewat);
+      char b[48]; snprintf(b, sizeof b, RPTR("%d diekstrak, %d dilewati"), zx.ok, zx.lewat);
       scanSdFiles(); expClampScroll(); needRedraw = true; showToast(b); vibTap(); return;
     }
     const EbZipEnt* e = &z->ent[zx.i];
@@ -159,7 +159,7 @@ void zipxTick() {                                 // dipanggil tiap loop()
   do { zipxStep(); } while (zx.on && zx.st != 2 && millis() - t0 < ZIPX_SLICE_MS);
   if (zx.on && millis() - zx.toastAt > 1500) {
     zx.toastAt = millis();
-    char b[40]; snprintf(b, sizeof b, "Mengekstrak %u/%u", (unsigned)(zx.i + 1), (unsigned)((EbZip*)zx.z)->n);
+    char b[40]; snprintf(b, sizeof b, RPTR("Mengekstrak %u/%u"), (unsigned)(zx.i + 1), (unsigned)((EbZip*)zx.z)->n);
     showToast(b); needRedraw = true;
   }
 }
