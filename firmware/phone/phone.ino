@@ -4611,6 +4611,7 @@ static int navZoomSAi=-1;
 #define NAV_SCALE_FROM 0.22f               // di bawah ini tampil kotak+ikon
 #define NAV_SCALE_OPEN_MS  260UL           // NAV_SMOOTH_V1: lebih lama + gerak lebih rata = lebih banyak frame terlihat
 #define NAV_SCALE_CLOSE_MS 230UL
+#define NAV_SCALE_HALF 1                    // NAV_HALF_V1: gambar besar dikirim selang-seling baris (2x lebih ringan); 0 = matikan
 static uint16_t* navScaleAlloc(){
 #if RP_LFX_LINK
   if((canvas.getColorDepth()&0xFF)!=16 || canvas.width()!=SCR_W) return nullptr;
@@ -4638,7 +4639,10 @@ static void navZoomScaled(LGFX_Sprite& src,uint16_t* out,int x,int y,int w,int h
     display.pushImage(x+in_,y+j,w-2*in_,1,(const lgfx::swap565_t*)(out+(size_t)j*w+in_));
     display.pushImage(x+in_,y+h-1-j,w-2*in_,1,(const lgfx::swap565_t*)(out+(size_t)(h-1-j)*w+in_));
   }
-  if(h>2*rr) display.pushImage(x,y+rr,w,h-2*rr,(const lgfx::swap565_t*)(out+(size_t)rr*w));
+  if(NAV_SCALE_HALF && (int32_t)w*h > (int32_t)SCR_W*SCR_H*2/5){
+    static uint8_t odd=0; odd^=1;                // frame akhir tetap tajam karena ditimpa push()
+    for(int j=rr+odd;j<h-rr;j+=2) display.pushImage(x,y+j,w,1,(const lgfx::swap565_t*)(out+(size_t)j*w));
+  } else if(h>2*rr) display.pushImage(x,y+rr,w,h-2*rr,(const lgfx::swap565_t*)(out+(size_t)rr*w));
 }
 void navPlayZoomOpen(){
   const int splashAi = (navZoomPlain || !RP_LFX_LINK) ? -1 : appIndexForScreen(curScreen());
