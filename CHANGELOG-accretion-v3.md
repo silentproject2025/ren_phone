@@ -3,6 +3,7 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
+- Changed: `wikiprep` scales Wikipedia images with the RGA when it works, else on the CPU (WIKI_RGA_V1). NOT yet run on a device.
 - New: Wikipedia images are converted on the Luckfox (`wikiprep`, WIKI_APP_V1); install with *Update > Luckfox*. Without it the ESP32-S3 decodes them. NOT yet run on a device.
 - Fixed: *Update Luckfox* failed with `nospace` on NAND images with a tiny `/userdata` (PROG_SD_V1; `updater.sh`). With the data folder on the SD card, `doom`, `wpprep`, `mapsrender` and `rga_test` now live in `accretion/.bin/`; old copies on the NAND are moved there. Updater tests pass on a PC; NOT yet run on a device.
 - Improved: **Maps keeps a wider area ready off-screen** (MAPS_WIDE_V1; `maps_renphone.ino`). The margin rendered around the screen goes from 96 to 192 px (falls back to 144, 96, 64, 32, 0 when PSRAM is short), so you can drag further before the edge. Each new picture is about 1.8x larger, so it takes longer to appear, and more tiles are needed. No *Update Luckfox* needed. NOT yet run on a device.
