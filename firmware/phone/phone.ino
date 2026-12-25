@@ -2877,7 +2877,7 @@ void handleWebRoot() {
   html += String("<div class='card'><h3>") + String(uiLang==LANG_ID?"Upload File ke ESP32":"Upload Files to ESP32") + String("</h3>");   // FFAT_UPLOAD_V1 / WEBFM_UPLOAD_UX_V1
   html += "<select id='fsT' style='margin-bottom:10px;padding:8px;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;'>";
   if (sdReady) html += String("<option value='sd'") + (" selected") + ">SD Card</option>";
-  if (ffatReady) html += String("<option value='ffat'") + ((!sdReady ? " selected" : "")) + ">" + String(RPTR("Flash internal (FFat) &mdash; sisa ")) + " + String((unsigned long)(FFat.totalBytes()-FFat.usedBytes())/1024) + " KB</option>";
+  if (ffatReady) html += String("<option value='ffat'") + ((!sdReady ? " selected" : "")) + ">" + String(RPTR("Flash internal (FFat) &mdash; sisa ")) + String((unsigned long)(FFat.totalBytes()-FFat.usedBytes())/1024) + " KB</option>";
   html += "</select><br>";
   html += "<input id='dirT' type='text' value='" + String("") + String("' placeholder='") + String(uiLang==LANG_ID?"Folder tujuan (opsional), mis. /apps/hello":"Destination folder (optional), e.g. /apps/hello") + String("' style='margin-bottom:10px;padding:8px;width:90%;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;'>");   // NYXFS_DUAL_V1
   html += String("<div id='dz'>") + String(uiLang==LANG_ID?"<b>Tarik &amp; lepas</b> file atau folder ke sini<br>":"<b>Drag &amp; drop</b> files or folders here<br>") + String("<span style='font-size:12px'>") + String(uiLang==LANG_ID?"atau ketuk area ini untuk memilih file":"or tap this area to choose files") + String("</span></div>");
