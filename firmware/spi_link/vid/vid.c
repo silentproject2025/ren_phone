@@ -160,7 +160,7 @@ static void send_status(void) {            // hanya dari tx_thread
   static uint8_t tx[SL_FRAME], rx[SL_FRAME];
   sl_put32(tx + SL_HDR, st_pos); sl_put32(tx + SL_HDR + 4, st_dur);
   sl_put16(tx + SL_HDR + 8, st_pref); sl_put16(tx + SL_HDR + 10, st_real); sl_put16(tx + SL_HDR + 12, st_eff);
-  sl_seal(tx, 'S', 0, ++vtx_seq, 0, 14);
+  sl_seal(tx, 'S', 0, ++vtx_seq, 0, 8);   // VID_NOFPSPICK_V1
   if (hs_wait(200) != 0) return;
   struct spi_ioc_transfer tr; memset(&tr, 0, sizeof tr);
   tr.tx_buf = (unsigned long)tx; tr.rx_buf = (unsigned long)rx;
@@ -631,7 +631,8 @@ int main(int argc, char** argv) {
   }
   probe(ff, file);
   const double fps_arg = fps;
-  int fps_user = fpsp_load(file);                       // VID_FPS_PICK_V1
+  (void)fpsp_load;
+  int fps_user = 0;   // VID_NOFPSPICK_V1: selalu Auto                       // VID_FPS_PICK_V1
   fps = fps_pick(fps_arg, fps_user, cache);
   printf("target %.3f fps\n", fps);
   rot_load(file);
