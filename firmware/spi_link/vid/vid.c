@@ -606,6 +606,11 @@ int main(int argc, char** argv) {
       usleep(200000);
     }
     if (vc_running) pthread_join(vc_th, NULL);
+    if (vc_done && !stop) {   // VIDBG_AUDIO_V1: suara ikut disiapkan, supaya saat diputar tidak menunggu lagi
+      va_start(ff, file);
+      while (va_pid > 0 && !stop) { va_poll(); usleep(200000); }
+      va_stop();   // dihentikan di tengah: .tmp dibuang, diulang saat cache latar dilanjutkan
+    }
     return vc_done ? 0 : 3;
   }
   {   // VID_LOWMEM_V1: perkiraan kasar: ~6 frame YUV420 (referensi + keluaran) + 6 MB program/buffer
