@@ -3,7 +3,7 @@
 // "Hapus semua" diketuk 2x. Disimpan di Preferences "srchhist" (ikut Backup/Restore).
 // Semua akses dari loop utama (bukan dari task).
 
-static const char* const SH_KEY[SH_APPS] = { "brw", "map", "wxa", "jam", "gut" };
+static const char* const SH_KEY[SH_APPS] = { "brw", "map", "wxa", "jam", "gut", "wik" };
 static ShList   shL EXT_RAM_BSS_ATTR;
 static char     shPk[SH_MAX * SH_LEN] EXT_RAM_BSS_ATTR;
 static int      shCur = -1;        // app yang daftarnya sedang ada di shL

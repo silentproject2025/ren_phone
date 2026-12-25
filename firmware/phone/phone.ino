@@ -686,7 +686,7 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               SCR_LANGIT, SCR_TERM,
               // Browser teks: buka halaman web sebagai teks + daftar tautan -- lihat browser_renphone.ino  // BROWSER_APP_V1
               SCR_BROWSER,
-              SCR_MC, SCR_PDF };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
+              SCR_MC, SCR_PDF, SCR_WIKI };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -8937,6 +8937,16 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       }
       break;
     }
+    case '?': { // WIKI_APP_V1: huruf W
+      int rr=max(7,r-7);
+      for(int k=0;k<3;k++){
+        s.drawLine(cx-rr-1+k, cy-rr*2/3, cx-rr/2-1+k, cy+rr*2/3, ic);
+        s.drawLine(cx-rr/2-1+k, cy+rr*2/3, cx-1+k, cy-rr/3, ic);
+        s.drawLine(cx-1+k, cy-rr/3, cx+rr/2-1+k, cy+rr*2/3, ic);
+        s.drawLine(cx+rr/2-1+k, cy+rr*2/3, cx+rr-1+k, cy-rr*2/3, ic);
+      }
+      break;
+    }
     case '^': { // BROWSER_APP_V1: Browser: bola dunia (lingkaran + meridian + garis lintang)
       int rr=max(8,r-6);
       nyxAaCircle(s, cx, cy, rr, ic);
@@ -9084,6 +9094,7 @@ void hwmonEnter(); void hwmonExit();
 void drawHwmon(LGFX_Sprite&); void hwmonTouch(int,int,bool,bool);
 void mapsEnter(); void mapsExit(); void drawMaps(LGFX_Sprite&); void mapsTouch(int,int,bool,bool); extern bool mapsPending;   // MAPS_V1
 void mapsLoopPoll();   // MAPS_SMOOTH_V1
+void wikiEnter(); void wikiExit(); void drawWiki(LGFX_Sprite&); void wikiTouch(int,int,bool,bool); void wikiPoll();   // WIKI_APP_V1
 // ---- MJPEG PLAYER: forward declarations ----
 void mjpegEnter(); void mjpegExit();
 void drawMjpegPlayer(LGFX_Sprite&); void mjpegTouch(int,int,bool,bool);
@@ -9360,11 +9371,12 @@ AppDef apps[] = {  // ukuran otomatis
 #else
   { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_LOCAL_V1: versi lokal ESP32-S3 (tanpa Luckfox), juga paling akhir
 #endif
+  { "Wikipedia", '?', 0, wikiEnter, wikiExit, drawWiki, wikiTouch, SCR_WIKI },   // WIKI_APP_V1: paling akhir, indeks lain tidak bergeser
 };
 #if RP_LFX_LINK
-#define APP_COUNT (59 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
+#define APP_COUNT (60 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
 #else
-#define APP_COUNT (57 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
+#define APP_COUNT (58 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
 #endif
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
@@ -28472,7 +28484,7 @@ void loop(){
         if(newT) apps[idx].touch(tx,ty,false,true);
         else if(touched && held) apps[idx].touch(tx,ty,true,false);
         else if(!touched && wasTouched) apps[idx].touch(tx,ty,false,false);
-      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT || curScreen()==SCR_WCSI || curScreen()==SCR_THEME || curScreen()==SCR_ABOUT || curScreen()==SCR_LANGIT || curScreen()==SCR_TERM || curScreen()==SCR_PDF || curScreen()==SCR_MC){   // LANGIT_V2: ketukan dieksekusi saat jari dilepas (geser = koreksi arah/pan)  // NYXSCORE_REL_V1: About butuh event lepas (kartu Nyx Score + momentum scroll)
+      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT || curScreen()==SCR_WIKI || curScreen()==SCR_WCSI || curScreen()==SCR_THEME || curScreen()==SCR_ABOUT || curScreen()==SCR_LANGIT || curScreen()==SCR_TERM || curScreen()==SCR_PDF || curScreen()==SCR_MC){   // LANGIT_V2: ketukan dieksekusi saat jari dilepas (geser = koreksi arah/pan)  // NYXSCORE_REL_V1: About butuh event lepas (kartu Nyx Score + momentum scroll)
         //   // THEME_REL_V1: tab Icons tap-saat-lepas (Get/Use/hapus)
           // DEVOPT_REL_V1: Opsi Developer juga tap-saat-lepas (tab/Terapkan/Reset/Sembunyikan)  // MUS_UX_V1: Musik juga butuh event lepas   // UI-REVAMP: Profil juga tap-saat-lepas
         // FIX Backup: ketukan baru dieksekusi saat JARI DILEPAS (supaya geser-scroll tdk memicu tombol),
@@ -28510,6 +28522,7 @@ void loop(){
 #if RP_LFX_LINK
     if(curScreen()==SCR_TERM) termPoll();   // LFX_TERM_V1
 #endif
+    if(curScreen()==SCR_WIKI) wikiPoll();   // WIKI_APP_V1
     if(curScreen()==SCR_MAPS){ if(mapsPending) needRedraw=true; mapsLoopPoll(); }   // MAPS_V1 + MAPS_SMOOTH_V1: link Luckfox dijalankan dari loop, tanpa gambar ulang
     if(curScreen()==SCR_MC && mclActive()) needRedraw=true;      // MC_LOCAL_V1: game digambar terus
     if(curScreen()==SCR_HWMON && millis()-hwmonLastPoll>500){ hwmonPoll(); needRedraw=true; hwmonLastPoll=millis(); }

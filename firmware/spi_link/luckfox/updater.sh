@@ -70,7 +70,7 @@ sdcheck() {
 
 path_of() {
   case "$1" in
-    updater) echo "$SELF" ;; lfxguard) echo "$BASE/lfxguard" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$PROG/doom" ;; rgatest) echo "$PROG/rga_test" ;; wpprep) echo "$PROG/wpprep" ;; mapsrender) echo "$PROG/mapsrender" ;;
+    updater) echo "$SELF" ;; lfxguard) echo "$BASE/lfxguard" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$PROG/doom" ;; rgatest) echo "$PROG/rga_test" ;; wpprep) echo "$PROG/wpprep" ;; mapsrender) echo "$PROG/mapsrender" ;; wikiprep) echo "$ROOT/.bin/wikiprep" ;;
     emugba|emunes|emuj2me|emups1|vid|ffmpeg|mc|webview|recmux|rechw|lfxunzip|mutool) echo "$ROOT/.bin/$1" ;;   # REC_LFX_V1   # WEB_PHONE_V1   # MC_LFX_V1:   # EMU_LFX_V1: di kartu SD, /userdata sempit
     *) return 1 ;;
   esac
@@ -83,7 +83,7 @@ galcap()  { if [ -x "$PROG/wpprep" ] && grep -q GALRGA_V1 "$PROG/wpprep" 2>/dev/
 editcap() { if [ -x "$PROG/wpprep" ] && grep -q GALEDIT_V2 "$PROG/wpprep" 2>/dev/null; then put "$UP/edit.ok" 2; else rm -f "$UP/edit.ok"; fi; }
 palcap()  { if [ -x "$PROG/wpprep" ] && grep -q WPPAL_V1 "$PROG/wpprep" 2>/dev/null; then put "$UP/pal.ok" 1; else rm -f "$UP/pal.ok"; fi; }   # WPPAL_V1: wpprep membuat .wpx (palet + blur kuat)
 vidcap()  { if [ -x "$PROG/wpprep" ] && grep -q VIDTH_V1 "$PROG/wpprep" 2>/dev/null; then put "$UP/vid.ok" 1; else rm -f "$UP/vid.ok"; fi; }
-vers()    { palcap; vidcap; galcap; editcap; for n in updater lfxguard splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes emuj2me emups1 vid ffmpeg recmux rechw lfxunzip mutool; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
+vers()    { palcap; vidcap; galcap; editcap; for n in updater lfxguard splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes emuj2me emups1 vid ffmpeg recmux rechw lfxunzip mutool wikiprep; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 guardrun() { [ -x "$BASE/lfxguard" ] || return 0; pidof lfxguard >/dev/null 2>&1 || "$BASE/lfxguard"; }   # LFXGUARD_V1
@@ -108,6 +108,17 @@ wppre() {
   touch "$UP/wpp.run"
   N=; command -v nice >/dev/null 2>&1 && N="nice -n 19"
   ( ( $N "$PROG/wpprep" -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/wpp.run" ) >>"$LOG" 2>&1 & )
+}
+# WIKI_APP_V1: $UP/WIKIPREP = "<hash> <lebar> <tinggi>". wikiprep mengubah gambar unduhan HP jadi RGB565.
+wikicap() { if [ -f "$ROOT/.bin/wikiprep" ]; then put "$UP/wiki.ok" 1; else rm -f "$UP/wiki.ok"; fi; }
+wikire() {
+  [ -f "$UP/wiki.run" ] && return      # tunggu yang berjalan; permintaan tetap ada
+  read -r wh tw th <"$UP/WIKIPREP"; rm -f "$UP/WIKIPREP"
+  case "$wh" in ''|*[!0-9a-f]*) return ;; esac
+  case "$tw$th" in ''|*[!0-9]*) return ;; esac
+  wx=$(xbin "$ROOT/.bin/wikiprep") || return
+  touch "$UP/wiki.run"
+  ( ( "$wx" -d "$ROOT/wiki/$wh" -w "$tw" -h "$th"; rm -f "$UP/wiki.run" ) >>"$LOG" 2>&1 & )
 }
 # GALRGA_V1: $UP/GALPREP = "<lebar> <tinggi>"; $UP/GALZOOM = baris 1 "<lebar> <tinggi>", baris 2 path foto.
 galre() {
@@ -273,7 +284,7 @@ bg_poll() {
   BGP=$!
   echo "vidbg: cache latar $BGV" >>"$LOG"
 }
-bg_req() { for r in PLAY EMU MP4 MC FREE READY WPPREP GALZOOM GALPREP GALEDIT; do [ -f "$UP/$r" ] && return 0; done; return 1; }
+bg_req() { for r in PLAY EMU MP4 MC FREE READY WPPREP GALZOOM GALPREP GALEDIT WIKIPREP; do [ -f "$UP/$r" ] && return 0; done; return 1; }
 mp4run() {
   { IFS= read -r vf; IFS= read -r ss; } <"$UP/MP4"; rm -f "$UP/MP4"
   vf=$(printf %s "$vf" | tr -d '\r'); ss=$(printf %s "$ss" | tr -d '\r')
@@ -388,7 +399,7 @@ confirm() {
 mkroom() {
   read -r n sz <"$UP/FREE"
   case "$n" in
-    doom|mc|webview|wpprep|rgatest|mapsrender|emugba|emunes|emuj2me|emups1|vid|ffmpeg|recmux|rechw|lfxunzip|mutool)   # MC_LFX_V1 + REC_LFX_V1
+    doom|mc|webview|wpprep|rgatest|mapsrender|emugba|emunes|emuj2me|emups1|vid|ffmpeg|recmux|rechw|lfxunzip|mutool|wikiprep)   # MC_LFX_V1 + REC_LFX_V1
       case "$sz" in ''|*[!0-9]*) ;; *)
         need=$((sz / 1024 + 64))
         for d in "$UP" "$BASE"; do
@@ -423,7 +434,7 @@ apply() {
         rm -f "$dst.next" "$dst.old"; state nospace "$name" "$want"; return
       fi ;;
   esac
-  if [ "$name" = doom ] || [ "$name" = mc ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = emuj2me ] || [ "$name" = emups1 ] || [ "$name" = vid ] || [ "$name" = ffmpeg ] || [ "$name" = webview ] || [ "$name" = recmux ] || [ "$name" = rechw ] || [ "$name" = lfxunzip ] || [ "$name" = mutool ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
+  if [ "$name" = doom ] || [ "$name" = mc ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = emuj2me ] || [ "$name" = emups1 ] || [ "$name" = vid ] || [ "$name" = ffmpeg ] || [ "$name" = webview ] || [ "$name" = recmux ] || [ "$name" = rechw ] || [ "$name" = lfxunzip ] || [ "$name" = mutool ] || [ "$name" = wikiprep ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
   if [ "$name" = lfxguard ]; then        # LFXGUARD_V1: ganti penjaga lalu langsung nyalakan
@@ -463,7 +474,7 @@ if [ "$ROOT" = "$SDDIR/accretion" ] && mkdir -p "$ROOT/.bin"; then
 fi
 LD_LIBRARY_PATH=/oem/usr/lib:/usr/lib:/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}; export LD_LIBRARY_PATH   # REC_LIB_V1: rechw dinamis terhadap librockit.so (bukan statis); tanpa ini "can't load library librockit.so"
 mkdir -p "$UP"
-rm -f "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
+rm -f "$UP/wiki.run" "$UP/WIKIPREP" "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
 [ -f "$CONF" ] || echo "-g 54 -a 55" >"$CONF"
 [ -f "$BIN.trial" ] && restore "$BIN"    # listrik mati di tengah uji coba
 [ -f "$CONF.trial" ] && restore "$CONF"
@@ -521,6 +532,7 @@ while true; do
   mccap
   webcap
   wppcap
+  wikicap
   bg_cap; bg_take   # VIDBG_V2
   bg_req && bg_stop   # VIDBG_V1
   [ -f "$UP/PLAY" ] && play
@@ -534,5 +546,6 @@ while true; do
   [ -f "$UP/GALZOOM" ] && galzoom
   [ -f "$UP/GALPREP" ] && galre
   [ -f "$UP/GALEDIT" ] && galedit
+  [ -f "$UP/WIKIPREP" ] && wikire
   bg_req || bg_poll   # VIDBG_V1
 done

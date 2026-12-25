@@ -2,7 +2,7 @@
 #pragma once
 #include <string.h>
 
-enum { SH_BRW = 0, SH_MAP, SH_WXA, SH_JAM, SH_GUT, SH_APPS };
+enum { SH_BRW = 0, SH_MAP, SH_WXA, SH_JAM, SH_GUT, SH_WIKI, SH_APPS };
 enum { SH_MAX = 5, SH_LEN = 128 };
 
 struct ShList { int n; char it[SH_MAX][SH_LEN]; };

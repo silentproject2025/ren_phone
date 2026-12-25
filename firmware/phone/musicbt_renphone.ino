@@ -766,6 +766,7 @@ static bool musCoverPush(int dw, int dh) {
 #endif
 #ifdef MUS_HAVE_STB
 #define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG          // WIKI_APP_V1: thumbnail Wikipedia bisa PNG
 #define STBI_NO_STDIO
 #define STBI_NO_LINEAR
 #define STBI_NO_HDR

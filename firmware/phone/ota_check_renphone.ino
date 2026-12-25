@@ -969,6 +969,7 @@ static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "rechw",   "rechw",       "", 0 },   // REC_HW_V2: encoder video hardware Luckfox (VENC)
   { "lfxunzip", "lfxunzip",   "", 0 },   // LFXUNZIP_V1: ekstrak ZIP di Luckfox
   { "mutool",  "mutool",      "", 0 },   // PDFLFX_OTA_V1: pembaca PDF
+  { "wikiprep", "wikiprep",   "", 0 },   // WIKI_APP_V1
   { "rgatest", "rga_test",    "", 0 },   // RGA_OTA_V1; terakhir: kalau ruang kurang tidak menahan yg lain
 };
 
@@ -982,7 +983,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   lfxSD.remove("/.update/state");
   // AUTOFREE_V1: LFXU_STREAM_V1: sebelum mengunggah, minta Luckfox buang versi lama bila ruang kurang.
   // Updater lama mengabaikan permintaan ini: setelah 10 dtk dibatalkan dan unggahan tetap jalan.
-  if (!strcmp(it.name, "doom") || !strcmp(it.name, "mc") || !strcmp(it.name, "webview") || !strncmp(it.name, "emu", 3) || !strcmp(it.name, "rgatest") || !strcmp(it.name, "wpprep") || !strcmp(it.name, "mapsrender") || !strcmp(it.name, "vid") || !strcmp(it.name, "ffmpeg") || !strcmp(it.name, "recmux") || !strcmp(it.name, "rechw") || !strcmp(it.name, "lfxunzip") || !strcmp(it.name, "mutool")) {   // VID_LFX_V1 + REC_LFX_V1
+  if (!strcmp(it.name, "doom") || !strcmp(it.name, "mc") || !strcmp(it.name, "webview") || !strncmp(it.name, "emu", 3) || !strcmp(it.name, "rgatest") || !strcmp(it.name, "wpprep") || !strcmp(it.name, "mapsrender") || !strcmp(it.name, "vid") || !strcmp(it.name, "ffmpeg") || !strcmp(it.name, "recmux") || !strcmp(it.name, "rechw") || !strcmp(it.name, "lfxunzip") || !strcmp(it.name, "mutool") || !strcmp(it.name, "wikiprep")) {   // VID_LFX_V1 + REC_LFX_V1
     const String req = String(it.name) + " " + String(it.size);
     if (lfxuWrite("/.update/FREE.tmp", (const uint8_t*)req.c_str(), req.length()) && lfxSD.rename("/.update/FREE.tmp", "/.update/FREE")) {
       const uint32_t t0 = millis();
@@ -1006,7 +1007,7 @@ static const char* lfxuInstall(int idx) {      // indeks, bukan LfxuItem: protot
   if (err) lfxSD.remove(newPath.c_str());
   if (err) return err;
   const String tail = String(it.name) + " " + it.sha;
-  if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "mc") == 0 || strcmp(it.name, "webview") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0 || strcmp(it.name, "vid") == 0 || strcmp(it.name, "ffmpeg") == 0 || strcmp(it.name, "recmux") == 0 || strcmp(it.name, "rechw") == 0 || strcmp(it.name, "lfxunzip") == 0 || strcmp(it.name, "mutool") == 0 || strcmp(it.name, "lfxguard") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
+  if (strcmp(it.name, "doom") == 0 || strcmp(it.name, "mc") == 0 || strcmp(it.name, "webview") == 0 || strncmp(it.name, "emu", 3) == 0 || strcmp(it.name, "rgatest") == 0 || strcmp(it.name, "wpprep") == 0 || strcmp(it.name, "mapsrender") == 0 || strcmp(it.name, "vid") == 0 || strcmp(it.name, "ffmpeg") == 0 || strcmp(it.name, "recmux") == 0 || strcmp(it.name, "rechw") == 0 || strcmp(it.name, "lfxunzip") == 0 || strcmp(it.name, "mutool") == 0 || strcmp(it.name, "wikiprep") == 0 || strcmp(it.name, "lfxguard") == 0) return lfxuWait("ok", tail, 40000) ? nullptr : "Luckfox tidak memasang doom";
   if (!lfxuWait("trial", tail, 60000)) return "Luckfox tidak memasang versi baru";
   if (!lfxuWrite("/.update/ok", (const uint8_t*)it.sha.c_str(), it.sha.length()) || !lfxuWait("ok", tail, 30000))
     return "Versi baru gagal, Luckfox rollback";

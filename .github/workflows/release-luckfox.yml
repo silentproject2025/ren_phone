@@ -4,7 +4,7 @@ name: Release Luckfox (update dari HP)
 on:
   push:
     branches: [ "main" ]
-    paths: [ "firmware/spi_link/vid/**", "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/accretion_mc/**", "firmware/spi_link/emu/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/galai/**", "firmware/phone/gallabel_core.h", "firmware/spi_link/mapsrender/**", "firmware/spi_link/webview/**", "firmware/spi_link/unzip/**", "tests/unzip/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/smartcrop_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
+    paths: [ "firmware/spi_link/vid/**", "firmware/spi_link/luckfox/**", "firmware/spi_link/accretion_doom/luckfox/**", "firmware/spi_link/accretion_mc/**", "firmware/spi_link/emu/**", "firmware/spi_link/wikiprep/**", "firmware/spi_link/rga_test/**", "firmware/spi_link/wpprep/**", "firmware/spi_link/galai/**", "firmware/phone/gallabel_core.h", "firmware/spi_link/mapsrender/**", "firmware/spi_link/webview/**", "firmware/spi_link/unzip/**", "tests/unzip/**", "firmware/phone/wpblur_core.h", "firmware/phone/galcache_core.h", "firmware/phone/smartcrop_core.h", "firmware/phone/galedit_core.h", "firmware/phone/stb_image.h", ".github/workflows/release-luckfox.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -107,6 +107,15 @@ jobs:
           make -C firmware/spi_link/unzip clean
           make -C firmware/spi_link/unzip CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
           cp firmware/spi_link/unzip/lfxunzip out/
+      - name: Build wikiprep (gambar Wikipedia; boleh gagal, tidak menahan rilis lain)   # WIKI_APP_V1
+        continue-on-error: true
+        run: |
+          mkdir -p out
+          make -C firmware/spi_link/wikiprep clean
+          make -C firmware/spi_link/wikiprep CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
+          arm-rockchip830-linux-uclibcgnueabihf-strip firmware/spi_link/wikiprep/wikiprep
+          cp firmware/spi_link/wikiprep/wikiprep out/
+
       - name: Build mapsrender (peta dirender Luckfox; boleh gagal, tidak menahan rilis lain)   # MAPS_LFX_V1
         continue-on-error: true
         run: |
@@ -247,7 +256,7 @@ jobs:
           [ -f out/wpprep ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
           if [ -f out/lfxunzip ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/lfxunzip || rm -f out/lfxunzip; fi   # LFXUNZIP_V1
-          for p in updater:updater.sh lfxguard:lfxguard conf:splfsd.conf splfsd:splfsd doom:doom mc:mc webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me emups1:emups1 vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw lfxunzip:lfxunzip mutool:mutool; do
+          for p in updater:updater.sh lfxguard:lfxguard conf:splfsd.conf splfsd:splfsd doom:doom mc:mc webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me emups1:emups1 vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw lfxunzip:lfxunzip mutool:mutool wikiprep:wikiprep; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt
