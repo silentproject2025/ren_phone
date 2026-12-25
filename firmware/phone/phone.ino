@@ -4511,19 +4511,18 @@ void navDrawLower(LGFX_Sprite& spr,int sx,int edge){
 // Kalau tidak di-arm (buka dari App Switcher, notifikasi, dll) -> tetap animasi geser lama.
 #ifndef NAV_ZOOM_MS
 #if RP_LFX_LINK
-// NAV_CFG_V1: gaya & durasi animasi app, diatur dari Pengaturan > Tampilan. NVS "ui": zsty / zop / zcl
+// NAV_CFG_V1: durasi animasi app, diatur dari Pengaturan > Tampilan. NVS "ui": zop2 / zcl2
 #define NAV_CFG_MIN 100
 #define NAV_CFG_MAX 600
-static int navCfgStyle=0, navCfgOpen=220, navCfgClose=200;
+static int navCfgOpen=280, navCfgClose=280;
 static void navCfgLoad(){
   static bool done=false; if(done) return; done=true;
   Preferences p; p.begin("ui", true);
-  navCfgStyle=p.getInt("zsty",0)==1;
-  navCfgOpen=constrain(p.getInt("zop",220),NAV_CFG_MIN,NAV_CFG_MAX);
-  navCfgClose=constrain(p.getInt("zcl",200),NAV_CFG_MIN,NAV_CFG_MAX);
+  navCfgOpen=constrain(p.getInt("zop2",280),NAV_CFG_MIN,NAV_CFG_MAX);
+  navCfgClose=constrain(p.getInt("zcl2",280),NAV_CFG_MIN,NAV_CFG_MAX);
   p.end();
 }
-static void navCfgSave(){ Preferences p; p.begin("ui", false); p.putInt("zsty",navCfgStyle); p.putInt("zop",navCfgOpen); p.putInt("zcl",navCfgClose); p.end(); }
+static void navCfgSave(){ Preferences p; p.begin("ui", false); p.putInt("zop2",navCfgOpen); p.putInt("zcl2",navCfgClose); p.end(); }
 #define NAV_ZOOM_MS ((unsigned long)navCfgOpen)
 #define NAV_ZOOM_CLOSE_MS ((unsigned long)navCfgClose)
 #else
@@ -4621,42 +4620,6 @@ void navZoomCorners(bool fromShot,int x0,int y0,int w,int h,int rr,int bx0,int b
 int appIndexForScreen(Screen s);
 void navZoomSplash(int ai,int x,int y,int w,int h,int rr,uint16_t col);
 static int navZoomSAi=-1;
-// NAV_SCALE_V1 (v3 saja): isi app ikut mengecil/membesar ke ikon
-#define NAV_SCALE_FROM 0.22f               // di bawah ini tampil kotak+ikon
-#define NAV_SCALE_HALF 0                    // NAV_HALF_V1: gambar besar dikirim selang-seling baris (2x lebih ringan); 0 = matikan
-static uint16_t* navScaleAlloc(){
-#if RP_LFX_LINK
-  if(!navCfgStyle) return nullptr;       // mulus: app disingkap, tidak diskala
-  if((canvas.getColorDepth()&0xFF)!=16 || canvas.width()!=SCR_W) return nullptr;
-  return (uint16_t*)ps_malloc((size_t)SCR_W*SCR_H*2);
-#else
-  return nullptr;
-#endif
-}
-// skala sprite sumber ke w x h (nearest neighbour) lalu kirim; sudut membulat = piksel luar lengkung tidak dikirim
-static void navZoomScaled(LGFX_Sprite& src,uint16_t* out,int x,int y,int w,int h,int rr){
-  const uint16_t* in=(const uint16_t*)src.getBuffer();
-  const uint32_t sx=((uint32_t)SCR_W<<16)/w, sy=((uint32_t)SCR_H<<16)/h;
-  for(int j=0;j<h;j++){
-    const uint16_t* row=in+(size_t)((j*sy)>>16)*SCR_W;
-    uint16_t* o=out+(size_t)j*w;
-    uint32_t a=0;
-    for(int i=0;i<w;i++,a+=sx) o[i]=row[a>>16];
-  }
-  if(rr>w/2) rr=w/2;
-  if(rr>h/2) rr=h/2;
-  if(rr<0) rr=0;
-  for(int j=0;j<rr;j++){                      // baris sudut atas & bawah
-    const float dy=rr-j-0.5f;
-    const int in_=rr-(int)(sqrtf((float)rr*rr-dy*dy)+0.5f);
-    display.pushImage(x+in_,y+j,w-2*in_,1,(const lgfx::swap565_t*)(out+(size_t)j*w+in_));
-    display.pushImage(x+in_,y+h-1-j,w-2*in_,1,(const lgfx::swap565_t*)(out+(size_t)(h-1-j)*w+in_));
-  }
-  if(NAV_SCALE_HALF && (int32_t)w*h > (int32_t)SCR_W*SCR_H*2/5){
-    static uint8_t odd=0; odd^=1;                // frame akhir tetap tajam karena ditimpa push()
-    for(int j=rr+odd;j<h-rr;j+=2) display.pushImage(x,y+j,w,1,(const lgfx::swap565_t*)(out+(size_t)j*w));
-  } else if(h>2*rr) display.pushImage(x,y+rr,w,h-2*rr,(const lgfx::swap565_t*)(out+(size_t)rr*w));
-}
 void navPlayZoomOpen(){
 #if RP_LFX_LINK
   navCfgLoad();
@@ -4678,17 +4641,14 @@ void navPlayZoomOpen(){
   int lx0=-1,ly0=-1,lx1=-1,ly1=-1;
   bool inApp=false;       // SMOOTH-ZOOM: true = rect terakhir di panel sudah berisi isi app (fase 2)
   int prr=0;              // NAV_ROUND_V1: radius sudut jendela frame sebelumnya (0 = tidak ada sudut yg perlu dipulihkan)
-  uint16_t* sbuf = (splashAi>=0 && !edge) ? navScaleAlloc() : nullptr;   // NAV_SCALE_V1
-  const float cutAt = sbuf ? NAV_SCALE_FROM : splitAt;
   display.startWrite();
   for(;;){
     uiBoostKick();
     if(navTapWatch()){ cut=true; break; }   // NAV_FAST_V1
     unsigned long el=millis()-t0;
-    const unsigned long dur = zoomMs;
-    bool lastFrame = el>=dur;
-    float lin = lastFrame ? 1.0f : (float)el/(float)dur;
-    float ez = sbuf ? 1.0f-(1.0f-lin)*(1.0f-lin) : navSpringEase(lin,NAV_SPRING_W);   // NAV_IOS_V1 (dulu ease-out quad)
+    bool lastFrame = el>=zoomMs;
+    float lin = lastFrame ? 1.0f : (float)el/(float)zoomMs;
+    float ez=navSpringEase(lin,NAV_SPRING_W);   // NAV_IOS_V1 (dulu ease-out quad)
     //                                // SMOOTH-ZOOM: ease-out quad (dulu cubic: frame pertama sudah loncat ~50%)
     int x0=(int)lroundf(ox*(1.0f-ez));
     int y0=(int)lroundf(oy*(1.0f-ez));
@@ -4700,11 +4660,9 @@ void navPlayZoomOpen(){
       lx0=x0; ly0=y0; lx1=x1; ly1=y1;
       int w=x1-x0, h=y1-y0;
       const int rrc=navZoomRadius(ez,orad);             // NAV_ROUND_V1: radius sudut mulus ikon -> 18 -> 0
-      if(sbuf && ez>=cutAt){
-        navZoomScaled(canvas,sbuf,x0,y0,w,h,rrc);   // NAV_SCALE_V1
-      } else if(ez<cutAt && !edge){   // NAV_CORNER_V1: dari tepi -> langsung isi app, tanpa balok
+      if(ez<splitAt && !edge){   // NAV_CORNER_V1: dari tepi -> langsung isi app, tanpa balok
         int rr=rrc; if(rr>w/2) rr=w/2; if(rr>h/2) rr=h/2; if(rr<0) rr=0;
-        navZoomSplash(splashAi,x0,y0,w,h,rr,blend565(col,dst,(uint8_t)(ez/cutAt*190.0f)));
+        navZoomSplash(splashAi,x0,y0,w,h,rr,blend565(col,dst,(uint8_t)(ez/splitAt*190.0f)));
         prr=0;
       } else {
         if(!inApp){
@@ -4727,7 +4685,6 @@ void navPlayZoomOpen(){
     yield();
   }
   display.endWrite();
-  free(sbuf);
   if(cut) rpPushForceFull();   // NAV_FAST_V1: panel baru terisi sebagian
   push();                  // frame akhir persis sama dgn 'canvas'
 }
@@ -4762,17 +4719,14 @@ void navPlayZoomClose(){
   const unsigned long t0=millis();
   int px0=0,py0=0,px1=SCR_W,py1=SCR_H;            // rect frame sebelumnya (selalu mengandung rect baru)
   int prr=0;                                      // NAV_ROUND_V1: radius sudut frame sebelumnya
-  uint16_t* sbuf = (splashAi>=0 && !edge && rnd) ? navScaleAlloc() : nullptr;   // NAV_SCALE_V1: transShot = layar app
-  const float cutAt = sbuf ? NAV_SCALE_FROM : splitAt;
   display.startWrite();
   for(;;){
     uiBoostKick();
     if(navTapWatch()){ cut=true; break; }   // NAV_FAST_V1
     unsigned long el=millis()-t0;
-    const unsigned long dur = NAV_ZOOM_CLOSE_MS;
-    bool lastFrame = el>=dur;
-    float u = lastFrame ? 1.0f : (float)el/(float)dur;
-    float ez = sbuf ? (1.0f-u)*(1.0f-u) : 1.0f-navSpringEase(u,NAV_SPRING_W+1.0f);   // NAV_IOS_V1 (dulu q*q)
+    bool lastFrame = el>=NAV_ZOOM_CLOSE_MS;
+    float u = lastFrame ? 1.0f : (float)el/(float)NAV_ZOOM_CLOSE_MS;
+    float ez=1.0f-navSpringEase(u,NAV_SPRING_W+1.0f);   // NAV_IOS_V1 (dulu q*q)
     //                                  // 1 -> 0, cepat di awal lalu melandai ke ikon
     int x0=(int)lroundf(ox*(1.0f-ez));
     int y0=(int)lroundf(oy*(1.0f-ez));
@@ -4785,19 +4739,14 @@ void navPlayZoomClose(){
       navZoomPushHome(px0,y1,px1-px0,py1-y1);      // strip bawah
       navZoomPushHome(px0,y0,x0-px0,h);            // strip kiri
       navZoomPushHome(x1,y0,px1-x1,h);             // strip kanan
-      if(sbuf && ez>=cutAt){
-        const int rr=navZoomRadius(ez,orad);       // NAV_SCALE_V1
-        const int c=min(rr,min(w/2,h/2));
-        if(c>0){ navZoomPushHome(x0,y0,c,c); navZoomPushHome(x1-c,y0,c,c); navZoomPushHome(x0,y1-c,c,c); navZoomPushHome(x1-c,y1-c,c,c); }
-        navZoomScaled(transShot,sbuf,x0,y0,w,h,rr);
-      } else if(ez<cutAt && !edge){
+      if(ez<splitAt && !edge){
         int rr=navZoomRadius(ez,orad);             // NAV_ROUND_V1
         if(rr>w/2) rr=w/2; if(rr>h/2) rr=h/2; if(rr<0) rr=0;
         if(rr>0){                                  // pojok yg terpotong lengkungan balok -> kembalikan isi Home
           navZoomPushHome(x0,y0,rr,rr); navZoomPushHome(x1-rr,y0,rr,rr);
           navZoomPushHome(x0,y1-rr,rr,rr); navZoomPushHome(x1-rr,y1-rr,rr,rr);
         }
-        navZoomSplash(splashAi,x0,y0,w,h,rr,blend565(col,dst,(uint8_t)(ez/cutAt*190.0f)));
+        navZoomSplash(splashAi,x0,y0,w,h,rr,blend565(col,dst,(uint8_t)(ez/splitAt*190.0f)));
         prr=0;
       } else if(rnd){                              // NAV_ROUND_V1: jendela berisi app tetap bersudut bulat
         if(prr>=2) navZoomCorners(true,px0,py0,px1-px0,py1-py0,prr,x0,y0,x1,y1);   // sudut lama yg kini di dalam jendela -> isi app lagi
@@ -4811,7 +4760,6 @@ void navPlayZoomClose(){
     yield();
   }
   display.endWrite();
-  free(sbuf);
   if(cut) rpPushForceFull();   // NAV_FAST_V1
   push();                  // frame akhir = Home penuh (ikon asli muncul lagi)
 }
@@ -13208,7 +13156,7 @@ void devoptSetOn(bool on){
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */, SR_KBSIZE /* KB_SIZE_V1 */,
-       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */, SR_ZSTYLE, SR_ZOPEN, SR_ZCLOSE /* NAV_CFG_V1 */ };
+       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */, SR_ZOPEN, SR_ZCLOSE /* NAV_CFG_V1 */ };
 #define SETT_MAXROWS 56   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
 int settRT[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRG[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRY[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRH[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRA[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 const char* settRL[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
@@ -13348,7 +13296,7 @@ const char* settKeys(int t){
     case SR_WALL:     return "wallpaper latar belakang tema theme picsum unsplash foto gambar";   // THEME_BUILTIN_V1
     case SR_ICST:     return "gaya ikon icon style warna hitam putih color black white latar aplikasi";   // ICONSTYLE_V1
     case SR_ACCENT:   return "aksen accent warna color wallpaper latar dominan tema theme";   // ACCENT_WP_V1
-    case SR_ZSTYLE: case SR_ZOPEN: case SR_ZCLOSE: return "animasi animation buka tutup app zoom durasi kecepatan speed";   // NAV_CFG_V1
+    case SR_ZOPEN: case SR_ZCLOSE: return "animasi animation buka tutup app zoom durasi kecepatan speed";   // NAV_CFG_V1
     case SR_SPI:      return "spi overclock kecepatan speed";
     case SR_HWS:      return "scroll hardware gulir";
     case SR_HEAPLOG:  return "heaplog ram log";
@@ -13423,7 +13371,7 @@ void settBuildLayout(){
     if(sq || pg==1){   // TAMPILAN
       SADD(SR_BRIGHT,34); SADD(SR_THEME,52); SADD(SR_ACCENT,38); /* ACCENT_WP_V1 */ SADD(SR_FONT,34); SADD(SR_LANG,34); SADD(SR_ROT,34); SADD(SR_HOMEEDIT,34); SADD(SR_WALL,34); SADD(SR_ICST,38);   /* ICONSTYLE_V1 */
 #if RP_LFX_LINK
-      navCfgLoad(); SADD(SR_ZSTYLE,38); SADD(SR_ZOPEN,38); SADD(SR_ZCLOSE,38);   /* NAV_CFG_V1 */
+      navCfgLoad(); SADD(SR_ZOPEN,38); SADD(SR_ZCLOSE,38);   /* NAV_CFG_V1 */
 #endif
       SGRP();
     }
@@ -13505,7 +13453,7 @@ bool settPressable(int t){
 bool settHasChip(int t){
   switch(t){
     case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_ACCENT:
-    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FXLITE: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE: case SR_ZSTYLE: case SR_ZOPEN: case SR_ZCLOSE:
+    case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FXLITE: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE: case SR_ZOPEN: case SR_ZCLOSE:
       return true;
   }
   return false;
@@ -13523,7 +13471,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_ICST:     col=CHIP_ORANGE; break;   // ICONSTYLE_V1
     case SR_ACCENT:   col=CHIP_PURPLE; break;   // ACCENT_WP_V1
     case SR_SPI:      col=CHIP_ORANGE; break;
-    case SR_ZSTYLE: case SR_ZOPEN: case SR_ZCLOSE: col=CHIP_PURPLE; break;
+    case SR_ZOPEN: case SR_ZCLOSE: col=CHIP_PURPLE; break;
     case SR_SCAN:     col=CHIP_BLUE;   break;
     case SR_SSID:     col=CHIP_TEAL;   break;
     case SR_PASS:     col=CHIP_GRAY;   break;
@@ -13559,7 +13507,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
       case SR_HWS:    us=UIC_ARROWS_UD; break; case SR_HEAPLOG: us=UIC_CHART; break;  case SR_FXLITE: us=UIC_BOLT; break;  case SR_ABOUT: us=UIC_INFO; break;
       case SR_FACTORY: us=UIC_TRASH; break;   case SR_DEVOPT: us=UIC_CODE; break;     case SR_POWER: us=UIC_POWER; break;
       case SR_LOCKSCR: case SR_CLKSTYLE: us=UIC_LOCK; break;   // LOCKCRED_V1
-      case SR_ZSTYLE: case SR_ZOPEN: case SR_ZCLOSE: us=UIC_BOLT; break;
+      case SR_ZOPEN: case SR_ZCLOSE: us=UIC_BOLT; break;
     }
     if(us>=0 && uiIconDraw(s, us, cx, cy, 11, W)) return;
   }
@@ -13839,18 +13787,6 @@ void drawSettings(LGFX_Sprite& s){
         }
         } break;
 #if RP_LFX_LINK
-      case SR_ZSTYLE: {   // NAV_CFG_V1
-        settPrintFit(s,xl,ty-4,"Gaya Animasi",xr-150-8-xl,T().text);
-        settPrintFit(s,xl,ty+6,"Buka/tutup app",xr-150-8-xl,T().subtext);
-        int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/2;
-        nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
-        nyxAaRR(s, sx+2+navCfgStyle*segW,sy+2,segW-4,18,9,T().accent);
-        const char* zl[2]={"Mulus","iPhone"};
-        for(int k=0;k<2;k++){
-          s.setTextColor(k==navCfgStyle?(uint16_t)0xFFFF:T().subtext);
-          s.setCursor(sx+k*segW+segW/2-s.textWidth(zl[k])/2,sy+7); s.print(zl[k]);
-        }
-        } break;
       case SR_ZOPEN: case SR_ZCLOSE: {
         const bool op=settRT[i]==SR_ZOPEN;
         settPrintFit(s,xl,ty-4,op?"Durasi Buka":"Durasi Tutup",xr-108-8-xl,T().text);
@@ -14151,10 +14087,6 @@ void settTap(int x,int y){
       if(x>=sx && x<=sx+sw){ spiOcPendingIdx=(x<sx+sw/2)?0:1; needRedraw=true; }
       } break;
 #if RP_LFX_LINK
-    case SR_ZSTYLE: {   // NAV_CFG_V1
-      int sw=150, sx=xr-sw;
-      if(x>=sx && x<=sx+sw){ navCfgStyle = (x>=sx+sw/2); navCfgSave(); needRedraw=true; }
-      } break;
     case SR_ZOPEN: case SR_ZCLOSE: {
       int sw=108, sx=xr-sw;
       if(x>=sx && x<=sx+sw){
