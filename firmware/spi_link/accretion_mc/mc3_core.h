@@ -1857,14 +1857,22 @@ static void mc_draw_menu(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
 #define MC_OLD_NBLK 27
 #define MC_FMT2 (0x80000000u | (44u << 8) | 29u)                                  // sebelum MC_FARM_V1: inv[44], tanpa peti
 #define MC_FMT3 (0x80000000u | ((uint32_t)MC_NID << 8) | (uint32_t)B_COUNT)       // inv[MC_NID] + ekor + peti
+// MC_MOBSAVE_V1: ekor tambahan sesudah peti. Bilangan bulat saja (aman untuk -ffast-math). Berkas tanpa ekor ini tetap terbaca.
+#define MC_MOBMAGIC 0x31424F4Du   /* "MOB1" */
+typedef struct { uint32_t magic; struct { int32_t type, x, y, z, yaw, hp; } m[MC_MAXMOB]; } mc_mobsave_t;   // posisi x256, yaw x1000, hp x16
 static int mc_save(const char* path, const mc_game_t* g) {
   char tmp[300]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
   FILE* f = fopen(tmp, "wb"); if (!f) return -1;
   const uint32_t hdr[8] = { MC_MAGIC3, MC_W, MC_D, MC_H, g->w.seed, (uint32_t)sizeof(mc_player_t), (uint32_t)g->mode, MC_FMT3 };
   const float sp[3] = { g->spx, g->spy, g->spz }, tail[4] = { g->food, 0, 0, 0 };
+  mc_mobsave_t ms; memset(&ms, 0, sizeof ms); ms.magic = MC_MOBMAGIC;
+  for (int i = 0; i < MC_MAXMOB; i++) { const mc_mob_t* m = &g->mob[i]; if (!m->type) continue;
+    ms.m[i].type = m->type; ms.m[i].x = (int32_t)(m->x * 256.0f); ms.m[i].y = (int32_t)(m->y * 256.0f); ms.m[i].z = (int32_t)(m->z * 256.0f);
+    ms.m[i].yaw = (int32_t)(m->yaw * 1000.0f); ms.m[i].hp = (int32_t)(m->hp * 16.0f); }
   int ok = fwrite(hdr, sizeof hdr, 1, f) == 1 && fwrite(&g->p, sizeof g->p, 1, f) == 1 && fwrite(g->inv, sizeof g->inv, 1, f) == 1 &&
            fwrite(g->hot, sizeof g->hot, 1, f) == 1 && fwrite(sp, sizeof sp, 1, f) == 1 && fwrite(g->w.b, sizeof g->w.b, 1, f) == 1 &&
-           fwrite(tail, sizeof tail, 1, f) == 1 && fwrite(g->chest, sizeof g->chest, 1, f) == 1;
+           fwrite(tail, sizeof tail, 1, f) == 1 && fwrite(g->chest, sizeof g->chest, 1, f) == 1 &&
+           fwrite(&ms, sizeof ms, 1, f) == 1;
   ok = (fclose(f) == 0) && ok;
   if (!ok) { remove(tmp); return -1; }
   return rename(tmp, path) == 0 ? 0 : -1;
@@ -1877,10 +1885,11 @@ static int mc_load(const char* path, mc_game_t* g) {
            hdr[5] == sizeof(mc_player_t) && hdr[6] <= 1 && (hdr[7] == MC_OLD_NBLK || hdr[7] == MC_FMT2 || hdr[7] == MC_FMT3);
   const int v3 = ok && hdr[7] == MC_FMT3, cur = v3 || (ok && hdr[7] == MC_FMT2);
   const int ninv = v3 ? MC_NID : (cur ? 44 : MC_OLD_NBLK);
+  int has_mobs = 0;
   if (ok) {
     const long expect = (long)(sizeof hdr + sizeof(mc_player_t) + (size_t)ninv * sizeof(uint16_t) + sizeof g->hot + 3 * sizeof(float) + sizeof g->w.b +
                                (cur ? 4 * sizeof(float) : 0) + (v3 ? sizeof g->chest : 0));
-    fseek(f, 0, SEEK_END); ok = ftell(f) == expect; fseek(f, (long)sizeof hdr, SEEK_SET);
+    fseek(f, 0, SEEK_END); const long len = ftell(f); has_mobs = v3 && len == expect + (long)sizeof(mc_mobsave_t); ok = len == expect || has_mobs; fseek(f, (long)sizeof hdr, SEEK_SET);
   }
   if (!ok) { fclose(f); return -1; }
   mc_player_t pp; float sp[3], tail[4] = { 20.0f, 0, 0, 0 }; uint16_t inv[MC_NID]; uint8_t hot[MC_HOT];
@@ -1889,6 +1898,8 @@ static int mc_load(const char* path, mc_game_t* g) {
   ok = fread(&pp, sizeof pp, 1, f) == 1 && fread(inv, sizeof(uint16_t), (size_t)ninv, f) == (size_t)ninv && fread(hot, sizeof hot, 1, f) == 1 &&
        fread(sp, sizeof sp, 1, f) == 1 && fread(g->w.b, sizeof g->w.b, 1, f) == 1 && (!cur || fread(tail, sizeof tail, 1, f) == 1) &&
        (!v3 || fread(chest, sizeof chest, 1, f) == 1);
+  mc_mobsave_t ms; memset(&ms, 0, sizeof ms);
+  if (ok && has_mobs) ok = fread(&ms, sizeof ms, 1, f) == 1 && ms.magic == MC_MOBMAGIC;
   fclose(f);
   if (!ok) return -1;
   if (hdr[7] == MC_FMT2) {                       // id item lama mulai di 29; blok baru menggesernya ke B_COUNT
@@ -1908,6 +1919,11 @@ static int mc_load(const char* path, mc_game_t* g) {
   g->food = tail[0]; g->hunger_t = 0; g->starve_t = 0;
   mc_rebuild_aux(&g->w);
   mc_game_reset_state(g);
+  memset(g->mob, 0, sizeof g->mob);
+  for (int i = 0; i < MC_MAXMOB; i++) { const int t = ms.m[i].type; const int32_t x = ms.m[i].x, y = ms.m[i].y, z = ms.m[i].z, hp = ms.m[i].hp;
+    if (t <= MOB_NONE || t > MOB_CHICKEN || x < 0 || x >= MC_W * 256 || y < 0 || y >= MC_H * 256 || z < 0 || z >= MC_D * 256 || hp <= 0 || hp > 20 * 16) continue;
+    mc_mob_t* m = &g->mob[i]; m->type = (uint8_t)t; m->x = x / 256.0f; m->y = y / 256.0f; m->z = z / 256.0f;
+    m->yaw = ms.m[i].yaw / 1000.0f; m->hp = hp / 16.0f; m->wyaw = 9999.0f; m->wt = 1.0f; }
   if (pp.sel < 0 || pp.sel >= MC_HOT) g->p.sel = 0;
   return 0;
 }

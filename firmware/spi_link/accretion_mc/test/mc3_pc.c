@@ -348,7 +348,12 @@ int main(void) {
     CHECK(c >= 0 && G.inv[B_DIRT] == 0 && G.chest[c].n[B_DIRT] == 50, "peti: simpan satu tumpukan");
     frame(1); ppm("out/m3_peti.ppm");
     mc_menu_event(&G, MC_EV_TAB); CHECK(G.chest_put == 0, "peti: tukar ambil / simpan");
+    memset(G.mob, 0, sizeof G.mob); mc_spawn_mob(&G, MOB_COW, 10.5f, 40.0f, 12.25f);
     CHECK(mc_save("out/farm.dat", &G) == 0, "simpan format baru");
+    memset(G.mob, 0, sizeof G.mob); CHECK(mc_load("out/farm.dat", &G) == 0 && G.mob[0].type == MOB_COW && G.mob[0].x == 10.5f && G.mob[0].z == 12.25f && G.mob[0].hp == 10.0f, "mob ikut dimuat");
+    { static unsigned char buf[4000000]; FILE* a = fopen("out/farm.dat", "rb"); const size_t n = fread(buf, 1, sizeof buf, a); fclose(a);
+      a = fopen("out/nomob.dat", "wb"); fwrite(buf, 1, n - sizeof(mc_mobsave_t), a); fclose(a);
+      CHECK(mc_load("out/nomob.dat", &G) == 0 && G.mob[0].type == MOB_NONE, "simpanan tanpa data mob tetap terbaca"); }
     memset(G.chest, 0, sizeof G.chest); CHECK(mc_load("out/farm.dat", &G) == 0 && G.chest[c].n[B_DIRT] == 50, "isi peti ikut dimuat");
     G.menu = 1; G.mtab = 3; G.chest_i = c; G.chest_put = 0; G.mcur = 0; mc_menu_event(&G, MC_EV_OK); CHECK(G.inv[B_DIRT] == 50, "peti: ambil");
     mc_menu_event(&G, MC_EV_CLOSE); CHECK(!G.menu && G.mtab == 0, "peti ditutup");
