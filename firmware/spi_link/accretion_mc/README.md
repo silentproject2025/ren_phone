@@ -170,3 +170,7 @@ Resep: 22 baris, daftar bergulir 6 baris. Tes: `bash test/run.sh` (ikon: `out/m3
 - **Berkebun**: cangkul (2 papan + 2 batu bulat) pada rumput / tanah, tanam benih, panen setelah tinggi dan kuning. Lebih cepat tumbuh jika ada air dalam 4 blok. 3 gandum = roti. Maks 256 tanaman.
 - **Ember** (3 batang besi): mengambil dan menuang sumber air.
 - Format simpanan baru (inv[60] + peti). Simpanan lama dimigrasikan otomatis; `mc` lama tidak bisa membaca simpanan baru.
+
+## MC_HOUSE_V1: rumah awal
+Dunia **baru** dimulai di dalam rumah 7x7 (kasur, peti berisi bekal, tungku, obor) dengan kebun di depan pintu. Dunia lama tidak diubah.
+Creeper tidak lagi menyulut kalau terhalang blok.

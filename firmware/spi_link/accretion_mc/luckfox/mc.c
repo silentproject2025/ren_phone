@@ -81,7 +81,7 @@ static void open_world(int slot, int mode, uint32_t seed) {
   char p[64]; slot_path(slot, p, sizeof p);
   G.slot = slot;
   if (mc_load(p, &G) == 0) { printf("dunia %d dimuat\n", slot); return; }
-  mc_game_new(&G, seed, mode); G.slot = slot;
+  mc_game_new(&G, seed, mode); mc_starter_house(&G); G.slot = slot;
   printf("dunia %d baru, seed %u\n", slot, (unsigned)seed);
 }
 
@@ -237,7 +237,7 @@ int main(int argc, char** argv) {
       const int rq = G.req, arg = G.req_arg; G.req = MC_REQ_NONE;
       if (rq == MC_REQ_SAVE) { save_world(); mc_msg(&G, "DUNIA TERSIMPAN"); }
       else if (rq == MC_REQ_SLOT) { const int md = G.mode; save_world(); open_world(arg, md, fresh_seed()); G.menu = 0; mc_msg(&G, "DUNIA DIMUAT"); }
-      else if (rq == MC_REQ_NEW) { const int md = G.mode, sl = G.slot; mc_game_new(&G, fresh_seed(), md); G.slot = sl; save_world(); mc_msg(&G, "DUNIA BARU"); }
+      else if (rq == MC_REQ_NEW) { const int md = G.mode, sl = G.slot; mc_game_new(&G, fresh_seed(), md); mc_starter_house(&G); G.slot = sl; save_world(); mc_msg(&G, "DUNIA BARU"); }
     }
     mc_gfx_light(&GF, G.p.tod);                      // palet siang-malam (hanya dibangun ulang kalau berubah; dikirim bersama frame)
     int hit[3], prv[3];

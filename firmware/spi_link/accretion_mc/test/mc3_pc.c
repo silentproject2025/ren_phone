@@ -379,6 +379,19 @@ int main(void) {
     fwrite(hdr, sizeof hdr, 1, f); fwrite(&G.p, sizeof G.p, 1, f); fwrite(inv, sizeof inv, 1, f); fwrite(hot, sizeof hot, 1, f); fwrite(sp, sizeof sp, 1, f); fwrite(G.w.b, sizeof G.w.b, 1, f); fwrite(tail, sizeof tail, 1, f); fclose(f);
     CHECK(mc_load("out/lama.dat", &G) == 0 && G.inv[I_PICK0] == 1 && G.hot[0] == I_PICK0 && G.inv[B_BED] == 2, "dunia lama dimuat, alat tidak berubah jenis"); }
 
+  { mc_game_new(&G, 1, 0); mc_starter_house(&G); G.spawn_t = 1e9f; const float y0 = G.p.y; run(&in, 1.0f);
+    const int x = (int)floorf(G.p.x), y = (int)floorf(G.p.y), z = (int)floorf(G.p.z);
+    CHECK(fabsf(G.p.y - y0) < 0.1f && G.w.b[MC_IDX(x, y + 3, z)] == B_PLANKS && G.w.b[MC_IDX(x, y, z + 3)] == B_AIR, "rumah awal: berdiri di dalam, ada atap dan pintu");
+    CHECK(mc_chest_find(&G, x + 2, y, z - 2) >= 0, "rumah awal: peti terisi");
+    G.p.tod = 0.25f; mc_gfx_light(&GF, G.p.tod); frame(1); ppm("out/m3_rumah_dalam.ppm");
+    mc_spawn_mob(&G, MOB_CREEPER, x - 3.4f, (float)y, z + 0.5f); G.p.x = x - 1.6f; for (int i = 0; i < 100; i++) mc_update(&G, &in, 0.02f);
+    CHECK(mobs(MOB_CREEPER) == 1, "creeper tidak meledak dari balik tembok");
+    memset(G.mob, 0, sizeof G.mob);
+    G.p.x = x + 0.5f; G.p.z = z + 0.5f; G.p.yaw = 0; G.p.pitch = -1.45f; mc_set(&G.w, x, y, z, B_TORCH); G.p.pitch = -1.4f; G.p.cool = 0; G.inv[B_TORCH] = 0;
+    mc_input_t b = in; b.brk = 1; for (int i = 0; i < 40 && G.w.b[MC_IDX(x, y, z)] == B_TORCH; i++) mc_update(&G, &b, 0.02f);
+    CHECK(G.w.b[MC_IDX(x, y, z)] == B_AIR && G.inv[B_TORCH] == 1, "obor bisa dicabut dan kembali ke tas");
+    G.p.x = x + 0.5f; G.p.z = z + 11.0f; G.p.y = y0 + 1; G.p.yaw = 3.14159f; G.p.pitch = -0.1f; frame(1); ppm("out/m3_rumah.ppm"); }
+
   // ---- kecepatan (PC; di Luckfox kira-kira 10-20x lebih lambat) ----
   mc_game_new(&G, 1, 0); run(&in, 1.0f); mc_gfx_init(&GF); G.spawn_t = 1e9f;
   for (int sc = 1; sc <= 2; sc++) { double t0 = now(); const int n = 30; for (int i = 0; i < n; i++) { G.p.yaw += 0.2f; mc_render(&G, &GF, fb, sc, 0, -1, 0); } printf("      PC: scale %d = %.2f ms/frame\n", sc, (now() - t0) / n * 1000); }

@@ -436,6 +436,12 @@ static void mc_explode(mc_game_t* g, float x, float y, float z) {
   }
   mc_msg(g, "DUAR!");
 }
+// creeper hanya menyulut kalau tidak terhalang blok padat (tidak meledak dari balik tembok)
+static int mc_can_see(const mc_world_t* w, float x0, float y0, float z0, float dx, float dy, float dz) {
+  const int n = (int)(sqrtf(dx * dx + dy * dy + dz * dz) * 8.0f) + 1;
+  for (int i = 1; i < n; i++) { const float t = (float)i / n; if (mc_solid(w, (int)floorf(x0 + dx * t), (int)floorf(y0 + dy * t), (int)floorf(z0 + dz * t))) return 0; }
+  return 1;
+}
 static void mc_mob_update(mc_game_t* g, mc_mob_t* m, float dt) {
   mc_world_t* w = &g->w; mc_player_t* p = &g->p;
   float hw, hh; mc_mob_dims(m->type, &hw, &hh);
@@ -450,7 +456,8 @@ static void mc_mob_update(mc_game_t* g, mc_mob_t* m, float dt) {
       const float il = dist > 0.01f ? 1.0f / dist : 0;
       m->yaw = atan2f(dxp, dzp);
       if (m->type == MOB_CREEPER) {
-        if (dist < 2.2f && fabsf(p->y - m->y) < 2.0f) m->fuse += dt; else if (dist > 3.5f) m->fuse = 0; else if (m->fuse > 0) m->fuse += dt;
+        if (!mc_can_see(w, m->x, m->y + 1.3f, m->z, dxp, p->y + 1.2f - (m->y + 1.3f), dzp)) m->fuse = 0;
+        else if (dist < 2.2f && fabsf(p->y - m->y) < 2.0f) m->fuse += dt; else if (dist > 3.5f) m->fuse = 0; else if (m->fuse > 0) m->fuse += dt;
         if (m->fuse >= 1.5f) { mc_explode(g, m->x, m->y, m->z); mc_mob_kill(m); return; }
         if (m->fuse <= 0 && dist > 0.9f) { tvx = dxp * il * 2.2f; tvz = dzp * il * 2.2f; }
       } else {
@@ -616,6 +623,47 @@ static void mc_game_new(mc_game_t* g, uint32_t seed, int mode) {
   mc_game_reset_state(g);
 }
 
+// MC_HOUSE_V1: rumah awal 7x7 di titik lahir, pintu menghadap +Z (arah pandang awal), kebun kecil di depannya.
+// Dipanggil mc.c setelah membuat dunia BARU saja (mc_game_new tidak memanggilnya).
+static int mc_chest_add(mc_game_t* g, int x, int y, int z);
+static void mc_starter_house(mc_game_t* g) {
+  mc_world_t* w = &g->w;
+  const int cx = (int)floorf(g->p.x), cz = (int)floorf(g->p.z);
+  int fy = (int)floorf(g->p.y) - 1;                        // tinggi lantai = permukaan tanah
+  if (fy > MC_H - 8) fy = MC_H - 8;
+  for (int dz = -4; dz <= 8; dz++) for (int dx = -4; dx <= 4; dx++) {      // ratakan halaman + fondasi
+    for (int y = fy + 1; y < MC_H && y <= fy + 10; y++) mc_set(w, cx + dx, y, cz + dz, B_AIR);
+    mc_set(w, cx + dx, fy, cz + dz, B_GRASS);
+    for (int y = fy - 1; y > 0; y--) { const int b = mc_getb(w, cx + dx, y, cz + dz); if (b != B_AIR && !mc_isw(b)) break; mc_set(w, cx + dx, y, cz + dz, B_DIRT); }
+  }
+  for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) {
+    const int edge = dx == -3 || dx == 3 || dz == -3 || dz == 3, corner = (dx == -3 || dx == 3) && (dz == -3 || dz == 3);
+    mc_set(w, cx + dx, fy, cz + dz, B_PLANKS);
+    mc_set(w, cx + dx, fy + 4, cz + dz, B_PLANKS);                        // atap
+    if (edge) for (int h = 1; h <= 3; h++) {
+      int b = corner ? B_LOG : B_PLANKS;
+      if (h == 2 && !corner && (dx == 0 || dz == 0)) b = B_GLASS;          // jendela
+      if (dz == 3 && dx == 0 && h <= 2) b = B_AIR;                         // pintu
+      mc_set(w, cx + dx, fy + h, cz + dz, b);
+    }
+  }
+  mc_set(w, cx - 2, fy + 1, cz - 2, B_BED);
+  mc_set(w, cx + 2, fy + 1, cz - 2, B_CHEST);
+  mc_set(w, cx + 2, fy + 1, cz, B_FURNACE);
+  mc_set(w, cx - 2, fy + 1, cz + 2, B_TORCH); mc_set(w, cx + 2, fy + 1, cz + 2, B_TORCH); mc_set(w, cx, fy + 1, cz - 2, B_TORCH);
+  for (int dz = 5; dz <= 7; dz++) {                                        // kebun: parit air di tengah
+    mc_set(w, cx, fy, cz + dz, B_WATER);
+    for (int dx = -1; dx <= 1; dx += 2) { mc_set(w, cx + dx * 2, fy, cz + dz, B_FARM); mc_set(w, cx + dx * 2, fy + 1, cz + dz, B_WHEAT1); }
+  }
+  const int c = mc_chest_add(g, cx + 2, fy + 1, cz - 2);
+  if (c >= 0) {
+    uint16_t* n = g->chest[c].n;
+    n[I_BREAD] = 8; n[I_SEED] = 8; n[B_TORCH] = 16; n[B_PLANKS] = 32; n[B_COAL] = 8;
+    n[I_PICK1] = 1; n[I_AXE1] = 1; n[I_SWORD1] = 1; n[I_HOE] = 1; n[I_BUCKET] = 1;
+  }
+  g->p.x = cx + 0.5f; g->p.z = cz + 0.5f; g->p.y = (float)(fy + 1); g->p.peak = g->p.y; g->p.yaw = 0; g->p.pitch = -0.1f;
+  g->spx = g->p.x; g->spy = g->p.y; g->spz = g->p.z;
+}
 static int mc_drop(int b) {
   switch (b) {
     case B_GRASS: return B_DIRT; case B_STONE: return B_COBBLE; case B_GLASS: return 0; case B_BEDROCK: return 0;
