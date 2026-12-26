@@ -1000,10 +1000,76 @@ async function init(){
 init();loop();
 </script></body></html>)RCPAGE";
 
+// RC_PAGE_EN_V1: halaman remote ditulis dlm bahasa Indonesia; mode Inggris diganti di sini.
+static const char* const RC_EN[][2] = {
+  { R"X(Koneksi remote putus sebentar (normal kalau channel WiFi berubah). Sambung ulang ke Accretion-Phone, lalu cek)X", R"X(Remote connection dropped briefly (normal if the WiFi channel changes). Reconnect to Accretion-Phone, then check)X" },
+  { R"X(Layar ini digambar langsung ke panel (NES/DOOM/video) – tampilan beku, sentuh tetap jalan)X", R"X(This screen draws straight to the panel (NES/DOOM/video) – view frozen, touch still works)X" },
+  { R"X(Preview web dimatikan · layar hanya di HP · sentuh &amp; tombol tetap jalan)X", R"X(Web preview off · screen on phone only · touch &amp; buttons still work)X" },
+  { R"X(Setelah restart, sambungkan ulang ke WiFi itu lalu muat ulang halaman.)X", R"X(After restart, reconnect to that WiFi and reload the page.)X" },
+  { R"X(Sandi baru (8–32 karakter, kosongkan jika tidak diganti))X", R"X(New password (8–32 characters, leave empty to keep))X" },
+  { R"X(Gagal tersambung. Cek nama/sandi & pastikan 2.4 GHz.)X", R"X(Connection failed. Check name/password & make sure it is 2.4 GHz.)X" },
+  { R"X(Mode lihat-saja: aktifkan "Izinkan sentuh & tombol")X", R"X(View-only mode: enable "Allow touch & buttons")X" },
+  { R"X(Mencari jaringan… (layar bisa tersendat 2-3 dtk))X", R"X(Searching networks… (screen may stutter 2-3 s))X" },
+  { R"X(ketik lalu Kirim (keyboard di HP harus terbuka))X", R"X(type then Send (phone keyboard must be open))X" },
+  { R"X(Tanpa preview (hemat CPU HP, untuk ukur FPS))X", R"X(No preview (saves phone CPU, for FPS tests))X" },
+  { R"X(Mode lihat-saja (aktifkan "Izinkan sentuh"))X", R"X(View-only mode (enable "Allow touch"))X" },
+  { R"X(Tidak ada kolom teks yang fokus di HP)X", R"X(No text field focused on the phone)X" },
+  { R"X(AP restart… sambungkan ulang WiFi-nya)X", R"X(AP restarting… reconnect to its WiFi)X" },
+  { R"X((nyalakan "Izinkan lewat WiFi rumah"))X", R"X((enable "Allow via home WiFi"))X" },
+  { R"X(Sandi (kosongkan kalau WiFi terbuka))X", R"X(Password (empty for open WiFi))X" },
+  { R"X(Layar HP tetap nyala selagi dipakai)X", R"X(Keep phone screen on while in use)X" },
+  { R"X(Belum ada hasil. Cek lagi sebentar.)X", R"X(No result yet. Check again shortly.)X" },
+  { R"X(Titik sentuh (di layar web ini))X", R"X(Touch dot (on this web screen))X" },
+  { R"X(Sedang dipakai perangkat lain)X", R"X(In use by another device)X" },
+  { R"X(Izinkan sentuh &amp; tombol<)X", R"X(Allow touch &amp; buttons<)X" },
+  { R"X(WiFi rumah: belum tersambung)X", R"X(Home WiFi: not connected)X" },
+  { R"X(Mulai otomatis saat HP boot)X", R"X(Start automatically on boot)X" },
+  { R"X(>Izinkan lewat WiFi rumah<)X", R"X(>Allow via home WiFi<)X" },
+  { R"X(Simpan &amp; restart AP)X", R"X(Save &amp; restart AP)X" },
+  { R"X(Simpan &amp; sambungkan)X", R"X(Save &amp; connect)X" },
+  { R"X(Scan gagal, coba lagi)X", R"X(Scan failed, try again)X" },
+  { R"X(Alamat via WiFi rumah)X", R"X(Address via home WiFi)X" },
+  { R"X(Ketik ke kolom aktif)X", R"X(Type into active field)X" },
+  { R"X(Isi nama WiFi dulu)X", R"X(Enter the WiFi name first)X" },
+  { R"X(Pengaturan remote)X", R"X(Remote settings)X" },
+  { R"X(tanpa preview · )X", R"X(no preview · )X" },
+  { R"X(Scan habis waktu)X", R"X(Scan timed out)X" },
+  { R"X(Kualitas gambar)X", R"X(Image quality)X" },
+  { R"X(Mode lihat-saja)X", R"X(View-only mode)X" },
+  { R"X(Penuh (RGB565))X", R"X(Full (RGB565))X" },
+  { R"X(Hemat (RGB332))X", R"X(Lite (RGB332))X" },
+  { R"X(Cari jaringan<)X", R"X(Find networks<)X" },
+  { R"X(Menyambung ke )X", R"X(Connecting to )X" },
+  { R"X(Tersambung ke )X", R"X(Connected to )X" },
+  { R"X(dipakai lain)X", R"X(in use elsewhere)X" },
+  { R"X(>Kecerahan<)X", R"X(>Brightness<)X" },
+  { R"X(menyambung…)X", R"X(connecting…)X" },
+  { R"X(Gagal kirim)X", R"X(Send failed)X" },
+  { R"X('Tersimpan')X", R"X('Saved')X" },
+  { R"X(→ buka http)X", R"X(→ open http)X" },
+  { R"X(ambil alih)X", R"X(take over)X" },
+  { R"X(>Aplikasi<)X", R"X(>Apps<)X" },
+  { R"X(Nama WiFi<)X", R"X(WiFi name<)X" },
+  { R"X(' · hemat')X", R"X(' · lite')X" },
+  { R"X(, terkunci)X", R"X(, locked)X" },
+  { R"X(Gagal scan)X", R"X(Scan failed)X" },
+  { R"X(" di atas.)X", R"X(" above.)X" },
+  { R"X(⚙ Kontrol)X", R"X(⚙ Control)X" },
+  { R"X(terputus…)X", R"X(disconnected…)X" },
+  { R"X(🔒 Kunci)X", R"X(🔒 Lock)X" },
+  { R"X(>Kirim<)X", R"X(>Send<)X" },
+  { R"X('Gagal')X", R"X('Failed')X" },
+  { R"X(🔓 Buka)X", R"X(🔓 Unlock)X" },
+};
+
 static void rcHandlePage() {
   if (!rcAllowed()) { webServer.send(403, "text/plain", (uiLang==LANG_ID ? "403 - buka lewat WiFi Accretion (AP), atau nyalakan 'Izinkan via WiFi rumah'" : "403 - open via the Accretion WiFi (AP), or enable 'Allow via home WiFi'")); return; }
   webServer.sendHeader("Cache-Control", "no-store");
-  webServer.send_P(200, "text/html; charset=utf-8", RC_PAGE);
+  if (uiLang == LANG_ID) { webServer.send_P(200, "text/html; charset=utf-8", RC_PAGE); return; }
+  String h = FPSTR(RC_PAGE);
+  h.replace("lang=\"id\"", "lang=\"en\"");
+  for (auto& p : RC_EN) h.replace(p[0], p[1]);
+  webServer.send(200, "text/html; charset=utf-8", h);
 }
 
 void rcRegisterRoutes() {

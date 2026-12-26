@@ -2492,10 +2492,10 @@ void loadGeminiKey(){
     if(f){
       f.print("# =============================================\r\n");
       f.print("# GEMINI API KEY CONFIGURATION (ESP32-S3)\r\n");
-      f.print("# Dapatkan API key gratis dari Google AI Studio:\r\n");
+      f.print((uiLang==LANG_ID ? "# Dapatkan API key gratis dari Google AI Studio:\r\n" : "# Get a free API key from Google AI Studio:\r\n"));
       f.print("# https://aistudio.google.com/app/apikey\r\n");
       f.print("#\r\n");
-      f.print("# Tempel API Key kamu di baris tanpa tanda '#':\r\n");
+      f.print((uiLang==LANG_ID ? "# Tempel API Key kamu di baris tanpa tanda '#':\r\n" : "# Paste your API key on a line without '#':\r\n"));
       f.print("# =============================================\r\n");
       f.print("YOUR_GEMINI_API_KEY_HERE\r\n");
       f.close();
@@ -2554,10 +2554,10 @@ void saveGeminiKey(){
   if(f){
     f.print("# =============================================\r\n");
     f.print("# GEMINI API KEY CONFIGURATION (ESP32-S3)\r\n");
-    f.print("# Dapatkan API key gratis dari Google AI Studio:\r\n");
+    f.print((uiLang==LANG_ID ? "# Dapatkan API key gratis dari Google AI Studio:\r\n" : "# Get a free API key from Google AI Studio:\r\n"));
     f.print("# https://aistudio.google.com/app/apikey\r\n");
-    f.print("# Key disimpan terenkripsi (enc1:...) & hanya terbaca di perangkat ini.\r\n");
-    f.print("# Mau ganti? Hapus baris di bawah, tempel key baru (teks biasa) -- otomatis dienkripsi lagi.\r\n");
+    f.print((uiLang==LANG_ID ? "# Key disimpan terenkripsi (enc1:...) & hanya terbaca di perangkat ini.\r\n" : "# The key is stored encrypted (enc1:...), readable only on this device.\r\n"));
+    f.print((uiLang==LANG_ID ? "# Mau ganti? Hapus baris di bawah, tempel key baru (teks biasa) -- otomatis dienkripsi lagi.\r\n" : "# To change it, delete the line below and paste the new key in plain text.\r\n"));
     f.print("# =============================================\r\n");
     f.print(keyEncode(geminiApiKey));                // KEYENC_V1
     f.print("\r\n");
@@ -2818,21 +2818,21 @@ static bool webGuard(bool write) {
 
 // WEBPW_WEB_V1 -- ganti sandi / nama pengguna dari halaman web (wajib isi sandi lama)
 static void webPasswdSend(const String& msg, bool good, int code) {
-  String h = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Ubah login</title>";
+  String h = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>" + String(RPTR("Ubah login")) + "</title>";
   h += "<style>body{font-family:sans-serif;background:#121212;color:#fff;padding:15px;max-width:650px;margin:auto;}";
   h += ".card{background:#1e1e1e;padding:15px;border-radius:10px;margin-bottom:15px;}a{color:#00e5ff;}";
   h += "input[type=text],input[type=password]{width:92%;padding:8px;margin:4px 0 12px;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;}";
   h += ".btn{background:#e91e63;color:#fff;padding:8px 14px;border:none;border-radius:6px;cursor:pointer;font-weight:bold;}</style></head><body>";
-  h += "<h2>Ubah login Web File Manager</h2><div class='card'>";
+  h += "<h2>" + String(RPTR("Ubah login")) + " Web File Manager</h2><div class='card'>";
   if (msg.length()) h += String("<p style='color:") + (good ? "#4caf50" : "#ff5252") + "'><b>" + msg + "</b></p>";
   h += "<form method='POST' action='/passwd' autocomplete='off'>";
-  h += "<label>Sandi saat ini</label><br><input type='password' name='old' required maxlength='64' autocomplete='current-password'><br>";
-  h += String("<label>Nama pengguna (3-16: huruf, angka, _ - .)</label><br><input type='text' name='user' maxlength='16' value='") + webAuthUser() + "'><br>";
-  h += "<label>Sandi baru (8-32 karakter, tanpa spasi; kosongkan kalau tidak diganti)</label><br><input type='password' name='pw' maxlength='32' autocomplete='new-password'><br>";
-  h += "<label>Ulangi sandi baru</label><br><input type='password' name='pw2' maxlength='32' autocomplete='new-password'><br>";
-  h += "<input type='submit' class='btn' value='Simpan'></form>";
-  h += "<p style='color:#aaa;font-size:13px'>Setelah disimpan, browser akan meminta login ulang. Sandi hanya disimpan sebagai hash di perangkat.</p></div>";
-  h += "<a href='/'>&larr; Kembali</a></body></html>";
+  h += "<label>" + String(RPTR("Sandi saat ini")) + "</label><br><input type='password' name='old' required maxlength='64' autocomplete='current-password'><br>";
+  h += String("<label>" + String(RPTR("Nama pengguna (3-16: huruf, angka, _ - .)")) + "</label><br><input type='text' name='user' maxlength='16' value='") + webAuthUser() + "'><br>";
+  h += "<label>" + String(RPTR("Sandi baru (8-32 karakter, tanpa spasi; kosongkan kalau tidak diganti)")) + "</label><br><input type='password' name='pw' maxlength='32' autocomplete='new-password'><br>";
+  h += "<label>" + String(RPTR("Ulangi sandi baru")) + "</label><br><input type='password' name='pw2' maxlength='32' autocomplete='new-password'><br>";
+  h += "<input type='submit' class='btn' value='" + String(RPTR("Simpan")) + "'></form>";
+  h += "<p style='color:#aaa;font-size:13px'>" + String(RPTR("Setelah disimpan, browser akan meminta login ulang. Sandi hanya disimpan sebagai hash di perangkat.")) + "</p></div>";
+  h += "<a href='/'>&larr; " + String(RPTR("Kembali")) + "</a></body></html>";
   webServer.send(code, "text/html", h);
 }
 void handleWebPasswdGet() {
@@ -2858,7 +2858,7 @@ void handleWebPasswdPost() {
   const char* e = nullptr;
   if (chUser) e = secUserPolicy(nu.c_str(), nu.length());
   if (!e && chPw) e = secPwPolicy(np.c_str(), np.length());
-  if (e) { webPasswdSend(e, false, 200); return; }
+  if (e) { webPasswdSend(RPTRD(e), false, 200); return; }
   webCredSet(chUser ? nu.c_str() : nullptr, chPw ? np.c_str() : nullptr);
   Serial.println("[Web] login diubah lewat halaman web");
   webPasswdSend(RPTR("Tersimpan. Login ulang dgn data baru."), true, 200);
@@ -2973,7 +2973,7 @@ void handleWebRoot() {
       }
       ff = rootF.openNextFile();
     }
-    if (cntF == 0) html += "<tr><td colspan='3'>FFat kosong</td></tr>";
+    if (cntF == 0) html += "<tr><td colspan='3'>" + String(RPTR("FFat kosong")) + "</td></tr>";
     html += "</table></div>";
   }
   html += "</body></html>";
@@ -16026,7 +16026,7 @@ static String vidBgFile, vidBgState;
 static int vidBgPct = 0;
 void vidBgTick(){
   static uint32_t last = 0;
-  if(curScreen() != SCR_MJPEG){ vidMenuIdx = -1; return; }
+  if(curScreen() != SCR_MJPEG){ vidMenuIdx = -1; vidWarn = 0; return; }
   if(!sdReady || millis() - last < 2000) return;
   last = millis();
   File f = SD_MMC.open("/.update/vidbg");
@@ -16039,6 +16039,7 @@ void vidBgTick(){
   if(st != vidBgState || name != vidBgFile || pct != vidBgPct){ vidBgState = st; vidBgFile = name; vidBgPct = pct; needRedraw = true; }
 }
 void mjpegLongPress(int x, int y){
+  if(vidWarn) return;
   const int per = mjpegItemsPerPage();
   for(int i = 0; i < per; i++){
     const int idx = mjpegScrollPage * per + i, iy = 44 + i * MJ_CARD_P;
@@ -16050,6 +16051,46 @@ void mjpegLongPress(int x, int y){
   }
 }
 static int vidMenuY(){ return SCR_H - 200; }
+#define VID_CACHE_PIX (320 * 200)   // = VF_W x VF_H di vframe.h (frame cache Luckfox)
+// VIDWARN_V1: kartu peringatan (segitiga merah) + persetujuan sebelum aksi cache.
+static int vidWarn = 0, vidWarnIdx = -1, vidWarnItem = 0;   // 1 = SD kurang, 2 = hapus, 3 = hentikan, 4 = ukuran tak diketahui
+static uint32_t vidWarnNeed = 0, vidWarnFree = 0;           // MB
+static void vidCmdRun(int idx, int item, bool confirmed);
+static void vidWarnDraw(LGFX_Sprite& s){
+  const int y = SCR_H - 232, cx = SCR_W / 2;
+  const uint16_t red = 0xF800;
+  iosRR(s, 8, y, SCR_W - 16, 224, 12, T().surface2);
+  s.fillTriangle(cx, y + 12, cx - 28, y + 60, cx + 28, y + 60, red);
+  s.fillRect(cx - 3, y + 28, 6, 18, 0xFFFF); s.fillRect(cx - 3, y + 50, 6, 6, 0xFFFF);
+  auto mid = [&](const char* t, int ty, uint16_t c){ s.setTextColor(c); s.setCursor(cx - s.textWidth(t) / 2, ty); s.print(t); };
+  s.setTextSize(1);
+  const char *ttl, *a, *b;
+  char num[48] = "";
+  if(vidWarn == 1){
+    ttl = RPTR("Penyimpanan mungkin tidak cukup"); a = RPTR("Cache bisa berhenti di tengah jalan"); b = RPTR("dan cache lama bisa terhapus.");
+    snprintf(num, sizeof(num), RPTR("Butuh ~%lu MB, sisa %lu MB"), (unsigned long)vidWarnNeed, (unsigned long)vidWarnFree);
+  } else if(vidWarn == 2){
+    ttl = RPTR("Hapus cache belum selesai?"); a = RPTR("Progres yang sudah jadi akan hilang,"); b = RPTR("nanti harus diulang dari awal.");
+  } else if(vidWarn == 3){
+    ttl = RPTR("Hentikan caching?"); a = RPTR("Cache video belum selesai."); b = RPTR("Bisa dilanjutkan lagi nanti.");
+  } else {
+    ttl = RPTR("Ukuran cache tidak diketahui"); a = RPTR("Durasi video belum terbaca,"); b = RPTR("penyimpanan bisa saja tidak cukup.");
+  }
+  mid(ttl, y + 72, red); mid(a, y + 96, T().text); mid(b, y + 110, T().text);
+  if(num[0]) mid(num, y + 134, T().subtext);
+  const int bw = (SCR_W - 44) / 2, by = y + 174;
+  s.fillRoundRect(16, by, bw, 38, 10, T().surface);
+  s.fillRoundRect(28 + bw, by, bw, 38, 10, red);
+  const char* no = RPTR("Batal"); const char* yes = RPTR("Lanjutkan");
+  s.setTextColor(T().text); s.setCursor(16 + (bw - s.textWidth(no)) / 2, by + 15); s.print(no);
+  s.setTextColor(0xFFFF);   s.setCursor(28 + bw + (bw - s.textWidth(yes)) / 2, by + 15); s.print(yes);
+}
+static void vidWarnTap(int x, int y){
+  const int by = SCR_H - 232 + 174;
+  if(y < by || y > by + 38) return;                 // harus tekan salah satu tombol
+  const int w = vidWarn; vidWarn = 0; needRedraw = true;
+  if(w && x >= SCR_W / 2) vidCmdRun(vidWarnIdx, vidWarnItem, true);
+}
 static void vidMenuDraw(LGFX_Sprite& s){
   const int y = vidMenuY();
   iosRR(s, 8, y, SCR_W - 16, 192, 12, T().surface2);
@@ -16071,6 +16112,23 @@ static void vidMenuTap(int x, int y){
   if(y < top + 26 || idx < 0 || idx >= mjpegFileCount) return;
   const int item = (y - top - 26) / 32;   // VIDBG_V4: 0 = 256, 1 = 565, 2 = hentikan, 3 = hapus, 4 = keluar
   if(item >= 4) return;
+  vidCmdRun(idx, item, false);
+}
+static void vidCmdRun(int idx, int item, bool confirmed){
+  if(idx < 0 || idx >= mjpegFileCount) return;
+  if(!confirmed){
+    int w = 0;
+    if(item >= 2) w = item == 2 ? 3 : 2;
+    else if(!mjpegThumbDur[idx]) w = 4;
+    else {
+      const uint64_t frame = item == 1 ? (uint64_t)VID_CACHE_PIX * 2 : (uint64_t)VID_CACHE_PIX + 512;
+      const uint64_t need = (uint64_t)mjpegThumbDur[idx] * 15 / 1000 * frame + 100000000ULL;   // sama dgn vid.c
+      const uint64_t tot = SD_MMC.totalBytes(), used = SD_MMC.usedBytes();
+      const uint64_t avail = tot > used ? tot - used : 0;
+      if(tot && avail < need){ w = 1; vidWarnNeed = need / 1000000; vidWarnFree = avail / 1000000; }
+    }
+    if(w){ vidWarn = w; vidWarnIdx = idx; vidWarnItem = item; vibTap(); needRedraw = true; return; }
+  }
   static const char* const cmd[4] = { "256", "565", "stop", "hapus" };
   const String path = mjpegFileList[idx];
   // VIDBG_V3: isi vcache.ok = versi updater; "2" = paham pilihan mode
@@ -16593,6 +16651,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
   drawBack(s);
 #if RP_LFX_LINK   // VIDBG_V2
   if(vidMenuIdx >= 0 && vidMenuIdx < mjpegFileCount) vidMenuDraw(s);
+  if(vidWarn) vidWarnDraw(s);
 #endif
   drawToast(s);
 }
@@ -16609,6 +16668,7 @@ void mjpegTouch(int x,int y,bool held,bool isNew){
   if(!isNew) return;
 #if RP_LFX_LINK
   if(!uiReplay) return;   // GESTUR_V4: aksi saat jari diangkat
+  if(vidWarn){ vidWarnTap(x, y); return; }
   if(vidMenuIdx >= 0){ vidMenuTap(x, y); return; }   // VIDBG_V2
 #endif
   if(isBack(x,y)){ navBack(); return; }
@@ -24095,8 +24155,8 @@ String apodLoadNasaKey(){
   if(migrate){                                       // tulis ulang terenkripsi
     File w=SD_MMC.open(path,FILE_WRITE);
     if(w){
-      w.print("# NASA API KEY -- disimpan terenkripsi (enc1:...) & hanya terbaca di perangkat ini.\r\n");
-      w.print("# Mau ganti? Hapus baris di bawah, tempel key baru (teks biasa) -- otomatis dienkripsi lagi.\r\n");
+      w.print((uiLang==LANG_ID ? "# NASA API KEY -- disimpan terenkripsi (enc1:...) & hanya terbaca di perangkat ini.\r\n" : "# NASA API KEY -- stored encrypted (enc1:...), readable only on this device.\r\n"));
+      w.print((uiLang==LANG_ID ? "# Mau ganti? Hapus baris di bawah, tempel key baru (teks biasa) -- otomatis dienkripsi lagi.\r\n" : "# To change it, delete the line below and paste the new key in plain text.\r\n"));
       w.print(keyEncode(key)); w.print("\r\n"); w.close();
     }
   }
