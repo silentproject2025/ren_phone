@@ -79,10 +79,10 @@ sha()     { sha256sum "$1" | cut -d' ' -f1; }
 # SDWRITE_V1: tulis file status HANYA bila isinya berubah. Menimpa file kecil yang sama di kartu FAT tiap boot (potong + alokasi cluster)
 # merusak tabel FAT bila daya putus di tengah (chkdsk: "first allocation unit is not valid"), lalu kartu jadi read-only di boot berikutnya.
 put()     { [ "$(cat "$1" 2>/dev/null)" = "$2" ] || printf '%s\n' "$2" >"$1"; }
-galcap()  { if [ -x "$PROG/wpprep" ] && grep -q GALRGA_V1 "$PROG/wpprep" 2>/dev/null; then put "$UP/gal.ok" 1; else rm -f "$UP/gal.ok"; fi; }
-editcap() { if [ -x "$PROG/wpprep" ] && grep -q GALEDIT_V2 "$PROG/wpprep" 2>/dev/null; then put "$UP/edit.ok" 2; else rm -f "$UP/edit.ok"; fi; }
-palcap()  { if [ -x "$PROG/wpprep" ] && grep -q WPPAL_V1 "$PROG/wpprep" 2>/dev/null; then put "$UP/pal.ok" 1; else rm -f "$UP/pal.ok"; fi; }   # WPPAL_V1: wpprep membuat .wpx (palet + blur kuat)
-vidcap()  { if [ -x "$PROG/wpprep" ] && grep -q VIDTH_V1 "$PROG/wpprep" 2>/dev/null; then put "$UP/vid.ok" 1; else rm -f "$UP/vid.ok"; fi; }
+galcap()  { if w=$(xbin "$PROG/wpprep") && grep -q GALRGA_V1 "$w" 2>/dev/null; then put "$UP/gal.ok" 1; else rm -f "$UP/gal.ok"; fi; }
+editcap() { if w=$(xbin "$PROG/wpprep") && grep -q GALEDIT_V2 "$w" 2>/dev/null; then put "$UP/edit.ok" 2; else rm -f "$UP/edit.ok"; fi; }
+palcap()  { if w=$(xbin "$PROG/wpprep") && grep -q WPPAL_V1 "$w" 2>/dev/null; then put "$UP/pal.ok" 1; else rm -f "$UP/pal.ok"; fi; }   # WPPAL_V1: wpprep membuat .wpx (palet + blur kuat)
+vidcap()  { if w=$(xbin "$PROG/wpprep") && grep -q VIDTH_V1 "$w" 2>/dev/null; then put "$UP/vid.ok" 1; else rm -f "$UP/vid.ok"; fi; }
 vers()    { palcap; vidcap; galcap; editcap; for n in updater lfxguard splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes emuj2me emups1 vid ffmpeg recmux rechw lfxunzip mutool wikiprep; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
@@ -96,18 +96,18 @@ playcap() {
 }
 # WPPREP_V1: tanda utk ESP32 bahwa program wpprep terpasang (/.update/wpp.ok), sama seperti playcap utk doom.
 wppcap() {
-  if [ -x "$PROG/wpprep" ]; then [ -f "$UP/wpp.ok" ] || echo 1 >"$UP/wpp.ok"; else rm -f "$UP/wpp.ok"; fi
+  if xbin "$PROG/wpprep" >/dev/null; then [ -f "$UP/wpp.ok" ] || echo 1 >"$UP/wpp.ok"; else rm -f "$UP/wpp.ok"; fi
 }
 # ESP32 menulis $UP/WPPREP (isi: "<lebar> <tinggi>" layar). wpprep menyiapkan cache wallpaper ($ROOT/.wpc) di latar dgn prioritas
 # terendah dan TIDAK menghentikan daemon file. Satu proses pada satu waktu (kunci $UP/wpp.run). Double fork supaya tak ada zombie.
 wppre() {
   read -r tw th <"$UP/WPPREP"; rm -f "$UP/WPPREP"
   case "$tw$th" in ''|*[!0-9]*) return ;; esac
-  [ -x "$PROG/wpprep" ] || return
+  w=$(xbin "$PROG/wpprep") || return
   [ -f "$UP/wpp.run" ] && return
   touch "$UP/wpp.run"
   N=; command -v nice >/dev/null 2>&1 && N="nice -n 19"
-  ( ( $N "$PROG/wpprep" -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/wpp.run" ) >>"$LOG" 2>&1 & )
+  ( ( $N "$w" -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/wpp.run" ) >>"$LOG" 2>&1 & )
 }
 # WIKI_APP_V1: $UP/WIKIPREP = "<hash> <lebar> <tinggi>". wikiprep mengubah gambar unduhan HP jadi RGB565.
 wikicap() { if [ -f "$ROOT/.bin/wikiprep" ]; then put "$UP/wiki.ok" 1; else rm -f "$UP/wiki.ok"; fi; }
@@ -129,7 +129,7 @@ galre() {
   [ -f "$UP/gal.ok" ] || return
   touch "$UP/gal.run"
   N=; command -v nice >/dev/null 2>&1 && N="nice -n 19"
-  ( ( $N "$PROG/wpprep" -g -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/gal.run" ) >>"$LOG" 2>&1 & )
+  ( ( $N "$(xbin "$PROG/wpprep")" -g -r "$ROOT" -w "$tw" -h "$th"; rm -f "$UP/gal.run" ) >>"$LOG" 2>&1 & )
 }
 galzoom() {
   { read -r tw th; IFS= read -r zp; } <"$UP/GALZOOM"; rm -f "$UP/GALZOOM"
@@ -137,7 +137,7 @@ galzoom() {
   case "$zp" in /*) ;; *) return ;; esac
   case "$zp" in *..*) return ;; esac
   [ -f "$UP/gal.ok" ] || return
-  ( "$PROG/wpprep" -z "$zp" -r "$ROOT" -w "$tw" -h "$th" >>"$LOG" 2>&1 & )
+  ( "$(xbin "$PROG/wpprep")" -z "$zp" -r "$ROOT" -w "$tw" -h "$th" >>"$LOG" 2>&1 & )
 }
 # GALEDIT_V1: $UP/GALEDIT = permintaan edit foto (format: galedit_core.h). Hasil ditulis ke $UP/gedit.res.
 galedit() {
@@ -145,7 +145,7 @@ galedit() {
   [ -f "$UP/edit.ok" ] || { rm -f "$UP/GALEDIT"; return; }
   mv -f "$UP/GALEDIT" "$UP/gedit.job" || return
   touch "$UP/gedit.run"
-  ( ( "$PROG/wpprep" -E "$UP/gedit.job" -r "$ROOT"
+  ( ( "$(xbin "$PROG/wpprep")" -E "$UP/gedit.job" -r "$ROOT"
       read -r id rest <"$UP/gedit.job"
       grep -q "^$id " "$UP/gedit.res" 2>/dev/null || echo "$id ERR proses" >"$UP/gedit.res"   # wpprep crash / dibunuh OOM
       rm -f "$UP/gedit.run" ) >>"$LOG" 2>&1 & )
@@ -156,9 +156,10 @@ galedit() {
 PREP_W=; PREP_G=
 stop_prep() {
   [ -f "$UP/wpp.run" ] || [ -f "$UP/gal.run" ] || return 0
-  for c in $(grep -l "$PROG/wpprep" /proc/[0-9]*/cmdline 2>/dev/null); do
+  w=$(xbin "$PROG/wpprep") || return
+  for c in $(grep -l "$w" /proc/[0-9]*/cmdline 2>/dev/null); do
     a=$(tr '\0' ' ' 2>/dev/null <"$c")
-    case "$a" in "$PROG/wpprep "*) ;; *) continue ;; esac
+    case "$a" in "$w "*) ;; *) continue ;; esac
     case "$a" in *" -E "*|*" -z "*) continue ;; esac
     p=${c#/proc/}; p=${p%/cmdline}
     sz=$(echo "$a" | sed -n 's/.* -w \([0-9]*\) -h \([0-9]*\).*/\1 \2/p')
@@ -214,10 +215,20 @@ play() {
 xbin() {
   [ -x "$1" ] && { echo "$1"; return 0; }
   [ -f "$1" ] || return 1
+  # FFMPEG_NAND_V1: program di /tmp memakan RAM. Simpan di flash, salin ulang hanya kalau isinya berubah.
+  if :; then   # XBIN_NAND_V1: semua program, bukan cuma ffmpeg; gagal (flash penuh) -> /tmp
+    n=${XDIR:-/opt/ren}/${1##*/}
+    cmp -s "$1" "$n" && [ -x "$n" ] && { echo "$n"; return 0; }
+    mkdir -p "${n%/*}" 2>/dev/null && cp "$1" "$n.new" 2>/dev/null && chmod +x "$n.new" 2>/dev/null \
+      && mv -f "$n.new" "$n" 2>/dev/null && [ -x "$n" ] && { echo "$n"; return 0; }
+    rm -f "$n.new"
+  fi
   t=${TMPX:-/tmp}/x.${1##*/}
   rm -f "$t"; cp "$1" "$t" 2>/dev/null && chmod +x "$t" 2>/dev/null && [ -x "$t" ] || { rm -f "$t"; return 1; }
   echo "$t"
 }
+# XBIN_NAND_V1: hapus hanya salinan sementara; yang di kartu SD dan cache flash dibiarkan
+xfree() { case "$1" in ""|"$ROOT"/.bin/*|"${XDIR:-/opt/ren}"/*) ;; *) rm -f "$1" ;; esac; }
 # EMU_LFX_V1: ESP32 menulis $UP/EMU (baris 1 "gba"/"nes", baris 2 path ROM relatif). Polanya sama dgn play().
 emucap() {
   if [ -f "$ROOT/.bin/emugba" ] || [ -f "$ROOT/.bin/emunes" ] || [ -f "$ROOT/.bin/emuj2me" ] || [ -f "$ROOT/.bin/emups1" ]; then [ -f "$UP/emu.ok" ] || echo 1 >"$UP/emu.ok"; else rm -f "$UP/emu.ok"; fi
@@ -241,7 +252,7 @@ emurun() {
   state playing "$rom"
   wait $DP; DP=
   perf_off
-  [ "$x" = "$d" ] || rm -f "$x"
+  xfree "$x"
   state play-ended "$rom"
   start_d
   recpost   # REC_LFX_V1
@@ -264,7 +275,7 @@ bg_take() {
   bg_stop; BGV=$ROOT/$vq; BGM=1; bg_stat wait 0
 }
 bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/ffmpeg" ]; then [ -f "$UP/vcache.ok" ] || echo 1 >"$UP/vcache.ok"; else rm -f "$UP/vcache.ok"; fi; }
-bg_clean() { [ -z "$BGX" ] || [ "$BGX" = "$ROOT/.bin/vid" ] || rm -f "$BGX"; [ -z "$BGF" ] || [ "$BGF" = "$ROOT/.bin/ffmpeg" ] || rm -f "$BGF"; BGX=; BGF=; }
+bg_clean() { xfree "$BGX"; xfree "$BGF"; BGX=; BGF=; }
 bg_stop() {
   [ -n "$BGP" ] || return 0
   kill "$BGP" 2>/dev/null; wait "$BGP" 2>/dev/null; BGP=; bg_clean; perf_off   # VIDBG_PERF_V1
@@ -305,7 +316,7 @@ mp4run() {
   state playing "$vf"
   wait $DP; DP=
   perf_off
-  [ "$xv" = "$ROOT/.bin/vid" ] || rm -f "$xv"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || rm -f "$xf"
+  xfree "$xv"; xfree "$xf"
   state play-ended "$vf"
   start_d
   [ -n "$BGM" ] || BGV=$ROOT/$vf   # VIDBG_V1: permintaan dari HP diutamakan
@@ -356,7 +367,7 @@ mcrun() {
   DP=$!
   state playing mc
   wait $DP; DP=
-  [ "$x" = "$d" ] || rm -f "$x"
+  xfree "$x"
   state play-ended mc
   start_d
   recpost   # REC_LFX_V1
@@ -368,7 +379,7 @@ recpost() {
   ls "$ROOT"/.rec/*.nyxrec >/dev/null 2>&1 || return 0
   [ -f "$ROOT/.bin/recmux" ] && [ -f "$ROOT/.bin/ffmpeg" ] || return 0
   xr=$(xbin "$ROOT/.bin/recmux") && xf=$(xbin "$ROOT/.bin/ffmpeg") || return 0
-  ( ( "$xr" -r "$ROOT" -ff "$xf" -hw "$ROOT/.bin/rechw"; [ "$xr" = "$ROOT/.bin/recmux" ] || rm -f "$xr"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || rm -f "$xf" ) >>"$LOG" 2>&1 & )
+  ( ( "$xr" -r "$ROOT" -ff "$xf" -hw "$ROOT/.bin/rechw"; xfree "$xr"; xfree "$xf" ) >>"$LOG" 2>&1 & )
 }
 # NYXWW_MODEL_V1: model NPU wake word permanen (H24, hasil build-nyxww-npu) = $ROOT/nyxww_emb_h24c.rknn. nyxww.c mencari model di sebelah
 # nyxww.bin dengan nama nyxww_emb.rknn, jadi saat boot file itu dipasang sebagai nyxww_emb.rknn. Hanya bila nyxww.bin ada, dan hanya bila

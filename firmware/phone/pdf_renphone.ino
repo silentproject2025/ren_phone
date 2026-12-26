@@ -52,7 +52,7 @@ static bool pdfStart() {
   char cmd[900];
   snprintf(cmd, sizeof cmd,
     "R=$(cat /userdata/accretion.root 2>/dev/null||echo /userdata/accretion);B=\"$R/.update/pdfc\";C=\"$B/%08lx\";"
-    "M=/tmp/x.mutool;cmp -s \"$R/.bin/mutool\" $M||cp \"$R/.bin/mutool\" $M;chmod +x $M;"
+    "S=\"$R/.bin/mutool\";M=/opt/ren/mutool;mkdir -p /opt/ren;cmp -s \"$S\" $M||cp \"$S\" $M||{ rm -f $M;M=/tmp/x.mutool;cp \"$S\" $M;};chmod +x $M;"
     "kill $(cat /tmp/pdf.pid 2>/dev/null) 2>/dev/null;rm -f \"$B\"/*/t*.png;"
     "U=$(du -sk \"$B\" 2>/dev/null|cut -f1);A=$(df -k \"$R\"|awk 'END{print $(NF-2)}');"
     "[ ${U:-0} -gt 51200 -o ${A:-0} -lt 10240 ]&&rm -rf \"$B\";mkdir -p \"$C\";"

@@ -46,7 +46,7 @@ static bool zipLfxStart(const String& path) {
   String job = String(zl.id) + "\n" + path + "\n" + path.substring(0, path.length() - 4) + "\n";
   bool ok = j.print(job) == job.length();
   j.close();
-  if (!ok || lfxSD.termStart("R=$(cat /userdata/accretion.root 2>/dev/null||echo /userdata/accretion);B=$R/.bin/lfxunzip;[ -x $B ]||{ cp $B /tmp/uz&&chmod +x /tmp/uz&&B=/tmp/uz;};exec $B -r $R") != FS_OK) {
+  if (!ok || lfxSD.termStart("R=$(cat /userdata/accretion.root 2>/dev/null||echo /userdata/accretion);B=$R/.bin/lfxunzip;[ -x $B ]||{ C=/opt/ren/uz;mkdir -p /opt/ren;cmp -s $B $C||cp $B $C||{ rm -f $C;C=/tmp/uz;cp $B $C;};chmod +x $C&&B=$C;};exec $B -r $R") != FS_OK) {
     showToast(RPTR("Luckfox sibuk, coba lagi")); vibWarn(); return true;
   }
   zl.on = true; zl.last = ""; zl.poll = zl.seen = millis(); zl.toastAt = 0;
