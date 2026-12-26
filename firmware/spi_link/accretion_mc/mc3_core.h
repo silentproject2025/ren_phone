@@ -109,7 +109,7 @@ typedef struct {
 } mc_input_t;
 
 enum { MOB_NONE, MOB_ZOMBIE, MOB_PIG, MOB_CREEPER, MOB_COW, MOB_CHICKEN };
-typedef struct { uint8_t type; float x, y, z, vx, vy, vz, yaw, hp, hurt, atk, ph, wt, wyaw; int ground; float fuse; } mc_mob_t;
+typedef struct { uint8_t type; float x, y, z, vx, vy, vz, yaw, hp, hurt, atk, ph, wt, wyaw; int ground; float fuse, love, breed_cd; } mc_mob_t;   // MC_BREED_V1: love/breed_cd tidak disimpan
 typedef struct { uint8_t used, x, y, z; uint16_t n[MC_NID]; } mc_chest_t;
 
 #define MC_NWORLD 10
@@ -442,11 +442,14 @@ static int mc_can_see(const mc_world_t* w, float x0, float y0, float z0, float d
   for (int i = 1; i < n; i++) { const float t = (float)i / n; if (mc_solid(w, (int)floorf(x0 + dx * t), (int)floorf(y0 + dy * t), (int)floorf(z0 + dz * t))) return 0; }
   return 1;
 }
+static void mc_spawn_mob(mc_game_t* g, int type, float x, float y, float z);
 static void mc_mob_update(mc_game_t* g, mc_mob_t* m, float dt) {
   mc_world_t* w = &g->w; mc_player_t* p = &g->p;
   float hw, hh; mc_mob_dims(m->type, &hw, &hh);
   if (m->hurt > 0) m->hurt -= dt;
   if (m->atk > 0) m->atk -= dt;
+  if (m->love > 0) m->love -= dt;
+  if (m->breed_cd > 0) m->breed_cd -= dt;
   const float dxp = mc_wrapd(p->x - m->x, MC_W), dzp = mc_wrapd(p->z - m->z, MC_D), dist = sqrtf(dxp * dxp + dzp * dzp);
   const int wet = mc_is_water(w, (int)floorf(m->x), (int)floorf(m->y + 0.5f), (int)floorf(m->z));
   float tvx = 0, tvz = 0;
@@ -479,6 +482,19 @@ static void mc_mob_update(mc_game_t* g, mc_mob_t* m, float dt) {
     m->wt -= dt;
     if (m->wt <= 0) { m->wt = 1.5f + mc_rndf(g) * 3.5f; m->wyaw = mc_rndf(g) < 0.4f ? 9999.0f : mc_rndf(g) * 6.2831853f; }
     if (m->wyaw < 9000.0f) { m->yaw = m->wyaw; const float sp = m->hurt > 0 ? 3.2f : 1.2f; tvx = sinf(m->yaw) * sp; tvz = cosf(m->yaw) * sp; }
+    if (m->love > 0 && m->hurt <= 0) for (int i = 0; i < MC_MAXMOB; i++) {   // MC_BREED_V1: cari pasangan sejenis
+      mc_mob_t* o = &g->mob[i]; if (o == m || o->type != m->type || o->love <= 0) continue;
+      const float ox = mc_wrapd(o->x - m->x, MC_W), oz = mc_wrapd(o->z - m->z, MC_D), od = sqrtf(ox * ox + oz * oz);
+      if (od > 8.0f || fabsf(o->y - m->y) > 2.0f) continue;
+      if (od > 1.3f) { m->yaw = atan2f(ox, oz); tvx = ox / od * 1.5f; tvz = oz / od * 1.5f; }
+      else {
+        int room = 0; for (int k = 0; k < MC_MAXMOB; k++) if (!g->mob[k].type) room = 1;
+        m->love = o->love = 0;
+        if (room) { m->breed_cd = o->breed_cd = 60.0f; mc_spawn_mob(g, m->type, m->x, m->y, m->z); mc_msg(g, "ANAK TERNAK LAHIR"); }
+        else mc_msg(g, "TERNAK SUDAH PENUH");
+      }
+      break;
+    }
   }
   if (m->hp <= 0) { mc_mob_kill(m); return; }
 
@@ -943,7 +959,14 @@ static void mc_update(mc_game_t* g, const mc_input_t* in, float dt) {
       }
     } else if (p->cool <= 0) {
       const int tgt = has ? w->b[MC_IDX(hh[0], hh[1], hh[2])] : B_AIR;
-      if (tgt == B_BED) { mc_sleep(g, hh); p->cool = 0.6f; }
+      float ft = 0; const int fi = mc_mob_ray(g, oo, dd, 3.8f, &ft);        // MC_BREED_V1
+      mc_mob_t* fm = fi >= 0 && (!has || ft < tb) ? &g->mob[fi] : 0;
+      if (fm && ((held == I_WHEAT && (fm->type == MOB_COW || fm->type == MOB_PIG)) || (held == I_SEED && fm->type == MOB_CHICKEN))) {
+        if (g->mode == 0 && g->inv[held] == 0) mc_msg(g, "HABIS");
+        else if (fm->breed_cd <= 0 && fm->love <= 0) { fm->love = 20.0f; if (g->mode == 0) g->inv[held]--; mc_msg(g, "DIBERI MAKAN"); }
+        p->cool = 0.5f;
+      }
+      else if (tgt == B_BED) { mc_sleep(g, hh); p->cool = 0.6f; }
       else if (tgt == B_CHEST && (g->chest_i = mc_chest_add(g, hh[0], hh[1], hh[2])) >= 0) {
         g->menu = 1; g->mtab = 3; g->mcur = 0; g->chest_put = 0; g->newconf = 0; p->cool = 0.6f;
       }

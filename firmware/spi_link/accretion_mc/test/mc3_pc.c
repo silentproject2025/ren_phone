@@ -348,6 +348,9 @@ int main(void) {
     CHECK(c >= 0 && G.inv[B_DIRT] == 0 && G.chest[c].n[B_DIRT] == 50, "peti: simpan satu tumpukan");
     frame(1); ppm("out/m3_peti.ppm");
     mc_menu_event(&G, MC_EV_TAB); CHECK(G.chest_put == 0, "peti: tukar ambil / simpan");
+    memset(G.mob, 0, sizeof G.mob); mc_spawn_mob(&G, MOB_COW, 10.5f, 40.0f, 12.25f); mc_spawn_mob(&G, MOB_COW, 11.0f, 40.0f, 12.25f);
+    G.mob[0].love = G.mob[1].love = 20.0f; mc_mob_update(&G, &G.mob[0], 0.02f);
+    CHECK(G.mob[2].type == MOB_COW && G.mob[0].love == 0 && G.mob[1].breed_cd > 0, "dua sapi diberi makan -> lahir anak");
     memset(G.mob, 0, sizeof G.mob); mc_spawn_mob(&G, MOB_COW, 10.5f, 40.0f, 12.25f);
     CHECK(mc_save("out/farm.dat", &G) == 0, "simpan format baru");
     memset(G.mob, 0, sizeof G.mob); CHECK(mc_load("out/farm.dat", &G) == 0 && G.mob[0].type == MOB_COW && G.mob[0].x == 10.5f && G.mob[0].z == 12.25f && G.mob[0].hp == 10.0f, "mob ikut dimuat");
