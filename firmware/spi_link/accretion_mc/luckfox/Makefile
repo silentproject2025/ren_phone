@@ -5,7 +5,7 @@ NEON = $(if $(findstring arm,$(CC)),-mcpu=cortex-a7 -mfpu=neon-vfpv4)
 CC ?= gcc
 CFLAGS = -O3 -ffast-math -fno-math-errno -Wall -Wno-unused-function -Wno-misleading-indentation -fno-strict-aliasing -I../../accretion_doom/luckfox -I..
 
-mc: mc.c ../mc3_core.h ../../accretion_doom/luckfox/vtx.h ../../accretion_doom/luckfox/rec.h ../../accretion_doom/luckfox/recfmt.h
+mc: mc.c ../mc3_core.h ../mc_tri.h ../../accretion_doom/luckfox/vtx.h ../../accretion_doom/luckfox/rec.h ../../accretion_doom/luckfox/recfmt.h
 	$(CC) $(NEON) $(CFLAGS) -o $@ mc.c $(LDFLAGS) -lm -lpthread
 # MC_PGO_V1: bangun -> jalankan `mc -bench` (di CI lewat qemu-arm) -> bangun ulang memakai profilnya
 QEMU ?=

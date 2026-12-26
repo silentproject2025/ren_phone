@@ -267,6 +267,12 @@ int main(int argc, char** argv) {
     const double r0 = now_s();
     mc_frame(&G, &GF, fb, cur_scale, has, hit);
     const double rd = now_s() - r0; render_acc += rd; render_n++;
+    {                                                // MC_TRI_V1: fps + waktu render di layar
+      static double f0, ms; static int fn; static char ft[32];
+      fn++; ms += rd * 1000.0;
+      if (r0 - f0 >= 1.0) { snprintf(ft, sizeof ft, "%d FPS %d MS", (int)(fn / (r0 - f0) + 0.5), (int)(ms / fn + 0.5)); f0 = r0; fn = 0; ms = 0; }
+      if (!G.menu) mc_text(fb, 110, 3, ft, MC_UI_WHITE, 1, 1);
+    }
     ema = ema == 0 ? rd : ema * 0.9 + rd * 0.1;
 
     pthread_mutex_lock(&mu);

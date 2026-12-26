@@ -209,12 +209,13 @@ static void mc_wpush(mc_world_t* w, int x, int y, int z) {
   w->wq[w->wqt++ & (MC_WQ - 1)] = (uint32_t)MC_IDX(x, y, z);
 }
 // ubah satu blok + jaga data turunan (peta tinggi, daftar obor, antrean air)
+static unsigned mc_wrev; static int mc_tri_on = 1;   // MC_TRI_V1
 static void mc_set(mc_world_t* w, int x, int y, int z, int nb) {
   if (y < 0 || y >= MC_H) return;
   x &= MC_W - 1; z &= MC_D - 1;
   const int ob = w->b[MC_IDX(x, y, z)];
   if (ob == nb) return;
-  w->b[MC_IDX(x, y, z)] = (uint8_t)nb;
+  w->b[MC_IDX(x, y, z)] = (uint8_t)nb; mc_wrev++;
   if (ob == B_TORCH) {
     for (int i = 0; i < w->ntorch; i++) if (w->tx[i] == x && w->ty[i] == y && w->tz[i] == z) {
       w->ntorch--; w->tx[i] = w->tx[w->ntorch]; w->ty[i] = w->ty[w->ntorch]; w->tz[i] = w->tz[w->ntorch]; break; }
@@ -1072,7 +1073,7 @@ static const mc_recipe_t mc_rec[MC_NREC] = {
   { I_BREAD, 1, I_WHEAT, 3, 0, 0, 0 }, { I_STEAK, 2, I_BEEF, 2, B_COAL, 1, 1 }, { I_CCHICKEN, 2, I_CHICKEN, 2, B_COAL, 1, 1 },
   { I_SWORD0, 1, B_PLANKS, 3, 0, 0, 0 }, { I_SWORD1, 1, B_COBBLE, 2, B_PLANKS, 1, 0 }, { I_SWORD2, 1, I_INGOT, 2, B_PLANKS, 1, 0 }, { I_SWORD3, 1, B_DIAMOND, 2, B_PLANKS, 1, 0 },
 };
-#define MC_NSET 5          // baris pengaturan: mode, pilih dunia, buka dunia, dunia baru, simpan
+#define MC_NSET 6          // baris pengaturan: mode, pilih dunia, buka dunia, dunia baru, simpan
 enum { MC_EV_UP, MC_EV_DOWN, MC_EV_LEFT, MC_EV_RIGHT, MC_EV_OK, MC_EV_TAB, MC_EV_CLOSE, MC_EV_TOGGLE, MC_EV_TABPREV };   // MC_CRAFT_UX_V1: +TABPREV
 
 static int mc_have_mats(const mc_game_t* g, int i) {
@@ -1133,6 +1134,7 @@ static void mc_menu_event(mc_game_t* g, int ev) {
         } else if (c == 3) {
           if (g->newconf > 0) { g->req = MC_REQ_NEW; g->newconf = 0; } else { g->newconf = 4.0f; mc_msg(g, "TEKAN LAGI = DUNIA BARU"); }
         } else if (c == 4) g->req = MC_REQ_SAVE;
+        else if (c == 5) { mc_tri_on ^= 1; mc_msg(g, mc_tri_on ? "PERENDER SEGITIGA" : "PERENDER LAMA"); }
       }
       return;
   }
@@ -1617,7 +1619,9 @@ static void mc_render_mobs(const mc_game_t* g, const float A[][3], const float B
 }
 
 // scale 1 = 320x200 penuh, 2 = 160x100 diperbesar 2x. (tx,ty,tz) = blok yang disorot (garis tepi hitam), ty < 0 = tidak ada.
+#include "mc_tri.h"
 static void mc_render(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int scale, int tx, int ty, int tz) {
+  if (mc_tri_on && scale == 1 && mc_render_tri(g, gf, out, tx, ty, tz)) return;
   static float A[MC_OUT_W][3], Bv[MC_OUT_H][3];
   static float depth[MC_OUT_W * MC_OUT_H];
   static uint8_t R[MC_OUT_W * MC_OUT_H];
@@ -1919,7 +1923,8 @@ static void mc_draw_menu(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
       else if (i == 1) snprintf(t, sizeof t, "PILIH DUNIA: %d/%d  (KETUK = GANTI)", g->pick ? g->pick : g->slot, MC_NWORLD);
       else if (i == 2) snprintf(t, sizeof t, "BUKA DUNIA %d%s", g->pick ? g->pick : g->slot, (!g->pick || g->pick == g->slot) ? "  (AKTIF)" : "");
       else if (i == 3) snprintf(t, sizeof t, "%s", g->newconf > 0 ? "KETUK LAGI = HAPUS DUNIA INI, BUAT BARU" : "DUNIA BARU (ACAK)");
-      else snprintf(t, sizeof t, "SIMPAN SEKARANG");
+      else if (i == 4) snprintf(t, sizeof t, "SIMPAN SEKARANG");
+      else snprintf(t, sizeof t, "PERENDER: %s  (KETUK = TUKAR)", mc_tri_on ? "SEGITIGA" : "LAMA");
       mc_text(out, 20, cy, t, i == g->mcur ? MC_UI_WHITE : MC_UI_LGRAY, 1, 0);
     }
     mc_text(out, 14, 158, "DUNIA LAIN DISIMPAN OTOMATIS SAAT PINDAH", MC_UI_GRAY, 1, 0);
