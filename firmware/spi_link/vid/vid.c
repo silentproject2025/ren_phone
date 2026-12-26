@@ -670,7 +670,7 @@ int main(int argc, char** argv) {
       }
       va_stop();   // dihentikan di tengah: .tmp dibuang, diulang saat cache latar dilanjutkan
     }
-    return vc_done ? 0 : 3;
+    return vc_done && !stop ? 0 : 3;   // VIDBG_DONE_V1: 0 hanya kalau benar-benar tuntas
   }
   {   // VID_LOWMEM_V1: perkiraan kasar: ~6 frame YUV420 (referensi + keluaran) + 6 MB program/buffer
     const long need_kb = (long)vid_w * vid_h * 3 / 2 * 6 / 1024 + 6144, have_kb = mem_avail_kb();

@@ -96,7 +96,7 @@ playcap() {
 }
 # WPPREP_V1: tanda utk ESP32 bahwa program wpprep terpasang (/.update/wpp.ok), sama seperti playcap utk doom.
 wppcap() {
-  if xbin "$PROG/wpprep" >/dev/null; then [ -f "$UP/wpp.ok" ] || echo 1 >"$UP/wpp.ok"; else rm -f "$UP/wpp.ok"; fi
+  if [ -f "$PROG/wpprep" ]; then [ -f "$UP/wpp.ok" ] || echo 1 >"$UP/wpp.ok"; else rm -f "$UP/wpp.ok"; fi
 }
 # ESP32 menulis $UP/WPPREP (isi: "<lebar> <tinggi>" layar). wpprep menyiapkan cache wallpaper ($ROOT/.wpc) di latar dgn prioritas
 # terendah dan TIDAK menghentikan daemon file. Satu proses pada satu waktu (kunci $UP/wpp.run). Double fork supaya tak ada zombie.
@@ -278,8 +278,9 @@ bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/
 bg_clean() { xfree "$BGX"; xfree "$BGF"; BGX=; BGF=; }
 bg_stop() {
   [ -n "$BGP" ] || return 0
-  kill "$BGP" 2>/dev/null; wait "$BGP" 2>/dev/null; BGP=; bg_clean; perf_off   # VIDBG_PERF_V1
-  echo "vidbg: jeda" >>"$LOG"
+  kill "$BGP" 2>/dev/null
+  if wait "$BGP" 2>/dev/null; then bg_stat done 100; BGV=; BGM=; else echo "vidbg: jeda" >>"$LOG"; fi   # VIDBG_DONE_V1: sudah selesai = tidak diulang
+  BGP=; bg_clean; perf_off   # VIDBG_PERF_V1
 }
 bg_poll() {
   if [ -n "$BGP" ]; then
@@ -288,6 +289,7 @@ bg_poll() {
     BGP=; BGV=; BGM=; bg_clean; perf_off; return 0   # selesai atau gagal: tidak diulang
   fi
   [ -n "$BGV" ] && [ -f "$BGV" ] || return 0
+  for r in wpp gal gedit wiki; do [ -f "$UP/$r.run" ] && return 0; done   # VIDBG_WAIT_V1: CPU/RAM bergantian dgn wpprep
   grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null || { BGV=; return 0; }   # vid lama akan membuka SPI
   pidof recmux >/dev/null 2>&1 && return 0
   BGX=$(xbin "$ROOT/.bin/vid") && BGF=$(xbin "$ROOT/.bin/ffmpeg") || { BGV=; return 0; }
