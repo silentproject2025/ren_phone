@@ -351,6 +351,10 @@ int main(void) {
     memset(G.mob, 0, sizeof G.mob); mc_spawn_mob(&G, MOB_COW, 10.5f, 40.0f, 12.25f); mc_spawn_mob(&G, MOB_COW, 11.0f, 40.0f, 12.25f);
     G.mob[0].love = G.mob[1].love = 20.0f; mc_mob_update(&G, &G.mob[0], 0.02f);
     CHECK(G.mob[2].type == MOB_COW && G.mob[0].love == 0 && G.mob[1].breed_cd > 0, "dua sapi diberi makan -> lahir anak");
+    memset(G.mob, 0, sizeof G.mob); G.armor = 2; G.bow = 1; mc_spawn_mob(&G, MOB_SKELETON, 10.5f, 40.0f, 12.25f);
+    CHECK(mc_save("out/gear.dat", &G) == 0, "simpan perlengkapan"); G.armor = G.bow = 0; G.mob[0].type = 0;
+    CHECK(mc_load("out/gear.dat", &G) == 0 && G.armor == 2 && G.bow == 1 && G.mob[0].type == MOB_SKELETON, "armor, busur, skeleton ikut dimuat");
+    G.mode = 0; G.p.dead = 0; G.p.hp = 20.0f; mc_hit_player(&G, 10.0f); CHECK(fabsf(G.p.hp - 16.0f) < 0.01f, "armor berlian mengurangi luka");
     memset(G.mob, 0, sizeof G.mob); mc_spawn_mob(&G, MOB_COW, 10.5f, 40.0f, 12.25f);
     CHECK(mc_save("out/farm.dat", &G) == 0, "simpan format baru");
     memset(G.mob, 0, sizeof G.mob); CHECK(mc_load("out/farm.dat", &G) == 0 && G.mob[0].type == MOB_COW && G.mob[0].x == 10.5f && G.mob[0].z == 12.25f && G.mob[0].hp == 10.0f, "mob ikut dimuat");

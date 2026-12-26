@@ -108,7 +108,7 @@ typedef struct {
   int jump, brk, place, sprint;
 } mc_input_t;
 
-enum { MOB_NONE, MOB_ZOMBIE, MOB_PIG, MOB_CREEPER, MOB_COW, MOB_CHICKEN };
+enum { MOB_NONE, MOB_ZOMBIE, MOB_PIG, MOB_CREEPER, MOB_COW, MOB_CHICKEN, MOB_SKELETON };
 typedef struct { uint8_t type; float x, y, z, vx, vy, vz, yaw, hp, hurt, atk, ph, wt, wyaw; int ground; float fuse, love, breed_cd; } mc_mob_t;   // MC_BREED_V1: love/breed_cd tidak disimpan
 typedef struct { uint8_t used, x, y, z; uint16_t n[MC_NID]; } mc_chest_t;
 
@@ -121,6 +121,7 @@ typedef struct {
   int menu, mtab, mcur;      // menu terbuka?, tab (0 inventaris, 1 crafting, 2 pengaturan), kursor
   float msg_t; char msg[40];
   float spawn_t, wacc, newconf;
+  int armor, bow, rain; float weather_t, anim_t;   // MC_GEAR_V1 (armor 0..2 dan busur disimpan di ekor berkas; cuaca tidak)
   uint32_t rng;
   int req, req_arg;          // permintaan ke mc.c (simpan / ganti slot dunia / dunia baru)
   float spx, spy, spz;       // titik lahir
@@ -409,13 +410,14 @@ static void mc_hurt_player(mc_game_t* g, float amt) {
   p->hp -= amt; p->hurt = 0.45f;
   if (p->hp <= 0) { p->hp = 0; p->dead = 1; p->dead_t = 3.0f; p->vx = p->vz = 0; mc_msg(g, "KAMU MATI"); }
 }
+static void mc_hit_player(mc_game_t* g, float amt) { mc_hurt_player(g, amt * (g->armor >= 2 ? 0.4f : (g->armor == 1 ? 0.7f : 1.0f))); }
 
 // ---------- mob ----------
 static void mc_mob_dims(int type, float* hw, float* hh) {
   if (type == MOB_PIG) { *hw = 0.42f; *hh = 0.9f; } else if (type == MOB_COW) { *hw = 0.45f; *hh = 1.35f; }
   else if (type == MOB_CHICKEN) { *hw = 0.22f; *hh = 0.75f; } else { *hw = 0.3f; *hh = type == MOB_CREEPER ? 1.6f : 1.8f; }
 }
-static inline int mc_hostile(int t) { return t == MOB_ZOMBIE || t == MOB_CREEPER; }
+static inline int mc_hostile(int t) { return t == MOB_ZOMBIE || t == MOB_CREEPER || t == MOB_SKELETON; }
 static float mc_mob_hp(int t) { return t == MOB_PIG ? 8.0f : (t == MOB_COW ? 10.0f : (t == MOB_CHICKEN ? 4.0f : 12.0f)); }
 
 static void mc_mob_kill(mc_mob_t* m) { m->type = MOB_NONE; }
@@ -431,7 +433,7 @@ static void mc_explode(mc_game_t* g, float x, float y, float z) {
   }
   const float px = mc_wrapd(g->p.x - x, MC_W), py = g->p.y - y, pz = mc_wrapd(g->p.z - z, MC_D), d = sqrtf(px * px + py * py + pz * pz);
   if (d < 5.0f) {
-    mc_hurt_player(g, floorf((5.0f - d) * 3.2f) + 1.0f);
+    mc_hit_player(g, floorf((5.0f - d) * 3.2f) + 1.0f);
     const float il = d > 0.1f ? 1.0f / d : 0; g->p.vx += px * il * 7.0f; g->p.vz += pz * il * 7.0f; g->p.vy = 6.0f; g->p.ground = 0; g->p.peak = g->p.y;
   }
   mc_msg(g, "DUAR!");
@@ -463,10 +465,14 @@ static void mc_mob_update(mc_game_t* g, mc_mob_t* m, float dt) {
         else if (dist < 2.2f && fabsf(p->y - m->y) < 2.0f) m->fuse += dt; else if (dist > 3.5f) m->fuse = 0; else if (m->fuse > 0) m->fuse += dt;
         if (m->fuse >= 1.5f) { mc_explode(g, m->x, m->y, m->z); mc_mob_kill(m); return; }
         if (m->fuse <= 0 && dist > 0.9f) { tvx = dxp * il * 2.2f; tvz = dzp * il * 2.2f; }
+      } else if (m->type == MOB_SKELETON) {   // menjaga jarak, memanah tiap 2,5 detik kalau melihat pemain
+        const int see = dist < 14.0f && mc_can_see(w, m->x, m->y + 1.5f, m->z, dxp, p->y + 1.2f - (m->y + 1.5f), dzp);
+        if (!see || dist > 9.0f) { tvx = dxp * il * 2.0f; tvz = dzp * il * 2.0f; } else if (dist < 5.0f) { tvx = -dxp * il * 2.0f; tvz = -dzp * il * 2.0f; }
+        if (see && m->atk <= 0) { m->atk = 2.5f; mc_msg(g, "KENA PANAH"); mc_hit_player(g, 2.0f); }
       } else {
       if (dist > 0.9f) { tvx = dxp * il * 2.6f; tvz = dzp * il * 2.6f; }
       if (dist < 1.05f && fabsf(p->y - m->y) < 1.7f && m->atk <= 0) {
-        mc_hurt_player(g, 3.0f); m->atk = 1.0f;
+        mc_hit_player(g, 3.0f); m->atk = 1.0f;
         p->vx += dxp * il * 5.0f; p->vz += dzp * il * 5.0f; if (p->vy < 4.0f) p->vy = 4.0f; p->ground = 0;
       }
       }
@@ -476,7 +482,7 @@ static void mc_mob_update(mc_game_t* g, mc_mob_t* m, float dt) {
       if (m->wt <= 0) { m->wt = 1.5f + mc_rndf(g) * 3.0f; m->wyaw = mc_rndf(g) < 0.4f ? 9999.0f : mc_rndf(g) * 6.2831853f; }
       if (m->wyaw < 9000.0f) { m->yaw = m->wyaw; tvx = sinf(m->yaw) * 1.0f; tvz = cosf(m->yaw) * 1.0f; }
     }
-    if (m->type == MOB_ZOMBIE) { float d, ss; mc_light_params(g->p.tod, &d, &ss);                      // terbakar sinar matahari
+    if (m->type == MOB_ZOMBIE || m->type == MOB_SKELETON) { float d, ss; mc_light_params(g->p.tod, &d, &ss);                      // terbakar sinar matahari
       if (d > 0.55f && mc_skylit(w, (int)floorf(m->x), (int)floorf(m->y + 1.0f), (int)floorf(m->z))) { m->hp -= 2.0f * dt; m->hurt = 0.2f; } }
   } else {                                                                  // babi: jalan-jalan acak, lari kalau dipukul
     m->wt -= dt;
@@ -595,6 +601,9 @@ static void mc_spawn_tick(mc_game_t* g) {
     if (g->mode == 0 && zc < (d < 0.3f ? 5 : 2) && (!sky || d < 0.3f) && !mc_near_torch(w, x, y, z, 7) && mc_rndf(g) < 0.8f) {
       mc_spawn_mob(g, MOB_ZOMBIE, x + 0.5f, (float)y, z + 0.5f); return;
     }
+    if (g->mode == 0 && mc_mob_count(g, MOB_SKELETON) < 2 && (!sky || d < 0.3f) && !mc_near_torch(w, x, y, z, 7) && mc_rndf(g) < 0.3f) {
+      mc_spawn_mob(g, MOB_SKELETON, x + 0.5f, (float)y, z + 0.5f); return;
+    }
     if (pc < 5 && sky && d > 0.55f && mc_getb(w, x, y - 1, z) == B_GRASS) { const int k = (int)(mc_rnd(g) % 3u); mc_spawn_mob(g, k == 0 ? MOB_PIG : (k == 1 ? MOB_COW : MOB_CHICKEN), x + 0.5f, (float)y, z + 0.5f); return; }
   }
 }
@@ -623,14 +632,14 @@ static void mc_spawn_player(mc_game_t* g) {
 }
 static void mc_game_reset_state(mc_game_t* g) {
   memset(g->mob, 0, sizeof g->mob);
-  g->menu = 0; g->mtab = 0; g->mcur = 0; g->msg[0] = 0; g->msg_t = 0; g->spawn_t = 3.0f; g->wacc = 0; g->newconf = 0; g->req = MC_REQ_NONE;
+  g->menu = 0; g->mtab = 0; g->mcur = 0; g->msg[0] = 0; g->msg_t = 0; g->spawn_t = 3.0f; g->rain = 0; g->weather_t = 240.0f; g->anim_t = 0; g->wacc = 0; g->newconf = 0; g->req = MC_REQ_NONE;
   g->chest_i = -1; g->chest_put = 0; g->grow_t = 0; g->eat_t = 0; g->mine_t = 0; g->mine_need = 0; g->mine_x = g->mine_y = g->mine_z = -1;
 }
 static void mc_game_new(mc_game_t* g, uint32_t seed, int mode) {
   g->rng = seed * 2654435761u + 12345u; if (!g->rng) g->rng = 1;
   mc_world_gen(&g->w, seed);
   memset(g->inv, 0, sizeof g->inv); memcpy(g->hot, mc_hot_default, sizeof g->hot);
-  g->food = 20.0f; g->hunger_t = 0; g->starve_t = 0;
+  g->food = 20.0f; g->hunger_t = 0; g->starve_t = 0; g->armor = 0; g->bow = 0;
   memset(g->chest, 0, sizeof g->chest);
   g->mode = mode; if (g->slot < 1 || g->slot > MC_NWORLD) g->slot = 1;
   g->pick = 0;
@@ -961,7 +970,17 @@ static void mc_update(mc_game_t* g, const mc_input_t* in, float dt) {
       const int tgt = has ? w->b[MC_IDX(hh[0], hh[1], hh[2])] : B_AIR;
       float ft = 0; const int fi = mc_mob_ray(g, oo, dd, 3.8f, &ft);        // MC_BREED_V1
       mc_mob_t* fm = fi >= 0 && (!has || ft < tb) ? &g->mob[fi] : 0;
-      if (fm && ((held == I_WHEAT && (fm->type == MOB_COW || fm->type == MOB_PIG)) || (held == I_SEED && fm->type == MOB_CHICKEN))) {
+      const int sword = held >= I_SWORD0 && held <= I_SWORD3;
+      float at = 0; const int ai = g->bow && sword ? mc_mob_ray(g, oo, dd, 24.0f, &at) : -1;
+      if (ai >= 0 && mc_hostile(g->mob[ai].type) && (!has || at < tb)) {           // busur
+        mc_mob_t* mo = &g->mob[ai]; mo->hp -= 5.0f; mo->hurt = 0.4f; mc_msg(g, "PANAH KENA");
+        if (mo->hp <= 0) mc_mob_died(g, mo);
+        p->cool = 1.0f;
+      }
+      else if (!has && !fm && held == I_INGOT && g->armor < 1 && g->inv[I_INGOT] >= 8) { g->inv[I_INGOT] -= 8; g->armor = 1; mc_msg(g, "ARMOR BESI DIPAKAI"); p->cool = 0.6f; }
+      else if (!has && !fm && held == B_DIAMOND && g->armor < 2 && g->inv[B_DIAMOND] >= 8) { g->inv[B_DIAMOND] -= 8; g->armor = 2; mc_msg(g, "ARMOR BERLIAN DIPAKAI"); p->cool = 0.6f; }
+      else if (!has && !fm && held == B_PLANKS && !g->bow && g->inv[B_PLANKS] >= 8) { g->inv[B_PLANKS] -= 8; g->bow = 1; mc_msg(g, "BUSUR DIBUAT"); p->cool = 0.6f; }
+      else if (fm && ((held == I_WHEAT && (fm->type == MOB_COW || fm->type == MOB_PIG)) || (held == I_SEED && fm->type == MOB_CHICKEN))) {
         if (g->mode == 0 && g->inv[held] == 0) mc_msg(g, "HABIS");
         else if (fm->breed_cd <= 0 && fm->love <= 0) { fm->love = 20.0f; if (g->mode == 0) g->inv[held]--; mc_msg(g, "DIBERI MAKAN"); }
         p->cool = 0.5f;
@@ -1026,7 +1045,9 @@ static void mc_update(mc_game_t* g, const mc_input_t* in, float dt) {
   g->wacc += dt; int guard = 0;
   while (g->wacc >= 0.12f && guard++ < 3) { mc_water_step(w, 192); g->wacc -= 0.12f; }
   if (g->wacc > 0.5f) g->wacc = 0;
-  g->grow_t += dt; if (g->grow_t >= 1.0f) { mc_grow(g, g->grow_t); g->grow_t = 0; }
+  g->anim_t += dt; if (g->anim_t > 1000.0f) g->anim_t -= 1000.0f;
+  g->weather_t -= dt; if (g->weather_t <= 0) { g->rain = !g->rain; g->weather_t = g->rain ? 60.0f + mc_rndf(g) * 60.0f : 240.0f + mc_rndf(g) * 360.0f; mc_msg(g, g->rain ? "HUJAN TURUN" : "HUJAN REDA"); }
+  g->grow_t += dt; if (g->grow_t >= 1.0f) { mc_grow(g, g->rain ? g->grow_t * 2.0f : g->grow_t); g->grow_t = 0; }
   for (int i = 0; i < MC_MAXMOB; i++) if (g->mob[i].type) mc_mob_update(g, &g->mob[i], dt);
   g->spawn_t -= dt; if (g->spawn_t <= 0) { g->spawn_t = 2.5f; mc_spawn_tick(g); }
 }
@@ -1488,6 +1509,15 @@ static int mc_mob_model(const mc_mob_t* m, mc_box_t* bx) {
     MCB(-0.03f, 0.72f, 0.14f, 0.03f, 0.75f, 0.24f, 116);
     MCB(-0.10f, 0.0f, -0.04f + sw * 0.5f, -0.05f, 0.22f, 0.02f + sw * 0.5f, 125);
     MCB(0.05f, 0.0f, -0.04f - sw * 0.5f, 0.10f, 0.22f, 0.02f - sw * 0.5f, 125);
+  } else if (m->type == MOB_SKELETON) {
+    MCB(-0.16f, 0.0f, -0.05f + sw, -0.07f, 0.72f, 0.05f + sw, 121);
+    MCB(0.07f, 0.0f, -0.05f - sw, 0.16f, 0.72f, 0.05f - sw, 121);
+    MCB(-0.20f, 0.72f, -0.08f, 0.20f, 1.40f, 0.08f, 121);
+    MCB(-0.22f, 1.40f, -0.22f, 0.22f, 1.84f, 0.22f, 121);
+    MCB(-0.34f, 0.80f, -0.05f, -0.22f, 1.38f, 0.05f, 121);
+    MCB(0.22f, 1.20f, -0.05f, 0.32f, 1.34f, 0.55f, 121);
+    MCB(-0.16f, 1.58f, 0.22f, -0.06f, 1.68f, 0.235f, 9);
+    MCB(0.06f, 1.58f, 0.22f, 0.16f, 1.68f, 0.235f, 9);
   } else if (m->type == MOB_ZOMBIE) {
     MCB(-0.26f, 0.0f, -0.12f + sw, -0.02f, 0.72f, 0.12f + sw, 2);
     MCB(0.02f, 0.0f, -0.12f - sw, 0.26f, 0.72f, 0.12f - sw, 2);
@@ -1745,6 +1775,26 @@ static void mc_render(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int 
 }
 
 // ---------- HUD + menu ----------
+// MC_MAP_V1: peta 33x33 (1 piksel = 2 blok), atas = arah pandang; titik kuning = rumah / titik lahir
+static void mc_draw_map(const mc_game_t* g, uint8_t* out) {
+  const mc_player_t* p = &g->p; const float sn = sinf(p->yaw), cs = cosf(p->yaw);
+  mc_rect(out, 3, 3, 38, 38, MC_UI_BLACK);
+  for (int j = -16; j <= 16; j++) for (int i = -16; i <= 16; i++) {
+    const int x = (int)floorf(p->x + (cs * i - sn * j) * 2.0f) & (MC_W - 1), z = (int)floorf(p->z + (-sn * i - cs * j) * 2.0f) & (MC_D - 1);
+    int y = MC_H - 1; while (y > 0 && g->w.b[MC_IDX(x, y, z)] == B_AIR) y--;
+    const int b = g->w.b[MC_IDX(x, y, z)];
+    const uint8_t c = (b == B_WATER || (b >= B_FLOW6 && b <= B_FLOW1)) ? MC_UI_BLUE : b == B_GRASS ? MC_UI_GREEN : (b == B_SAND || b == B_SANDSTONE) ? MC_UI_YELLOW :
+                      b == B_SNOW ? MC_UI_WHITE : (b == B_LEAVES || b == B_LOG || b == B_CACTUS) ? MC_UI_SLOT : (b == B_PLANKS || b == B_BRICK) ? MC_UI_ORANGE : MC_UI_GRAY;
+    mc_px(out, 20 + i, 20 + j, c);
+  }
+  const float hx = mc_wrapd(g->spx - p->x, MC_W), hz = mc_wrapd(g->spz - p->z, MC_D);
+  const int mx = 20 + (int)mc_clampf((hx * cs - hz * sn) * 0.5f, -15.0f, 15.0f), my = 20 + (int)mc_clampf(-(hx * sn + hz * cs) * 0.5f, -15.0f, 15.0f);
+  mc_rect(out, mx - 2, my - 2, mx + 2, my + 2, MC_UI_BLACK); mc_rect(out, mx - 1, my - 1, mx + 1, my + 1, MC_UI_YELLOW);
+  mc_rect(out, 19, 19, 22, 22, MC_UI_RED); mc_px(out, 20, 18, MC_UI_RED);
+  char t[24]; snprintf(t, sizeof t, "RUMAH %d", (int)sqrtf(hx * hx + hz * hz)); mc_text(out, 3, 41, t, MC_UI_WHITE, 1, 1);
+  if (g->armor) mc_text(out, 3, 50, g->armor == 2 ? "ARMOR BERLIAN" : "ARMOR BESI", MC_UI_LGRAY, 1, 1);
+  if (g->bow) mc_text(out, 3, 59, "BUSUR", MC_UI_LGRAY, 1, 1);
+}
 static void mc_draw_hud(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
   const mc_player_t* p = &g->p;
   static const uint8_t heart[6][7] = { {0,1,1,0,1,1,0}, {1,1,1,1,1,1,1}, {1,1,1,1,1,1,1}, {0,1,1,1,1,1,0}, {0,0,1,1,1,0,0}, {0,0,0,1,0,0,0} };
@@ -1757,6 +1807,9 @@ static void mc_draw_hud(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out) {
     }
   }
   // crosshair
+  if (g->rain && mc_skylit(&g->w, (int)floorf(p->x) & (MC_W - 1), (int)floorf(p->y + MC_EYE), (int)floorf(p->z) & (MC_D - 1)))
+    for (int i = 0; i < 45; i++) { const int rx = (i * 73 + 11) % MC_OUT_W, ry = (i * 47 + (int)(g->anim_t * 260.0f)) % (MC_OUT_H - 6); for (int k = 0; k < 6; k++) mc_px(out, rx, ry + k, MC_UI_BLUE); }
+  mc_draw_map(g, out);
   for (int i = -4; i <= 4; i++) if (i < -1 || i > 1) { out[(MC_OUT_H / 2) * MC_OUT_W + MC_OUT_W / 2 + i] = MC_UI_WHITE; out[(MC_OUT_H / 2 + i) * MC_OUT_W + MC_OUT_W / 2] = MC_UI_WHITE; }
   const int x0 = (MC_OUT_W - MC_HOT * 20) / 2, y0 = MC_OUT_H - 21;
   for (int i = 0; i < MC_HOT; i++) {
@@ -1887,7 +1940,7 @@ static int mc_save(const char* path, const mc_game_t* g) {
   char tmp[300]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
   FILE* f = fopen(tmp, "wb"); if (!f) return -1;
   const uint32_t hdr[8] = { MC_MAGIC3, MC_W, MC_D, MC_H, g->w.seed, (uint32_t)sizeof(mc_player_t), (uint32_t)g->mode, MC_FMT3 };
-  const float sp[3] = { g->spx, g->spy, g->spz }, tail[4] = { g->food, 0, 0, 0 };
+  const float sp[3] = { g->spx, g->spy, g->spz }, tail[4] = { g->food, (float)g->armor, (float)g->bow, 0 };
   mc_mobsave_t ms; memset(&ms, 0, sizeof ms); ms.magic = MC_MOBMAGIC;
   for (int i = 0; i < MC_MAXMOB; i++) { const mc_mob_t* m = &g->mob[i]; if (!m->type) continue;
     ms.m[i].type = m->type; ms.m[i].x = (int32_t)(m->x * 256.0f); ms.m[i].y = (int32_t)(m->y * 256.0f); ms.m[i].z = (int32_t)(m->z * 256.0f);
@@ -1939,12 +1992,13 @@ static int mc_load(const char* path, mc_game_t* g) {
   for (int i = 0; i < MC_NID; i++) if (inv[i] > 999) inv[i] = 999;
   memcpy(g->inv, inv, sizeof inv); memcpy(g->hot, hot, sizeof hot);
   g->w.seed = hdr[4]; g->p = pp; g->mode = (int)hdr[6]; g->spx = sp[0]; g->spy = sp[1]; g->spz = sp[2];
+  g->armor = tail[1] >= 1.5f ? 2 : (tail[1] >= 0.5f ? 1 : 0); g->bow = tail[2] >= 0.5f;
   g->food = tail[0]; g->hunger_t = 0; g->starve_t = 0;
   mc_rebuild_aux(&g->w);
   mc_game_reset_state(g);
   memset(g->mob, 0, sizeof g->mob);
   for (int i = 0; i < MC_MAXMOB; i++) { const int t = ms.m[i].type; const int32_t x = ms.m[i].x, y = ms.m[i].y, z = ms.m[i].z, hp = ms.m[i].hp;
-    if (t <= MOB_NONE || t > MOB_CHICKEN || x < 0 || x >= MC_W * 256 || y < 0 || y >= MC_H * 256 || z < 0 || z >= MC_D * 256 || hp <= 0 || hp > 20 * 16) continue;
+    if (t <= MOB_NONE || t > MOB_SKELETON || x < 0 || x >= MC_W * 256 || y < 0 || y >= MC_H * 256 || z < 0 || z >= MC_D * 256 || hp <= 0 || hp > 20 * 16) continue;
     mc_mob_t* m = &g->mob[i]; m->type = (uint8_t)t; m->x = x / 256.0f; m->y = y / 256.0f; m->z = z / 256.0f;
     m->yaw = ms.m[i].yaw / 1000.0f; m->hp = hp / 16.0f; m->wyaw = 9999.0f; m->wt = 1.0f; }
   if (pp.sel < 0 || pp.sel >= MC_HOT) g->p.sel = 0;
