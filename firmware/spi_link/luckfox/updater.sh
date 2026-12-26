@@ -294,7 +294,7 @@ bg_poll() {
   pidof recmux >/dev/null 2>&1 && return 0
   BGX=$(xbin "$ROOT/.bin/vid") && BGF=$(xbin "$ROOT/.bin/ffmpeg") || { BGV=; return 0; }
   perf_on   # VIDBG_PERF_V1
-  ( cd "$ROOT" && exec nice -n 10 "$BGX" -f "${BGV#$ROOT/}" -ff "$BGF" -cacheonly 1 -prog "$UP/vidbg" ) >>"$LOG" 2>&1 &   # path relatif: sama dgn daftar di HP
+  ( cd "$ROOT" && exec nice -n 10 "$BGX" -f "${BGV#$ROOT/}" -ff "$BGF" -cacheonly 1 -prog "$UP/vidbg" $([ -e "$UP/rgb565" ] && echo "-rgb565 1") ) >>"$LOG" 2>&1 &   # path relatif: sama dgn daftar di HP
   BGP=$!
   echo "vidbg: cache latar $BGV" >>"$LOG"
 }
@@ -322,7 +322,7 @@ mp4run() {
   xfree "$xv"; xfree "$xf"
   state play-ended "$vf"
   start_d
-  [ -n "$BGM" ] || [ -n "$rgb" ] || BGV=$ROOT/$vf   # VIDBG_V1: permintaan dari HP diutamakan
+  [ -n "$BGM" ] || BGV=$ROOT/$vf   # VIDBG_V1: permintaan dari HP diutamakan
 }
 # MC_APP_V1: ESP32 menulis $UP/MC (baris 1: skala render 1 = tajam, 2 = ringan). Program $ROOT/.bin/mc, dunia disimpan di
 # $ROOT/.savegame/mcworld.dat (mc dijalankan dari $ROOT).

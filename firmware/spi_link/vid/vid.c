@@ -148,7 +148,7 @@ static void convert(const uint8_t* src8) {
   }
 }
 
-static int rgb565;   // VID_RGB565_V1: 1 = kirim frame 16-bit (-rgb565 1); jalur 256 warna + cache .vc tidak dipakai
+static int rgb565;   // VID_RGB565_V1: 1 = kirim frame 16-bit (-rgb565 1); cache-nya terpisah (.565.vc)
 
 // ---- pengirim SPI di thread sendiri (frame lama ditimpa kalau masih sibuk) ----
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -369,6 +369,12 @@ static int vc_done, vc_fail, vc_stop, vc_running;
 static unsigned vc_base;   // VID_EXTRA_V1: frame dari sesi sebelumnya
 static double vc_t0;
 
+// VID_RGB565_CACHE_V1: satu slot cache = 1 frame; RGB565 disimpan di berkas sendiri (.565.vc), cache 256 warna tidak disentuh
+static size_t vc_slot(void) { return rgb565 ? F565_BYTES : sizeof(vslot_t); }
+static void vc_name(char* out, size_t n, const char* file, double fps) {
+  snprintf(out, n, "%s.r%d.f%d%s.vc", file, rot, (int)(fps * 1000 + 0.5), rgb565 ? ".565" : "");
+}
+
 static void* dec_thread(void* a) {
   static uint8_t buf[SRC_BYTES], turned[SRC_BYTES];
   static vslot_t cs;
@@ -390,15 +396,19 @@ static void* dec_thread(void* a) {
       const unsigned built = vc_built; const int done = vc_done;
       if (!cf && ci < built) {   // dibuka di bawah kunci: nama file tidak berganti di tengah
         cf = fopen(done ? vc_path : vc_tmp, "rb");
-        if (cf) fseeko(cf, (off_t)ci * (off_t)sizeof cs, SEEK_SET);
+        if (cf) fseeko(cf, (off_t)ci * (off_t)vc_slot(), SEEK_SET);
       }
       pthread_mutex_unlock(&rmu);
       if (ci >= built && !done) { usleep(20000); continue; }   // belum jadi: tunggu
-      const int ok = ci < built && cf && fread(&cs, sizeof cs, 1, cf) == 1;
+      const int ok = ci < built && cf && fread(rgb565 ? (void*)turned : (void*)&cs, vc_slot(), 1, cf) == 1;
       pthread_mutex_lock(&rmu);
       if (g == ring_gen) {
         if (!ok) p_eof = 1;
-        else if (r_cnt < ring_n) { ring[(r_head + r_cnt) % ring_n] = cs; r_cnt++; p_made++; ci++; }
+        else if (r_cnt < ring_n) {
+          const int at = (r_head + r_cnt) % ring_n;
+          if (rgb565) memcpy(ring565 + (size_t)at * F565_BYTES, turned, F565_BYTES); else ring[at] = cs;
+          r_cnt++; p_made++; ci++;
+        }
       }
       pthread_mutex_unlock(&rmu);
       continue;
@@ -476,9 +486,8 @@ static void* vc_thread(void* a) {
     n = base; bad = !out || !in; st = 0; quit = 0; npal = 0;
     while (!bad && fread(buf, 1, SRC_BYTES, in) == SRC_BYTES) {
       rotate_frame((const uint16_t*)buf, (uint16_t*)turned);
-      convert(turned);
-      memcpy(sl.pix, out_pix, sizeof sl.pix); memcpy(sl.pal, pal, sizeof sl.pal);
-      if (fwrite(&sl, sizeof sl, 1, out) != 1 || fflush(out) != 0) { printf("cache: SD penuh atau gagal tulis\n"); bad = 1; break; }
+      if (!rgb565) { convert(turned); memcpy(sl.pix, out_pix, sizeof sl.pix); memcpy(sl.pal, pal, sizeof sl.pal); }
+      if (fwrite(rgb565 ? (const void*)turned : (const void*)&sl, vc_slot(), 1, out) != 1 || fflush(out) != 0) { printf("cache: SD penuh atau gagal tulis\n"); bad = 1; break; }
       pthread_mutex_lock(&rmu); vc_built = ++n; quit = vc_stop || stop; pthread_mutex_unlock(&rmu);
       if (quit) break;
     }
@@ -513,6 +522,7 @@ static void vc_room(const char* file, double need) {
     while ((e = readdir(d))) {
       const size_t n = strlen(e->d_name);
       if (!((n > 3 && !strcmp(e->d_name + n - 3, ".vc")) || (n > 7 && !strcmp(e->d_name + n - 7, ".vc.tmp")))) continue;
+      if (rgb565 && !strstr(e->d_name, ".565.vc")) continue;   // VID_RGB565_CACHE_V1: cache 256 warna jangan dihapus
       char p[1400]; struct stat st;
       snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
       const char* me = strrchr(vc_path, '/'); me = me ? me + 1 : vc_path;
@@ -533,9 +543,9 @@ static void vc_cancel(void) {
 // VID_SWAPMEM_V1
 static int vc_full(const char* file, double fps) {
   char p[1200]; struct stat sv, sc;
-  snprintf(p, sizeof p, "%s.r%d.f%d.vc", file, rot, (int)(fps * 1000 + 0.5));
+  vc_name(p, sizeof p, file, fps);
   return stat(file, &sv) == 0 && stat(p, &sc) == 0 && src_ok(p, &sv, &sc)
-      && sc.st_size > 0 && sc.st_size % (off_t)sizeof(vslot_t) == 0;
+      && sc.st_size > 0 && sc.st_size % (off_t)vc_slot() == 0;
 }
 // 0 = cache siap atau sedang dibuat, -1 = tidak bisa
 static int vc_start(const char* ff, const char* file, double fps) {
@@ -543,11 +553,11 @@ static int vc_start(const char* ff, const char* file, double fps) {
   vc_cancel();
   pthread_mutex_lock(&rmu);
   vc_built = 0; vc_done = vc_fail = vc_stop = 0; vc_t0 = now_s();
-  snprintf(vc_path, sizeof vc_path, "%s.r%d.f%d.vc", file, rot, (int)(fps * 1000 + 0.5));
+  vc_name(vc_path, sizeof vc_path, file, fps);
   snprintf(vc_tmp, sizeof vc_tmp, "%s.tmp", vc_path);
   if (stat(file, &sv) == 0 && stat(vc_path, &sc) == 0 && src_ok(vc_path, &sv, &sc)
-      && sc.st_size > 0 && sc.st_size % (off_t)sizeof(vslot_t) == 0) {
-    vc_built = (unsigned)(sc.st_size / (off_t)sizeof(vslot_t)); vc_done = 1;
+      && sc.st_size > 0 && sc.st_size % (off_t)vc_slot() == 0) {
+    vc_built = (unsigned)(sc.st_size / (off_t)vc_slot()); vc_done = 1;
   }
   const int ready = vc_done;
   pthread_mutex_unlock(&rmu);
@@ -555,14 +565,21 @@ static int vc_start(const char* ff, const char* file, double fps) {
   // VID_EXTRA_V1: lanjutkan konversi yang belum selesai
   unsigned have = 0;
   if (stat(file, &sv) == 0 && stat(vc_tmp, &sc) == 0 && src_ok(vc_tmp, &sv, &sc)) {
-    have = (unsigned)(sc.st_size / (off_t)sizeof(vslot_t));
-    if (truncate(vc_tmp, (off_t)have * (off_t)sizeof(vslot_t)) != 0) have = 0;
+    have = (unsigned)(sc.st_size / (off_t)vc_slot());
+    if (truncate(vc_tmp, (off_t)have * (off_t)vc_slot()) != 0) have = 0;
   }
   pthread_mutex_lock(&rmu); vc_built = vc_base = have; pthread_mutex_unlock(&rmu);
   if (have) printf("melanjutkan cache dari %u frame\n", have);
   {
     const double todo = src_dur * fps - have;
-    vc_room(file, (todo > 0 ? todo : 0) * sizeof(vslot_t) + 100e6);
+    const double need = (todo > 0 ? todo : 0) * (double)vc_slot() + 100e6;
+    vc_room(file, need);
+    struct statvfs fv;   // VID_RGB565_CACHE_V1: jangan memenuhi SD; kalau tidak muat, decode langsung
+    char vd[1200]; snprintf(vd, sizeof vd, "%s", file);
+    char* cut = strrchr(vd, '/'); if (cut) *cut = 0; else strcpy(vd, ".");
+    if (rgb565 && statvfs(vd, &fv) == 0 && (double)fv.f_bavail * fv.f_frsize < need) {
+      printf("cache RGB565 dilewati: SD kurang (butuh %.0f MB)\n", need / 1e6); return -1;
+    }
   }
   src_mark(vc_tmp, file);
   vc_job.ff = ff; vc_job.file = file; vc_job.fps = fps;
@@ -673,17 +690,16 @@ int main(int argc, char** argv) {
     pthread_create(&th, NULL, tx_thread, NULL);
   }
   probe(ff, file);
-  if (cacheonly) rgb565 = 0;   // VID_RGB565_V1: cache latar tetap 256 warna seperti biasa
   if (rgb565) {
-    if (!dump) {   // tanya dulu HP-nya (balasan pertama membawa kemampuan), sambil menampilkan loading
+    if (!dump && !cacheonly) {   // tanya dulu HP-nya (balasan pertama membawa kemampuan), sambil menampilkan loading
       vc_t0 = now_s();
       for (int i = 0; i < 100 && !vtx_caps && !stop; i++) { vc_loader(0); usleep(50000); }
     }
     q565 = (uint16_t*)malloc(F565_BYTES); s565 = (uint16_t*)malloc(F565_BYTES); held565 = (uint16_t*)calloc(1, F565_BYTES);
-    if ((!dump && !(vtx_caps & VTX_CAP_RGB565)) || !q565 || !s565 || !held565) {
+    if ((!dump && !cacheonly && !(vtx_caps & VTX_CAP_RGB565)) || !q565 || !s565 || !held565) {
       printf("rgb565 tidak bisa (firmware HP lama atau RAM kurang), pakai 256 warna\n");
       rgb565 = 0;
-    } else { cache = 0; printf("mode RGB565 (tanpa cache, maks %d fps)\n", RGB_FPS); }
+    } else printf("mode RGB565 (maks %d fps)\n", RGB_FPS);
   }
   const double fps_arg = fps;
   (void)fpsp_load;

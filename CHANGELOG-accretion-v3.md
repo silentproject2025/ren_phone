@@ -3,6 +3,7 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
+- New: RGB565 video is cached too (VID_RGB565_CACHE_V1; `vid.c`, `updater.sh`), in separate `.565.vc` files (about 92 MB per minute at 12 fps). The 256-colour `.vc` files are never overwritten or deleted by RGB565 mode. If the card is too full, it decodes live. This replaces the "no cache" note below. NOT yet run on a device.
 - Improved: RGB565 video is drawn on the second core (VID_RGB565_DUAL_V1; `doom_renphone.ino`), and the `vid` 5 s log shows `dual=1`/`dual=0`. NOT yet run on a device.
 - New: optional **RGB565 video** (VID_RGB565_V1; `vid.c`, `vframe.h`, `vtx.h`, `updater.sh`, `doom_renphone.ino`). Create the file `.update/rgb565` in the data folder to turn it on; delete it to go back. The 256-colour mode and its `.vc` cache are unchanged. RGB565 decodes live (no cache) at 12 fps maximum. Needs the new phone firmware and *Update > Luckfox*; with old phone firmware `vid` falls back to 256 colours. NOT yet run on a device.
 - Changed: `wikiprep` scales Wikipedia images with the RGA when it works, else on the CPU (WIKI_RGA_V1). NOT yet run on a device.

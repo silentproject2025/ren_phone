@@ -25,7 +25,7 @@ Hanya H.264 (decode software, Cortex-A7); video besar dikecilkan ke 320x200 deng
 frame dilewati. 256 warna (kubus 6x7x6 + dither), sama dengan jalur DOOM/emulator; RGB565 penuh butuh perubahan di sisi S3.
 
 ## Mode RGB565 (opsional) `VID_RGB565_V1`
-Buat file `.update/rgb565` di folder data untuk menyalakan; hapus untuk kembali ke 256 warna. Tanpa cache `.vc` (decode langsung), maks 12 fps.
+Buat file `.update/rgb565` di folder data untuk menyalakan; hapus untuk kembali ke 256 warna. Cache-nya berkas terpisah `.565.vc` (±92 MB per menit), maks 12 fps.
 Perlu firmware HP baru dan *Update Luckfox*; firmware HP lama otomatis dilayani 256 warna. Rekam layar/screenshot Luckfox tidak menangkap frame RGB565.
 
 ## Buffer besar `VID_BUF_V1`
