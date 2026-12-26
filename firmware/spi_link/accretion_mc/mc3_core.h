@@ -209,13 +209,17 @@ static void mc_wpush(mc_world_t* w, int x, int y, int z) {
   w->wq[w->wqt++ & (MC_WQ - 1)] = (uint32_t)MC_IDX(x, y, z);
 }
 // ubah satu blok + jaga data turunan (peta tinggi, daftar obor, antrean air)
-static unsigned mc_wrev; static int mc_tri_on = 1;   // MC_TRI_V1
+#define MC_NCH ((MC_W / 16) * (MC_D / 16))
+static uint8_t mc_chs[MC_NCH]; static int mc_tri_on = 1;   // 0 belum disusun, 1 siap, 2 berubah   // MC_TRI_V1
 static void mc_set(mc_world_t* w, int x, int y, int z, int nb) {
   if (y < 0 || y >= MC_H) return;
   x &= MC_W - 1; z &= MC_D - 1;
   const int ob = w->b[MC_IDX(x, y, z)];
   if (ob == nb) return;
-  w->b[MC_IDX(x, y, z)] = (uint8_t)nb; mc_wrev++;
+  w->b[MC_IDX(x, y, z)] = (uint8_t)nb;
+  { const int rad = (ob == B_TORCH || nb == B_TORCH) ? 6 : 1;                    // MC_TRI_V2: tandai potongan terdampak
+    for (int dz = -rad; dz <= rad; dz += rad) for (int dx = -rad; dx <= rad; dx += rad) {
+      const int id = ((z + dz) & (MC_D - 1)) / 16 * (MC_W / 16) + ((x + dx) & (MC_W - 1)) / 16; if (mc_chs[id] == 1) mc_chs[id] = 2; } }
   if (ob == B_TORCH) {
     for (int i = 0; i < w->ntorch; i++) if (w->tx[i] == x && w->ty[i] == y && w->tz[i] == z) {
       w->ntorch--; w->tx[i] = w->tx[w->ntorch]; w->ty[i] = w->ty[w->ntorch]; w->tz[i] = w->tz[w->ntorch]; break; }
@@ -274,6 +278,7 @@ static int mc_cave(uint32_t seed, int x, int y, int z) {
 static void mc_world_gen(mc_world_t* w, uint32_t seed) {
   static uint8_t hmap[MC_W * MC_D];
   static uint8_t bio[MC_W * MC_D];                 // 0 rumput, 1 gurun, 2 salju
+  memset(mc_chs, 0, sizeof mc_chs);
   memset(w->b, 0, sizeof w->b); w->seed = seed;
   for (int z = 0; z < MC_D; z++) for (int x = 0; x < MC_W; x++) {
     const int h = mc_height(seed, x, z); hmap[z * MC_W + x] = (uint8_t)h;
@@ -1960,6 +1965,7 @@ static int mc_save(const char* path, const mc_game_t* g) {
 }
 // 0 = dimuat, -1 = tidak ada / rusak (g tidak disentuh)
 static int mc_load(const char* path, mc_game_t* g) {
+  memset(mc_chs, 0, sizeof mc_chs);
   FILE* f = fopen(path, "rb"); if (!f) return -1;
   uint32_t hdr[8];
   int ok = fread(hdr, sizeof hdr, 1, f) == 1 && hdr[0] == MC_MAGIC3 && hdr[1] == MC_W && hdr[2] == MC_D && hdr[3] == MC_H &&

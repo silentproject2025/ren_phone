@@ -284,6 +284,10 @@ int main(int argc, char** argv) {
     pthread_mutex_lock(&mu); ready = w; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
 
     const double t1 = now_s();
+    if (!opt_auto && mc_tri_on && t1 > t_hold) {       // MC_TRI_V2: jarak pandang menyesuaikan (22..32) supaya fps stabil
+      if (ema > 0.042 && mc_view_maxt > 22.0f) { mc_set_view(mc_view_maxt - 2.0f); t_hold = t1 + 1.5; }
+      else if (ema < 0.027 && mc_view_maxt < 32.0f) { mc_set_view(mc_view_maxt + 2.0f); t_hold = t1 + 3.0; }
+    }
     const int lvl_min = opt_scale == 2 ? 3 : 0;      // -scale 2 (ringan) tak pernah naik ke resolusi penuh, tapi jarak pandangnya ikut menyesuaikan
     if (opt_auto && t1 > t_hold) {   // tangga kualitas (lihat QL): turun cepat (2 dtk), naik hati-hati (6 dtk)
       if (lvl < NQL - 1 && ema > period * 0.85) {
@@ -302,6 +306,7 @@ int main(int argc, char** argv) {
              vtx_s3_fps, fail, G.p.x, G.p.y, G.p.z, G.p.tod, G.p.hp, nm, G.mode ? "[kreatif]" : "[survival]", G.p.swim ? " [air]" : "",
              (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
       printf("link: rusak ke HP=%u  rusak dari HP=%u  paket=%u\n", vtx_s3_drop, vtx_rx_bad, (unsigned)vtx_pkts);   // LFX_BAD_V1
+      printf("susun muka=%.1f ms/frame (%s)\n", render_n ? mc_tri_build_ms / render_n : 0.0, mc_tri_on ? "segitiga" : "lama"); mc_tri_build_ms = 0;
       fflush(stdout); t_stat = t1; render_acc = 0; render_n = 0; sent0 = sent;
     }
     t_next += period; if (t_next < t1 - period) t_next = t1;   // telat > 1 frame: mulai irama baru, jangan kejar-kejaran
