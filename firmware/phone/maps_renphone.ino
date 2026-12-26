@@ -154,13 +154,15 @@ static void lvStep() {
     default: return;
   }
 }
-// true = frame ini ditangani jalur Luckfox; false = pakai jalur tile lokal (program belum ada / gagal)
+// MAPS_LFX_ONLY_V1: di v3 peta selalu dari Luckfox
 static bool lvDraw(LGFX_Sprite& s, int left, int top, int* found) {
-  if (lvState == LV_OFF) return false;
   // MAPS_SMOOTH_V1: lvStep() tidak lagi dipanggil dari sini (lihat mapsLoopPoll), jadi menunggu Luckfox tidak memaksa
   // gambar ulang layar penuh tiap frame. Gambar lama tetap tampil selagi yang baru dirender; beda zoom: tampil apa
   // adanya di posisi semula sampai gambar baru jadi (tidak ada layar kosong / tulisan yang berkedip).
-  if (lvShow >= 0 && lvFound) {
+  if (lvState == LV_OFF && !(lvShow >= 0 && lvFound)) {   // MAPS_LFX_ONLY_V1: tidak ada lagi render cadangan di ESP32
+    s.setTextSize(1); s.setTextColor(T().text); s.setCursor(20, SCR_H / 2); s.print(RPTR("Luckfox belum siap, mencoba lagi..."));
+    *found = 1;
+  } else if (lvShow >= 0 && lvFound) {
     const bool sameZ = lvZ == mapZ;   // MAPS_OVERSCAN_V1: gambar lebih besar dari layar (clip otomatis); beda zoom: tampil di tengah layar
     s.pushImage(sameZ ? (int)(lvLeft - left) : (SCR_W - lvDW) / 2, sameZ ? (int)(lvTop - top) : (SCR_H - lvDH) / 2, lvDW, lvDH, (const lgfx::swap565_t*)lvBuf[lvShow]);
     *found = 1;
@@ -210,7 +212,15 @@ static bool mapNetBusy() { return mapJob != MJ_IDLE; }   // MAPS_SMOOTH_V1
 // hasil) TANPA menggambar ulang layar; layar hanya digambar ulang kalau gambar baru siap atau jalur Luckfox mati.
 void mapsLoopPoll() {
 #if RP_LFX_LINK
-  if (mapFindMode || lvState == LV_OFF) return;
+  if (mapFindMode) return;
+  if (lvState == LV_OFF) {   // MAPS_LFX_ONLY_V1: coba lagi tiap 3 dtk
+    static uint32_t retry = 0;
+    if (millis() - retry < 3000) return;
+    retry = millis();
+    if (!lvBuf[0]) lvEnter();
+    else { lvFails = 0; lvStarted = false; lvT0 = millis(); lvState = LV_PROBE; }
+    return;
+  }
   static uint32_t last = 0;
   const uint32_t now = millis();
   if (lvState != LV_READ && now - last < 6) return;        // tanya Luckfox tiap ~6 ms saja, link dipakai bersama wake word dll
@@ -459,17 +469,6 @@ static void mapFindTouch(int x, int y) {
 }
 
 #if RP_LFX_LINK
-// MAPS_MODE_V1: pilihan render Luckfox / ESP, disimpan di NVS
-static bool mapLoadMode() { Preferences p; p.begin("maps", true); const bool v = p.getBool("lfx", true); p.end(); return v; }
-static void mapToggleMode() {
-  const bool lfx = lvState == LV_OFF;          // sedang ESP (dipilih atau karena Luckfox gagal) -> coba Luckfox
-  Preferences p; p.begin("maps", false); p.putBool("lfx", lfx); p.end();
-  if (lfx) {
-    for (int i = 0; i < MAP_SLOTS; i++) { free(mapSlot[i].px); mapSlot[i].px = nullptr; mapSlot[i].z = -1; }   // beri ruang PSRAM
-    lvEnter();
-  } else lvExit();
-  needRedraw = true;
-}
 #endif
 
 void mapsEnter() {
@@ -485,8 +484,7 @@ void mapsEnter() {
   mapCx = (lon + 180.0) / 360.0 * n;
   mapCy = (1.0 - asinh(tan(lat * M_PI / 180.0)) / M_PI) / 2.0 * n;
 #if RP_LFX_LINK
-  if (mapLoadMode()) lvEnter();   // MAPS_LFX_V1 + MAPS_MODE_V1
-  else lvState = LV_OFF;
+  lvEnter();   // MAPS_LFX_V1 + MAPS_LFX_ONLY_V1
 #endif
 }
 void mapsExit() {
@@ -498,9 +496,6 @@ void mapsExit() {
   mapsPending = false;
 }
 
-#if RP_LFX_LINK
-static void mapSlotsEnsure() { for (int i = 0; i < MAP_SLOTS; i++) if (!mapSlot[i].px) mapSlot[i].px = (uint8_t*)ps_malloc(MAP_TBYTES); }   // MAPS_OVERSCAN_V1
-#endif
 // tile dari cache; kalau belum ada, muat paling banyak satu per frame supaya sentuhan tetap responsif
 static int mapTile(int x, int y, bool* budget) {   // indeks slot, -1 = tidak ada (hindari tipe MapSlot di signature: prototipe otomatis Arduino jatuh sebelum struct)
   int lru = 0;
@@ -532,9 +527,6 @@ void drawMaps(LGFX_Sprite& s) {
 #if RP_LFX_LINK
   viaLfx = lvDraw(s, left, top, &found);   // MAPS_LFX_V1: Luckfox merender; false -> jalur tile lokal di bawah
 #endif
-#if RP_LFX_LINK
-  if (!viaLfx) mapSlotsEnsure();   // MAPS_OVERSCAN_V1
-#endif
   if (!viaLfx)
   for (int ty = top >> 8; ty <= (top + SCR_H - 1) >> 8; ty++)
     for (int tx = left >> 8; tx <= (left + SCR_W - 1) >> 8; tx++) {
@@ -562,10 +554,6 @@ void drawMaps(LGFX_Sprite& s) {
   }
   nyxAaRR(s, SCR_W - 44, 124, 36, 36, 18, T().surface);      // tombol cari
   s.drawCircle(SCR_W - 28, 140, 7, T().text); s.drawLine(SCR_W - 23, 145, SCR_W - 18, 150, T().text);
-#if RP_LFX_LINK
-  nyxAaRR(s, SCR_W - 44, 166, 36, 36, 18, T().surface);      // MAPS_MODE_V1: mode render
-  s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W - 35, 180); s.print(lvState == LV_OFF ? "ESP" : "LFX");
-#endif
   s.setTextSize(1);
   s.fillRect(0, SCR_H - 40, 132, 10, TFT_WHITE);
   s.setTextColor(TFT_BLACK); s.setCursor(3, SCR_H - 39); s.print("(c) OpenStreetMap");   // wajib (ODbL)
@@ -590,9 +578,6 @@ void mapsTouch(int x, int y, bool held, bool isNew) {
       mapFindMode = true; mapQuery = ""; mapRN = 0; mapFound = false;
       kbTarget = &mapQuery; kbVisible = true; kbMode = KB_LOWER; vibTap(); needRedraw = true; return;
     }
-#if RP_LFX_LINK
-    if (x >= SCR_W - 48 && y >= 164 && y < 206) { mapToggleMode(); vibTap(); return; }   // MAPS_MODE_V1
-#endif
     mapDrag = true; mapLastX = x; mapLastY = y; return;
   }
   if (mapDrag && (x != mapLastX || y != mapLastY)) {
