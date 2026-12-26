@@ -80,6 +80,7 @@ static volatile uint8_t  vtx_aud_gen, vtx_aud_out;   // out: 0 = tanpa suara, 1 
 //  Luckfox -> S3 : header paket VIDEO, byte flags
 #define VTX_CAP_SPARSE   1   // S3 boleh menerima frame yang melewati blok 12 baris tanpa perubahan (paket terakhir selalu dikirim)
 #define VTX_CAP_MOUSE    2   // S3 mengirim dx
+#define VTX_CAP_DUAL     8   // VID_RGB565_DUAL_V1: status (bukan kemampuan): HP sedang menggambar video di core kedua
 #define VTX_CAP_RGB565   4   // VID_RGB565_V1: S3 bisa menampilkan paket video 16-bit
 #define VTX_FLAG_MOUSE   1   // Luckfox memakai dx (S3 lalu berhenti mengirim panah kiri/kanan dari geseran)
 #define VTX_REFRESH_FRAMES 60 // paksa kirim penuh tiap N frame supaya blok yang hilang di kabel pulih sendiri

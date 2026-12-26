@@ -1671,12 +1671,23 @@ static bool dlpGapOn = false;
 static uint8_t* lfxDrx2 = nullptr;
 
 // VID_DUAL_V1: layar hanya dipakai SATU core pada satu waktu. Core 1 wajib vdWait() sebelum menyentuh layar.
-struct VidDual { TaskHandle_t task; uint8_t* fb; uint16_t* dma[2]; uint16_t pal[256]; volatile bool busy; };
+struct VidDual { TaskHandle_t task; uint8_t* fb; uint16_t* dma[2]; uint16_t pal[256]; volatile bool busy; uint16_t* fb565; bool hi, big; };
 static VidDual vd;
+static volatile bool vidDualNow = false;   // VID_RGB565_DUAL_V1: dikirim ke Luckfox (bit3 kemampuan) untuk log
+static void vid565Blit(const uint8_t* s8, int y, int n, bool big, bool hud, uint16_t** dmab, int& c);
 static void vdTask(void*){
   static const uint8_t ra[6] = { 0, 0, 1, 2, 2, 3 }, rb[6] = { 0, 1, 1, 2, 3, 3 };
   for(;;){
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if(vd.hi){   // VID_RGB565_DUAL_V1
+      int c565 = 0;
+      for(int y = 0; y < VF_H; y += VF565_LINES)
+        vid565Blit((const uint8_t*)(vd.fb565 + (size_t)y * VF_W), y, min((int)VF565_LINES, VF_H - y), vd.big, false, vd.dma, c565);
+      display.waitDMA();
+      __atomic_store_n(&vd.busy, false, __ATOMIC_RELEASE);
+      vTaskDelay(1);
+      continue;
+    }
     const int ox = (display.width() - 480) / 2, oy = (display.height() - 300) / 2;
     int c = 0;
     for(int y = 0; y + 4 <= VF_H; y += 4){
@@ -1712,6 +1723,16 @@ static void vdSubmit(const uint8_t* fb, const uint16_t* pal){
   vdWait();   // frame sebelumnya belum selesai: tunggu, jangan buang
   display.clearClipRect();
   memcpy(vd.fb, fb, (size_t)VF_W * VF_H); memcpy(vd.pal, pal, sizeof vd.pal);
+  vd.hi = false;
+  __atomic_store_n(&vd.busy, true, __ATOMIC_RELEASE);
+  xTaskNotifyGive(vd.task);
+}
+// VID_RGB565_DUAL_V1: tukar buffer terima dengan buffer gambar (tanpa menyalin 128 KB)
+static void vdSubmit565(uint16_t*& frame, bool big){
+  vdWait();
+  display.clearClipRect();
+  uint16_t* t = vd.fb565; vd.fb565 = frame; frame = t;
+  vd.hi = true; vd.big = big;
   __atomic_store_n(&vd.busy, true, __ATOMIC_RELEASE);
   xTaskNotifyGive(vd.task);
 }
@@ -1719,6 +1740,7 @@ static void vdStop(){
   if(!vd.task) return;
   vdWait(); vTaskDelete(vd.task); vd.task = nullptr;
   heap_caps_free(vd.fb); vd.fb = nullptr;
+  if(vd.fb565){ heap_caps_free(vd.fb565); vd.fb565 = nullptr; }
 }
 
 #include "mc_touch.h"   // MC_TOUCH_V1
@@ -1896,7 +1918,7 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
     {   // DOOM_LFX_SPARSE_MOUSE_V1: dx + kemampuan (len 12); Luckfox lama hanya membaca 8 byte pertama
       int32_t d = __atomic_exchange_n(&doomMouseAcc, 0, __ATOMIC_RELAXED);
       if(d > 32767) d = 32767; else if(d < -32768) d = -32768;
-      sl_put16(lfxDtx + SL_HDR + 8, (uint16_t)(int16_t)d); sl_put16(lfxDtx + SL_HDR + 10, DOOM_LFX_CAPS);
+      sl_put16(lfxDtx + SL_HDR + 8, (uint16_t)(int16_t)d); sl_put16(lfxDtx + SL_HDR + 10, DOOM_LFX_CAPS | (vidDualNow ? 8 : 0));
     }
     // VID_AUDIO_V1: [12..15] jam audio ms, [16] segmen, [17] output
     sl_put32(lfxDtx + SL_HDR + 12, vidAudOut ? vidAudClock(vidAudOut) : 0);
@@ -2106,6 +2128,8 @@ static bool doomLfxRun(String& err){
     LGFX_Sprite pnl(&display); pnl.setPsram(true); pnl.setColorDepth(16);
     const bool pnlOk = emuSys == 3 && pnl.createSprite(display.width(), VID_HUD_H);
     const bool dualOn = vidCap && dualFlag && vdStart(dmab[0], dmab[1]);   // VID_DUAL_V1
+    uint16_t* hiFb = nullptr;   // VID_RGB565_DUAL_V1: dialokasikan saat paket 16-bit pertama datang
+    vidDualNow = false;
     while(!doomStopRequested){
       const uint16_t btn = doomLfxButtons();
       if(vidResize){   // VID_FIT_V1: ganti ukuran tampilan video
@@ -2235,7 +2259,14 @@ static bool doomLfxRun(String& err){
       tLast = millis();
       if(!played){ played = true; doomPlaying = true; display.fillScreen(TFT_BLACK); doomDrawOverlay(); toastOn = false; }
       if(!hi && !havePal) continue;
-      const bool vdUse = !hi && dualOn && emuSys == 3 && vidBig && !hudOn;   // VID_DUAL_V1
+      if(hi && dualOn){   // VID_RGB565_DUAL_V1: kumpulkan satu frame di PSRAM
+        const size_t bytes = (size_t)VF_W * VF_H * 2;
+        if(!hiFb) hiFb = (uint16_t*)heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM);
+        if(!vd.fb565) vd.fb565 = (uint16_t*)heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM);
+        if(hiFb && vd.fb565) memcpy(hiFb + (size_t)y * VF_W, p + VF_HDR, (size_t)n * VF_W * 2);
+      }
+      const bool vdUse = dualOn && emuSys == 3 && !hudOn && (hi ? (hiFb && vd.fb565) : vidBig);   // VID_DUAL_V1
+      vidDualNow = vdUse;
       if(!vdUse){
       vdWait();
       if(hudOn) display.setClipRect(VID_SL_W, VID_TOP_H, display.width() - VID_SL_W, display.height() - VID_HUD_H - VID_TOP_H);
@@ -2247,8 +2278,8 @@ static bool doomLfxRun(String& err){
       DLP_T(const uint32_t tw = micros(); dlp.dma += tw - tq;)
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
-      if(hi){ vid565Blit(p + VF_HDR, y, n, vidBig, hudOn, dmab, c); }   // VID_RGB565_V1
-      else if(vdUse){ if(last) vdSubmit(fb, palx); }   // VID_DUAL_V1
+      if(vdUse){ if(last){ if(hi) vdSubmit565(hiFb, vidBig); else vdSubmit(fb, palx); } }   // VID_DUAL_V1
+      else if(hi){ vid565Blit(p + VF_HDR, y, n, vidBig, hudOn, dmab, c); }   // VID_RGB565_V1
       else if(mcFull()){ mcBlit(fb, palx, y, n, dmab, c); }
       else if(j2mePort()){   // J2ME_PORT_V1: potong kotak game dari frame 320x200, gambar 1,5x (4 baris sumber -> 6 baris, 2 px -> 3 px)
         const int cx0 = jpCx0(), cw = jpCw(), ox = jpOx(), oy = jpOy(), ow = jpOw();
@@ -2360,6 +2391,8 @@ static bool doomLfxRun(String& err){
     // Minta doom berhenti: kirim BTN_QUIT sampai 3 transaksi terkirim, atau doom sudah hilang (timeout).
     // Kalau HP keluar sebelum doom sempat mulai, tunggu sebentar (maks DOOM_LFX_QUIT_MS) supaya doom yang baru mulai tetap dapat QUIT.
     vdStop();   // VID_DUAL_V1
+    if(hiFb) heap_caps_free(hiFb);
+    vidDualNow = false;
     if(pipeOn && lfxArmed) lfxReap(150);        // LFX_PIPE_V1: buang transaksi terpasang (tombol lama) supaya BTN_QUIT tidak telat satu paket
     display.waitDMA();
     const uint32_t q0 = millis();

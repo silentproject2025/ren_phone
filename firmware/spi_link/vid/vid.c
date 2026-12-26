@@ -915,8 +915,8 @@ int main(int argc, char** argv) {
     const double tn = now_s();
     if (!dump && tn - tlog >= 5.0) {
       int c2, e2; ring_stat(&c2, &e2);
-      printf("%.0f dtk  putar=%.1f fps  kirim=%.1f fps  decode=%.1f fps  buffer=%d/%d  isi_ulang=%u  laju=%.1f\n", pos,
-             (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog), (p_made - m0) / (tn - tlog), c2, ring_n, rebufs, 1.0 / wstep); fflush(stdout);
+      printf("%.0f dtk  putar=%.1f fps  kirim=%.1f fps  decode=%.1f fps  buffer=%d/%d  isi_ulang=%u  laju=%.1f  dual=%d\n", pos,
+             (frames - f0) / (tn - tlog), (sent - s0) / (tn - tlog), (p_made - m0) / (tn - tlog), c2, ring_n, rebufs, 1.0 / wstep, (vtx_caps & VTX_CAP_DUAL) != 0); fflush(stdout);
       f0 = frames; s0 = sent; m0 = p_made; tlog = tn;
     }
     const double tw = now_s();
