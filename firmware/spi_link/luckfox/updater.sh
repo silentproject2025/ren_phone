@@ -205,6 +205,7 @@ play() {
   state playing "$wad"
   wait $DP; DP=
   perf_off
+  xfree "$d"   # GAME_TMP_V1: bebaskan RAM
   state play-ended "$wad"
   start_d
   recpost   # REC_LFX_V1
@@ -216,7 +217,8 @@ xbin() {
   [ -x "$1" ] && { echo "$1"; return 0; }
   [ -f "$1" ] || return 1
   # FFMPEG_NAND_V1: program di /tmp memakan RAM. Simpan di flash, salin ulang hanya kalau isinya berubah.
-  if :; then   # XBIN_NAND_V1: semua program, bukan cuma ffmpeg; gagal (flash penuh) -> /tmp
+  # GAME_TMP_V1: game (doom, mc, emulator) disalin ke /tmp saja, tidak ke flash
+  if case ${1##*/} in doom|mc|emu*) false ;; *) true ;; esac; then   # XBIN_NAND_V1: program lain di flash; gagal (penuh) -> /tmp
     n=${XDIR:-/opt/ren}/${1##*/}
     cmp -s "$1" "$n" && [ -x "$n" ] && { echo "$n"; return 0; }
     mkdir -p "${n%/*}" 2>/dev/null && cp "$1" "$n.new" 2>/dev/null && chmod +x "$n.new" 2>/dev/null \
@@ -524,6 +526,8 @@ codecmods() {
   n=0; while [ ! -e /dev/mpi/venc ] && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done   # node muncul sesaat sesudah rockit
   if [ -e /dev/mpi/venc ]; then echo "codec: /dev/mpi/venc siap" >>"$LOG"; else echo "codec: /dev/mpi/venc TIDAK muncul (cek dmesg | tail)" >>"$LOG"; fi
 }
+# GAME_TMP_V1: hapus salinan game lama di flash
+for n in doom mc emugba emunes emuj2me emups1; do rm -f "${XDIR:-/opt/ren}/$n" "${XDIR:-/opt/ren}/$n.new"; done
 codecmods   # CODEC_KO_V1: sebelum daemon/recmux jalan
 wwmodel   # NYXWW_MODEL_V1: sebelum daemon jalan (model dibaca saat FS_WWFEED pertama)
 start_d; vers
