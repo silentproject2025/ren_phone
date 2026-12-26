@@ -397,7 +397,13 @@ wwmodel() {
   else rm -f "$d.tmp"; echo "gagal memasang model NPU wake word" >>"$LOG"; fi
   return 0
 }
-restore() { [ -f "$1.old" ] && mv -f "$1.old" "$1"; rm -f "$1.trial"; sync; }
+# SPACE_SD_V1: cadangan splfsd di SD (UP); /userdata cuma cukup untuk satu salinan tambahan.
+bak() { if [ "$1" = "$BIN" ]; then echo "$UP/splfsd.old"; else echo "$1.old"; fi; }
+restore() {
+  o=$(bak "$1"); [ -f "$o" ] || o=$1.old   # .old = cadangan dari updater lama
+  if [ -f "$o" ]; then rm -f "$1"; cp "$o" "$1" && chmod +x "$1" || return 1; rm -f "$o"; fi
+  rm -f "$1.trial"; sync
+}
 state()   { echo "$*" >"$UP/state"; }
 confirm() {
   i=0
@@ -437,15 +443,15 @@ apply() {
   # SPACE_V1: partisi /userdata cuma ~4.5 MB. <nama>.new DIPINDAH (rename, tanpa salinan kedua) jadi <nama>.next,
   # cadangan <nama>.old cuma untuk yang punya uji coba+rollback (splfsd, conf, updater) dan dibuang setelah terbukti sehat.
   mkdir -p "${dst%/*}"
-  rm -f "$dst.next" "$dst.old"
+  rm -f "$dst.next" "$dst.old" "$(bak "$dst")"
   if ! { mv -f "$new" "$dst.next" 2>/dev/null || cp "$new" "$dst.next"; } || { ! chmod +x "$dst.next" && [ ! -x "$dst.next" ]; }; then
     rm -f "$dst.next" "$new"; state nospace "$name" "$want"; return
   fi
   rm -f "$new"
   case "$name" in
     splfsd|conf|updater)
-      if [ -f "$dst" ] && { ! cp "$dst" "$dst.old" || ! chmod +x "$dst.old"; }; then
-        rm -f "$dst.next" "$dst.old"; state nospace "$name" "$want"; return
+      if [ -f "$dst" ] && ! cp "$dst" "$(bak "$dst")"; then
+        rm -f "$dst.next" "$(bak "$dst")"; state nospace "$name" "$want"; return
       fi ;;
   esac
   if [ "$name" = doom ] || [ "$name" = mc ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = emuj2me ] || [ "$name" = emups1 ] || [ "$name" = vid ] || [ "$name" = ffmpeg ] || [ "$name" = webview ] || [ "$name" = recmux ] || [ "$name" = rechw ] || [ "$name" = lfxunzip ] || [ "$name" = mutool ] || [ "$name" = wikiprep ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
@@ -465,7 +471,7 @@ apply() {
   [ "$name" = updater ] && exit 0        # launcher menjalankan updater baru dan mengawasinya
   start_d; vers; state trial "$name" "$want"
   if confirm "$want"; then
-    rm -f "$dst.trial" "$dst.old" "$UP/ok"; sync; state ok "$name" "$want"
+    rm -f "$dst.trial" "$(bak "$dst")" "$UP/ok"; sync; state ok "$name" "$want"
   else
     halt_d; restore "$dst"; start_d; vers; state rollback "$name" "$want"
   fi
