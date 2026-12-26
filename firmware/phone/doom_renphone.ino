@@ -2015,7 +2015,7 @@ static bool doomLfxRun(String& err){
   // LFX_PIPE_V1: pipeline hanya bila file .update/pipe ada (dibaca SEBELUM perintah main ditulis, splfsd masih hidup).
   bool pipeOn = false; uint8_t* rxb[2] = { lfxDrx, nullptr }; int rcur = 0;
   const bool dualFlag = lfxSD.exists("/.update/dual");   // VID_DUAL_V1
-  if(!lfxSD.exists("/.update/nopipe")){   // LFX_PIPE_DEF_V1: bawaan aktif
+  if(emuSys == 3 && !lfxSD.exists("/.update/nopipe")){   // LFX_PIPE_DEF_V1: bawaan aktif
     if(!lfxDrx2) lfxDrx2 = (uint8_t*)heap_caps_calloc(1, SL_FRAME, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if(lfxDrx2){ rxb[1] = lfxDrx2; pipeOn = true; }
   }
