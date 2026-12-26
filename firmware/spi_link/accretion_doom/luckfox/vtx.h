@@ -70,6 +70,7 @@ static uint32_t vtx_hz;
 static uint16_t vtx_seq, vtx_no;
 static uint16_t vtx_buttons, vtx_s3_fps;
 static uint32_t vtx_s3_drop;
+static uint32_t vtx_rx_bad;   // LFX_BAD_V1: balasan S3 yang rusak
 #define SL_T_AUDIO 'A'                   // VID_AUDIO_V1: Luckfox -> S3 (flags = nomor segmen)
 static volatile uint32_t vtx_aud_clock;  // ms audio yang sudah diputar HP pada segmen ini
 static volatile uint8_t  vtx_wpn;        // WPN_BTN_V1: bit0 = senjata sebelumnya, bit1 = berikutnya (HP: byte [18] paket INPUT)
@@ -154,7 +155,9 @@ static int vtx_send(const uint8_t* pix, const uint16_t* pal) {
     vtx_pkts++;
 
     sl_hdr_t h;
-    if (sl_open(rx, &h) == SL_OK && h.type == SL_T_INPUT && h.len >= 8) {
+    const int ro = sl_open(rx, &h);
+    if (ro != SL_OK) vtx_rx_bad++;                              // LFX_BAD_V1
+    if (ro == SL_OK && h.type == SL_T_INPUT && h.len >= 8) {
       vtx_buttons = sl_get16(rx + SL_HDR);
       vtx_s3_fps  = sl_get16(rx + SL_HDR + 2);
       vtx_s3_drop = sl_get32(rx + SL_HDR + 4);

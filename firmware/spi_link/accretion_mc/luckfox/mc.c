@@ -65,6 +65,26 @@ static void* tx_thread(void* a) {
   return NULL;
 }
 
+// LINKTEST_V1: ada berkas .update/LINKTEST saat mc dibuka -> uji clock 20/30/40/50 MHz (10 dtk per clock), sekali saja.
+static int lt_step = -1; static double lt_t0; static unsigned lt_pkt0, lt_bad0, lt_fail0, lt_sent0; static int lt_base;
+static void lt_clock(uint32_t hz) { vtx_hz = hz; ioctl(vtx_fd, SPI_IOC_WR_MAX_SPEED_HZ, &vtx_hz); }
+static void lt_start(int step, double now) {
+  char t[40]; lt_step = step; lt_t0 = now; lt_base = 0; lt_clock((uint32_t)(20 + step * 10) * 1000000u);
+  snprintf(t, sizeof t, "TES %d MHZ", 20 + step * 10); mc_msg(&G, t); G.msg_t = 10.0f;
+}
+static void lt_tick(double now) {
+  if (lt_step < 0) return;
+  if (!lt_base && now - lt_t0 >= 2.0) { lt_base = 1; lt_pkt0 = vtx_pkts; lt_bad0 = vtx_rx_bad; lt_fail0 = fail; lt_sent0 = sent; }   // 2 dtk pertama diabaikan
+  if (now - lt_t0 < 10.0) return;
+  char line[160]; const unsigned n = vtx_pkts - lt_pkt0;
+  snprintf(line, sizeof line, "TES %d MHz: paket=%u balasan_rusak=%u gagal=%u kirim=%.1f fps S3_tampil=%u fps",
+           20 + lt_step * 10, n, vtx_rx_bad - lt_bad0, fail - lt_fail0, (sent - lt_sent0) / 8.0, (unsigned)vtx_s3_fps);
+  puts(line); fflush(stdout);
+  FILE* f = fopen(".update/linktest.txt", "a"); if (f) { fprintf(f, "%s\n", line); fclose(f); }
+  if (lt_step < 3) lt_start(lt_step + 1, now);
+  else { lt_step = -1; lt_clock(opt_hz); vtx_use_sparse = 1; mc_msg(&G, "TES SELESAI"); }
+}
+
 static void slot_path(int slot, char* out, size_t n) { snprintf(out, n, ".savegame/mcworld3_%d.dat", slot); }
 static void save_world(void) {
   char p[64]; slot_path(G.slot, p, sizeof p);
@@ -149,6 +169,8 @@ int main(int argc, char** argv) {
 
   for (;;) {
     const double t0 = now_s(); float dt = (float)(t0 - t_prev); t_prev = t0;
+    if (lt_step == -1 && access(".update/LINKTEST", F_OK) == 0 && ever_ok) { remove(".update/LINKTEST"); remove(".update/linktest.txt"); vtx_use_sparse = 0; lt_start(0, t0); }
+    lt_tick(t0);
     const uint16_t b = vtx_buttons; const uint8_t wpn = vtx_wpn & 3, slot = vtx_slot;
     if (b & BTN_QUIT) quit_now("S3 minta keluar");
     if (!t_ok) t_ok = t0;
@@ -273,6 +295,7 @@ int main(int argc, char** argv) {
              render_n ? render_acc / render_n * 1000.0 : 0.0, (unsigned)(render_n / (t1 - t_stat)), cur_scale, mc_view_maxt, (sent - sent0) / (t1 - t_stat),
              vtx_s3_fps, fail, G.p.x, G.p.y, G.p.z, G.p.tod, G.p.hp, nm, G.mode ? "[kreatif]" : "[survival]", G.p.swim ? " [air]" : "",
              (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
+      printf("link: rusak ke HP=%u  rusak dari HP=%u  paket=%u\n", vtx_s3_drop, vtx_rx_bad, (unsigned)vtx_pkts);   // LFX_BAD_V1
       fflush(stdout); t_stat = t1; render_acc = 0; render_n = 0; sent0 = sent;
     }
     t_next += period; if (t_next < t1 - period) t_next = t1;   // telat > 1 frame: mulai irama baru, jangan kejar-kejaran
