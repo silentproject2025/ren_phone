@@ -38,7 +38,7 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
     if(x < 56 && y < 44){ if(doomExitGuard()) navBack(); return; }            // keluar (ketuk 2x)
     if(y < 42 && x >= SCR_W - 90){ if(x < SCR_W - 48) doomRecUntil = millis() + DOOM_EXT_LATCH_MS; else doomShotUntil = millis() + DOOM_EXT_LATCH_MS; return; }   // REC_LFX_V1: REC / FOTO
     const int hx = (SCR_W - 270) / 2;                                          // hotbar 9 slot x 30 px (= 9 x 20 px di frame 320x200)
-    if(mcView < 2 && y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; mcSlotUntil = millis() + 180; return; }
+    if(mcView != 2 && mcView != 3 && y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; mcSlotUntil = millis() + 180; return; }
     if(mcView == 3 && y >= MC_LY + 219 && y < MC_LY + 250 && x >= MC_LX + 88 && x < MC_LX + 313){ mcSlotPick = (x - MC_LX - 88) * 2 / 45 + 1; mcSlotUntil = millis() + 180; return; }
     if(mcView == 2 && y >= MC_KY + 175 && y < MC_KY + 200 && x >= MC_KX + 70 && x < MC_KX + 250){ mcSlotPick = (x - MC_KX - 70) / 20 + 1; mcSlotUntil = millis() + 180; return; }
     if(doomInCirc(x,y,MC_JX,MC_JY,MC_JR + 24)) f.role = 1;
@@ -84,6 +84,8 @@ static inline void mcShade(uint16_t &p, bool light){          // piksel panel (b
   p = __builtin_bswap16(v);
 }
 
+static uint8_t* mcPrev = nullptr;    // MC_HALUS_V1: salinan frame sebelumnya (64000 byte, PSRAM)
+
 // MC_VIEW_V1: susun piksel layar baris dy, kolom [xa, xb) ke o[0..xb-xa), lalu tempel kontrol.
 static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, int xb, uint16_t* o){
   const int W = 480, H = 320;
@@ -97,7 +99,17 @@ static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, i
     for(int x = xa; x < xb; x++) o[x - xa] = (in && x >= MC_KX && x < MC_KX + VF_W) ? palx[src[x - MC_KX]] : 0;
   } else {
     const uint8_t* src = fb + (size_t)(dy * VF_H / H) * VF_W;
-    for(int x = xa; x < xb; x++) o[x - xa] = palx[src[x * 2 / 3]];
+    if(mcView == 4 && mcPrev){
+      const uint8_t* old = mcPrev + (src - fb);
+      for(int x = xa; x < xb; x++){
+        const int i = x * 2 / 3; uint16_t p = palx[src[i]];
+        if(old[i] != src[i]){   // rata-rata RGB565 (palx tersimpan terbalik byte-nya)
+          const uint16_t a = __builtin_bswap16(p), b = __builtin_bswap16(palx[old[i]]);
+          p = __builtin_bswap16((uint16_t)(((a & 0xF7DE) >> 1) + ((b & 0xF7DE) >> 1)));
+        }
+        o[x - xa] = p;
+      }
+    } else for(int x = xa; x < xb; x++) o[x - xa] = palx[src[x * 2 / 3]];
   }
   int kx = 0, ky = 0;
   if(mcF[0].role == 1 || mcF[1].role == 1){
@@ -113,7 +125,7 @@ static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, i
   // lompat: lingkaran + panah atas
   if(abs(dy - MC_AY) <= MC_AR) for(int x = max(MC_AX - MC_AR, xa); x <= min(MC_AX + MC_AR, xb - 1); x++){
     const int a = x - MC_AX, b = dy - MC_AY;
-    if(a*a + b*b <= MC_AR*MC_AR) mcShade(o[x - xa], b >= -14 && b <= 8 && abs(a) <= (b + 14) * 3 / 4);
+    if(a*a + b*b <= MC_AR*MC_AR) mcShade(o[x - xa], (b >= -14 && b <= 8 && abs(a) <= (b + 14) * 3 / 4) || ((mcView == 2 || mcView == 3) && a*a + b*b >= (MC_AR-3)*(MC_AR-3)));
   }
   // tombol keluar "<" (merah = ketuk sekali lagi)
   if(dy >= 6 && dy < 36){
@@ -150,16 +162,24 @@ static void mcRect(const uint8_t* fb, const uint16_t* palx, int x, int y, int w,
 
 static bool mcViewFresh = true;
 static uint8_t mcField = 0;
+static uint32_t mcPend2 = 0;
 static uint32_t mcPend = 0, mcSig = 0xFFFFFFFFu;
 static void mcViewReset(){ mcViewFresh = true; }
 
 // Satu frame: mask = blok yang baru diterima (blok terakhir selalu ikut, jadi fungsi ini jalan tiap frame).
 static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, uint16_t** dmab, int &c){
   if(mcViewFresh){
-    mcViewFresh = false; mcPend = 0; mcSig = 0xFFFFFFFFu;
+    mcViewFresh = false; mcPend = 0; mcPend2 = 0;
+    if(mcView == 4){ if(!mcPrev) mcPrev = (uint8_t*)ps_malloc(VF_W * VF_H); if(mcPrev) memcpy(mcPrev, fb, VF_W * VF_H); } mcSig = 0xFFFFFFFFu;
     display.waitDMA(); display.fillScreen(TFT_BLACK);
   }
   uint32_t draw = mask;
+  if(mcView == 4){       // butuh satu giliran ekstra supaya baris campuran ikut bersih saat diam
+    mcField ^= 1;
+    draw |= mcPend | mcPend2;
+    mcPend2 = mcPend & ~mask;
+    mcPend = mask;
+  }
   if(mcView == 1){
     mcField ^= 1;
     draw |= mcPend;      // blok yang baru tergambar separuh: lengkapi walau Luckfox tidak mengirimnya lagi
@@ -174,7 +194,12 @@ static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, 
     if(mcView == 0){ mcRect(fb, palx, 0, y0, 480, y1 - y0, dmab, c); continue; }
     for(int dy = y0 + ((y0 ^ mcField) & 1); dy < y1; dy += 2) mcRect(fb, palx, 0, dy, 480, 1, dmab, c);
   }
-  if(mcView >= 2){       // kontrol di bingkai hitam: gambar ulang hanya kalau berubah
+  if(mcView == 4 && mcPrev) for(int i = 0; i < VF_PKTS; i++){
+    if(!(mask & (1u << i))) continue;
+    const int y = i * VF_LINES, n = min((int)VF_LINES, VF_H - y);
+    memcpy(mcPrev + (size_t)y * VF_W, fb + (size_t)y * VF_W, (size_t)n * VF_W);
+  }
+  if(mcView == 2 || mcView == 3){       // kontrol di bingkai hitam: gambar ulang hanya kalau berubah
     int kx = 0, ky = 0;
     for(auto &f : mcF) if(f.role == 1){ kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30); break; }
     const uint32_t sig = (uint32_t)(kx + 30) | ((uint32_t)(ky + 30) << 8) | (doomBackArmed() ? 1u << 16 : 0)
