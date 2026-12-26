@@ -394,6 +394,27 @@ static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t in
       else if (fs_syncpath(path) != 0 || rename(path, path2) != 0) r.status = fs_err();   // SAFEWRITE_V1
       else { fs_syncparent(path2); fs_syncparent(path); }
       break;
+    case FS_MAPRECT: {                       // MAPS_STREAM_V1: potongan peta langsung dari tile, tanpa program luar / file
+      if (q.dlen < 12 || q.arg > 22) { r.status = FS_EBADOP; break; }
+      const int32_t x0 = (int32_t)sl_get32(q.data), y0 = (int32_t)sl_get32(q.data + 4);
+      const int w = sl_get16(q.data + 8), h = sl_get16(q.data + 10);
+      if (w < 1 || h < 1 || (long)w * h * 2 > FS_CHUNK || x0 < -(1 << 30) || x0 > (1 << 30) || y0 < -(1 << 30) || y0 > (1 << 30)) { r.status = FS_EBADOP; break; }
+      for (int i = 0; i < w * h; i++) { data[2 * i] = (uint8_t)(q.off >> 8); data[2 * i + 1] = (uint8_t)q.off; }
+      uint32_t found = 0;
+      for (int ty = y0 >> 8; ty <= (y0 + h - 1) >> 8; ty++)
+        for (int tx = x0 >> 8; tx <= (x0 + w - 1) >> 8; tx++) {
+          if (tx < 0 || ty < 0) continue;
+          char tp[768]; snprintf(tp, sizeof tp, "%s/%u/%d/%d.565", path, (unsigned)q.arg, tx, ty);
+          const int fd = open(tp, O_RDONLY);
+          if (fd < 0) continue;
+          const int l = x0 > tx * 256 ? x0 : tx * 256, rt = x0 + w < (tx + 1) * 256 ? x0 + w : (tx + 1) * 256;
+          const int t = y0 > ty * 256 ? y0 : ty * 256, b = y0 + h < (ty + 1) * 256 ? y0 + h : (ty + 1) * 256;
+          for (int y = t; y < b; y++)
+            if (pread(fd, data + ((y - y0) * w + (l - x0)) * 2, (size_t)(rt - l) * 2, (off_t)(((y - ty * 256) * 256 + (l - tx * 256)) * 2)) < 0) break;
+          close(fd); found++;
+        }
+      r.dlen = (uint16_t)(w * h * 2); r.arg = found;
+    } break;
     default: r.status = FS_EBADOP;
   }
   return fs_pack(out, &r);

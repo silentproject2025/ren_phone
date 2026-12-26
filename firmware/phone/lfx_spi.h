@@ -121,6 +121,14 @@ public:
     o->diskFreeKB=u(7) == FS_SI_NONE ? 0 : u(7);
     return true;
   }
+  // MAPS_STREAM_V1: potongan peta (x,y piksel dunia; w*h*2 <= FS_CHUNK). FS_EBADOP = daemon lama.
+  int mapRect(int z, int32_t x, int32_t y, uint16_t w, uint16_t h, uint16_t fill, uint8_t* out) {
+    if (!lfxCli.xfer) return FS_ELINK;
+    uint8_t d[12]; sl_put32(d, (uint32_t)x); sl_put32(d + 4, (uint32_t)y); sl_put16(d + 8, w); sl_put16(d + 10, h);
+    uint16_t n = 0; const size_t need = (size_t)w * h * 2;
+    const int s = lfxOp(FS_MAPRECT, "/maps", fill, (uint32_t)z, d, sizeof d, nullptr, nullptr, out, need, &n);
+    return s != FS_OK ? s : (n == need ? (int)FS_OK : (int)FS_EIO);
+  }
   // LFX_TERM_V1: hasil = status FS_* (0 = OK)
   int termStart(const char* cmd) { return lfxCli.xfer ? lfxOp(FS_EXEC, nullptr, 0, 1, cmd, (uint16_t)strlen(cmd)) : (int)FS_ELINK; }
   int termRead(uint32_t off, uint8_t* out, size_t cap, uint16_t* n, uint32_t* running, uint32_t* code) {

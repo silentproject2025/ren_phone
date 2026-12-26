@@ -14,162 +14,83 @@ bool mapsPending = false;                  // masih ada tile yg belum dimuat
 
 #if RP_LFX_LINK
 // ---------------------------------------------------------------------------------------------------------------------
-// MAPS_LFX_V1: di Accretion v3 satu layar peta DIRENDER LUCKFOX. HP menjalankan program mapsrender lewat FS_EXEC (perintah
-// terminal Luckfox), program menyusun tile jadi satu gambar layar penuh (/maps/view.565), HP membacanya lewat file RPC dan
-// pushImage SEKALI. Dipasang lewat Update Luckfox. Kalau program belum terpasang / link bermasalah / gagal tiga kali berturut-turut,
-// app Peta otomatis memakai jalur lama (HP membaca tile satu per satu). Varian lain (RP_LFX_LINK=0) tidak memakai bagian ini sama sekali.
-// Catatan: jangan taruh tipe buatan sendiri di signature fungsi di file ini -- prototipe otomatis Arduino jatuh sebelum definisi tipe.
+// MAPS_STREAM_V1: di Accretion v3 peta dialirkan dari Luckfox per kotak kecil (FS_MAPRECT). Kotak disimpan di PSRAM dengan
+// koordinat dunia, jadi saat digeser hanya kotak yang BARU masuk layar yang diminta; yang lain tinggal digambar ulang.
 // ---------------------------------------------------------------------------------------------------------------------
-static bool mapNetBusy();                      // MAPS_SMOOTH_V1: didefinisikan di bawah (setelah mapJob)
-enum { LV_PROBE = 0, LV_IDLE, LV_RUN, LV_READ, LV_OFF };
-#define LV_CHUNK 7600                         // MAPS_SMOOTH_V1: byte per baca = 2 RPC (FS_CHUNK 3800); diulang sampai LV_BUDGET_US habis
-#define LV_BUDGET_US 6000                     // MAPS_SMOOTH_V1: waktu maksimum menarik hasil per putaran loop (UI tetap responsif)
-static uint8_t  lvState = LV_OFF;
-static uint8_t* lvBuf[2] = { nullptr, nullptr };   // dua buffer: yang tampil tidak tertimpa saat hasil baru ditarik
-static int      lvShow = -1;                  // buffer yang tampil, -1 = belum ada
-static size_t   lvCap = 0, lvGot = 0, lvNeed = 0;
-static int      lvZ = -1, lvReqZ = 0, lvFails = 0;
-static long     lvLeft = 0, lvTop = 0, lvReqCx = 0, lvReqCy = 0;   // lvLeft/lvTop = pojok kiri-atas GAMBAR (piksel dunia)
-static int      lvM = 0, lvDW = 0, lvDH = 0, lvReqW = 0, lvReqH = 0;   // MAPS_OVERSCAN_V1: margin tiap sisi, ukuran gambar yang tampil / diminta
-static bool     lvDone = false, lvFound = false, lvStarted = false;
-static uint32_t lvT0 = 0, lvOff = 0;
-static uint32_t lvGen = 0, lvGenReq = 0, lvGenDone = 0;   // MAPS_SMOOTH_V1: lvGen naik tiap tile baru; gambar dianggap terkini bila lvGenDone == lvGen
-static File     lvFile;
-
-#define LV_PSRAM_KEEP (768UL * 1024UL)       // MAPS_OVERSCAN_V1: PSRAM yang harus tersisa bagi yang lain (unduhan tile, dll.)
+#define LV_CW 64
+#define LV_CH 58                 // 64x58x2 = 7424 byte = 2 permintaan @29 baris
+#define LV_SLOTS 112             // 480x320: 63 kotak terlihat + 36 cadangan
+#define LV_BUDGET_US 12000       // waktu maksimum menarik kotak per putaran loop
+static uint8_t* lvPix = nullptr;
+static struct { int32_t z, x, y; uint32_t used; bool ok, stale; } lvCell[LV_SLOTS];
+static uint32_t lvTick = 0, lvRetryAt = 0;
+static int lvErr = FS_OK;
+static int lvDiv(int v, int d) { return v >= 0 ? v / d : -((-v + d - 1) / d); }
+static int lvFind(int z, int x, int y) {
+  for (int i = 0; i < LV_SLOTS; i++) if (lvCell[i].ok && lvCell[i].z == z && lvCell[i].x == x && lvCell[i].y == y) return i;
+  return -1;
+}
 static void lvEnter() {
-  static const int tryM[6] = { 192, 144, 96, 64, 32, 0 };   // MAPS_WIDE_V1:   // margin (px) tiap sisi; dipakai yang terbesar yang muat di PSRAM
-  lvBuf[0] = lvBuf[1] = nullptr; lvCap = 0; lvM = 0;
-  for (int k = 0; k < 6 && !lvBuf[0]; k++) {
-    const size_t cap = (size_t)(SCR_W + 2 * tryM[k]) * (size_t)(SCR_H + 2 * tryM[k]) * 2;
-    uint8_t* a = (uint8_t*)ps_malloc(cap);
-    uint8_t* b = a ? (uint8_t*)ps_malloc(cap) : nullptr;
-    if (a && b && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= LV_PSRAM_KEEP) { lvBuf[0] = a; lvBuf[1] = b; lvCap = cap; lvM = tryM[k]; }
-    else { free(a); free(b); }
+  if (!lvPix) lvPix = (uint8_t*)ps_malloc((size_t)LV_SLOTS * LV_CW * LV_CH * 2);
+  memset(lvCell, 0, sizeof lvCell); lvErr = FS_OK; lvRetryAt = 0;
+}
+static void lvExit() { free(lvPix); lvPix = nullptr; }
+static void lvInvalidate(int z, int tx, int ty) {   // tile baru tersimpan: minta ulang kotak yang menyentuhnya
+  for (int i = 0; i < LV_SLOTS; i++) {
+    if (!lvCell[i].ok || lvCell[i].z != z) continue;
+    const long x = (long)lvCell[i].x * LV_CW, y = (long)lvCell[i].y * LV_CH;
+    if (x < (long)(tx + 1) * 256 && x + LV_CW > (long)tx * 256 && y < (long)(ty + 1) * 256 && y + LV_CH > (long)ty * 256) lvCell[i].stale = true;
   }
-  lvShow = -1; lvDone = false; lvFound = false; lvZ = -1; lvFails = 0; lvStarted = false; lvT0 = millis();
-  lvGen = lvGenReq = lvGenDone = 0;
-  lvDW = SCR_W + 2 * lvM; lvDH = SCR_H + 2 * lvM; lvReqW = lvDW; lvReqH = lvDH;
-  lvState = lvBuf[0] ? LV_PROBE : LV_OFF;
 }
-static void lvExit() {
-  if (lvState == LV_RUN || (lvState == LV_PROBE && lvStarted)) lfxSD.termStop();
-  if (lvFile) lvFile.close();
-  for (int i = 0; i < 2; i++) { free(lvBuf[i]); lvBuf[i] = nullptr; }
-  lvState = LV_OFF; lvStarted = false;
+static bool lvFetch(int cx, int cy) {
+  int k = lvFind(mapZ, cx, cy);
+  if (k < 0) {
+    k = 0;
+    for (int i = 0; i < LV_SLOTS; i++) { if (!lvCell[i].ok) { k = i; break; } if (lvCell[i].used < lvCell[k].used) k = i; }
+  }
+  static uint8_t tmp[LV_CW * LV_CH * 2];
+  for (int half = 0; half < 2; half++) {
+    lvErr = lfxSD.mapRect(mapZ, (int32_t)cx * LV_CW, (int32_t)cy * LV_CH + half * (LV_CH / 2), LV_CW, LV_CH / 2,
+                          (uint16_t)T().surface2, tmp + half * (LV_CW * LV_CH));
+    if (lvErr != FS_OK) { lvRetryAt = millis() + 1500; return false; }
+  }
+  memcpy(lvPix + (size_t)k * sizeof tmp, tmp, sizeof tmp);
+  lvCell[k] = { mapZ, cx, cy, ++lvTick, true, false };
+  return true;
 }
-// 0 = masih jalan / link sibuk, 1 = selesai (code terisi), -1 = error
-static int lvPoll(uint32_t* code) {
-  static uint8_t o[FS_CHUNK] EXT_RAM_BSS_ATTR;
-  uint16_t n = 0; uint32_t running = 0, c = 0;
-  const int st = lfxSD.termRead(lvOff, o, sizeof o, &n, &running, &c);
-  if (st != FS_OK) return st == FS_ELINK ? 0 : -1;
-  if (n) { lvOff += n; return 0; }
-  if (running) return 0;
-  *code = c; return 1;
-}
-static void lvFail() { lvFails++; lvState = lvFails >= 3 ? LV_OFF : LV_IDLE; }
-// MAPS_OVERSCAN_V1: seluruh layar (kiri-atas vl,vt dalam piksel dunia) masih tercakup gambar yang tampil, pada zoom yang sama?
-static bool lvCovers(long vl, long vt) {
-  return lvDone && lvZ == mapZ && vl >= lvLeft && vt >= lvTop && vl + SCR_W <= lvLeft + lvDW && vt + SCR_H <= lvTop + lvDH;
-}
-static bool lvCurrent() {
-  return lvGenDone == lvGen && lvCovers((long)mapCx - SCR_W / 2, (long)mapCy - SCR_H / 2);
-}
+// Kotak yang terlihat didahulukan, lalu satu baris/kolom cadangan di sekeliling layar.
 static void lvStep() {
-  switch (lvState) {
-    case LV_PROBE: {
-      if (!lvStarted) {
-        lvOff = 0;
-        if (lfxSD.termStart("test -f \"$(cat /userdata/accretion.root)/.bin/mapsrender\" || test -x /userdata/mapsrender") == FS_OK) { lvStarted = true; lvT0 = millis(); }
-        else if (millis() - lvT0 > 3000) lvState = LV_OFF;          // terminal/link sibuk terus -> jalur tile lokal
-        return;
+  if (!lvPix || (lvRetryAt && (int32_t)(millis() - lvRetryAt) < 0)) return;
+  const int left = (int)mapCx - SCR_W / 2, top = (int)mapCy - SCR_H / 2;
+  const int x0 = lvDiv(left, LV_CW), x1 = lvDiv(left + SCR_W - 1, LV_CW), y0 = lvDiv(top, LV_CH), y1 = lvDiv(top + SCR_H - 1, LV_CH);
+  const uint32_t t0 = micros();
+  for (int ring = 0; ring < 2; ring++)
+    for (int cy = y0 - ring; cy <= y1 + ring; cy++)
+      for (int cx = x0 - ring; cx <= x1 + ring; cx++) {
+        if (ring && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) continue;
+        const int k = lvFind(mapZ, cx, cy);
+        if (k >= 0) lvCell[k].used = ++lvTick;
+        if (k >= 0 && !lvCell[k].stale) continue;
+        const bool ok = lvFetch(cx, cy);
+        if (!ok || !ring) needRedraw = true;
+        if (!ok || micros() - t0 >= LV_BUDGET_US) return;
       }
-      uint32_t code = 1; const int r = lvPoll(&code);
-      if (r == 1) { lvStarted = false; lvState = code == 0 ? LV_IDLE : LV_OFF; }
-      else if (r < 0 || millis() - lvT0 > 5000) { lfxSD.termStop(); lvStarted = false; lvState = LV_OFF; }
-      return;
-    }
-    case LV_IDLE: {
-      const long vl = (long)mapCx - SCR_W / 2, vt = (long)mapCy - SCR_H / 2;   // MAPS_OVERSCAN_V1: pojok kiri-atas layar (piksel dunia)
-      const int bw = SCR_W + 2 * lvM, bh = SCR_H + 2 * lvM;                    // gambar yang diminta = layar + margin tiap sisi
-      {
-        bool want = true;
-        if (lvCovers(vl, vt)) {
-          const long ox = vl - lvLeft, oy = vt - lvTop;                          // posisi layar di dalam gambar
-          long e = ox;                                                           // sisa margin terkecil dari keempat sisi
-          if (oy < e) e = oy;
-          if (lvDW - SCR_W - ox < e) e = lvDW - SCR_W - ox;
-          if (lvDH - SCR_H - oy < e) e = lvDH - SCR_H - oy;
-          if (lvGenDone != lvGen) want = !mapNetBusy();                          // tile baru: tunggu unduhan habis, render sekali saja
-          else if (mapDrag) want = e < lvM / 2;                                  // digeser: render ulang hanya kalau margin mulai habis
-          else want = labs(ox - lvM) > 24 || labs(oy - lvM) > 24;                // jari lepas: pusatkan lagi supaya geseran berikutnya dapat margin penuh
-        }
-        if (!want) return;
-      }
-      if ((size_t)bw * (size_t)bh * 2 > lvCap) { lvState = LV_OFF; return; }
-      const long cx = (long)mapCx, cy = (long)mapCy;
-      char cmd[250];
-      const int n = snprintf(cmd, sizeof cmd,
-        "R=$(cat /userdata/accretion.root);S=$R/.bin/mapsrender;P=/opt/ren/mr;cmp -s $S $P||{ mkdir -p /opt/ren;cp $S $P;};chmod +x $P;[ -x $P ]||P=/userdata/mapsrender;$P -r \"$R\" -z %d -x %ld -y %ld -w %d -h %d -f %x -o maps/view.565",
-        mapZ, cx, cy, bw, bh, (unsigned)(uint16_t)T().surface2);
-      if (n <= 0 || n >= (int)sizeof cmd) { lvState = LV_OFF; return; }   // daemon menolak perintah >= 256 byte
-      lvOff = 0;
-      if (lfxSD.termStart(cmd) != FS_OK) { if (++lvFails > 40) lvState = LV_OFF; return; }   // terminal sibuk: coba lagi frame berikutnya
-      lvReqZ = mapZ; lvReqCx = cx; lvReqCy = cy; lvReqW = bw; lvReqH = bh; lvGenReq = lvGen; lvT0 = millis(); lvState = LV_RUN;
-      return;
-    }
-    case LV_RUN: {
-      uint32_t code = 1; const int r = lvPoll(&code);
-      if (r == 0) { if (millis() - lvT0 > 8000) { lfxSD.termStop(); lvFail(); } return; }
-      if (r < 0) { lvFail(); return; }
-      if (code == 3) {                                               // tidak ada tile sama sekali di area ini (bukan kerusakan)
-        lvDone = true; lvFound = false; lvZ = lvReqZ; lvDW = lvReqW; lvDH = lvReqH; lvLeft = lvReqCx - lvReqW / 2; lvTop = lvReqCy - lvReqH / 2; lvFails = 0; lvGenDone = lvGenReq; lvState = LV_IDLE;
-        needRedraw = true;
-        return;
-      }
-      if (code != 0) { lvFail(); return; }
-      lvNeed = (size_t)lvReqW * (size_t)lvReqH * 2;
-      lvFile = SD_MMC.open("/maps/view.565", FILE_READ);
-      if (lvFile && (size_t)lvFile.size() == lvNeed) { lvGot = 0; lvState = LV_READ; }
-      else { if (lvFile) lvFile.close(); lvFail(); }
-      return;
-    }
-    case LV_READ: {   // MAPS_SMOOTH_V1: baca berulang selama anggaran waktu belum habis (dulu 24 KB per frame -> ~13 frame)
-      const int dst = lvShow == 0 ? 1 : 0;
-      const uint32_t t0 = micros();
-      do {
-        size_t n = lvNeed - lvGot; if (n > LV_CHUNK) n = LV_CHUNK;
-        const int got = (int)lvFile.read(lvBuf[dst] + lvGot, n);
-        if (got <= 0) { lvFile.close(); lvFail(); return; }
-        lvGot += (size_t)got;
-      } while (lvGot < lvNeed && micros() - t0 < LV_BUDGET_US);
-      if (lvGot >= lvNeed) {
-        lvFile.close();
-        lvShow = dst; lvZ = lvReqZ; lvDW = lvReqW; lvDH = lvReqH; lvLeft = lvReqCx - lvReqW / 2; lvTop = lvReqCy - lvReqH / 2;
-        lvDone = true; lvFound = true; lvFails = 0; lvGenDone = lvGenReq; lvState = LV_IDLE; needRedraw = true;
-      }
-      return;
-    }
-    default: return;
-  }
 }
-// MAPS_LFX_ONLY_V1: di v3 peta selalu dari Luckfox
 static bool lvDraw(LGFX_Sprite& s, int left, int top, int* found) {
-  // MAPS_SMOOTH_V1: lvStep() tidak lagi dipanggil dari sini (lihat mapsLoopPoll), jadi menunggu Luckfox tidak memaksa
-  // gambar ulang layar penuh tiap frame. Gambar lama tetap tampil selagi yang baru dirender; beda zoom: tampil apa
-  // adanya di posisi semula sampai gambar baru jadi (tidak ada layar kosong / tulisan yang berkedip).
-  if (lvState == LV_OFF && !(lvShow >= 0 && lvFound)) {   // MAPS_LFX_ONLY_V1: tidak ada lagi render cadangan di ESP32
-    s.setTextSize(1); s.setTextColor(T().text); s.setCursor(20, SCR_H / 2); s.print(RPTR("Luckfox belum siap, mencoba lagi..."));
-    *found = 1;
-  } else if (lvShow >= 0 && lvFound) {
-    const bool sameZ = lvZ == mapZ;   // MAPS_OVERSCAN_V1: gambar lebih besar dari layar (clip otomatis); beda zoom: tampil di tengah layar
-    s.pushImage(sameZ ? (int)(lvLeft - left) : (SCR_W - lvDW) / 2, sameZ ? (int)(lvTop - top) : (SCR_H - lvDH) / 2, lvDW, lvDH, (const lgfx::swap565_t*)lvBuf[lvShow]);
-    *found = 1;
-  } else if (!lvCurrent()) {
-    s.setTextSize(1); s.setTextColor(T().text); s.setCursor(20, SCR_H / 2); s.print(RPTR("Luckfox merender peta..."));
-    *found = 1;   // supaya "Tile gagal dimuat" tidak tercetak menimpa tulisan ini (jalur ini tidak lagi menyalakan mapsPending)
+  if (lvPix) {
+    for (int i = 0; i < LV_SLOTS; i++) {
+      if (!lvCell[i].ok || lvCell[i].z != mapZ) continue;
+      const int sx = lvCell[i].x * LV_CW - left, sy = lvCell[i].y * LV_CH - top;
+      if (sx >= SCR_W || sy >= SCR_H || sx + LV_CW <= 0 || sy + LV_CH <= 0) continue;
+      s.pushImage(sx, sy, LV_CW, LV_CH, (const lgfx::swap565_t*)(lvPix + (size_t)i * LV_CW * LV_CH * 2));
+      *found = 1;
+    }
   }
+  if (!lvPix || lvErr != FS_OK) {
+    s.setTextSize(1); s.setTextColor(T().text); s.setCursor(20, SCR_H / 2);
+    s.print(!lvPix ? RPTR("PSRAM tidak cukup untuk peta") : lvErr == FS_EBADOP ? RPTR("Jalankan Update Luckfox dulu") : RPTR("Luckfox belum siap, mencoba lagi..."));
+    *found = 1;
+  } else if (!*found) *found = 1;   // kotak masih dalam perjalanan
   return true;
 }
 #endif
@@ -208,26 +129,10 @@ static int mapRN = 0;
 static bool mapNetBusy() { return mapJob != MJ_IDLE; }   // MAPS_SMOOTH_V1
 #endif
 
-// MAPS_SMOOTH_V1: dipanggil dari loop utama selama layar Peta aktif. Menjalankan mesin status Luckfox (render + tarik
-// hasil) TANPA menggambar ulang layar; layar hanya digambar ulang kalau gambar baru siap atau jalur Luckfox mati.
+// MAPS_STREAM_V1: dipanggil dari loop utama selama layar Peta aktif; layar digambar ulang hanya kalau ada kotak baru.
 void mapsLoopPoll() {
 #if RP_LFX_LINK
-  if (mapFindMode) return;
-  if (lvState == LV_OFF) {   // MAPS_LFX_ONLY_V1: coba lagi tiap 3 dtk
-    static uint32_t retry = 0;
-    if (millis() - retry < 3000) return;
-    retry = millis();
-    if (!lvBuf[0]) lvEnter();
-    else { lvFails = 0; lvStarted = false; lvT0 = millis(); lvState = LV_PROBE; }
-    return;
-  }
-  static uint32_t last = 0;
-  const uint32_t now = millis();
-  if (lvState != LV_READ && now - last < 6) return;        // tanya Luckfox tiap ~6 ms saja, link dipakai bersama wake word dll
-  last = now;
-  const uint8_t was = lvState;
-  lvStep();
-  if (lvState == LV_OFF && was != LV_OFF) needRedraw = true;   // pindah ke jalur tile lokal
+  if (!mapFindMode) lvStep();
 #endif
 }
 
@@ -378,7 +283,7 @@ static void mapStore() {   // loop utama: simpan hasil unduhan ke SD dan slot
   mapKnown[mapKnownN++ % MAP_KNOWN] = mapKey(mjZ, mjX, mjY);
   mapStale = true; needRedraw = true;
 #if RP_LFX_LINK
-  lvGen++;   // MAPS_SMOOTH_V1: gambar Luckfox perlu dirender ulang, tapi yang lama tetap tampil
+  lvInvalidate(mjZ, mjX, mjY);   // MAPS_STREAM_V1
 #endif
 }
 
@@ -534,7 +439,7 @@ void drawMaps(LGFX_Sprite& s) {
       if (ti >= 0 && mapSlot[ti].ok) { s.pushImage(tx * 256 - left, ty * 256 - top, 256, 256, (const lgfx::swap565_t*)mapSlot[ti].px); found++; }
     }
   mapNetStep(left, top);
-  mapStale = false;   // MAPS_SMOOTH_V1: gambar tidak lagi dibuang tiap tile baru; render ulang diatur lewat lvGen
+  mapStale = false;   // MAPS_SMOOTH_V1: gambar tidak lagi dibuang tiap tile baru; kotak peta diperbarui lewat lvInvalidate
   if (mapPin) {
     double px, py; mapWorld(mapPinLat, mapPinLon, &px, &py);
     const int sx = (int)px - left, sy = (int)py - top;

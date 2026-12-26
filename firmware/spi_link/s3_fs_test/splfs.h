@@ -19,10 +19,13 @@ enum { FS_PING = 1, FS_LIST, FS_STAT, FS_READ, FS_WRITE, FS_REMOVE, FS_MKDIR, FS
        FS_EXEC,          // LFX_TERM_V1: arg 1 = jalankan (data = perintah), 0 = baca output (off), 2 = stop.
                          //   balasan: off = 1 bila masih jalan, arg = exit code
        FS_BENCH,         // LFX_BENCH_V1: uji untuk Luckfox Score (arg = mode FB_*, off = parameter). Daemon lama membalas FS_EBADOP.
-       FS_WWFEED };      // NYXWW_LFX_V1: wake word di Luckfox. data = 1280 sampel PCM 16 kHz mono int16 LE (80 ms) atau kosong (hanya tanya),
+       FS_WWFEED,        // NYXWW_LFX_V1: wake word di Luckfox. data = 1280 sampel PCM 16 kHz mono int16 LE (80 ms) atau kosong (hanya tanya),
                          //   arg bit0 = reset penyangga. Balasan LANGSUNG (hitungan jalan di utas lain): off = skor langkah selesai terakhir
                          //   x1e6 (FS_SI_NONE = belum ada), arg = jumlah langkah selesai. FS_ENOENT = nyxww.bin tidak ada di folder layanan,
                          //   FS_EBADOP = daemon lama / dibangun tanpa -DLFX_WW_V1.
+       FS_MAPRECT };     // MAPS_STREAM_V1: path = folder tile, arg = zoom, off = warna kosong, data = i32 x, i32 y, u16 w, u16 h
+                         //   (piksel dunia). Balasan: w*h*2 byte RGB565 urutan kabel (maks FS_CHUNK), arg = jumlah tile ketemu.
+
 
 // FS_BENCH (LFX_BENCH_V1). Tiap uji paling lama sekitar 0,4 detik (link S3 menunggu balasan maksimal 1 detik).
 //   FB_RD   : balas off byte (maks FS_CHUNK) berpola tetap              -> kecepatan Luckfox -> S3
