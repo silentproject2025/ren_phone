@@ -1671,7 +1671,7 @@ static bool dlpGapOn = false;
 static uint8_t* lfxDrx2 = nullptr;
 
 // VID_DUAL_V1: layar hanya dipakai SATU core pada satu waktu. Core 1 wajib vdWait() sebelum menyentuh layar.
-struct VidDual { TaskHandle_t task; uint8_t* fb; uint16_t* dma[2]; uint16_t pal[256]; volatile bool busy; uint16_t* fb565; bool hi, big; };
+struct VidDual { TaskHandle_t task; uint8_t* fb; uint16_t* dma[2]; uint16_t pal[256]; volatile bool busy; uint16_t* fb565; bool hi, big; int gx, gy; };
 static VidDual vd;
 static volatile bool vidDualNow = false;   // VID_RGB565_DUAL_V1: dikirim ke Luckfox (bit3 kemampuan) untuk log
 static void vid565Blit(const uint8_t* s8, int y, int n, bool big, bool hud, uint16_t** dmab, int& c);
@@ -1683,6 +1683,22 @@ static void vdTask(void*){
       int c565 = 0;
       for(int y = 0; y < VF_H; y += VF565_LINES)
         vid565Blit((const uint8_t*)(vd.fb565 + (size_t)y * VF_W), y, min((int)VF565_LINES, VF_H - y), vd.big, false, vd.dma, c565);
+      display.waitDMA();
+      __atomic_store_n(&vd.busy, false, __ATOMIC_RELEASE);
+      vTaskDelay(1);
+      continue;
+    }
+    if(!vd.big){   // VID_DUAL_V2: 256 warna ukuran 1:1 juga digambar di core kedua
+      int c1 = 0;
+      for(int y = 0; y < VF_H; y += 6){
+        const int h = min(6, VF_H - y);
+        const uint8_t* s8 = vd.fb + (size_t)y * VF_W;
+        uint16_t* o = vd.dma[c1];
+        for(int i = 0; i < h * VF_W; i++) o[i] = vd.pal[s8[i]];
+        display.waitDMA();
+        display.pushImageDMA(vd.gx, vd.gy + y, VF_W, h, (const lgfx::swap565_t*)o);
+        c1 ^= 1;
+      }
       display.waitDMA();
       __atomic_store_n(&vd.busy, false, __ATOMIC_RELEASE);
       vTaskDelay(1);
@@ -1719,11 +1735,11 @@ static bool vdStart(uint16_t* d0, uint16_t* d1){
   if(xTaskCreatePinnedToCore(vdTask, "vidDraw", 4096, NULL, 1, &vd.task, 0) != pdPASS){ heap_caps_free(vd.fb); vd.fb = nullptr; return false; }
   return true;
 }
-static void vdSubmit(const uint8_t* fb, const uint16_t* pal){
+static void vdSubmit(const uint8_t* fb, const uint16_t* pal, bool big, int gx, int gy){
   vdWait();   // frame sebelumnya belum selesai: tunggu, jangan buang
   display.clearClipRect();
   memcpy(vd.fb, fb, (size_t)VF_W * VF_H); memcpy(vd.pal, pal, sizeof vd.pal);
-  vd.hi = false;
+  vd.hi = false; vd.big = big; vd.gx = gx; vd.gy = gy;
   __atomic_store_n(&vd.busy, true, __ATOMIC_RELEASE);
   xTaskNotifyGive(vd.task);
 }
@@ -2265,7 +2281,7 @@ static bool doomLfxRun(String& err){
         if(!vd.fb565) vd.fb565 = (uint16_t*)heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM);
         if(hiFb && vd.fb565) memcpy(hiFb + (size_t)y * VF_W, p + VF_HDR, (size_t)n * VF_W * 2);
       }
-      const bool vdUse = dualOn && emuSys == 3 && !hudOn && (hi ? (hiFb && vd.fb565) : vidBig);   // VID_DUAL_V1
+      const bool vdUse = dualOn && emuSys == 3 && !hudOn && (!hi || (hiFb && vd.fb565));   // VID_DUAL_V1
       vidDualNow = vdUse;
       if(!vdUse){
       vdWait();
@@ -2278,7 +2294,7 @@ static bool doomLfxRun(String& err){
       DLP_T(const uint32_t tw = micros(); dlp.dma += tw - tq;)
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
-      if(vdUse){ if(last){ if(hi) vdSubmit565(hiFb, vidBig); else vdSubmit(fb, palx); } }   // VID_DUAL_V1
+      if(vdUse){ if(last){ if(hi) vdSubmit565(hiFb, vidBig); else vdSubmit(fb, palx, vidBig, GX, GY); } }   // VID_DUAL_V1
       else if(hi){ vid565Blit(p + VF_HDR, y, n, vidBig, hudOn, dmab, c); }   // VID_RGB565_V1
       else if(mcFull()){ mcBlit(fb, palx, y, n, dmab, c); }
       else if(j2mePort()){   // J2ME_PORT_V1: potong kotak game dari frame 320x200, gambar 1,5x (4 baris sumber -> 6 baris, 2 px -> 3 px)

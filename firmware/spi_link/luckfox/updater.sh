@@ -264,17 +264,25 @@ mp4cap() {
 # VID_FREERAM_V1: RAM Luckfox cuma ~33 MB; Samba dan telnet tidak dipakai Accretion tapi memakan beberapa MB.
 freeram() { killall smbd smbd-notifyd smbd-cleanupd nmbd telnetd >/dev/null 2>&1; echo "freeram: layanan tak terpakai dimatikan, tersedia $(awk '/MemAvailable/{print $2}' /proc/meminfo) kB" >>"$LOG"; }
 # VIDBG_V1: sesudah keluar dari video, cache diteruskan di latar (nice). Dihentikan saat ada permintaan lain, dilanjutkan sesudahnya.
-BGV=; BGP=; BGX=; BGF=; BGM=
+BGV=; BGP=; BGX=; BGF=; BGM=; BGR=
+# VIDBG_V3: RGB565 bawaan aktif (.update/norgb565 = matikan). Saat diputar, pakai cache yang sudah ada: 565 dulu, lalu 256.
+pick_rgb() {
+  [ -e "$UP/norgb565" ] && return 0
+  for c in "$1".r*.f*.565.vc "$1".r*.f*.565.vc.tmp; do [ -f "$c" ] && { echo 1; return 0; }; done
+  for c in "$1".r*.f*.vc "$1".r*.f*.vc.tmp; do [ -f "$c" ] && return 0; done
+  echo 1
+}
 # VIDBG_V2: HP menulis $UP/VCACHE (path video); status ditulis ke $UP/vidbg: "run|done|fail|wait <persen> <path>".
 bg_stat() { echo "$1 $2 ${BGV#$ROOT/}" >"$UP/vidbg"; }
 bg_take() {
   [ -f "$UP/VCACHE" ] || return 0
-  { IFS= read -r vq; } <"$UP/VCACHE"; rm -f "$UP/VCACHE"; vq=$(printf %s "$vq" | tr -d '\r')
+  vm=; { IFS= read -r vq; IFS= read -r vm; } <"$UP/VCACHE"; rm -f "$UP/VCACHE"; vq=$(printf %s "$vq" | tr -d '\r')
   case "$vq" in ''|/*|*..*|*[!A-Za-z0-9._/\ \(\)-]*) return 0 ;; esac
   [ -f "$ROOT/$vq" ] || return 0
   bg_stop; BGV=$ROOT/$vq; BGM=1; bg_stat wait 0
+  case "$vm" in 256*) BGR= ;; *) BGR=1 ;; esac   # VIDBG_V3: mode dari menu HP
 }
-bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/ffmpeg" ]; then [ -f "$UP/vcache.ok" ] || echo 1 >"$UP/vcache.ok"; else rm -f "$UP/vcache.ok"; fi; }
+bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/ffmpeg" ]; then [ "$(cat "$UP/vcache.ok" 2>/dev/null)" = 2 ] || echo 2 >"$UP/vcache.ok"; else rm -f "$UP/vcache.ok"; fi; }
 bg_clean() { xfree "$BGX"; xfree "$BGF"; BGX=; BGF=; }
 bg_stop() {
   [ -n "$BGP" ] || return 0
@@ -294,7 +302,7 @@ bg_poll() {
   pidof recmux >/dev/null 2>&1 && return 0
   BGX=$(xbin "$ROOT/.bin/vid") && BGF=$(xbin "$ROOT/.bin/ffmpeg") || { BGV=; return 0; }
   perf_on   # VIDBG_PERF_V1
-  ( cd "$ROOT" && exec nice -n 10 "$BGX" -f "${BGV#$ROOT/}" -ff "$BGF" -cacheonly 1 -prog "$UP/vidbg" $([ -e "$UP/rgb565" ] && echo "-rgb565 1") ) >>"$LOG" 2>&1 &   # path relatif: sama dgn daftar di HP
+  ( cd "$ROOT" && exec nice -n 10 "$BGX" -f "${BGV#$ROOT/}" -ff "$BGF" -cacheonly 1 -prog "$UP/vidbg" ${BGR:+-rgb565 1} ) >>"$LOG" 2>&1 &   # path relatif: sama dgn daftar di HP
   BGP=$!
   echo "vidbg: cache latar $BGV" >>"$LOG"
 }
@@ -313,7 +321,7 @@ mp4run() {
   halt_d
   freeram
   perf_on
-  rgb=; [ -e "$UP/rgb565" ] && rgb=1   # VID_RGB565_V1: opsional, buat file .update/rgb565
+  rgb=$(pick_rgb "$ROOT/$vf")   # VID_RGB565_V1 / VIDBG_V3
   "$xv" -f "$ROOT/$vf" -ff "$xf" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} ${rgb:+-rgb565 1} >>"$LOG" 2>&1 &
   DP=$!
   state playing "$vf"
@@ -322,7 +330,7 @@ mp4run() {
   xfree "$xv"; xfree "$xf"
   state play-ended "$vf"
   start_d
-  [ -n "$BGM" ] || BGV=$ROOT/$vf   # VIDBG_V1: permintaan dari HP diutamakan
+  [ -n "$BGM" ] || { BGV=$ROOT/$vf; BGR=$rgb; }   # VIDBG_V1: permintaan dari HP diutamakan
 }
 # MC_APP_V1: ESP32 menulis $UP/MC (baris 1: skala render 1 = tajam, 2 = ringan). Program $ROOT/.bin/mc, dunia disimpan di
 # $ROOT/.savegame/mcworld.dat (mc dijalankan dari $ROOT).

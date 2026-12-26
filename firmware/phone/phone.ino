@@ -16020,7 +16020,7 @@ static bool vidIsLfx(String n){   // VIDEO_APP_V1
 }
 #if RP_LFX_LINK
 void vidPlayLfx(const String& path);
-// VIDBG_V2: tekan lama kartu video -> menu "Proses cache di latar"; progres dibaca dari /.update/vidbg.
+// VIDBG_V2: tekan lama kartu video -> menu cache latar RGB256 / RGB565; progres dibaca dari /.update/vidbg.
 static int vidMenuIdx = -1;
 static String vidBgFile, vidBgState;
 static int vidBgPct = 0;
@@ -16049,25 +16049,32 @@ void mjpegLongPress(int x, int y){
     }
   }
 }
-static int vidMenuY(){ return SCR_H - 130; }
+static int vidMenuY(){ return SCR_H - 170; }
 static void vidMenuDraw(LGFX_Sprite& s){
   const int y = vidMenuY();
-  iosRR(s, 8, y, SCR_W - 16, 100, 12, T().surface2);
+  iosRR(s, 8, y, SCR_W - 16, 140, 12, T().surface2);
   s.setTextSize(1); s.setTextColor(T().subtext);
   String n = mjpegFileList[vidMenuIdx]; n = n.substring(n.lastIndexOf('/') + 1);
   if(n.length() > 36) n = n.substring(0, 34) + "..";
   s.setCursor(20, y + 10); s.print(n.c_str());
   s.fillRoundRect(16, y + 26, SCR_W - 32, 32, 8, T().accent);
-  s.setTextColor(T().bg); s.setCursor(28, y + 38); s.print(RPTR("Proses cache di latar"));
-  s.fillRoundRect(16, y + 62, SCR_W - 32, 30, 8, T().surface);
-  s.setTextColor(T().text); s.setCursor(28, y + 73); s.print(RPTR("Batal"));
+  s.setTextColor(T().bg); s.setCursor(28, y + 38); s.print(RPTR("Proses cache latar belakang (RGB256)"));
+  s.fillRoundRect(16, y + 62, SCR_W - 32, 32, 8, T().accent);
+  s.setCursor(28, y + 74); s.print(RPTR("Proses cache latar belakang (RGB565)"));
+  s.fillRoundRect(16, y + 98, SCR_W - 32, 32, 8, T().surface);
+  s.setTextColor(T().text); s.setCursor(28, y + 110); s.print(RPTR("Keluar"));
 }
 static void vidMenuTap(int x, int y){
   const int top = vidMenuY(), idx = vidMenuIdx;
   vidMenuIdx = -1; needRedraw = true;
-  if(y < top + 26 || y >= top + 60 || idx < 0 || idx >= mjpegFileCount) return;
+  if(y < top + 26 || y >= top + 94 || idx < 0 || idx >= mjpegFileCount) return;
+  const bool hi = y >= top + 60;   // VIDBG_V3: tombol kedua = RGB565
   const String path = mjpegFileList[idx];
-  if(!SD_MMC.exists("/.update/vcache.ok")){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
+  // VIDBG_V3: isi vcache.ok = versi updater; "2" = paham pilihan mode
+  File cap = SD_MMC.open("/.update/vcache.ok");
+  const int capv = cap ? cap.readStringUntil('\n').toInt() : 0;
+  if(cap) cap.close();
+  if(capv < 2){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
   for(size_t i = 0; i < path.length(); i++){
     const char c = path[i];
     if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/' || c == ' ' || c == '(' || c == ')')){ showToast(RPTR("Nama file ada simbol yang tidak didukung")); return; }
@@ -16075,7 +16082,7 @@ static void vidMenuTap(int x, int y){
   SD_MMC.remove("/.update/VCACHE.tmp");
   File w = SD_MMC.open("/.update/VCACHE.tmp", "w");
   if(!w){ showToast(RPTR("Gagal menghubungi Luckfox")); return; }
-  w.print(path); w.print("\n"); w.close();
+  w.print(path); w.print("\n"); w.print(hi ? "565\n" : "256\n"); w.close();
   SD_MMC.remove("/.update/VCACHE");
   if(!SD_MMC.rename("/.update/VCACHE.tmp", "/.update/VCACHE")){ showToast(RPTR("Gagal menghubungi Luckfox")); return; }
   vidBgFile = path; vidBgState = "wait"; vidBgPct = 0;
