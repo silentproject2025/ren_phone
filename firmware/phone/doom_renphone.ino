@@ -1691,18 +1691,14 @@ struct VidDual { TaskHandle_t task; uint8_t* fb; uint16_t* dma[2]; uint16_t pal[
 static VidDual vd;
 static volatile bool vidDualNow = false;   // VID_RGB565_DUAL_V1: dikirim ke Luckfox (bit3 kemampuan) untuk log
 static void vid565Blit(const uint8_t* s8, int y, int n, bool big, bool hud, uint16_t** dmab, int& c);
-static void mcBlit(const uint8_t* fb, const uint16_t* palx, int y, int n, uint16_t** dmab, int &c);   // mc_touch.h
+static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, uint16_t** dmab, int &c);   // mc_touch.h
 static void vdTask(void*){
   static const uint8_t ra[6] = { 0, 0, 1, 2, 2, 3 }, rb[6] = { 0, 1, 1, 2, 3, 3 };
   for(;;){
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     if(vd.mc){   // MC_DUAL_V1: hanya blok yang diterima yang digambar ulang (sama dengan jalur satu core)
-      int cm = 0;
-      for(int i = 0; i < VF_PKTS; i++){
-        if(!(vd.mask & (1u << i))) continue;
-        const int y = i * VF_LINES;
-        mcBlit(vd.fb, vd.pal, y, min((int)VF_LINES, VF_H - y), vd.dma, cm);
-      }
+      static int cm = 0;
+      mcDrawFrame(vd.fb, vd.pal, vd.mask, vd.dma, cm);
       display.waitDMA();
       __atomic_store_n(&vd.busy, false, __ATOMIC_RELEASE);
       vTaskDelay(1);
@@ -2187,6 +2183,7 @@ static bool doomLfxRun(String& err){
     const bool mcDual = mcFull() && !lfxSD.exists("/.update/nogamedual");   // MC_DUAL_V1: bawaan aktif
     const bool dualOn = (vidCap || mcDual) && dualFlag && vdStart(dmab[0], dmab[1]);   // VID_DUAL_V1
     uint32_t mcMask = 0;
+    mcViewReset();   // MC_VIEW_V1
     uint16_t* hiFb = nullptr;   // VID_RGB565_DUAL_V1: dialokasikan saat paket 16-bit pertama datang
     vidDualNow = false;
     while(!doomStopRequested){
@@ -2326,7 +2323,7 @@ static bool doomLfxRun(String& err){
         if(hiFb && vd.fb565) memcpy(hiFb + (size_t)y * VF_W, p + VF_HDR, (size_t)n * VF_W * 2);
       }
       const bool mcUse = dualOn && mcDual;   // MC_DUAL_V1
-      if(mcUse) mcMask |= 1u << idx;
+      if(mcFull()) mcMask |= 1u << idx;
       const bool vdUse = mcUse || (dualOn && emuSys == 3 && !hudOn && (!hi || (hiFb && vd.fb565)));   // VID_DUAL_V1
       vidDualNow = vdUse;
       if(!vdUse){
@@ -2343,7 +2340,7 @@ static bool doomLfxRun(String& err){
       if(mcUse){ if(last){ vdSubmitMc(fb, palx, mcMask); mcMask = 0; } }   // MC_DUAL_V1
       else if(vdUse){ if(last){ if(hi) vdSubmit565(hiFb, vidBig); else vdSubmit(fb, palx, vidBig, GX, GY); } }   // VID_DUAL_V1
       else if(hi){ vid565Blit(p + VF_HDR, y, n, vidBig, hudOn, dmab, c); }   // VID_RGB565_V1
-      else if(mcFull()){ mcBlit(fb, palx, y, n, dmab, c); }
+      else if(mcFull()){ if(last){ mcDrawFrame(fb, palx, mcMask, dmab, c); mcMask = 0; } }
       else if(j2mePort()){   // J2ME_PORT_V1: potong kotak game dari frame 320x200, gambar 1,5x (4 baris sumber -> 6 baris, 2 px -> 3 px)
         const int cx0 = jpCx0(), cw = jpCw(), ox = jpOx(), oy = jpOy(), ow = jpOw();
         for(int r = 0; r + 4 <= n; r += 4){
@@ -2700,7 +2697,7 @@ void mclEnter(); void mclExit(); void mclDraw(LGFX_Sprite&); void mclTouch1(int,
 void mcEnter(){
   mcMpMode = false;
   mcReady = false; mcDown = false; mcDetail = false;
-  { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; pr.end(); } }
+  { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; mcView = pr.getInt("mcview", 0) % 3; pr.end(); } }
   if(sdReady && lfxAlive()) mcReady = lfxSD.exists("/.update/mc.ok");
   needRedraw = true;
 }
@@ -2798,9 +2795,15 @@ void drawMc(LGFX_Sprite& s){
   s.fillRoundRect(16, py, SCR_W - 32, MC_BTN_H, 10, mcReady ? T().accent : T().surface);
   s.setTextSize(2); s.setTextColor(mcReady ? T().bg : T().subtext);
   { const char* t = RPTR("Main"); s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
-  s.fillRoundRect(16, dy, SCR_W - 32, 30, 8, T().surface);   // WEB_S3_V1: tombol Web uji pindah ke app Browser
-  s.setTextSize(1); s.setTextColor(T().text);
-  { const char* t = mcDetail ? "Detail: Tajam (berat)" : "Detail: Ringan (cepat)"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, dy + 11); s.print(t); }
+  { const int bw = (SCR_W - 40) / 2;   // MC_VIEW_V1
+    static const char* const VN[3] = { "Layar: Penuh", "Layar: Selang-seling", "Layar: Kecil" };
+    const char* cap[2] = { mcDetail ? "Detail: Tajam" : "Detail: Ringan", VN[mcView] };
+    s.setTextSize(1); s.setTextColor(T().text);
+    for(int k = 0; k < 2; k++){
+      const int bx = 16 + k * (bw + 8);
+      s.fillRoundRect(bx, dy, bw, 30, 8, T().surface);
+      s.setCursor(bx + bw / 2 - s.textWidth(cap[k]) / 2, dy + 11); s.print(cap[k]);
+    } }
   s.fillRoundRect(16, SCR_H - 124, SCR_W - 32, 30, 8, T().surface);   // MC_MP_V1
   s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W / 2 - s.textWidth(RPTR("Main Bareng")) / 2, SCR_H - 113); s.print(RPTR("Main Bareng"));
   drawBack(s); drawToast(s);
@@ -2818,8 +2821,8 @@ void mcTouch(int x, int y, bool held, bool isNew){
   if(mcDY >= SCR_H - 124 && mcDY < SCR_H - 94){ mclEnter(); mcMpMode = true; mpPanelShow(); return; }
   if(mcDY >= mcPlayY() && mcDY < mcPlayY() + MC_BTN_H){ mcStart(); return; }
   if(mcDY >= mcDetY() - 4 && mcDY < mcDetY() + 34){
-    mcDetail = !mcDetail;
-    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mcDetail ? 1 : 0); pr.end(); } }
+    if(mcDX < SCR_W / 2) mcDetail = !mcDetail; else mcView = (mcView + 1) % 3;   // MC_VIEW_V1
+    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mcDetail ? 1 : 0); pr.putInt("mcview", mcView); pr.end(); } }
     vibTap(); needRedraw = true;
   }
 }
