@@ -16049,32 +16049,35 @@ void mjpegLongPress(int x, int y){
     }
   }
 }
-static int vidMenuY(){ return SCR_H - 170; }
+static int vidMenuY(){ return SCR_H - 200; }
 static void vidMenuDraw(LGFX_Sprite& s){
   const int y = vidMenuY();
-  iosRR(s, 8, y, SCR_W - 16, 140, 12, T().surface2);
+  iosRR(s, 8, y, SCR_W - 16, 192, 12, T().surface2);
   s.setTextSize(1); s.setTextColor(T().subtext);
   String n = mjpegFileList[vidMenuIdx]; n = n.substring(n.lastIndexOf('/') + 1);
   if(n.length() > 36) n = n.substring(0, 34) + "..";
   s.setCursor(20, y + 10); s.print(n.c_str());
-  s.fillRoundRect(16, y + 26, SCR_W - 32, 32, 8, T().accent);
-  s.setTextColor(T().bg); s.setCursor(28, y + 38); s.print(RPTR("Proses cache latar belakang (RGB256)"));
-  s.fillRoundRect(16, y + 62, SCR_W - 32, 32, 8, T().accent);
-  s.setCursor(28, y + 74); s.print(RPTR("Proses cache latar belakang (RGB565)"));
-  s.fillRoundRect(16, y + 98, SCR_W - 32, 32, 8, T().surface);
-  s.setTextColor(T().text); s.setCursor(28, y + 110); s.print(RPTR("Keluar"));
+  const char* lbl[5] = { RPTR("Proses cache latar belakang (RGB256)"), RPTR("Proses cache latar belakang (RGB565)"),
+                         RPTR("Hentikan proses caching"), RPTR("Hapus cache belum selesai"), RPTR("Keluar") };
+  for(int i = 0; i < 5; i++){
+    const int by = y + 26 + i * 32;
+    s.fillRoundRect(16, by, SCR_W - 32, 28, 8, i < 2 ? T().accent : T().surface);
+    s.setTextColor(i < 2 ? T().bg : T().text); s.setCursor(28, by + 10); s.print(lbl[i]);
+  }
 }
 static void vidMenuTap(int x, int y){
   const int top = vidMenuY(), idx = vidMenuIdx;
   vidMenuIdx = -1; needRedraw = true;
-  if(y < top + 26 || y >= top + 94 || idx < 0 || idx >= mjpegFileCount) return;
-  const bool hi = y >= top + 60;   // VIDBG_V3: tombol kedua = RGB565
+  if(y < top + 26 || idx < 0 || idx >= mjpegFileCount) return;
+  const int item = (y - top - 26) / 32;   // VIDBG_V4: 0 = 256, 1 = 565, 2 = hentikan, 3 = hapus, 4 = keluar
+  if(item >= 4) return;
+  static const char* const cmd[4] = { "256", "565", "stop", "hapus" };
   const String path = mjpegFileList[idx];
   // VIDBG_V3: isi vcache.ok = versi updater; "2" = paham pilihan mode
   File cap = SD_MMC.open("/.update/vcache.ok");
   const int capv = cap ? cap.readStringUntil('\n').toInt() : 0;
   if(cap) cap.close();
-  if(capv < 2){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
+  if(capv < (item >= 2 ? 3 : 2)){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
   for(size_t i = 0; i < path.length(); i++){
     const char c = path[i];
     if(!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/' || c == ' ' || c == '(' || c == ')')){ showToast(RPTR("Nama file ada simbol yang tidak didukung")); return; }
@@ -16082,9 +16085,10 @@ static void vidMenuTap(int x, int y){
   SD_MMC.remove("/.update/VCACHE.tmp");
   File w = SD_MMC.open("/.update/VCACHE.tmp", "w");
   if(!w){ showToast(RPTR("Gagal menghubungi Luckfox")); return; }
-  w.print(path); w.print("\n"); w.print(hi ? "565\n" : "256\n"); w.close();
+  w.print(path); w.print("\n"); w.print(cmd[item]); w.print("\n"); w.close();
   SD_MMC.remove("/.update/VCACHE");
   if(!SD_MMC.rename("/.update/VCACHE.tmp", "/.update/VCACHE")){ showToast(RPTR("Gagal menghubungi Luckfox")); return; }
+  if(item >= 2){ showToast(item == 2 ? RPTR("Menghentikan caching") : RPTR("Menghapus cache belum selesai")); return; }
   vidBgFile = path; vidBgState = "wait"; vidBgPct = 0;
   showToast(RPTR("Cache masuk antrean"));
 }
@@ -16536,7 +16540,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
         bgLine = true;
         char cb[24];
         if(vidBgState == "run") snprintf(cb, sizeof cb, "Cache %d%%", vidBgPct);
-        else strlcpy(cb, vidBgState == "done" ? RPTR("Cache siap") : vidBgState == "fail" ? RPTR("Cache gagal") : RPTR("Cache antre"), sizeof cb);
+        else strlcpy(cb, vidBgState == "done" ? RPTR("Cache siap") : vidBgState == "fail" ? RPTR("Cache gagal") : vidBgState == "stop" ? RPTR("Cache dihentikan") : vidBgState == "hapus" ? RPTR("Cache dihapus") : RPTR("Cache antre"), sizeof cb);
         s.setTextColor(T().accent); s.setCursor(x0, itemY + 36); s.print(cb);
         const int bx = x0 + 70, bw = SCR_W - 40 - bx;
         if(vidBgState == "run" && bw > 14){

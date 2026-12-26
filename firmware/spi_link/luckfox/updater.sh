@@ -279,10 +279,19 @@ bg_take() {
   vm=; { IFS= read -r vq; IFS= read -r vm; } <"$UP/VCACHE"; rm -f "$UP/VCACHE"; vq=$(printf %s "$vq" | tr -d '\r')
   case "$vq" in ''|/*|*..*|*[!A-Za-z0-9._/\ \(\)-]*) return 0 ;; esac
   [ -f "$ROOT/$vq" ] || return 0
+  # VIDBG_V4: "stop" = hentikan job aktif (.tmp disimpan); "hapus" = buang cache belum selesai milik video ini
+  case "$vm" in
+    stop*) bg_stop   # kalau ternyata sudah tuntas, bg_stop menulis "done" dan mengosongkan BGV
+           [ -n "$BGV" ] && bg_stat stop 0
+           BGV=; BGM=; return 0 ;;
+    hapus*) if [ "$BGV" = "$ROOT/$vq" ]; then bg_stop; BGV=; BGM=; fi
+            rm -f "$ROOT/$vq".r*.f*.vc.tmp*
+            echo "hapus 0 $vq" >"$UP/vidbg"; return 0 ;;
+  esac
   bg_stop; BGV=$ROOT/$vq; BGM=1; bg_stat wait 0
   case "$vm" in 256*) BGR= ;; *) BGR=1 ;; esac   # VIDBG_V3: mode dari menu HP
 }
-bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/ffmpeg" ]; then [ "$(cat "$UP/vcache.ok" 2>/dev/null)" = 2 ] || echo 2 >"$UP/vcache.ok"; else rm -f "$UP/vcache.ok"; fi; }
+bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/ffmpeg" ]; then [ "$(cat "$UP/vcache.ok" 2>/dev/null)" = 3 ] || echo 3 >"$UP/vcache.ok"; else rm -f "$UP/vcache.ok"; fi; }
 bg_clean() { xfree "$BGX"; xfree "$BGF"; BGX=; BGF=; }
 bg_stop() {
   [ -n "$BGP" ] || return 0
