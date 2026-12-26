@@ -16022,6 +16022,7 @@ static bool vidIsLfx(String n){   // VIDEO_APP_V1
 void vidPlayLfx(const String& path);
 // VIDBG_V2: tekan lama kartu video -> menu cache latar RGB256 / RGB565; progres dibaca dari /.update/vidbg.
 static int vidMenuIdx = -1;
+static int vidWarn = 0, vidWarnIdx = -1, vidWarnItem = 0;   // 1 = SD kurang, 2 = hapus, 3 = hentikan, 4 = ukuran tak diketahui
 static String vidBgFile, vidBgState;
 static int vidBgPct = 0;
 void vidBgTick(){
@@ -16053,7 +16054,6 @@ void mjpegLongPress(int x, int y){
 static int vidMenuY(){ return SCR_H - 200; }
 #define VID_CACHE_PIX (320 * 200)   // = VF_W x VF_H di vframe.h (frame cache Luckfox)
 // VIDWARN_V1: kartu peringatan (segitiga merah) + persetujuan sebelum aksi cache.
-static int vidWarn = 0, vidWarnIdx = -1, vidWarnItem = 0;   // 1 = SD kurang, 2 = hapus, 3 = hentikan, 4 = ukuran tak diketahui
 static uint32_t vidWarnNeed = 0, vidWarnFree = 0;           // MB
 static void vidCmdRun(int idx, int item, bool confirmed);
 static void vidWarnDraw(LGFX_Sprite& s){
