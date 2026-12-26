@@ -81,6 +81,12 @@ static volatile bool vidHidden = false;
 static const uint8_t VID_SPD[5] = { 50, 75, 100, 125, 150 };
 static volatile uint32_t vidPosMs = 0, vidDurMs = 0;
 static volatile bool vidLocked = false, vidDirty = false;
+// VID_SWITCH_V1: ganti 256 <-> 565 = pemutar ditutup lalu dibuka lagi di detik yang sama
+static volatile bool vidHiNow = false;          // mode paket video yang sedang diterima
+static bool vidModeOk = false;                  // updater Luckfox paham baris mode di /.update/MP4
+static uint8_t vidModeNext = 0;                 // 0 = auto, 1 = 256, 2 = 565 (sekali pakai)
+static uint32_t vidStartNext = 0;               // detik mulai (sekali pakai)
+static bool vidSwitchPend = false; static uint32_t vidSwitchAt = 0; static String vidSwitchPath;
 static volatile bool vidBigPref = true, vidResize = false;   // VID_FIT_V1: true = diperbesar 1,5x, false = 1:1
 static char emuRom[96] = "";       // path ROM relatif ke folder data Luckfox
 enum { DBTN_UP=0, DBTN_DOWN, DBTN_LEFT, DBTN_RIGHT, DBTN_FIRE, DBTN_USE, DBTN_START, DBTN_SELECT, DBTN_COUNT };
@@ -1530,6 +1536,11 @@ static void vidTouch(int x, int y, bool held, bool isNew){   // VID_LFX_MEWAH
     if(x > W - 44){ void navBack(); navBack(); }
     else if(x > W - 88){ vidBigPref = !vidBigPref; vidResize = true; }
     else if(x > W - 132){ vidSend(1); vidPaused = false; }
+    else if(x > W - 224 && x <= W - 176 && vidModeOk){   // VID_SWITCH_V1
+      vidModeNext = vidHiNow ? 1 : 2; vidStartNext = vidPosMs / 1000;
+      vidSwitchPath = emuRom; vidSwitchPend = true; vidSwitchAt = 0; vibTap();
+      void navBack(); navBack();
+    }
     else if(x > W - 176 && vidFpsOk){
       int i = 0; while(i < 6 && VID_FPS_OPT[i] != vidFpsSel) i++;
       vidFpsSel = VID_FPS_OPT[(i + 1) % 7]; vidFpsHold = now + 1200; vidFpsReal = 0;
@@ -1597,10 +1608,15 @@ static void vidExtraDraw(){   // pil judul + tombol atas + slider cerah
   if(g.createSprite(W, VID_TOP_H)){
     g.fillScreen(0x0000);
     if(!vidLocked){
-      nyxAaRR(g, 8, 6, W - 192, 32, 16, AVI_PILL); nyxAaCircle(g, 22, 22, 3, AVI_ACC);
+      nyxAaRR(g, 8, 6, W - 240, 32, 16, AVI_PILL); nyxAaCircle(g, 22, 22, 3, AVI_ACC);
       const char* n = strrchr(emuRom, '/'); n = n ? n + 1 : emuRom;
-      char tt[40]; snprintf(tt, sizeof tt, "%.*s", min(38, (W - 224) / 6), n);
+      char tt[40]; snprintf(tt, sizeof tt, "%.*s", min(38, (W - 272) / 6), n);
       g.setTextColor(TFT_WHITE); g.setCursor(32, 18); g.print(tt);
+      if(vidModeOk){   // VID_SWITCH_V1: tulisan = mode sekarang
+        const char* md = vidHiNow ? "565" : "256";
+        nyxAaRR(g, W - 220, 9, 40, 26, 13, AVI_GLASS);
+        g.setTextColor(TFT_WHITE); g.setCursor(W - 200 - g.textWidth(md) / 2, 18); g.print(md);
+      }
       if(vidFpsOk){
         char f[8]; if(vidFpsSel) snprintf(f, sizeof f, "%u", (unsigned)vidFpsSel); else snprintf(f, sizeof f, "Auto");
         nyxAaRR(g, W - 172, 9, 40, 26, 13, AVI_GLASS);
@@ -1998,7 +2014,11 @@ static bool doomLfxSendPlay(){
     lfxSD.mkdir("/.update"); lfxSD.remove("/.update/MP4.tmp");
     File v = lfxSD.open("/.update/MP4.tmp", "w");
     if(!v) return false;
-    v.print(emuRom); v.print("\n0\n"); v.close();
+    File cap = lfxSD.open("/.update/vcache.ok");   // VID_SWITCH_V1
+    vidModeOk = cap && cap.readStringUntil('\n').toInt() >= 4;
+    if(cap) cap.close();
+    v.print(emuRom); v.print("\n"); v.print((unsigned)vidStartNext); v.print(vidModeNext == 1 ? "\n256\n" : vidModeNext == 2 ? "\n565\n" : "\n");
+    vidStartNext = 0; vidModeNext = 0; v.close();
     return lfxSD.rename("/.update/MP4.tmp", "/.update/MP4");
   }
   if(emuSys == 4){                                         // MC_APP_V1: baris 1 = skala render (1 tajam, 2 ringan)
@@ -2276,6 +2296,7 @@ static bool doomLfxRun(String& err){
         continue;
       }
       const bool hi = ropen == SL_OK && emuSys == 3 && h.type == SL_T_VIDEO565;   // VID_RGB565_V1
+      if(emuSys == 3 && ropen == SL_OK && (hi || h.type == SL_T_VIDEO) && vidHiNow != hi){ vidHiNow = hi; vidDirty = true; }
       if(ropen != SL_OK || (h.type != SL_T_VIDEO && !hi) || h.len < VF_HDR) continue;   // NOP / sisa frame RPC / rusak
       doomLfxMouseOK = (!emuSys || emuSys == 4) && (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;   // DOOM_LFX_SPARSE_MOUSE_V1 (+ MC_APP_V1)
       doomLfxRecOn = (h.flags & 2) != 0; if(h.flags & 4) doomShotOkUntil = millis() + 1500;   // REC_LFX_V1
@@ -2589,6 +2610,20 @@ void vidPlayLfx(const String& path){   // VIDEO_APP_V1
   emuSys = 3;
   vibTap();
   navPush(SCR_DOOM);
+}
+
+// VID_SWITCH_V1: dipanggil tiap loop; buka lagi pemutar setelah splfsd di Luckfox hidup kembali.
+void vidSwitchTick(){
+  static uint32_t tryAt = 0; static Screen from;
+  if(!vidSwitchPend || doomBusy || curScreen() == SCR_DOOM) return;
+  const uint32_t now = millis();
+  if(!vidSwitchAt){ vidSwitchAt = now; tryAt = now; from = curScreen(); showToast(RPTR("Mengganti mode video...")); return; }
+  if(curScreen() != from || now - vidSwitchAt > 15000){ vidSwitchPend = false; vidModeNext = 0; vidStartNext = 0; return; }
+  if(now - tryAt < 700) return;
+  tryAt = now;
+  if(!lfxAlive() || !lfxSD.exists("/.update/mp4.ok")) return;
+  vidSwitchPend = false;
+  vidPlayLfx(vidSwitchPath);
 }
 
 void drawEmu(LGFX_Sprite& s){

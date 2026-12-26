@@ -4,7 +4,7 @@
 #if RP_LFX_LINK
 bool uiReplay = false;
 void mjpegSwipe(int dir); void apodSwipe(int dir); void brwSwipe(int dir); bool brwLinksOpen();
-void mjpegLongPress(int x, int y); void vidBgTick();   // VIDBG_V2
+void mjpegLongPress(int x, int y); void vidBgTick(); void vidSwitchTick();   // VIDBG_V2 + VID_SWITCH_V1
 
 void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
   static bool track = false, moved = false;
@@ -12,6 +12,7 @@ void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
   static Screen sc;
   static uint32_t t0;
   vidBgTick();
+  vidSwitchTick();
   if (touched && !wasT) {
     t0 = millis();
     track = edgeBackScreenOk() && tx > 12 && tx < SCR_W - 12 && ty < backY();   // tepi kiri = mundur, strip bawah = home

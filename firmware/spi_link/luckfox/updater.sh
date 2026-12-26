@@ -291,7 +291,7 @@ bg_take() {
   bg_stop; BGV=$ROOT/$vq; BGM=1; bg_stat wait 0
   case "$vm" in 256*) BGR= ;; *) BGR=1 ;; esac   # VIDBG_V3: mode dari menu HP
 }
-bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/ffmpeg" ]; then [ "$(cat "$UP/vcache.ok" 2>/dev/null)" = 3 ] || echo 3 >"$UP/vcache.ok"; else rm -f "$UP/vcache.ok"; fi; }
+bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/ffmpeg" ]; then [ "$(cat "$UP/vcache.ok" 2>/dev/null)" = 4 ] || echo 4 >"$UP/vcache.ok"; else rm -f "$UP/vcache.ok"; fi; }
 bg_clean() { xfree "$BGX"; xfree "$BGF"; BGX=; BGF=; }
 bg_stop() {
   [ -n "$BGP" ] || return 0
@@ -317,7 +317,7 @@ bg_poll() {
 }
 bg_req() { for r in PLAY EMU MP4 MC FREE READY WPPREP GALZOOM GALPREP GALEDIT WIKIPREP; do [ -f "$UP/$r" ] && return 0; done; return 1; }
 mp4run() {
-  { IFS= read -r vf; IFS= read -r ss; } <"$UP/MP4"; rm -f "$UP/MP4"
+  vm=; { IFS= read -r vf; IFS= read -r ss; IFS= read -r vm; } <"$UP/MP4"; rm -f "$UP/MP4"
   vf=$(printf %s "$vf" | tr -d '\r'); ss=$(printf %s "$ss" | tr -d '\r')
   case "$vf" in ''|/*|*..*|*[!A-Za-z0-9._/\ \(\)-]*) state playerr badname; return ;; esac
   case "$ss" in ''|*[!0-9]*) ss=0 ;; esac
@@ -330,7 +330,11 @@ mp4run() {
   halt_d
   freeram
   perf_on
-  rgb=$(pick_rgb "$ROOT/$vf")   # VID_RGB565_V1 / VIDBG_V3
+  case "$vm" in   # VID_SWITCH_V1: pilihan dari tombol di pemutar
+    256*) rgb= ;;
+    565*) rgb=1 ;;
+    *) rgb=$(pick_rgb "$ROOT/$vf") ;;   # VID_RGB565_V1 / VIDBG_V3
+  esac
   "$xv" -f "$ROOT/$vf" -ff "$xf" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} ${rgb:+-rgb565 1} >>"$LOG" 2>&1 &
   DP=$!
   state playing "$vf"
