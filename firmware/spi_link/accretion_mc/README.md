@@ -162,3 +162,11 @@ Mode Survival sekarang punya kemajuan. Mode Kreatif tidak berubah: semua blok la
 | Berkas | Format baru: `hdr[7] = MC_FMT2`, `inv[MC_NID]`, ekor 16 byte (kenyang). Berkas lama (`hdr[7] = 27`) tetap dimuat. |
 
 Resep: 22 baris, daftar bergulir 6 baris. Tes: `bash test/run.sh` (ikon: `out/m3_hud_baru.ppm`, `out/m3_menu_*.ppm`, `out/m3_blok_baru.ppm`).
+
+## MC_FARM_V1: peti, creeper, ternak, berkebun, ember (hanya Luckfox)
+- **Peti** (8 papan): tombol *taruh* pada peti untuk membuka; judul atas / LOM menukar AMBIL dan SIMPAN. Dihancurkan = isi kembali ke tas. Maks 32 per dunia, tahan ledakan.
+- **Creeper**: muncul di gelap, meledak 1,5 detik setelah dekat (jauhi > 3,5 blok untuk membatalkan).
+- **Sapi, ayam**: daging mentah, bisa dimasak di dekat tungku.
+- **Berkebun**: cangkul (2 papan + 2 batu bulat) pada rumput / tanah, tanam benih, panen setelah tinggi dan kuning. Lebih cepat tumbuh jika ada air dalam 4 blok. 3 gandum = roti. Maks 256 tanaman.
+- **Ember** (3 batang besi): mengambil dan menuang sumber air.
+- Format simpanan baru (inv[60] + peti). Simpanan lama dimigrasikan otomatis; `mc` lama tidak bisa membaca simpanan baru.

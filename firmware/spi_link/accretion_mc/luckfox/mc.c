@@ -202,10 +202,10 @@ int main(int argc, char** argv) {
           if (dgx > 400.0) dgx = 400.0; else if (dgx < -400.0) dgx = -400.0;
           if (dgy > 400.0) dgy = 400.0; else if (dgy < -400.0) dgy = -400.0;
         }
-        const double sy = G.mtab == 0 ? 36.0 : (G.mtab == 1 ? 32.0 : 27.0);
+        const double sy = (G.mtab == 0 || G.mtab == 3) ? 36.0 : (G.mtab == 1 ? 32.0 : 27.0);
         while (dgy <= -sy) { mc_menu_event(&G, MC_EV_DOWN); dgy += sy; }   // jari naik = kursor turun
         while (dgy >=  sy) { mc_menu_event(&G, MC_EV_UP);   dgy -= sy; }
-        if (G.mtab == 0) {
+        if (G.mtab == 0 || G.mtab == 3) {
           while (dgx <= -48.0) { mc_menu_event(&G, MC_EV_RIGHT); dgx += 48.0; }
           while (dgx >=  48.0) { mc_menu_event(&G, MC_EV_LEFT);  dgx -= 48.0; }
         } else if (dgx <= -90.0) { mc_menu_event(&G, MC_EV_TAB);     dgx = dgy = 0; }
