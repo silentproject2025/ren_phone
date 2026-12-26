@@ -214,14 +214,6 @@ play() {
 xbin() {
   [ -x "$1" ] && { echo "$1"; return 0; }
   [ -f "$1" ] || return 1
-  # FFMPEG_NAND_V1: ffmpeg (5 MB) di /tmp memakan RAM. Simpan di flash, salin ulang hanya kalau isinya berubah.
-  if [ "${1##*/}" = ffmpeg ]; then
-    n=${XDIR:-/opt/ren}/ffmpeg
-    cmp -s "$1" "$n" && [ -x "$n" ] && { echo "$n"; return 0; }
-    mkdir -p "${n%/*}" 2>/dev/null && cp "$1" "$n.new" 2>/dev/null && chmod +x "$n.new" 2>/dev/null \
-      && mv -f "$n.new" "$n" 2>/dev/null && [ -x "$n" ] && { echo "$n"; return 0; }
-    rm -f "$n.new"
-  fi
   t=${TMPX:-/tmp}/x.${1##*/}
   rm -f "$t"; cp "$1" "$t" 2>/dev/null && chmod +x "$t" 2>/dev/null && [ -x "$t" ] || { rm -f "$t"; return 1; }
   echo "$t"
@@ -272,7 +264,7 @@ bg_take() {
   bg_stop; BGV=$ROOT/$vq; BGM=1; bg_stat wait 0
 }
 bg_cap() { if grep -q VIDBG_V2 "$ROOT/.bin/vid" 2>/dev/null && [ -f "$ROOT/.bin/ffmpeg" ]; then [ -f "$UP/vcache.ok" ] || echo 1 >"$UP/vcache.ok"; else rm -f "$UP/vcache.ok"; fi; }
-bg_clean() { [ -z "$BGX" ] || [ "$BGX" = "$ROOT/.bin/vid" ] || rm -f "$BGX"; [ -z "$BGF" ] || [ "$BGF" = "$ROOT/.bin/ffmpeg" ] || [ "$BGF" = "${XDIR:-/opt/ren}/ffmpeg" ] || rm -f "$BGF"; BGX=; BGF=; }
+bg_clean() { [ -z "$BGX" ] || [ "$BGX" = "$ROOT/.bin/vid" ] || rm -f "$BGX"; [ -z "$BGF" ] || [ "$BGF" = "$ROOT/.bin/ffmpeg" ] || rm -f "$BGF"; BGX=; BGF=; }
 bg_stop() {
   [ -n "$BGP" ] || return 0
   kill "$BGP" 2>/dev/null; wait "$BGP" 2>/dev/null; BGP=; bg_clean; perf_off   # VIDBG_PERF_V1
@@ -313,7 +305,7 @@ mp4run() {
   state playing "$vf"
   wait $DP; DP=
   perf_off
-  [ "$xv" = "$ROOT/.bin/vid" ] || rm -f "$xv"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || [ "$xf" = "${XDIR:-/opt/ren}/ffmpeg" ] || rm -f "$xf"
+  [ "$xv" = "$ROOT/.bin/vid" ] || rm -f "$xv"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || rm -f "$xf"
   state play-ended "$vf"
   start_d
   [ -n "$BGM" ] || BGV=$ROOT/$vf   # VIDBG_V1: permintaan dari HP diutamakan
@@ -376,7 +368,7 @@ recpost() {
   ls "$ROOT"/.rec/*.nyxrec >/dev/null 2>&1 || return 0
   [ -f "$ROOT/.bin/recmux" ] && [ -f "$ROOT/.bin/ffmpeg" ] || return 0
   xr=$(xbin "$ROOT/.bin/recmux") && xf=$(xbin "$ROOT/.bin/ffmpeg") || return 0
-  ( ( "$xr" -r "$ROOT" -ff "$xf" -hw "$ROOT/.bin/rechw"; [ "$xr" = "$ROOT/.bin/recmux" ] || rm -f "$xr"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || [ "$xf" = "${XDIR:-/opt/ren}/ffmpeg" ] || rm -f "$xf" ) >>"$LOG" 2>&1 & )
+  ( ( "$xr" -r "$ROOT" -ff "$xf" -hw "$ROOT/.bin/rechw"; [ "$xr" = "$ROOT/.bin/recmux" ] || rm -f "$xr"; [ "$xf" = "$ROOT/.bin/ffmpeg" ] || rm -f "$xf" ) >>"$LOG" 2>&1 & )
 }
 # NYXWW_MODEL_V1: model NPU wake word permanen (H24, hasil build-nyxww-npu) = $ROOT/nyxww_emb_h24c.rknn. nyxww.c mencari model di sebelah
 # nyxww.bin dengan nama nyxww_emb.rknn, jadi saat boot file itu dipasang sebagai nyxww_emb.rknn. Hanya bila nyxww.bin ada, dan hanya bila

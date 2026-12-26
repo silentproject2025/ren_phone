@@ -165,7 +165,7 @@ static bool lvDraw(LGFX_Sprite& s, int left, int top, int* found) {
     s.pushImage(sameZ ? (int)(lvLeft - left) : (SCR_W - lvDW) / 2, sameZ ? (int)(lvTop - top) : (SCR_H - lvDH) / 2, lvDW, lvDH, (const lgfx::swap565_t*)lvBuf[lvShow]);
     *found = 1;
   } else if (!lvCurrent()) {
-    s.setTextSize(1); s.setTextColor(T().text); s.setCursor(20, SCR_H / 2); s.print(RPTR("Luckfox merender peta..."));
+    s.setTextSize(1); s.setTextColor(T().text); s.setCursor(20, SCR_H / 2); s.print("Luckfox merender peta...");
     *found = 1;   // supaya "Tile gagal dimuat" tidak tercetak menimpa tulisan ini (jalur ini tidak lagi menyalakan mapsPending)
   }
   return true;
@@ -262,7 +262,7 @@ static void mapDoFind(WiFiClientSecure& client) {
   }
   client.stop();                                  // pindah host
   HTTPClient http; http.setTimeout(12000); http.setConnectTimeout(12000); http.setUserAgent(MAP_UA);
-  if (!http.begin(client, url)) { strlcpy(mapErr, RPTR("Gagal terhubung"), sizeof mapErr); return; }
+  if (!http.begin(client, url)) { strlcpy(mapErr, "Gagal terhubung", sizeof mapErr); return; }
   const int code = http.GET();
   if (code == HTTP_CODE_OK) {
     String js = rpHttpBody(http);
@@ -401,13 +401,13 @@ static void mapCloseKb() { if (kbVisible && kbTarget == &mapQuery) { kbVisible =
 
 static void mapSearch() {
   if (mapJob == MJ_FIND) return;
-  if (!wifiConnected) { showToast(RPTR("WiFi belum terhubung")); return; }
+  if (!wifiConnected) { showToast("WiFi belum terhubung"); return; }
   String q = mapQuery; q.trim();
-  if (q.length() < 3) { showToast(RPTR("Ketik minimal 3 huruf")); return; }
-  if (mapJob != MJ_IDLE) { showToast(RPTR("Peta masih memuat, coba lagi")); return; }
+  if (q.length() < 3) { showToast("Ketik minimal 3 huruf"); return; }
+  if (mapJob != MJ_IDLE) { showToast("Peta masih memuat, coba lagi"); return; }
   strlcpy(mapQ, q.c_str(), sizeof mapQ);
   mapRN = 0; mapFound = false; mapErr[0] = 0; mapJob = MJ_FIND;
-  if (!mapKick()) { mapJob = MJ_IDLE; showToast(RPTR("Memori belum cukup")); return; }
+  if (!mapKick()) { mapJob = MJ_IDLE; showToast("Memori belum cukup"); return; }
   shRecord(SH_MAP, mapQ);   // SEARCH_HIST_V1
   mapCloseKb(); mapsPending = true;
 }
@@ -420,10 +420,10 @@ static void mapDrawFind(LGFX_Sprite& s) {
   nyxAaRR(s, SCR_W - 54, 26, 46, 28, 12, T().accent);
   char q[40]; const int L = mapQuery.length();
   strlcpy(q, mapQuery.c_str() + (L > 30 ? L - 30 : 0), sizeof q);
-  s.setTextColor(L ? T().text : T().subtext); s.setCursor(18, 36); s.print(L ? q : RPTR("Cari tempat"));
-  s.setTextColor(T().bg); s.setCursor(SCR_W - 43, 36); s.print(RPTR("Cari"));
-  if (mapJob == MJ_FIND) { s.setTextColor(T().accent); s.setCursor(16, 70); s.print(RPTR("Mencari...")); }
-  else if (mapFound && mapRN == 0) { s.setTextColor(T().text); s.setCursor(16, 70); s.print(mapErr[0] ? mapErr : RPTR("Tidak ada hasil")); }
+  s.setTextColor(L ? T().text : T().subtext); s.setCursor(18, 36); s.print(L ? q : "Cari tempat");
+  s.setTextColor(T().bg); s.setCursor(SCR_W - 43, 36); s.print("Cari");
+  if (mapJob == MJ_FIND) { s.setTextColor(T().accent); s.setCursor(16, 70); s.print("Mencari..."); }
+  else if (mapFound && mapRN == 0) { s.setTextColor(T().text); s.setCursor(16, 70); s.print(mapErr[0] ? mapErr : "Tidak ada hasil"); }
   for (int i = 0; i < mapRN; i++) {
     const int y = 62 + i * 36;
     nyxAaRR(s, 8, y, SCR_W - 16, 32, 10, T().surface);
@@ -553,7 +553,7 @@ void drawMaps(LGFX_Sprite& s) {
   }
   drawStatusBar(s);
   s.setTextSize(1);
-  if (!found && !mapsPending) { s.setTextColor(T().text); s.setCursor(20, SCR_H / 2); s.print(wifiConnected ? RPTR("Tile gagal dimuat") : RPTR("Offline: tile belum tersimpan")); }
+  if (!found && !mapsPending) { s.setTextColor(T().text); s.setCursor(20, SCR_H / 2); s.print(wifiConnected ? "Tile gagal dimuat" : "Offline: tile belum tersimpan"); }
   const char* lbl[2] = { "+", "-" };
   for (int i = 0; i < 2; i++) {
     const int y = 40 + i * 42;
