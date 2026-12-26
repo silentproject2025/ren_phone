@@ -16,3 +16,7 @@ pgo:
 	$(CC) $(NEON) $(CFLAGS) -fprofile-use -o mc mc.c $(LDFLAGS) -lm -lpthread
 clean:
 	rm -f mc *.gcda
+
+# MC_TRI_V1: benchmark perender segitiga
+mctri: tribench.c ../mc3_core.h
+	$(CC) $(NEON) $(CFLAGS) -o $@ tribench.c $(LDFLAGS) -lm
