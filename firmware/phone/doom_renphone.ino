@@ -2697,7 +2697,7 @@ void mclEnter(); void mclExit(); void mclDraw(LGFX_Sprite&); void mclTouch1(int,
 void mcEnter(){
   mcMpMode = false;
   mcReady = false; mcDown = false; mcDetail = false;
-  { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; mcView = pr.getInt("mcview", 0) % 3; pr.end(); } }
+  { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; mcView = pr.getInt("mcview", 0) % 4; pr.end(); } }
   if(sdReady && lfxAlive()) mcReady = lfxSD.exists("/.update/mc.ok");
   needRedraw = true;
 }
@@ -2796,7 +2796,7 @@ void drawMc(LGFX_Sprite& s){
   s.setTextSize(2); s.setTextColor(mcReady ? T().bg : T().subtext);
   { const char* t = RPTR("Main"); s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
   { const int bw = (SCR_W - 40) / 2;   // MC_VIEW_V1
-    static const char* const VN[3] = { "Layar: Penuh", "Layar: Selang-seling", "Layar: Kecil" };
+    static const char* const VN[4] = { "Layar: Penuh", "Layar: Selang-seling", "Layar: Kecil", "Layar: Lebar" };
     const char* cap[2] = { mcDetail ? "Detail: Tajam" : "Detail: Ringan", VN[mcView] };
     s.setTextSize(1); s.setTextColor(T().text);
     for(int k = 0; k < 2; k++){
@@ -2821,7 +2821,7 @@ void mcTouch(int x, int y, bool held, bool isNew){
   if(mcDY >= SCR_H - 124 && mcDY < SCR_H - 94){ mclEnter(); mcMpMode = true; mpPanelShow(); return; }
   if(mcDY >= mcPlayY() && mcDY < mcPlayY() + MC_BTN_H){ mcStart(); return; }
   if(mcDY >= mcDetY() - 4 && mcDY < mcDetY() + 34){
-    if(mcDX < SCR_W / 2) mcDetail = !mcDetail; else mcView = (mcView + 1) % 3;   // MC_VIEW_V1
+    if(mcDX < SCR_W / 2) mcDetail = !mcDetail; else mcView = (mcView + 1) % 4;   // MC_VIEW_V1
     { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mcDetail ? 1 : 0); pr.putInt("mcview", mcView); pr.end(); } }
     vibTap(); needRedraw = true;
   }
