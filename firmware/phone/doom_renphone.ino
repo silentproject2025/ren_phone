@@ -1298,7 +1298,7 @@ static volatile uint32_t doomExtLatchMask = 0, doomExtLatchUntil = 0;
 // DOOM_LFX_SPARSE_MOUSE_V1 -- handshake kemampuan dgn `doom` di Luckfox (nilai HARUS sama dgn VTX_* di luckfox/vtx.h).
 //  INPUT (HP -> Luckfox), len 12: [8..9] dx geser-lihat (int16, piksel sejak INPUT sebelumnya), [10..11] kemampuan HP.
 //  VIDEO (Luckfox -> HP), byte flags bit0 = Luckfox memakai dx. HP lama / doom lama saling mengabaikan field baru.
-#define DOOM_LFX_CAPS        3   // bit0: HP sanggup menerima frame jarang (blok tak berubah dilewati), bit1: HP mengirim dx
+#define DOOM_LFX_CAPS        7   // bit0: HP sanggup menerima frame jarang (blok tak berubah dilewati), bit1: HP mengirim dx, bit2: video RGB565 (VID_RGB565_V1)
 #define DOOM_LFX_FLAG_MOUSE  1
 static int32_t doomMouseAcc = 0;                  // piksel geser belum terkirim (atomic: sentuh di core 0, kirim di core 1)
 static volatile bool doomLfxMouseOK = false;      // Luckfox menyatakan memakai dx -> geseran jadi putaran halus, bukan panah kiri/kanan
@@ -1988,6 +1988,46 @@ static void vidLoaderDraw(LGFX_Sprite& g, float t, bool play = true){   // LFX_L
 #ifndef DOOM_LFX_FPS_HUD
 #define DOOM_LFX_FPS_HUD 1
 #endif
+// VID_RGB565_V1: gambar satu paket video 16-bit (maks 6 baris 320 px) langsung dari buffer terima.
+static void vid565Blit(const uint8_t* s8, int y, int n, bool big, bool hud, uint16_t** dmab, int& c){
+  const uint16_t* src = (const uint16_t*)s8;
+  const bool sw = doomLfxSwapRB;
+  auto px = [sw](uint16_t v) -> uint16_t { return sw ? (uint16_t)(((v & 0x1F) << 11) | (v & 0x07E0) | (v >> 11)) : v; };
+  if(!big){
+    const int GX = DOOM_VIEWPORT_X, GY = DOOM_VIEWPORT_Y;
+    const int vh = hud ? min(n, (int)(display.height() - VID_HUD_H - (GY + y))) : n;
+    if(vh <= 0) return;
+    uint16_t* o = dmab[c];
+    for(int i = 0; i < vh * VF_W; i++) o[i] = __builtin_bswap16(px(src[i]));
+    display.waitDMA();
+    display.pushImageDMA(GX, GY + y, VF_W, vh, (const lgfx::swap565_t*)o);
+    c ^= 1;
+    return;
+  }
+  const int ox = (display.width() - 480) / 2, oy = (display.height() - 300) / 2;   // 1,5x
+  const int limit = hud ? display.height() - VID_HUD_H : display.height();
+  const int end = (y + n) * 3 / 2;
+  for(int dy = y * 3 / 2; dy < end; ){
+    const int h = min(min(8, end - dy), limit - (oy + dy));   // 8 x 480 = pas satu buffer DMA
+    if(h <= 0) break;
+    uint16_t* o = dmab[c];
+    for(int j = 0; j < h; j++){
+      const int d = dy + j, r = d * 2 / 3 - y;
+      const uint16_t* la = src + r * VF_W;
+      const uint16_t* lb = (d % 3 == 1 && r + 1 < n) ? la + VF_W : la;
+      for(int x = 0; x < VF_W; x += 2){
+        uint16_t a = px(la[x]), b = px(la[x + 1]);
+        if(la != lb){ a = vidAvg(a, px(lb[x])); b = vidAvg(b, px(lb[x + 1])); }
+        *o++ = __builtin_bswap16(a); *o++ = __builtin_bswap16(vidAvg(a, b)); *o++ = __builtin_bswap16(b);
+      }
+    }
+    display.waitDMA();
+    display.pushImageDMA(ox, oy + dy, 480, h, (const lgfx::swap565_t*)dmab[c]);
+    c ^= 1;
+    dy += h;
+  }
+}
+
 static bool doomLfxRun(String& err){
   const int GX = DOOM_VIEWPORT_X, GY = DOOM_VIEWPORT_Y;
   // DOOM_LFX_RAM_V1: SysMem memegang satu blok kontigu internal selagi HP idle (dihitung "tersedia" oleh HWmonitor),
@@ -2172,16 +2212,18 @@ static bool doomLfxRun(String& err){
         if(h.len > 2) musExtWrite(a + 2, h.len - 2);
         continue;
       }
-      if(ropen != SL_OK || h.type != SL_T_VIDEO || h.len < VF_HDR) continue;   // NOP / sisa frame RPC / rusak
+      const bool hi = ropen == SL_OK && emuSys == 3 && h.type == SL_T_VIDEO565;   // VID_RGB565_V1
+      if(ropen != SL_OK || (h.type != SL_T_VIDEO && !hi) || h.len < VF_HDR) continue;   // NOP / sisa frame RPC / rusak
       doomLfxMouseOK = (!emuSys || emuSys == 4) && (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;   // DOOM_LFX_SPARSE_MOUSE_V1 (+ MC_APP_V1)
       doomLfxRecOn = (h.flags & 2) != 0; if(h.flags & 4) doomShotOkUntil = millis() + 1500;   // REC_LFX_V1
       const uint8_t* p = rxf + SL_HDR;
       const int idx = p[2], y = sl_get16(p + 4), n = sl_get16(p + 6);
-      const bool last = (idx == VF_PKTS - 1);
-      if(idx >= VF_PKTS || y != idx * VF_LINES || n <= 0 || y + n > VF_H || h.len != VF_HDR + n * VF_W + (last ? 512 : 0)) continue;
+      const bool last = (idx == (hi ? VF565_PKTS : VF_PKTS) - 1);
+      if(hi){ if(idx >= VF565_PKTS || y != idx * VF565_LINES || n <= 0 || n > VF565_LINES || y + n > VF_H || h.len != VF_HDR + n * VF_W * 2) continue; }
+      else if(idx >= VF_PKTS || y != idx * VF_LINES || n <= 0 || y + n > VF_H || h.len != VF_HDR + n * VF_W + (last ? 512 : 0)) continue;
       DLP_T(tq = micros();)
-      vf_unpack(&rx, p, h.len, fb, pal);        // isi fb (+ palet di paket terakhir)
-      if(last){
+      if(!hi) vf_unpack(&rx, p, h.len, fb, pal);        // isi fb (+ palet di paket terakhir)
+      if(last && !hi){
         havePal = true;
         for(int k = 0; k < 256; k++){
           uint16_t v = pal[k];
@@ -2192,8 +2234,8 @@ static bool doomLfxRun(String& err){
       DLP_T(dlp.unp += micros() - tq;)
       tLast = millis();
       if(!played){ played = true; doomPlaying = true; display.fillScreen(TFT_BLACK); doomDrawOverlay(); toastOn = false; }
-      if(!havePal) continue;
-      const bool vdUse = dualOn && emuSys == 3 && vidBig && !hudOn;   // VID_DUAL_V1
+      if(!hi && !havePal) continue;
+      const bool vdUse = !hi && dualOn && emuSys == 3 && vidBig && !hudOn;   // VID_DUAL_V1
       if(!vdUse){
       vdWait();
       if(hudOn) display.setClipRect(VID_SL_W, VID_TOP_H, display.width() - VID_SL_W, display.height() - VID_HUD_H - VID_TOP_H);
@@ -2205,7 +2247,8 @@ static bool doomLfxRun(String& err){
       DLP_T(const uint32_t tw = micros(); dlp.dma += tw - tq;)
       uint16_t* d = dmab[c];
       const uint8_t* src = fb + (size_t)y * VF_W;
-      if(vdUse){ if(last) vdSubmit(fb, palx); }   // VID_DUAL_V1
+      if(hi){ vid565Blit(p + VF_HDR, y, n, vidBig, hudOn, dmab, c); }   // VID_RGB565_V1
+      else if(vdUse){ if(last) vdSubmit(fb, palx); }   // VID_DUAL_V1
       else if(mcFull()){ mcBlit(fb, palx, y, n, dmab, c); }
       else if(j2mePort()){   // J2ME_PORT_V1: potong kotak game dari frame 320x200, gambar 1,5x (4 baris sumber -> 6 baris, 2 px -> 3 px)
         const int cx0 = jpCx0(), cw = jpCw(), ox = jpOx(), oy = jpOy(), ow = jpOw();

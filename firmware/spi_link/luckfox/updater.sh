@@ -313,7 +313,8 @@ mp4run() {
   halt_d
   freeram
   perf_on
-  "$xv" -f "$ROOT/$vf" -ff "$xf" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} >>"$LOG" 2>&1 &
+  rgb=; [ -e "$UP/rgb565" ] && rgb=1   # VID_RGB565_V1: opsional, buat file .update/rgb565
+  "$xv" -f "$ROOT/$vf" -ff "$xf" -ss "$ss" -hs "$hs" ${sp:+-spihz $sp} ${rgb:+-rgb565 1} >>"$LOG" 2>&1 &
   DP=$!
   state playing "$vf"
   wait $DP; DP=
@@ -321,7 +322,7 @@ mp4run() {
   xfree "$xv"; xfree "$xf"
   state play-ended "$vf"
   start_d
-  [ -n "$BGM" ] || BGV=$ROOT/$vf   # VIDBG_V1: permintaan dari HP diutamakan
+  [ -n "$BGM" ] || [ -n "$rgb" ] || BGV=$ROOT/$vf   # VIDBG_V1: permintaan dari HP diutamakan
 }
 # MC_APP_V1: ESP32 menulis $UP/MC (baris 1: skala render 1 = tajam, 2 = ringan). Program $ROOT/.bin/mc, dunia disimpan di
 # $ROOT/.savegame/mcworld.dat (mc dijalankan dari $ROOT).

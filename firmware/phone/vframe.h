@@ -12,6 +12,12 @@
 #define SL_T_VIDEO 'V'                                // Luckfox -> S3
 #define SL_T_INPUT 'I'                                // S3 -> Luckfox: tombol(u16) fps(u16) drop(u32)
 
+// VID_RGB565_V1: frame video 16-bit, opsional (hanya pemutar video). 320x200 = 34 paket @ 6 baris; tanpa palet.
+// Header 8 byte sama dengan paket 'V'. Hanya dikirim kalau HP mengiklankan VTX_CAP_RGB565 (bit2 kemampuan).
+#define SL_T_VIDEO565  'H'                             // Luckfox -> S3
+#define VF565_LINES    6
+#define VF565_PKTS     ((VF_H + VF565_LINES - 1) / VF565_LINES)  // 34
+
 #define BTN_UP 1
 #define BTN_DOWN 2
 #define BTN_LEFT 4
