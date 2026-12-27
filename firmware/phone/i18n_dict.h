@@ -2536,5 +2536,10 @@ static const I18nPair I18N_DICT[] = {
   { "Setelah disimpan, browser akan meminta login ulang. Sandi hanya disimpan sebagai hash di perangkat.", "After saving, the browser will ask you to log in again. Only a password hash is stored on the device." },
   { "FFat kosong", "FFat is empty" },
   { "Keluar", "Exit" },
+  { "Tampilan: Penuh", "View: Full" },
+  { "Tampilan: Selang-seling", "View: Interlaced" },
+  { "Tampilan: Kecil", "View: Small" },
+  { "Tampilan: Lebar", "View: Wide" },
+  { "Tampilan: Selang halus", "View: Smooth interlaced" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

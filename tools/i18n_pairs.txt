@@ -2600,3 +2600,8 @@ Sandi baru (8-32 karakter, tanpa spasi; kosongkan kalau tidak diganti) ::: New p
 Setelah disimpan, browser akan meminta login ulang. Sandi hanya disimpan sebagai hash di perangkat. ::: After saving, the browser will ask you to log in again. Only a password hash is stored on the device.
 FFat kosong ::: FFat is empty
 Keluar ::: Exit
+Tampilan: Penuh ::: View: Full
+Tampilan: Selang-seling ::: View: Interlaced
+Tampilan: Kecil ::: View: Small
+Tampilan: Lebar ::: View: Wide
+Tampilan: Selang halus ::: View: Smooth interlaced
