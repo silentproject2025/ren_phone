@@ -47,6 +47,9 @@ static void agAssets(){
   static const int16_t lineV[] = { AG_U(-0.06),0,AG_U(0.6), AG_U(0.06),0,AG_U(0.6), AG_U(0.06),0,AG_U(-0.6), AG_U(-0.06),0,AG_U(-0.6) };
   static const uint8_t lineT[] = { 0,1,2,2, 0,2,3,2 };
   gpuMesh(0, shipV, 5, shipT, 6); gpuMesh(1, rockV, 6, rockT, 8); gpuMesh(2, lineV, 4, lineT, 2);
+  static uint8_t rockTx[1024];
+  for(int i = 0; i < 1024; i++){ const uint32_t h = (uint32_t)(i/32/4*7919 + i%32/4*104729) * 2654435761u; rockTx[i] = (h >> 28) < 5 ? 4 : (h >> 28) < 13 ? 1 : 5; }
+  gpuTexture(0, rockTx); gpuColor(4, 100,82,70); gpuColor(5, 205,190,170);
   gpuColor(0, 255,165,38); gpuColor(1, 158,140,128); gpuColor(2, 64,153,255); gpuColor(3, 128,255,255);
 }
 // Mengembalikan panjang payload total (mulai dari byte 0 paket INPUT).
@@ -55,7 +58,7 @@ static uint16_t agPack(uint8_t* payload, uint16_t btn){
   agStep(btn);
   gpuBegin();
   if(!agDeadAt) gpuDraw(0, agX, agY, -1.0f, 0, 0, agRoll); else gpuBorder();
-  for(int i = 0; i < AG_ROCKS; i++) gpuDraw(1, agRock[i].x, agRock[i].y, agRock[i].z, agRock[i].a, 0, agRock[i].a * 0.7f, 1, GPU_TOON);
+  for(int i = 0; i < AG_ROCKS; i++) gpuDraw(1, agRock[i].x, agRock[i].y, agRock[i].z, agRock[i].a, 0, agRock[i].a * 0.7f, 1, GPU_TOON | GPU_TEX(0));
   for(int i = 0; i < 4; i++) gpuDraw(2, 0, -1.6f, 12.0f - fmodf(agDist + i * 3.5f, 14.0f), 0, 0, 0, 1, GPU_GLOW);
   gpuNumber(228, 10, 6, agScore); gpuNumber(234, 46, 3, agBest);
   if(agDeadAt){ gpuRect(120, 130, 240, 60, GPU_BG); gpuText(136, 145, 6, "GAME OVER"); }

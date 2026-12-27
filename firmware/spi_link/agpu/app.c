@@ -16,7 +16,7 @@ static int W = VF_W, H = VF_H;   /* AGPU_HD_V1: 480x320 kalau HP memintanya */
 #define MT 150000      /* segitiga */
 #define MS 250000      /* titik sesudah dipecah di sudut tajam */
 #define NMAT 11
-typedef struct { float x, y, iz, l, z; } P;
+typedef struct { float x, y, iz, l, z, u, v; } P;   /* AGPU_V3 */
 static float R[MV][3], V[MS][3], N[MS][3], Kd[NMAT][3]; static int T[MT][3], M[MT], src[MS], head[MV], link_[MS], nr, nv, nt, nmat, zup;
 static char mname[NMAT][64];
 static P pv[MS]; static uint16_t dep[VFH_W*VFH_H*4], pal[256]; static uint8_t out[2][VFH_W*VFH_H], *fb;
@@ -361,6 +361,7 @@ static Mesh gmesh[GM];
 static pthread_mutex_t sc_mx = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t sc_2d[G2]; static int sc_2n, sc_2len;
 static uint8_t sc_buf[GD*12 + 8*7], sc_col[33], sc_nd, sc_nt, sc_fl, sc_pitch, sc_dist; static int sc_on;
+static uint8_t tex[4][1024];
 static void scene_rx(const uint8_t *p, uint16_t len){
   if(len < 67 || p[26] != 'A' || p[27] != 'G' || p[28] > GD || p[29] > 8) return;
   const uint8_t *h = p + 26, *o = h + 41, *end = p + len;
@@ -379,9 +380,14 @@ static void scene_rx(const uint8_t *p, uint16_t len){
   pthread_mutex_lock(&sc_mx);
   sc_nd = h[2]; sc_nt = h[3]; sc_fl = h[4]; sc_pitch = h[5]; sc_dist = h[6]; memcpy(sc_col, h + 8, 33); memcpy(sc_buf, o, n);
   sc_2n = 0; sc_2len = 0;
-  if(o + n + 2 <= end && o[n] == 'X'){
-    const size_t len2 = (size_t)(end - (o + n + 2));
-    sc_2n = o[n+1]; sc_2len = (int)(len2 > G2 ? G2 : len2); memcpy(sc_2d, o + n + 2, sc_2len);
+  const uint8_t *x = o + n;
+  if(x + 514 <= end && x[0] == 'T' && x[1] < 4){
+    for(int i = 0; i < 512; i++){ const int a = x[2+i] & 15, b = x[2+i] >> 4; tex[x[1]][i*2] = a < NMAT ? a : 0; tex[x[1]][i*2+1] = b < NMAT ? b : 0; }
+    x += 514;
+  }
+  if(x + 2 <= end && x[0] == 'X'){
+    const size_t len2 = (size_t)(end - (x + 2));
+    sc_2n = x[1]; sc_2len = (int)(len2 > G2 ? G2 : len2); memcpy(sc_2d, x + 2, sc_2len);
   }
   pthread_mutex_unlock(&sc_mx);
   __atomic_store_n(&sc_on, 1, __ATOMIC_RELEASE);
@@ -397,10 +403,10 @@ static void game_pal(void){
 }
 static Mesh gsnap[GM];   /* salinan untuk thread gambar */
 #define NEARZ 0.4f   /* di bawah ~0.37 kedalaman 16.16 di tri() meluap */
-typedef struct { float x, y, z, l; } CV;
+typedef struct { float x, y, z, l, u, v; } CV;
 static P cam(const CV *v){
   const float iz = 1/v->z;
-  const P p = { rw*0.5f + v->x*(1.3f*H)*ss*iz, rh*0.5f - v->y*(1.3f*H)*ss*iz, iz, v->l, v->z };
+  const P p = { rw*0.5f + v->x*(1.3f*H)*ss*iz, rh*0.5f - v->y*(1.3f*H)*ss*iz, iz, v->l, v->z, v->u, v->v };
   return p;
 }
 static void face_n(const float *a, const float *b, const float *c, float *n){
@@ -410,6 +416,48 @@ static void face_n(const float *a, const float *b, const float *c, float *n){
   n[0] *= s; n[1] *= s; n[2] *= s;
 }
 static float lit(const float *n){ const float l = -0.4f*n[0] + 0.6f*n[1] - 0.69f*n[2]; return 3 + 16*(l < 0 ? 0 : l); }
+static uint8_t tsnap[4][1024];
+/* seperti tri(), ditambah u,v yang benar secara perspektif */
+static void tri_tex(const P *a, const P *b, const P *c, const uint8_t *tx){
+  const float area = (b->x-a->x)*(c->y-a->y) - (c->x-a->x)*(b->y-a->y);
+  if(area <= 0.01f) return;
+  const float ia = 1/area;
+  const float va[4] = { a->iz, a->l, a->u*a->iz, a->v*a->iz }, vb[4] = { b->iz, b->l, b->u*b->iz, b->v*b->iz }, vc[4] = { c->iz, c->l, c->u*c->iz, c->v*c->iz };
+  float gx[4], gy[4];
+  for(int k = 0; k < 4; k++){
+    gx[k] = ((vb[k]-va[k])*(c->y-a->y) - (vc[k]-va[k])*(b->y-a->y))*ia;
+    gy[k] = ((vc[k]-va[k])*(b->x-a->x) - (vb[k]-va[k])*(c->x-a->x))*ia;
+  }
+  const P *p = a, *q = b, *r = c, *s;
+  if(q->y < p->y){ s = p; p = q; q = s; }
+  if(r->y < p->y){ s = p; p = r; r = s; }
+  if(r->y < q->y){ s = q; q = r; r = s; }
+  int y0 = (int)ceilf(p->y-0.5f), y1 = (int)ceilf(r->y-0.5f);
+  if(y0 < 0) y0 = 0;
+  if(y1 > rh) y1 = rh;
+  for(int y = y0; y < y1; y++){
+    const float cy = y+0.5f;
+    float l = p->x + (r->x-p->x)*(cy-p->y)/(r->y-p->y);
+    float m = cy < q->y ? p->x + (q->x-p->x)*(cy-p->y)/(q->y-p->y) : q->x + (r->x-q->x)*(cy-q->y)/(r->y-q->y);
+    if(l > m){ const float k = l; l = m; m = k; }
+    int x = (int)ceilf(l-0.5f), xe = (int)ceilf(m-0.5f);
+    if(x < 0) x = 0;
+    if(xe > rw) xe = rw;
+    float f[4];
+    for(int k = 0; k < 4; k++) f[k] = va[k] + gx[k]*(x+0.5f-a->x) + gy[k]*(cy-a->y);
+    uint16_t *d = dep + y*rw; uint8_t *o = rb + y*rw;
+    for(; x < xe; x++){
+      const uint16_t z16 = (uint16_t)(f[0]*12000);
+      if(z16 > d[x]){
+        const float w = 1/f[0];
+        const int u = (int)(f[2]*w + 4096) & 31, v = (int)(f[3]*w + 4096) & 31;
+        int li = (int)f[1]; li = li < 0 ? 0 : li > 19 ? 19 : li;
+        d[x] = z16; o[x] = (uint8_t)(tx[v*32 + u]*20 + li);
+      }
+      for(int k = 0; k < 4; k++) f[k] += gx[k];
+    }
+  }
+}
 static void game_mesh(const uint8_t *d){
   if(d[0] >= GM) return;
   const Mesh *m = &gsnap[d[0]];
@@ -423,7 +471,7 @@ static void game_mesh(const uint8_t *d){
     w[i][0] = x1*cy + z2*sy + pos[0]; w[i][1] = y2 + pos[1]; w[i][2] = -x1*sy + z2*cy + pos[2];
   }
   const float ey = -camz*spt, ez = -camz*cpt;   /* posisi kamera di dunia */
-  const int sh = d[11];
+  const int sh = d[11] & 15, ti = (d[11] >> 4) - 1;
   static float vn[128][3];
   if(sh == 3){   /* halus: rata-rata normal per titik */
     memset(vn, 0, sizeof vn);
@@ -442,6 +490,13 @@ static void game_mesh(const uint8_t *d){
     float n[3]; face_n(a, b, c, n);
     if(-n[0]*a[0] + n[1]*(ey-a[1]) + n[2]*(ez-a[2]) < 0) for(int k = 0; k < 3; k++) n[k] = -n[k];   /* dua sisi */
     CV in[3], out_[4]; int no = 0;
+    int ax = 2, ua = 0, va_ = 1;   /* UV kotak: proyeksi menurut sumbu muka paling dominan di ruang mesh */
+    if(ti >= 0 && ti < 4){
+      const float *la = m->v[m->t[t][0]], *lb = m->v[m->t[t][1]], *lc = m->v[m->t[t][2]];
+      float ln[3]; face_n(la, lb, lc, ln);
+      ax = fabsf(ln[0]) > fabsf(ln[1]) ? (fabsf(ln[0]) > fabsf(ln[2]) ? 0 : 2) : (fabsf(ln[1]) > fabsf(ln[2]) ? 1 : 2);
+      ua = ax == 0 ? 2 : 0; va_ = ax == 1 ? 2 : 1;
+    }
     for(int j = 0; j < 3; j++){
       const float *p = w[m->t[t][j]]; float l = lit(n);
       if(sh == 1) l = 19;
@@ -454,6 +509,7 @@ static void game_mesh(const uint8_t *d){
       }
       const float z0 = -p[0]*syw + p[2]*cyw;
       in[j].x = p[0]*cyw + p[2]*syw; in[j].y = p[1]*cpt - z0*spt; in[j].z = p[1]*spt + z0*cpt + camz; in[j].l = l;
+      in[j].u = m->v[m->t[t][j]][ua]*32; in[j].v = m->v[m->t[t][j]][va_]*32;
     }
     for(int j = 0; j < 3; j++){   /* potong di bidang dekat */
       const CV *p = &in[j], *q = &in[(j+1)%3];
@@ -461,14 +517,15 @@ static void game_mesh(const uint8_t *d){
       if(pi_) out_[no++] = *p;
       if(pi_ != qi){
         const float f = (NEARZ - p->z)/(q->z - p->z);
-        CV c_ = { p->x + (q->x-p->x)*f, p->y + (q->y-p->y)*f, NEARZ, p->l + (q->l-p->l)*f };
+        CV c_ = { p->x + (q->x-p->x)*f, p->y + (q->y-p->y)*f, NEARZ, p->l + (q->l-p->l)*f, p->u + (q->u-p->u)*f, p->v + (q->v-p->v)*f };
         out_[no++] = c_;
       }
     }
     for(int j = 1; j+1 < no; j++){
       P q0 = cam(&out_[0]), q1 = cam(&out_[j]), q2 = cam(&out_[j+1]);
-      if((q1.x-q0.x)*(q2.y-q0.y) - (q2.x-q0.x)*(q1.y-q0.y) < 0) tri(&q0, &q2, &q1, m->t[t][3]);
-      else tri(&q0, &q1, &q2, m->t[t][3]);
+      const int flip = (q1.x-q0.x)*(q2.y-q0.y) - (q2.x-q0.x)*(q1.y-q0.y) < 0;
+      const P *s1 = flip ? &q2 : &q1, *s2_ = flip ? &q1 : &q2;
+      if(ti >= 0 && ti < 4) tri_tex(&q0, s1, s2_, tsnap[ti]); else tri(&q0, s1, s2_, m->t[t][3]);
     }
   }
 }
@@ -520,6 +577,7 @@ static void draw_game(unsigned fps){
   memcpy(sc, sc_buf, sizeof sc);
   static uint8_t s2[G2]; const int n2 = sc_2n, l2 = sc_2len; memcpy(s2, sc_2d, sizeof s2);
   memcpy(gsnap, gmesh, sizeof gsnap);
+  memcpy(tsnap, tex, sizeof tsnap);
   pthread_mutex_unlock(&sc_mx);
   ss = (fl & 2) ? 2 : 1; rw = W*ss; rh = H*ss; rb = ss == 2 ? big : fb;
   cyw = 1; syw = 0; cpt = cosf(pitch); spt = sinf(pitch); camz = dist;

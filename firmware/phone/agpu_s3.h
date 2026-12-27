@@ -19,6 +19,11 @@ static uint8_t gpu2[GPU_2D]; static int gpu2Len, gpu2N;
 enum { GPU_FLAT = 0, GPU_GLOW = 1, GPU_TOON = 2, GPU_SMOOTH = 3 };   // shader per objek
 #define GPU_WHITE 11
 #define GPU_BG    12
+#define GPU_TEXS  4                          // AGPU_V3
+#define GPU_TEX(n) (((n) + 1) << 4)          // gabungkan dengan shader: GPU_TOON | GPU_TEX(0)
+static const uint8_t* gpuTx[GPU_TEXS]; static int gpuTxNext; static uint8_t gpuTick;
+// px = 32x32 = 1024 byte, tiap byte nomor bahan 0..10. Array harus tetap hidup selama game jalan.
+static void gpuTexture(int id, const uint8_t* px){ if(id >= 0 && id < GPU_TEXS) gpuTx[id] = px; }
 static bool gpuSS = false;
 static uint8_t gpuFlags; static float gpuPitch = -0.3f, gpuDist = 5.5f;
 
@@ -28,7 +33,7 @@ static GpuFrameFn gpuFrameFn = nullptr;
 // Panggil sebelum mendaftarkan aset game baru, supaya sisa game lama tidak terbawa.
 static void gpuReset(){
   memset(gpuM, 0, sizeof gpuM); memset(gpuCol, 0, sizeof gpuCol);
-  gpuND = 0; gpuNT = 0; gpuNext = 0; gpu2Len = 0; gpu2N = 0; gpuFlags = 0; gpuPitch = -0.3f; gpuDist = 5.5f; gpuFrameFn = nullptr; gpuSS = false;
+  gpuND = 0; gpuNT = 0; gpuNext = 0; gpu2Len = 0; gpu2N = 0; gpuFlags = 0; memset(gpuTx, 0, sizeof gpuTx); gpuTxNext = 0; gpuTick = 0; gpuPitch = -0.3f; gpuDist = 5.5f; gpuFrameFn = nullptr; gpuSS = false;
 }
 // Supersampling 2x: tepi lebih halus, render lebih berat.
 static void gpuAA(bool on){ gpuSS = on; }
@@ -78,7 +83,9 @@ static uint16_t gpuSubmit(uint8_t* payload){
   p[5] = gpuAng(gpuPitch); p[6] = (uint8_t)(gpuDist * 16); p[7] = 0xFF;
   memcpy(p + 8, gpuCol, sizeof gpuCol);
   uint8_t* o = p + 8 + sizeof gpuCol;
-  for(int k = 0; k < GPU_MESHES; k++){
+  int tx = -1;   // tiap paket ke-4 membawa satu tekstur, bukan mesh
+  if(++gpuTick % 4 == 0) for(int k = 0; k < GPU_TEXS; k++){ const int i = (gpuTxNext + k) % GPU_TEXS; if(gpuTx[i]){ tx = i; gpuTxNext = i + 1; break; } }
+  for(int k = 0; k < GPU_MESHES && tx < 0; k++){
     const int id = (gpuNext + k) % GPU_MESHES;
     const GpuMesh& m = gpuM[id];
     if(!m.nv) continue;
@@ -89,6 +96,7 @@ static uint16_t gpuSubmit(uint8_t* payload){
   }
   memcpy(o, gpuD, gpuND * 12); o += gpuND * 12;
   memcpy(o, gpuT, gpuNT * 7); o += gpuNT * 7;
+  if(tx >= 0){ *o++ = 'T'; *o++ = (uint8_t)tx; for(int i = 0; i < 1024; i += 2) *o++ = (uint8_t)((gpuTx[tx][i] & 15) | (gpuTx[tx][i+1] << 4)); }
   *o++ = 'X'; *o++ = (uint8_t)gpu2N; memcpy(o, gpu2, gpu2Len); o += gpu2Len;
   return (uint16_t)(o - payload);
 }
