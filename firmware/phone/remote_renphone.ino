@@ -1,4 +1,3 @@
-#include <WiFiUdp.h>
 // =====================================================================
 // remote_renphone.ino -- REMOTE CONTROL untuk Accretion Phone / NyxOS
 // =====================================================================
@@ -684,9 +683,9 @@ static void rcHandleStatus() {
   j += ",\"ch\":"; j += (int)rcCfg.channel;
   j += ",\"b\":"; j += brightness;
   j += ",\"lk\":"; j += locked ? 1 : 0;
-  j += ",\"batteryPct\":"; j += battPercent;          // REN_PET_V1
+  j += ",\"batteryPct\":"; j += battPercent;          // ACPET_V1
   j += ",\"charging\":"; j += battCharging ? 1 : 0;
-  j += ",\"upd\":"; j += otaState() == 2 ? 1 : 0;   // Ren Pet: ada update
+  j += ",\"upd\":"; j += otaState() == 2 ? 1 : 0;   // Accretion Pet: ada update
   j += ",\"kb\":"; j += (kbVisible && kbTarget) ? 1 : 0;
   j += ",\"sip\":\"";
   if (wifiConnected) { IPAddress si = WiFi.localIP(); char ib[20]; snprintf(ib, sizeof(ib), "%u.%u.%u.%u", si[0], si[1], si[2], si[3]); j += ib; }
@@ -1114,19 +1113,8 @@ static void rcAnnounceIp(unsigned long now) {
   }
 }
 
-// REN_PET_UDP_V1 -- kabar untuk Ren Pet di jaringan yang sama (mis. sama-sama di hotspot Android); hanya status, bukan kontrol
-static void renPetBeacon() {
-  static uint32_t last = 0; static WiFiUDP udp;
-  if (!wifiConnected || millis() - last < 2000) return;
-  last = millis();
-  char b[64];
-  int n = snprintf(b, sizeof(b), "RENPET1 {\"batteryPct\":%d,\"charging\":%d,\"lk\":%d,\"upd\":%d}",
-                   (int)battPercent, battCharging ? 1 : 0, locked ? 1 : 0, otaState() == 2 ? 1 : 0);
-  if (udp.beginPacket(WiFi.broadcastIP(), 4210)) { udp.write((const uint8_t*)b, n); udp.endPacket(); }
-}
-
 void rcLoopPoll() {
-  renPetBeacon();
+  acPetBeacon();   // ACPET_V1
   unsigned long now = millis();
   rcAnnounceIp(now);
   padLoopPoll(); // Gamepad: WebSocket + watchdog tombol (jalan terus, juga selagi NES/DOOM main)

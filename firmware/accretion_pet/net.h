@@ -58,13 +58,21 @@ static unsigned stateFrom(const String& b) {
   if (jsonInt(b, "upd", 0) == 1) state |= 32;
   return state;
 }
+static void petCommand(const char* c) {                // p=animasi, c=warna RRGGBB, b=kecerahan
+  if (!c[0] || c[1] != '=') return;
+  const long v = strtol(c + 2, nullptr, c[0] == 'c' ? 16 : 10);
+  if (c[0] == 'p' && v >= 1 && v <= 17) playReq.store(int(v));
+  if (c[0] == 'c' && v > 0 && v <= 0xFFFFFF && uint32_t(v) != cfgColor.load()) { cfgColor.store(v); prefs.putUInt("color", v); }
+  if (c[0] == 'b' && v >= 5 && v <= 100 && v != cfgBright.load()) { cfgBright.store(int(v)); prefs.putInt("bright", int(v)); }
+}
 static WiFiUDP beacon;
 static uint32_t beaconAt = 0;
 static void pollBeacon() {                          // kabar siaran dari Accretion (satu hotspot / router)
   for (int i = 0; i < 4 && beacon.parsePacket() > 0; i++) {
     char b[96]; int n = beacon.read(b, sizeof(b) - 1); if (n <= 0) continue; b[n] = 0;
-    if (strncmp(b, "RENPET1 ", 8)) continue;
-    beaconAt = millis(); renStatus.store(stateFrom(String(b + 8)));
+    if (!strncmp(b, "ACPET1C ", 8)) { petCommand(b + 8); continue; }        // perintah dari app di HP
+    if (strncmp(b, "ACPET1 ", 7)) continue;
+    beaconAt = millis(); renStatus.store(stateFrom(String(b + 7)));
   }
 }
 // update sendiri: cari tag pet-N terbesar di GitHub; kalau lebih baru dari build ini, unduh & pasang
@@ -74,7 +82,7 @@ static void autoUpdate() {
     NetworkClientSecure tls; tls.setCACertBundle(caStart, caEnd - caStart);
     HTTPClient http; http.useHTTP10(true); http.setTimeout(8000);
     if (!http.begin(tls, "https://api.github.com/repos/" PET_REPO "/git/matching-refs/tags/pet-")) return;
-    http.setUserAgent("ren-pet");
+    http.setUserAgent("accretion-pet");
     if (http.GET() == 200) {
       Stream& in = http.getStream(); in.setTimeout(3000);
       while (in.find("refs/tags/pet-")) { int n = in.parseInt(); if (n > latest) latest = n; }
@@ -86,7 +94,7 @@ static void autoUpdate() {
   httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   httpUpdate.onProgress([](int now, int total) { if (total > 0) renProg.store(int(int64_t(now) * 100 / total)); });
   renProg.store(0);
-  const String url = String("https://github.com/" PET_REPO "/releases/download/pet-") + latest + "/ren_pet_" PET_CHIP "_ota.bin";
+  const String url = String("https://github.com/" PET_REPO "/releases/download/pet-") + latest + "/accretion_pet_" PET_CHIP "_ota.bin";
   if (httpUpdate.update(tls, url) != HTTP_UPDATE_OK) Serial.println(httpUpdate.getLastErrorString());   // berhasil = restart otomatis
   renProg.store(-1);
 }
@@ -105,15 +113,15 @@ static void pollPhone() {
 }
 static bool otaOk = false;
 static bool authed() { if (portal.authenticate("ren", PET_PASS)) return true; portal.requestAuthentication(); return false; }
-static void otaRoutes() {                              // OTA: unggah ren_pet_xx_ota.bin lewat browser
+static void otaRoutes() {                              // OTA: unggah accretion_pet_xx_ota.bin lewat browser
   portal.on("/update", HTTP_GET, []() {
     if (!authed()) return;
-    portal.send(200, "text/html", "<meta name=viewport content='width=device-width'><body style='font:18px sans-serif;padding:20px'><h2>Update Ren Pet</h2>"
+    portal.send(200, "text/html", "<meta name=viewport content='width=device-width'><body style='font:18px sans-serif;padding:20px'><h2>Update Accretion Pet</h2>"
       "<p>Pilih berkas <b>_ota.bin</b> (bukan merged)<form method=post action=/update enctype=multipart/form-data><p><input type=file name=f accept=.bin required><p><button>Update</button></form>");
   });
   portal.on("/update", HTTP_POST, []() {
     if (!authed()) return;
-    portal.send(200, "text/plain", otaOk ? "Berhasil. Ren Pet restart..." : "Gagal. Cek berkasnya (harus _ota.bin sesuai chip), lalu coba lagi.");
+    portal.send(200, "text/plain", otaOk ? "Berhasil. Accretion Pet restart..." : "Gagal. Cek berkasnya (harus _ota.bin sesuai chip), lalu coba lagi.");
     if (otaOk) { delay(800); ESP.restart(); }
   }, []() {
     HTTPUpload& u = portal.upload();
@@ -127,7 +135,7 @@ static void sendPage() {
   if (!authed()) return;
   String h = F("<meta charset=utf-8><meta name=viewport content='width=device-width'><style>body{font:17px sans-serif;padding:16px;background:#111;color:#eee}"
     "button{font:inherit;padding:8px 12px;margin:3px;border-radius:8px;border:0;background:#2a3348;color:#eee}a{color:#3cebff}input[type=range]{width:100%}</style>"
-    "<h2>Ren Pet</h2><h3>Mainkan</h3>");
+    "<h2>Accretion Pet</h2><h3>Mainkan</h3>");
   for (int i = 1; i <= 17; i++) h += String("<button onclick=\"fetch('/play?a=") + i + "',{method:'POST'})\">" + ACTS[i - 1] + "</button>";
   h += F("<form method=post action=/cfg><h3>Tingkah santai yang aktif</h3>");
   for (int i = 1; i <= 17; i++) h += String("<label><input type=checkbox name=a") + i + ((cfgMask >> i) & 1 ? " checked> " : "> ") + ACTS[i - 1] + "</label><br>";
@@ -180,11 +188,11 @@ static void netTask(void*) {
 #endif
     const bool up = WiFi.status() == WL_CONNECTED;
     if (up) lastOk = millis();
-    // belum pernah diatur, atau 40 dtk tak tersambung: buka WiFi "RenPet-Setup"
+    // belum pernah diatur, atau 40 dtk tak tersambung: buka WiFi "AccretionPet-Setup"
     if (!up && !ap && (!ssid.length() || millis() - lastOk > 40000)) {
       WiFi.mode(WIFI_AP_STA);                           // 192.168.7.1: tidak bentrok dengan Remote HP (192.168.4.x)
       WiFi.softAPConfig(IPAddress(192, 168, 7, 1), IPAddress(192, 168, 7, 1), IPAddress(255, 255, 255, 0));
-      WiFi.softAP("RenPet-Setup", PET_PASS); ap = true;
+      WiFi.softAP("AccretionPet-Setup", PET_PASS); ap = true;
     } else if (up && ap) { WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA); ap = false; }
     portal.handleClient();
     renIp.store(up ? uint32_t(WiFi.localIP()) : 0);

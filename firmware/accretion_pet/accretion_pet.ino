@@ -1,4 +1,4 @@
-// Ren Pet: teman meja untuk Accretion Phone. ESP32-C3 / S3 + ILI9341 320x240.
+// Accretion Pet: teman meja untuk Accretion Phone. ESP32-C3 / S3 + ILI9341 320x240.
 // Pin: SCLK=1 MOSI=7 CS=6 DC=3 RST=4, GPIO0 = lampu latar.
 #include <Arduino.h>
 #include <SPI.h>

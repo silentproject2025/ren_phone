@@ -52,7 +52,7 @@ static bool edgeExtraScreen(Screen sc) {   // app yg baru dapat gestur: "kembali
   switch (sc) {
     case SCR_CALC: case SCR_WIKI: case SCR_WEATHER: case SCR_THEME: case SCR_TERM: case SCR_EBOOK: case SCR_MAPS: case SCR_AICHAT:
     case SCR_VOICEAI: case SCR_DEVOPT: case SCR_GEMPA: case SCR_FLIGHT: case SCR_SAT: case SCR_WCSI: case SCR_CALL:
-    case SCR_TRIVIA: case SCR_MICLEVEL: case SCR_NEOPIXEL: case SCR_NOTEPAD: case SCR_NYX:
+    case SCR_TRIVIA: case SCR_MICLEVEL: case SCR_NEOPIXEL: case SCR_NOTEPAD: case SCR_NYX: case SCR_ACPET:
       return true;
     default: return false;
   }

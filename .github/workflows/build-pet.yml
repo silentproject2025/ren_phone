@@ -1,9 +1,9 @@
-name: Build Ren Pet
+name: Build Accretion Pet
 
 on:
   push:
     branches: [ "main", "master" ]
-    paths: [ "firmware/ren_pet/**", ".github/workflows/build-pet.yml" ]
+    paths: [ "firmware/accretion_pet/**", ".github/workflows/build-pet.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -28,11 +28,11 @@ jobs:
           arduino-cli lib install "Adafruit ILI9341" "Adafruit GFX Library" "Adafruit BusIO"
       - name: Compile C3 & S3
         run: |
-          echo "#define PET_BUILD ${{ github.run_number }}" > firmware/ren_pet/version.h
+          echo "#define PET_BUILD ${{ github.run_number }}" > firmware/accretion_pet/version.h
           for chip in c3 s3; do
-            arduino-cli compile --fqbn "esp32:esp32:esp32$chip:CDCOnBoot=cdc" firmware/ren_pet --output-dir "build_$chip"
-            cp "build_$chip/ren_pet.ino.merged.bin" "ren_pet_${chip}_merged.bin"
-            cp "build_$chip/ren_pet.ino.bin" "ren_pet_${chip}_ota.bin"
+            arduino-cli compile --fqbn "esp32:esp32:esp32$chip:CDCOnBoot=cdc" firmware/accretion_pet --output-dir "build_$chip"
+            cp "build_$chip/accretion_pet.ino.merged.bin" "accretion_pet_${chip}_merged.bin"
+            cp "build_$chip/accretion_pet.ino.bin" "accretion_pet_${chip}_ota.bin"
           done
       - name: Publish Release (prerelease)
         env:
@@ -40,10 +40,10 @@ jobs:
         run: |
           TAG="pet-${{ github.run_number }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" ren_pet_*.bin --clobber
+            gh release upload "$TAG" accretion_pet_*.bin --clobber
           else
-            gh release create "$TAG" ren_pet_*.bin --prerelease --target "${{ github.sha }}" \
-              --title "Ren Pet build ${{ github.run_number }}" --notes "Commit ${{ github.sha }} (${{ github.ref_name }})"
+            gh release create "$TAG" accretion_pet_*.bin --prerelease --target "${{ github.sha }}" \
+              --title "Accretion Pet build ${{ github.run_number }}" --notes "Commit ${{ github.sha }} (${{ github.ref_name }})"
           fi
 
   flasher:

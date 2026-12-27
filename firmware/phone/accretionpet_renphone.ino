@@ -1,0 +1,87 @@
+// =====================================================================
+// accretionpet_renphone.ino -- app Accretion Pet (SCR_ACPET)   // ACPET_V1
+// Semua lewat siaran UDP 4210 di jaringan yang sama: tidak perlu tahu IP pet.
+// =====================================================================
+#include <WiFiUdp.h>
+
+static const uint32_t ACP_RGB[6] = {0x3CEBFF, 0x5AFFAA, 0xFFDC3C, 0xFF9640, 0xFF5A8C, 0xF0F4FF};
+static const char* const ACP_ID[17] = {"Lirik","Genit","Kaget","Ketawa","Cinta","Melongo","Intip","Keren","Bintang","Pusing","Melet","Marah","Nangis","Nyanyi","Cilukba","Joget","Nguap"};
+static const char* const ACP_EN[17] = {"Look","Wink","Wow","Laugh","Love","Stare","Around","Cool","Stars","Dizzy","Tongue","Angry","Cry","Sing","Peek","Dance","Yawn"};
+static int acpColor = -1, acpBright = 100;
+
+static void acpBroadcast(const char* msg) {
+  static WiFiUDP udp;
+  IPAddress to[2]; int n = 0;
+  if (wifiConnected) to[n++] = WiFi.broadcastIP();
+  if (rcApIsUp()) to[n++] = WiFi.softAPBroadcastIP();
+  for (int i = 0; i < n; i++)
+    if (udp.beginPacket(to[i], 4210)) { udp.write((const uint8_t*)msg, strlen(msg)); udp.endPacket(); }
+}
+// kabar status tiap 2 detik (dipanggil dari rcLoopPoll)
+void acPetBeacon() {
+  static uint32_t last = 0;
+  if (millis() - last < 2000) return;
+  last = millis();
+  char b[80];
+  snprintf(b, sizeof(b), "ACPET1 {\"batteryPct\":%d,\"charging\":%d,\"lk\":%d,\"upd\":%d}",
+           (int)battPercent, battCharging ? 1 : 0, locked ? 1 : 0, otaState() == 2 ? 1 : 0);
+  acpBroadcast(b);
+}
+static void acpCmd(char key, uint32_t v) {
+  char b[24];
+  snprintf(b, sizeof(b), key == 'c' ? "ACPET1C %c=%06X" : "ACPET1C %c=%u", key, (unsigned)v);
+  acpBroadcast(b); acpBroadcast(b);              // UDP bisa hilang: kirim dua kali
+}
+static void acpSave() {
+  Preferences p; if (!p.begin("acpet", false)) return;
+  p.putInt("color", acpColor); p.putInt("bright", acpBright); p.end();
+}
+void acpEnter() {
+  Preferences p; if (p.begin("acpet", true)) { acpColor = p.getInt("color", -1); acpBright = p.getInt("bright", 100); p.end(); }
+  needRedraw = true;
+}
+void acpExit() {}
+
+static int acpCols() { return SCR_W > SCR_H ? 6 : 3; }
+static void acpButton(LGFX_Sprite& s, int x, int y, int w, int h, const char* label, uint16_t bg, uint16_t fg) {
+  s.fillRoundRect(x, y, w, h, 6, bg);
+  s.setTextColor(fg); s.setCursor(x + (w - s.textWidth(label)) / 2, y + (h - 8) / 2); s.print(label);
+}
+void drawAcp(LGFX_Sprite& s) {
+  if (!wallpaperBackdrop(s)) iosBackdrop(s);
+  drawStatusBar(s);
+  s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
+  const bool id = uiLang == LANG_ID;
+  s.setTextColor((uint16_t)T().text); s.setCursor((SCR_W - s.textWidth("Accretion Pet")) / 2, 30); s.print("Accretion Pet");
+  const int cw = (SCR_W - 16) / 6;
+  for (int i = 0; i < 6; i++) {
+    const int cx = 8 + cw * i + cw / 2;
+    if ((int)ACP_RGB[i] == acpColor) s.fillCircle(cx, 58, 14, (uint16_t)T().text);
+    s.fillCircle(cx, 58, 11, s.color565(ACP_RGB[i] >> 16, (ACP_RGB[i] >> 8) & 255, ACP_RGB[i] & 255));
+  }
+  const uint16_t bg = (uint16_t)T().surface2, fg = (uint16_t)T().text;
+  acpButton(s, 8, 76, 44, 24, "-", bg, fg);
+  acpButton(s, SCR_W - 52, 76, 44, 24, "+", bg, fg);
+  char t[32]; snprintf(t, sizeof(t), id ? "Kecerahan %d%%" : "Brightness %d%%", acpBright);
+  s.setTextColor(fg); s.setCursor((SCR_W - s.textWidth(t)) / 2, 84); s.print(t);
+  const int cols = acpCols(), rows = (17 + cols - 1) / cols, bw = (SCR_W - 16) / cols, bh = (SCR_H - 20 - 106) / rows;
+  for (int i = 0; i < 17; i++)
+    acpButton(s, 8 + (i % cols) * bw + 2, 106 + (i / cols) * bh + 2, bw - 4, bh - 4, id ? ACP_ID[i] : ACP_EN[i], bg, fg);
+  drawBack(s); drawToast(s);
+}
+void acpTouch(int x, int y, bool held, bool isNew) {
+  (void)held;
+  if (!isNew) return;
+  if (isBack(x, y)) { navBack(); return; }
+  if (y >= 44 && y < 74) {
+    const int i = (x - 8) / ((SCR_W - 16) / 6);
+    if (i >= 0 && i < 6) { vibTap(); acpColor = ACP_RGB[i]; acpSave(); acpCmd('c', ACP_RGB[i]); needRedraw = true; }
+  } else if (y >= 74 && y < 104) {
+    const int d = x < 64 ? -10 : (x > SCR_W - 64 ? 10 : 0);
+    if (d) { vibTap(); acpBright = constrain(acpBright + d, 10, 100); acpSave(); acpCmd('b', acpBright); needRedraw = true; }
+  } else if (y >= 106) {
+    const int cols = acpCols(), rows = (17 + cols - 1) / cols, bw = (SCR_W - 16) / cols, bh = (SCR_H - 20 - 106) / rows;
+    const int c = (x - 8) / bw, r = (y - 106) / bh, i = r * cols + c;
+    if (c >= 0 && c < cols && r >= 0 && r < rows && i < 17) { vibTap(); acpCmd('p', i + 1); }
+  }
+}

@@ -1,4 +1,4 @@
-// Wajah Ren Pet: semua bentuk = poligon, digambar dengan bilangan bulat (ringan di ESP32-C3), tepi halus.
+// Wajah Accretion Pet: semua bentuk = poligon, digambar dengan bilangan bulat (ringan di ESP32-C3), tepi halus.
 #pragma once
 #include <stdint.h>
 #include <string.h>

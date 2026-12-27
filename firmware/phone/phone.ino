@@ -687,7 +687,7 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               SCR_LANGIT, SCR_TERM,
               // Browser teks: buka halaman web sebagai teks + daftar tautan -- lihat browser_renphone.ino  // BROWSER_APP_V1
               SCR_BROWSER,
-              SCR_MC, SCR_PDF, SCR_WIKI, SCR_AGPU, SCR_BATU };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
+              SCR_MC, SCR_PDF, SCR_WIKI, SCR_AGPU, SCR_BATU, SCR_ACPET };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -2590,6 +2590,7 @@ void saveCanvas(){
 // WEB SERVER (FILE MANAGER & INLINE TEXT EDITOR)
 // =============================================
 WebServer EXT_RAM_BSS_ATTR webServer(80);
+void acpEnter(); void acpExit(); void drawAcp(LGFX_Sprite& s); void acpTouch(int,int,bool,bool); void acPetBeacon();   // ACPET_V1
 void rcLoopPoll(); void rcRegisterRoutes(); bool rcApIsUp(); bool rcInputPoll(int*,int*); void rcFrameMark();
 bool webServerRunning = false;
 File uploadFile;
@@ -8604,6 +8605,11 @@ void drawAppIcon(LGFX_Sprite& s, char sym, int cx, int cy, int r, uint16_t bgCir
       nyxAaRR(s, cx-r+5,cy-r+10,(r-5)*2,(r-10)*2,2,ic);
       break;
     }
+    case '}': { // Accretion Pet: wajah robot  // ACPET_V1
+      nyxAaRR(s,cx-11,cy-9,22,18,6,ic);
+      nyxAaRR(s,cx-7,cy-4,5,7,2,bgCircle); nyxAaRR(s,cx+2,cy-4,5,7,2,bgCircle);
+      break;
+    }
     case '~': { // Peta: pin lokasi  // MAPS_V1
       nyxAaCircle(s,cx,cy-3,7,ic);
       nyxAaTri(s,cx-6,cy,cx+6,cy,cx,cy+10,ic);
@@ -9315,6 +9321,7 @@ void homeEditPointerTick(bool,bool,int,int);
 // ---- remote_renphone.ino: Remote Control (AP + web server) ----
 void remoteEnter(); void remoteExit(); void drawRemote(LGFX_Sprite&); void remoteTouch(int,int,bool,bool);
 void remotePointerTick(bool,bool,int,int);
+void acpEnter(); void acpExit(); void drawAcp(LGFX_Sprite& s); void acpTouch(int,int,bool,bool); void acPetBeacon();   // ACPET_V1
 void rcLoopPoll(); void rcRegisterRoutes(); bool rcApIsUp(); bool rcInputPoll(int*,int*); void rcFrameMark();
 
 AppDef apps[] = {  // ukuran otomatis
@@ -9424,11 +9431,12 @@ AppDef apps[] = {  // ukuran otomatis
   { "3D Viewer", '=', 0, agpuEnter, agpuExit, drawAgpu, agpuTouch, SCR_AGPU },   // AGPU_APP_V1
   { "Hindari Batu", 'a', 0, batuEnter, batuExit, drawBatu, batuTouch, SCR_BATU },   // BATU_APP_V1: paling akhir
 #endif
+  { "Accretion Pet", '}', 0, acpEnter, acpExit, drawAcp, acpTouch, SCR_ACPET },   // ACPET_V1: paling akhir
 };
 #if RP_LFX_LINK
-#define APP_COUNT (62 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
+#define APP_COUNT (63 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
 #else
-#define APP_COUNT (58 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
+#define APP_COUNT (59 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
 #endif
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
