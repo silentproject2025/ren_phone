@@ -60,6 +60,7 @@ static bool doomPcmOn = false;   // LFX_SND_V1: speaker terbuka untuk PCM dari d
 uint32_t musExtWrite(const uint8_t* d, uint32_t n);
 static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh = false, vidAudPaused = false;
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4, 4 = Minecraft (MC_APP_V1) (layar main dipakai bersama)
+static bool sgpuRun = false;       // SGPU_APP_V1: true = emuSys 4 menjalankan sgpu
 static bool mcDetail = false;       // MC_APP_V1: true = render tajam (scale 1), false = ringan (scale 2)
 #define EMU_PAD (emuSys && emuSys != 4)   // MC_APP_V1: tata letak gamepad emulator (GBA/NES/video); Minecraft memakai tata letak DOOM
 // VID_HUD_V1
@@ -2017,6 +2018,13 @@ static bool doomLfxSendPlay(){
     vidStartNext = 0; vidModeNext = 0; v.close();
     return lfxSD.rename("/.update/MP4.tmp", "/.update/MP4");
   }
+  if(emuSys == 4 && sgpuRun){   // SGPU_APP_V1
+    lfxSD.mkdir("/.update");
+    File g = lfxSD.open("/.update/SGPU", "w");
+    if(!g) return false;
+    g.print("1\n"); g.close();
+    return true;
+  }
   if(emuSys == 4){                                         // MC_APP_V1: baris 1 = skala render (1 tajam, 2 ringan)
     lfxSD.mkdir("/.update"); lfxSD.remove("/.update/MC.tmp");
     File m = lfxSD.open("/.update/MC.tmp", "w");
@@ -2706,6 +2714,7 @@ void mcExit(){ mcDown = false; if(mcMpMode){ mcMpMode = false; mclExit(); } }
 static void mcStart(){
   if(!mcReady){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
   lfxWebOn = false;   // WEB_S3_V1
+  sgpuRun = false;
   emuRom[0] = 0; emuSys = 4;
   vibTap();
   navPush(SCR_DOOM);
@@ -2754,6 +2763,7 @@ bool webLfxStart(const char* url){
   w.print(useUrl ? url : ".web/test.html"); w.print("\n"); w.close();
   if(!lfxSD.rename("/.update/WEB.tmp", "/.update/WEB")){ showToast(RPTR("Gagal menghubungi Luckfox")); return false; }
   lfxWebOn = true;                                   // tautan di halaman (termasuk halaman uji) dibuka lewat S3
+  sgpuRun = false;
   emuRom[0] = 0; emuSys = 4;
   vibTap();
   navPush(SCR_DOOM);
@@ -2825,6 +2835,28 @@ void mcTouch(int x, int y, bool held, bool isNew){
     { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mcDetail ? 1 : 0); pr.putInt("mcview", mcView); pr.end(); } }
     vibTap(); needRedraw = true;
   }
+}
+
+// SGPU_APP_V1: peluncur penampil 3D (program sgpu di Luckfox), tampil lewat layar DOOM seperti Minecraft.
+static bool sgpuReady = false, sgpuDown = false;
+void sgpuEnter(){ sgpuDown = false; sgpuReady = sdReady && lfxAlive() && lfxSD.exists("/.update/sgpu.ok"); needRedraw = true; }
+void sgpuExit(){ sgpuDown = false; }
+void drawSgpu(LGFX_Sprite& s){
+  s.fillScreen(T().bg); drawStatusBar(s);
+  s.setTextSize(3); s.setTextColor(T().text); s.setCursor(SCR_W/2 - s.textWidth("SGPU 3D")/2, SCR_H/2 - 70); s.print("SGPU 3D");
+  const char* t = sgpuReady ? "Model .obj di folder .sgpu" : "Jalankan Update Luckfox dulu";
+  s.setTextSize(1); s.setTextColor(sgpuReady ? T().subtext : T().danger); s.setCursor(SCR_W/2 - s.textWidth(t)/2, SCR_H/2 - 30); s.print(t);
+  s.fillRoundRect(16, SCR_H - 88, SCR_W - 32, 44, 10, sgpuReady ? T().accent : T().surface);
+  s.setTextSize(2); s.setTextColor(sgpuReady ? T().bg : T().subtext); s.setCursor(SCR_W/2 - s.textWidth("Mulai")/2, SCR_H - 73); s.print("Mulai");
+  drawBack(s); drawToast(s);
+}
+void sgpuTouch(int x, int y, bool held, bool isNew){
+  if(isNew){ if(isBack(x, y)){ navBack(); return; } sgpuDown = y >= SCR_H - 88 && y < SCR_H - 44; return; }
+  if(held || !sgpuDown) return;
+  sgpuDown = false;
+  if(!sgpuReady){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
+  lfxWebOn = false; sgpuRun = true; emuRom[0] = 0; emuSys = 4;
+  vibTap(); navPush(SCR_DOOM);
 }
 #endif  // RP_LFX_LINK
 

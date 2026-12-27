@@ -71,7 +71,7 @@ sdcheck() {
 path_of() {
   case "$1" in
     updater) echo "$SELF" ;; lfxguard) echo "$BASE/lfxguard" ;; splfsd) echo "$BIN" ;; conf) echo "$CONF" ;; doom) echo "$PROG/doom" ;; rgatest) echo "$PROG/rga_test" ;; wpprep) echo "$PROG/wpprep" ;; mapsrender) echo "$PROG/mapsrender" ;; wikiprep) echo "$ROOT/.bin/wikiprep" ;;
-    emugba|emunes|emuj2me|emups1|vid|ffmpeg|mc|webview|recmux|rechw|lfxunzip|mutool) echo "$ROOT/.bin/$1" ;;   # REC_LFX_V1   # WEB_PHONE_V1   # MC_LFX_V1:   # EMU_LFX_V1: di kartu SD, /userdata sempit
+    emugba|emunes|emuj2me|emups1|vid|ffmpeg|mc|sgpu|webview|recmux|rechw|lfxunzip|mutool) echo "$ROOT/.bin/$1" ;;   # REC_LFX_V1   # WEB_PHONE_V1   # MC_LFX_V1:   # EMU_LFX_V1: di kartu SD, /userdata sempit
     *) return 1 ;;
   esac
 }
@@ -83,7 +83,7 @@ galcap()  { if w=$(xbin "$PROG/wpprep") && grep -q GALRGA_V1 "$w" 2>/dev/null; t
 editcap() { if w=$(xbin "$PROG/wpprep") && grep -q GALEDIT_V2 "$w" 2>/dev/null; then put "$UP/edit.ok" 2; else rm -f "$UP/edit.ok"; fi; }
 palcap()  { if w=$(xbin "$PROG/wpprep") && grep -q WPPAL_V1 "$w" 2>/dev/null; then put "$UP/pal.ok" 1; else rm -f "$UP/pal.ok"; fi; }   # WPPAL_V1: wpprep membuat .wpx (palet + blur kuat)
 vidcap()  { if w=$(xbin "$PROG/wpprep") && grep -q VIDTH_V1 "$w" 2>/dev/null; then put "$UP/vid.ok" 1; else rm -f "$UP/vid.ok"; fi; }
-vers()    { palcap; vidcap; galcap; editcap; for n in updater lfxguard splfsd conf doom mc webview rgatest wpprep mapsrender emugba emunes emuj2me emups1 vid ffmpeg recmux rechw lfxunzip mutool wikiprep; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
+vers()    { palcap; vidcap; galcap; editcap; for n in updater lfxguard splfsd conf doom mc sgpu webview rgatest wpprep mapsrender emugba emunes emuj2me emups1 vid ffmpeg recmux rechw lfxunzip mutool wikiprep; do f=$(path_of $n); if [ -f "$f" ]; then put "$UP/ver.$n" "$(sha "$f")"; else rm -f "$UP/ver.$n"; fi; done; }
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 guardrun() { [ -x "$BASE/lfxguard" ] || return 0; pidof lfxguard >/dev/null 2>&1 || "$BASE/lfxguard"; }   # LFXGUARD_V1
@@ -350,6 +350,28 @@ mp4run() {
 mccap() {
   if [ -f "$ROOT/.bin/mc" ]; then [ -f "$UP/mc.ok" ] || echo 1 >"$UP/mc.ok"; else rm -f "$UP/mc.ok"; fi
 }
+# SGPU_APP_V1
+sgpucap() {
+  if [ -f "$ROOT/.bin/sgpu" ]; then [ -f "$UP/sgpu.ok" ] || echo 1 >"$UP/sgpu.ok"; else rm -f "$UP/sgpu.ok"; fi
+}
+sgpurun() {
+  rm -f "$UP/SGPU"
+  x=$(xbin "$ROOT/.bin/sgpu") || { state playerr noexec mc; return; }
+  cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
+  hs=$(echo "$cl" | sed -n 's/.*-g *\([0-9][0-9]*\).*/\1/p'); [ -n "$hs" ] || hs=54
+  sp=$(echo "$cl" | sed -n 's/.*-s *\([0-9][0-9]*\).*/\1/p')
+  stop_prep
+  halt_d
+  mkdir -p "$ROOT/.sgpu"
+  ( cd "$ROOT" && exec "$x" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
+  DP=$!
+  state playing mc
+  wait $DP; DP=
+  xfree "$x"
+  state play-ended mc
+  start_d
+  recpost
+}
 # WEB_PHONE_V1: $UP/web.ok ada bila $ROOT/.bin/webview terpasang (HP memeriksanya sebelum tombol "Web (uji)" jalan).
 webcap() {
   if [ -f "$ROOT/.bin/webview" ]; then [ -f "$UP/web.ok" ] || echo 1 >"$UP/web.ok"; else rm -f "$UP/web.ok"; fi
@@ -441,7 +463,7 @@ confirm() {
 mkroom() {
   read -r n sz <"$UP/FREE"
   case "$n" in
-    doom|mc|webview|wpprep|rgatest|mapsrender|emugba|emunes|emuj2me|emups1|vid|ffmpeg|recmux|rechw|lfxunzip|mutool|wikiprep)   # MC_LFX_V1 + REC_LFX_V1
+    doom|mc|sgpu|webview|wpprep|rgatest|mapsrender|emugba|emunes|emuj2me|emups1|vid|ffmpeg|recmux|rechw|lfxunzip|mutool|wikiprep)   # MC_LFX_V1 + REC_LFX_V1
       case "$sz" in ''|*[!0-9]*) ;; *)
         need=$((sz / 1024 + 64))
         for d in "$UP" "$BASE"; do
@@ -476,7 +498,7 @@ apply() {
         rm -f "$dst.next" "$(bak "$dst")"; state nospace "$name" "$want"; return
       fi ;;
   esac
-  if [ "$name" = doom ] || [ "$name" = mc ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = emuj2me ] || [ "$name" = emups1 ] || [ "$name" = vid ] || [ "$name" = ffmpeg ] || [ "$name" = webview ] || [ "$name" = recmux ] || [ "$name" = rechw ] || [ "$name" = lfxunzip ] || [ "$name" = mutool ] || [ "$name" = wikiprep ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
+  if [ "$name" = doom ] || [ "$name" = mc ] || [ "$name" = sgpu ] || [ "$name" = wpprep ] || [ "$name" = mapsrender ] || [ "$name" = emugba ] || [ "$name" = emunes ] || [ "$name" = emuj2me ] || [ "$name" = emups1 ] || [ "$name" = vid ] || [ "$name" = ffmpeg ] || [ "$name" = webview ] || [ "$name" = recmux ] || [ "$name" = rechw ] || [ "$name" = lfxunzip ] || [ "$name" = mutool ] || [ "$name" = wikiprep ]; then   # MAPS_LFX_V1   # program manual: tidak ada uji coba dan tidak ada cadangan
     mv -f "$dst.next" "$dst"; sync; vers; state ok "$name" "$want"; return
   fi
   if [ "$name" = lfxguard ]; then        # LFXGUARD_V1: ganti penjaga lalu langsung nyalakan
@@ -572,6 +594,7 @@ while true; do
   emucap
   mp4cap
   mccap
+  sgpucap
   webcap
   wppcap
   wikicap
@@ -581,6 +604,7 @@ while true; do
   [ -f "$UP/EMU" ] && emurun
   [ -f "$UP/MP4" ] && mp4run
   [ -f "$UP/MC" ] && mcrun
+  [ -f "$UP/SGPU" ] && sgpurun
   resume_prep
   [ -f "$UP/FREE" ] && mkroom
   [ -f "$UP/READY" ] && apply

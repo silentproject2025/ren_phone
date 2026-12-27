@@ -687,7 +687,7 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               SCR_LANGIT, SCR_TERM,
               // Browser teks: buka halaman web sebagai teks + daftar tautan -- lihat browser_renphone.ino  // BROWSER_APP_V1
               SCR_BROWSER,
-              SCR_MC, SCR_PDF, SCR_WIKI };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
+              SCR_MC, SCR_PDF, SCR_WIKI, SCR_SGPU };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -9217,6 +9217,7 @@ void drawNes(LGFX_Sprite&); void nesTouch(int,int,bool,bool);
 bool mclActive(); void mcTouch2(int,int,bool,bool);   // MC_MP_V1
 #if RP_LFX_LINK
 void emuEnter(); void emuExit(); void drawEmu(LGFX_Sprite&); void emuTouch(int,int,bool,bool);   // EMU_LFX_V1
+void sgpuEnter(); void sgpuExit(); void drawSgpu(LGFX_Sprite&); void sgpuTouch(int,int,bool,bool);   // SGPU_APP_V1
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool);   // MC_APP_V1
 #else
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool); void mcTouch2(int,int,bool,bool); bool mclActive();   // MC_LOCAL_V1: Minecraft lokal (mc_local_renphone.ino)
@@ -9417,9 +9418,12 @@ AppDef apps[] = {  // ukuran otomatis
   { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_LOCAL_V1: versi lokal ESP32-S3 (tanpa Luckfox), juga paling akhir
 #endif
   { "Wikipedia", '?', 0, wikiEnter, wikiExit, drawWiki, wikiTouch, SCR_WIKI },   // WIKI_APP_V1: paling akhir, indeks lain tidak bergeser
+#if RP_LFX_LINK
+  { "SGPU 3D", '&', 0, sgpuEnter, sgpuExit, drawSgpu, sgpuTouch, SCR_SGPU },   // SGPU_APP_V1
+#endif
 };
 #if RP_LFX_LINK
-#define APP_COUNT (60 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
+#define APP_COUNT (61 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
 #else
 #define APP_COUNT (58 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
 #endif

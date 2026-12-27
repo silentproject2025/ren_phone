@@ -956,6 +956,7 @@ static LfxuItem lfxuItems[] = {          // urutan pasang: updater dulu
   { "splfsd",  "splfsd",      "", 0 },
   { "doom",    "doom",        "", 0 },
   { "mc",      "mc",          "", 0 },   // MC_LFX_V1: Minecraft clone
+  { "sgpu",    "sgpu",        "", 0 },   // SGPU_APP_V1
   { "webview", "webview",     "", 0 },   // WEB_PHONE_V1: browser teks (uji dari layar Minecraft)
   { "wpprep",  "wpprep",      "", 0 },   // WPPIPE_V1
   { "mapsrender", "mapsrender", "", 0 },   // MAPS_LFX_V1: peta dirender Luckfox
