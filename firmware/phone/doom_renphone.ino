@@ -2936,11 +2936,32 @@ void agpuEnter(){
   agpuDown = false; agpuN = 0; agpuHi = -1;
   { Preferences pr; if(pr.begin("ui", true)){ agpuView = pr.getInt("sgview", 0) % 5; sgFloor = pr.getInt("sgfloor", 0) != 0; pr.end(); } }
   agpuReady = sdReady && lfxAlive() && lfxSD.exists("/.update/agpu.ok");
-  if(agpuReady){ strcpy(agpuFiles[agpuN++], "@Game Hindari Batu"); agpuScan("/", ""); agpuScan("/3D", "3D/"); agpuScan("/.sgpu", ".sgpu/"); }
+  if(agpuReady){ agpuScan("/", ""); agpuScan("/3D", "3D/"); agpuScan("/.sgpu", ".sgpu/"); }
   agpuScroll = constrain(agpuScroll, 0, agpuMax());   // posisi gulir diingat
   needRedraw = true;
 }
 void agpuExit(){ agpuDown = false; }
+// BATU_APP_V1: "Hindari Batu" aplikasi sendiri; AGPU cuma dipakai sebagai GPU.
+static void agpuStart(const char* file);
+static int batuBtnY(){ return SCR_H / 2; }
+void batuEnter(){
+  { Preferences pr; if(pr.begin("ui", true)){ agpuView = pr.getInt("sgview", 0) % 5; pr.end(); } }
+  agpuReady = sdReady && lfxAlive() && lfxSD.exists("/.update/agpu.ok");
+  needRedraw = true;
+}
+void batuExit(){}
+void drawBatu(LGFX_Sprite& s){
+  s.fillScreen(T().bg);
+  lfxText(s, "Hindari Batu", SCR_W / 2, batuBtnY() - 56, &lgfx::fonts::FreeSans9pt7b, T().accent, true);
+  if(!agpuReady) lfxText(s, RPTR("Jalankan Update Luckfox dulu"), SCR_W / 2, batuBtnY() - 24, &lgfx::fonts::FreeSans9pt7b, T().subtext, true);
+  lfxButton(s, batuBtnY(), 44, RPTR("Mulai"), agpuReady ? T().accent : T().surface, agpuReady ? T().bg : T().subtext);
+  drawBack(s); drawToast(s);
+}
+void batuTouch(int x, int y, bool held, bool isNew){
+  if(!isNew) return;
+  if(isBack(x, y)){ navBack(); return; }
+  if(agpuReady && y >= batuBtnY() && y < batuBtnY() + 44) agpuStart("@");
+}
 static void agpuCube(LGFX_Sprite& s, int cx, int cy, uint16_t col){   // ikon kubus isometrik
   const int w = 13, h = 7;
   s.drawLine(cx, cy - 2 * h, cx + w, cy - h, col); s.drawLine(cx + w, cy - h, cx + w, cy + h, col);

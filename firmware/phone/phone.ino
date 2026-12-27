@@ -687,7 +687,7 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               SCR_LANGIT, SCR_TERM,
               // Browser teks: buka halaman web sebagai teks + daftar tautan -- lihat browser_renphone.ino  // BROWSER_APP_V1
               SCR_BROWSER,
-              SCR_MC, SCR_PDF, SCR_WIKI, SCR_AGPU };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
+              SCR_MC, SCR_PDF, SCR_WIKI, SCR_AGPU, SCR_BATU };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -9219,6 +9219,7 @@ bool mclActive(); void mcTouch2(int,int,bool,bool);   // MC_MP_V1
 #if RP_LFX_LINK
 void emuEnter(); void emuExit(); void drawEmu(LGFX_Sprite&); void emuTouch(int,int,bool,bool);   // EMU_LFX_V1
 void agpuEnter(); void agpuExit(); void drawAgpu(LGFX_Sprite&); void agpuTouch(int,int,bool,bool);   // AGPU_APP_V1
+void batuEnter(); void batuExit(); void drawBatu(LGFX_Sprite&); void batuTouch(int,int,bool,bool);   // BATU_APP_V1
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool);   // MC_APP_V1
 #else
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool); void mcTouch2(int,int,bool,bool); bool mclActive();   // MC_LOCAL_V1: Minecraft lokal (mc_local_renphone.ino)
@@ -9421,10 +9422,11 @@ AppDef apps[] = {  // ukuran otomatis
   { "Wikipedia", '?', 0, wikiEnter, wikiExit, drawWiki, wikiTouch, SCR_WIKI },   // WIKI_APP_V1: paling akhir, indeks lain tidak bergeser
 #if RP_LFX_LINK
   { "3D Viewer", '=', 0, agpuEnter, agpuExit, drawAgpu, agpuTouch, SCR_AGPU },   // AGPU_APP_V1
+  { "Hindari Batu", 'a', 0, batuEnter, batuExit, drawBatu, batuTouch, SCR_BATU },   // BATU_APP_V1: paling akhir
 #endif
 };
 #if RP_LFX_LINK
-#define APP_COUNT (61 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
+#define APP_COUNT (62 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
 #else
 #define APP_COUNT (58 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
 #endif
@@ -9605,6 +9607,7 @@ void initAppColors(){
   for(int i=0;i<APP_COUNT;i++) if(apps[i].screen==SCR_BROWSER) apps[i].color=0x2D7F; // BROWSER_APP_V1: biru langit
   for(int i=0;i<APP_COUNT;i++){ if(apps[i].screen==SCR_MC) apps[i].color=0x5DC9; if(apps[i].screen==SCR_PDF) apps[i].color=0xE186; } // MC_APP_V1 + MC_LOCAL_V1: Minecraft - hijau rumput (app terakhir di kedua varian)
   for(auto&a:apps) if(a.screen==SCR_AGPU) a.color=0x07FF;
+  for(auto&a:apps) if(a.screen==SCR_BATU) a.color=0xFD20;
   for(int i=0;i<APP_COUNT;i++) apps[i].color=modernTone(apps[i].color); // UI-MODERN: lembutkan warna neon
 }
 
