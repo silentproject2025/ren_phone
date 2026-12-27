@@ -11,6 +11,9 @@ static void vtx_hd_reply(const uint8_t* rx) {
   vtx_caps = sl_get16(p + 10);
   __atomic_fetch_add(&vtx_mouse_y_acc, (int32_t)(int16_t)sl_get16(p + 20), __ATOMIC_RELAXED);
   rec_ctl(p[18]);
+#ifdef VTX_RX_HOOK   // AGPU_GAME_V1
+  VTX_RX_HOOK(p, h.len);
+#endif
 }
 
 static int vtx_hd_xfer(uint8_t* tx, uint8_t type, uint16_t len) {

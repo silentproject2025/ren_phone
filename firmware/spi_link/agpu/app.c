@@ -5,6 +5,9 @@
 #include <dirent.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <stdint.h>
+static void scene_rx(const uint8_t *p, uint16_t len);   /* AGPU_GAME_V1 */
+#define VTX_RX_HOOK(p, len) scene_rx(p, len)
 #include "vtx.h"
 #include "vtx_hd.h"
 static int W = VF_W, H = VF_H;   /* AGPU_HD_V1: 480x320 kalau HP memintanya */
@@ -349,6 +352,80 @@ static void draw(unsigned fps){
   for(int k = 0; s[k] && k < 3; k++) for(int i = 0; i < 15; i++) if(F[s[k]-'0'] & (0x4000 >> i))
     for(int y = 0; y < 3; y++) memset(fb + (42 + i/3*3 + y)*W + 4 + k*12 + i%3*3, 241, 3);
 }
+/* AGPU_GAME_V1: scene dikirim S3 (lihat firmware/phone/agame.h), di sini cuma digambar. */
+#define SC_MAX 24
+static pthread_mutex_t sc_mx = PTHREAD_MUTEX_INITIALIZER;
+static uint8_t sc_buf[8 + SC_MAX*10]; static int sc_on;
+static void scene_rx(const uint8_t *p, uint16_t len){
+  if(len < 34 || p[26] != 'A' || p[27] != '3' || p[28] > SC_MAX || len < 34 + p[28]*10) return;
+  pthread_mutex_lock(&sc_mx); memcpy(sc_buf, p + 26, 8 + p[28]*10); pthread_mutex_unlock(&sc_mx);
+  __atomic_store_n(&sc_on, 1, __ATOMIC_RELEASE);
+}
+static void game_pal(void){   /* bahan: 0 = pesawat, 1 = batu, 2 = garis, 3 = kokpit */
+  static const float C[4][3] = {{1,0.65f,0.15f},{0.62f,0.55f,0.5f},{0.25f,0.6f,1},{0.5f,1,1}};
+  def_mat(); for(int m = 0; m < 4; m++) memcpy(Kd[m], C[m], sizeof C[m]);
+  pal_init();
+}
+static const float SHIP_V[5][3] = {{0,0,0.55f},{-0.5f,-0.05f,-0.3f},{0.5f,-0.05f,-0.3f},{0,0.2f,-0.25f},{0,-0.1f,-0.25f}};
+static const int SHIP_T[6][4] = {{0,1,3,0},{0,3,2,3},{0,4,1,0},{0,2,4,0},{1,4,3,0},{3,4,2,0}};
+static const float ROCK_V[6][3] = {{0.36f,0,0},{-0.33f,0,0},{0,0.3f,0},{0,-0.28f,0},{0,0,0.34f},{0,0,-0.31f}};
+static const int ROCK_T[8][4] = {{0,2,4,1},{4,2,1,1},{1,2,5,1},{5,2,0,1},{4,3,0,1},{1,3,4,1},{5,3,1,1},{0,3,5,1}};
+static const float LINE_V[4][3] = {{-0.06f,0,0.6f},{0.06f,0,0.6f},{0.06f,0,-0.6f},{-0.06f,0,-0.6f}};
+static const int LINE_T[2][4] = {{0,1,2,2},{0,2,3,2}};
+static void game_mesh(const uint8_t *o){
+  const float (*mv)[3]; const int (*mt)[4]; int cv, ct;
+  if(o[0] == 0){ mv = SHIP_V; mt = SHIP_T; cv = 5; ct = 6; }
+  else if(o[0] == 1){ mv = ROCK_V; mt = ROCK_T; cv = 6; ct = 8; }
+  else { mv = LINE_V; mt = LINE_T; cv = 4; ct = 2; }
+  const float ya = (int8_t)o[1]/40.0f, ro = (int8_t)o[2]/40.0f, pi = (int8_t)o[3]/40.0f;
+  float pos[3]; for(int k = 0; k < 3; k++) pos[k] = (int16_t)(o[4+k*2] | (o[5+k*2] << 8))/256.0f;   /* little-endian, sama dengan sl_put16 */
+  float w[6][3];
+  for(int i = 0; i < cv; i++){
+    const float x0 = mv[i][0], y0 = mv[i][1], z0 = mv[i][2];
+    const float x1 = x0*cosf(ro) - y0*sinf(ro), y1 = x0*sinf(ro) + y0*cosf(ro);
+    const float y2 = y1*cosf(pi) - z0*sinf(pi), z2 = y1*sinf(pi) + z0*cosf(pi);
+    w[i][0] = x1*cosf(ya) + z2*sinf(ya) + pos[0]; w[i][1] = y2 + pos[1]; w[i][2] = -x1*sinf(ya) + z2*cosf(ya) + pos[2];
+  }
+  for(int t = 0; t < ct; t++){
+    const float *a = w[mt[t][0]], *b = w[mt[t][1]], *c = w[mt[t][2]];
+    const float e[3] = {b[0]-a[0],b[1]-a[1],b[2]-a[2]}, g[3] = {c[0]-a[0],c[1]-a[1],c[2]-a[2]};
+    float n[3] = { e[1]*g[2]-e[2]*g[1], e[2]*g[0]-e[0]*g[2], e[0]*g[1]-e[1]*g[0] };
+    const float len = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]) + 1e-12f;
+    /* normal dihadapkan keluar dari pusat benda */
+    const float out_ = n[0]*((a[0]+b[0]+c[0])/3-pos[0]) + n[1]*((a[1]+b[1]+c[1])/3-pos[1]) + n[2]*((a[2]+b[2]+c[2])/3-pos[2]);
+    const float s = (out_ < 0 ? -1 : 1)/len;
+    float d = (-0.4f*n[0] + 0.6f*n[1] - 0.69f*n[2])*s; if(d < 0) d = 0;
+    const float l = o[0] == 2 ? 15 : 3 + 16*d;
+    P q0 = proj(a[0],a[1],a[2],l), q1 = proj(b[0],b[1],b[2],l), q2 = proj(c[0],c[1],c[2],l);
+    if((q1.x-q0.x)*(q2.y-q0.y) - (q2.x-q0.x)*(q1.y-q0.y) < 0) tri(&q0, &q2, &q1, mt[t][3]);
+    else tri(&q0, &q1, &q2, mt[t][3]);
+  }
+}
+static void glyph(int x, int y, uint16_t bits, int sz){
+  for(int i = 0; i < 15; i++) if(bits & (0x4000 >> i))
+    for(int k = 0; k < sz; k++) memset(fb + (y + i/3*sz + k)*W + x + i%3*sz, 241, sz);
+}
+static void number(int x, int y, unsigned v, int sz){
+  static const uint16_t F[10] = { 0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,0x7BEF,0x7BCF };
+  char s[12]; snprintf(s, sizeof s, "%u", v);
+  for(int k = 0; s[k]; k++) glyph(x + k*4*sz, y, F[s[k]-'0'], sz);
+}
+static void draw_game(unsigned fps){
+  uint8_t sc[sizeof sc_buf];
+  pthread_mutex_lock(&sc_mx); memcpy(sc, sc_buf, sizeof sc); pthread_mutex_unlock(&sc_mx);
+  ss = 1; rw = W; rh = H; rb = fb;
+  cyw = 1; syw = 0; cpt = cosf(-0.3f); spt = sinf(-0.3f); camz = 5.5f;
+  memset(fb, 240, (size_t)W*H); memset(dep, 0, (size_t)W*H*sizeof dep[0]);
+  for(int i = 0; i < sc[2]; i++) game_mesh(sc + 8 + i*10);
+  glyph(6, 44, 0x79E4, 4); glyph(22, 44, 0x7BE4, 4); glyph(38, 44, 0x79CF, 4);   /* FPS */
+  number(6, 70, fps, 6);
+  number(W/2 - 12, 10, sc[4] | (sc[5] << 8), 6);                  /* skor */
+  number(W/2 - 6, 46, sc[6] | (sc[7] << 8), 3);                   /* terbaik */
+  if(sc[3] & 1) for(int y = 0; y < H; y++){                       /* kena: bingkai */
+    if(y < 6 || y >= H-6) memset(fb + y*W, 241, W);
+    else { memset(fb + y*W, 241, 6); memset(fb + y*W + W-6, 241, 6); }
+  }
+}
 static void *tx_thread(void *a){
   (void)a;
   for(int s = 0;; s ^= 1){ sem_wait(&s_full); const double t0 = now_s(); if(!(W == VFH_W ? vtx_send_hd(out[s], pal) : vtx_send(out[s], pal))){ tx_us += (unsigned)((now_s()-t0)*1e6); sent++; t_ok = now_s(); } else usleep(20000); sem_post(&s_free); }
@@ -369,6 +446,14 @@ int main(int argc, char **argv){
   if(!obj || load(obj)){ cur = -1; if(nfile) next_model(1); else donut(); }
   else for(int i = 0; i < nfile; i++) if(!strcmp(files[i], obj)) cur = i;   /* AGPU_PICK_V1: ganti model lanjut dari pilihan */
   float yaw = 0.3f, pitch = -0.45f; fb = out[0];
+  if(ppm && getenv("AGPU_SCENE")){   /* uji: AGPU_SCENE=paket.bin */
+    static uint8_t pk[512]; FILE *g = fopen(getenv("AGPU_SCENE"), "rb"); if(!g) return 1;
+    const size_t got = fread(pk, 1, sizeof pk, g); fclose(g); scene_rx(pk, (uint16_t)got); game_pal(); draw_game(123);
+    FILE *o = fopen(ppm, "wb"); if(!o) return 1;
+    fprintf(o, "P6 %d %d 255\n", W, H);
+    for(int i = 0; i < W*H; i++){ const uint16_t c = pal[fb[i]]; const unsigned char px[3] = { (unsigned char)((c>>11)*255/31), (unsigned char)(((c>>5)&63)*255/63), (unsigned char)((c&31)*255/31) }; fwrite(px, 1, 3, o); }
+    fclose(o); return 0;
+  }
   cyw = cosf(yaw); syw = sinf(yaw); cpt = cosf(pitch); spt = sinf(pitch);
   if(ppm){
     const double a = now_s(); for(int i = 0; i < 100; i++) draw(30);
@@ -395,6 +480,14 @@ int main(int argc, char **argv){
     const double now = now_s(); float dt = (float)(now-last); last = now; if(dt > 0.1f) dt = 0.1f;
     const uint16_t b = vtx_buttons, rise = b & ~prev; prev = b;
     if(b & BTN_QUIT) return 0;
+    if(__atomic_load_n(&sc_on, __ATOMIC_ACQUIRE)){   /* AGPU_GAME_V1: mode game, penampil model dilewati */
+      static int ready;
+      if(now - t_ok > 8) return 1;
+      if(!ready){ sem_wait(&s_free); game_pal(); sem_post(&s_free); ready = 1; t_ok = now_s(); }   /* pengirim diam dulu: palet ganti */
+      fb = out[s]; draw_game(fps); sem_post(&s_full);
+      if(now - rep >= 1){ const unsigned n = sent; fps = (unsigned)((n-sent0)/(now-rep) + 0.5); sent0 = n; rep = now; printf("agpu game: %u fps\n", fps); fflush(stdout); }
+      continue;
+    }
     if(rise & BTN_OK) aa_mode = (aa_mode + 1) % 3;
     if(now - t_ok > 8) return 1;
     const int step = (rise & BTN_FIRE) ? 1 : (rise & BTN_USE) ? -1 : 0;
