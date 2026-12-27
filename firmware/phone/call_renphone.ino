@@ -3398,24 +3398,24 @@ static void callDrawRow(LGFX_Sprite& s, int x, int y, int w, int h, const char* 
 
 void drawCall(LGFX_Sprite& s) {
   callMarkU(41);
-  glassBackdrop(s); drawStatusBar(s);
-  s.setTextWrap(false); s.setTextSize(1);
+  glassBackdrop(s); drawStatusBar(s); UiSmooth _f(s);
+  s.setTextWrap(false); _f.size(1);
   if (!callTask && !callEnsureInit()) {
     s.setTextColor(T().danger); s.setCursor(10, 60); s.print(RPTR("RAM tidak cukup untuk Telepon."));
-    drawBack(s); drawToast(s); return;
+    _f.done(), drawBack(s); drawToast(s); return;
   }
   if (callPhase != CPH_IDLE) {
     callDrawInCall(s);
-    drawBack(s); drawToast(s); return;
+    _f.done(), drawBack(s); drawToast(s); return;
   }
   if (callPage == 1 || callPage == 2) {
     callDrawCfg(s);
-    if (kbVisible) drawKb(s); else { callDrawSaveBtn(s); drawBack(s); }
+    if (kbVisible) _f.done(), drawKb(s); else { callDrawSaveBtn(s); _f.done(), drawBack(s); }
     drawToast(s); return;
   }
   int lx, lw, rx, rw, hdrY, rowY0, pitch, cardH; callIdleGeom(lx, lw, rx, rw, hdrY, rowY0, pitch, cardH);
   // judul + tombol pengaturan
-  s.setTextSize(2); uiText(s, lx + 2, CALL_TITLE_Y, RPTR("Telepon"), T().text, false, true); s.setTextSize(1);
+  _f.size(2); uiText(s, lx + 2, CALL_TITLE_Y, RPTR("Telepon"), T().text, false, true); _f.size(1);
   nyxAaCircle(s, lx + lw - 14, CALL_TITLE_Y + 8, 14, T().surface2);
   nyxAaCircleRing(s, lx + lw - 14, CALL_TITLE_Y + 8, 14, blend565(T().surface2, T().text, 40));
   callIconGear(s, lx + lw - 14, CALL_TITLE_Y + 8, 8, T().accent, T().surface2);
@@ -3452,12 +3452,12 @@ void drawCall(LGFX_Sprite& s) {
     s.setTextColor(T().subtext); s.setCursor(lx + 10, CALL_FIELD_Y + 18);
     s.print(callTab == 0 ? RPTR("ketuk untuk mengetik...") : "mis. 192.168.1.23");
   } else {
-    int sz = 2; s.setTextSize(2);
-    if (s.textWidth(v.c_str()) > maxVW) { sz = 1; s.setTextSize(1); }
+    int sz = 2; _f.size(2);
+    if (s.textWidth(v.c_str()) > maxVW) { sz = 1; _f.size(1); }
     if (typing) { while (v.length() > 3 && s.textWidth(v.c_str()) > maxVW) v = v.substring(1); }       // mengetik: ujung kanan tetap terlihat
     else if (sz == 1) { String vv; callFit(s, v.c_str(), maxVW, 1, vv); v = vv; }                      // diam: awal tetap terlihat
     s.setTextColor(T().text); s.setCursor(lx + 10, CALL_FIELD_Y + (sz == 2 ? 14 : 18)); s.print(v.c_str());
-    s.setTextSize(1);
+    _f.size(1);
   }
   if (has) {                                                        // tombol hapus
     int bx = lx + lw - 14, by = CALL_FIELD_Y + 16;
@@ -3495,7 +3495,7 @@ void drawCall(LGFX_Sprite& s) {
       s.setCursor(4, y0 + i * 12); s.print(callDbgHist[5 - i]);
     }
   }
-  if (kbVisible) drawKb(s); else drawBack(s);
+  if (kbVisible) _f.done(), drawKb(s); else _f.done(), drawBack(s);
   drawToast(s);
 }
 

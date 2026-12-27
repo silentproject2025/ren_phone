@@ -1304,7 +1304,7 @@ static void nscDrawCard(LGFX_Sprite& s, int px, int cy, int pw, int top, int bot
 void drawAbout(LGFX_Sprite& s) {
   if (aboutEggOpen) { eggDraw(s); return; }                // EGG_ABOUT_V1
   glassBackdrop(s);
-  drawStatusBar(s);
+  drawStatusBar(s); UiSmooth _f(s);
   iosTitle(s, 8, ABOUT_TITLE_Y, RPTR("About Phone"));
 
   const int top = aboutViewTop(), bot = aboutViewBottom();
@@ -1313,7 +1313,7 @@ void drawAbout(LGFX_Sprite& s) {
   const uint16_t panel = aboutPanelCol();
 
   s.setClipRect(0, top, SCR_W, bot - top);                 // supaya tidak menimpa judul / tombol Kembali
-  s.setTextSize(1);
+  _f.size(1);
 
   // ---- kartu identitas (ketuk 7x = cerita tersembunyi) ----
   if (y0 + ABOUT_HERO_H > top && y0 < bot) {
@@ -1343,9 +1343,9 @@ void drawAbout(LGFX_Sprite& s) {
     bool big = (tx + (int)strlen(ABOUT_DEVICE_NAME) * 12 <= hx + hw - 8);   // portrait sempit: pakai huruf kecil tebal
     int l2;
     if (big) {
-      s.setTextSize(2); s.setTextColor(T().text);
+      _f.size(2); s.setTextColor(T().text);
       s.setCursor(tx, hy + 12); s.print(ABOUT_DEVICE_NAME);
-      s.setTextSize(1);
+      _f.size(1);
       l2 = hy + 36;
     } else {
       uiText(s, tx, hy + 14, ABOUT_DEVICE_NAME, T().text, false, true);
@@ -1375,10 +1375,10 @@ void drawAbout(LGFX_Sprite& s) {
         int tx0 = px + i * (tw + ABOUT_TILE_GAP);
         nyxAaRR(s, tx0, ty, tw, ABOUT_TILE_H, 10, panel);
         int vw = (int)strlen(aboutTileV[i]) * 12;
-        s.setTextSize(2); s.setTextColor(aboutTileC[i]);
+        _f.size(2); s.setTextColor(aboutTileC[i]);
         s.setCursor(tx0 + (tw - vw) / 2, ty + 6); s.print(aboutTileV[i]);
         int lw = (int)strlen(lab[i]) * 6;
-        s.setTextSize(1); s.setTextColor(T().subtext);
+        _f.size(1); s.setTextColor(T().subtext);
         s.setCursor(tx0 + (tw - lw) / 2, ty + 28); s.print(lab[i]);
       }
     }
@@ -1404,7 +1404,7 @@ void drawAbout(LGFX_Sprite& s) {
           up[n] = (ch >= 'a' && ch <= 'z') ? (char)(ch - 32) : ch;
         }
         up[n] = 0;
-        s.setTextSize(1); s.setTextColor(T().accent);
+        _f.size(1); s.setTextColor(T().accent);
         s.setCursor(px + 6, ry + 12); s.print(up);
       }
       int gy = ry + ABOUT_HEAD_H;
@@ -1436,7 +1436,7 @@ void drawAbout(LGFX_Sprite& s) {
     nyxAaRR(s, SCR_W - 4, thumbY, 2, thumbH, 1, blend565(T().bg, T().text, 90));
   }
 
-  drawBack(s);
+  _f.done(), drawBack(s);
   drawToast(s);
 }
 

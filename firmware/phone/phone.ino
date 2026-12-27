@@ -1545,6 +1545,7 @@ void loadFontPref(){
 // ---- EMOJI (emoji_renphone.ino; sprite di emoji_data.h) ----
 #include "emoji_data.h"
 const lgfx::IFont* emjF(const lgfx::IFont* base);       // bungkus font: print() di mana pun bisa menggambar emoji
+#include "ui_font.h"   // UI_FONT_V1
 String emjNormalize(const String& s);                   // emoji sungguhan -> kode privat (PUA) firmware
 String emjToWire(const String& s);                      // PUA -> emoji sungguhan (utk file/jaringan)
 String emjAsciiOnly(const String& s);
@@ -12598,12 +12599,12 @@ void pomoExit(){}
 // kiri sendiri gak ada area sentuh). Baris tombol bawah SENGAJA gak
 // disentuh sama sekali -- formula btnY/x1/x2/x3 tetap identik versi lama.
 void drawPomo(LGFX_Sprite& s){
-  iosBackdrop(s); drawStatusBar(s);
+  iosBackdrop(s); drawStatusBar(s); UiSmooth _f(s);
   iosTitle(s,8,26,"Pomodoro");
 
   uint16_t phaseColor = pomoPhaseColor(pomoPhase);
   const char* phaseLabel = pomoPhaseLabel(pomoPhase);
-  s.setTextColor(phaseColor);s.setTextSize(1);
+  s.setTextColor(phaseColor);_f.size(1);
   int plw=s.textWidth(phaseLabel);
   int plx=SCR_W/2-plw/2, ply=38;
   s.setCursor(plx,ply); s.print(phaseLabel);
@@ -12643,10 +12644,10 @@ void drawPomo(LGFX_Sprite& s){
   unsigned long remS = pomoRemainMs/1000UL;
   int mm=remS/60, ss=remS%60;
   char tb[8]; sprintf(tb,"%02d:%02d",mm,ss);
-  s.setTextColor(T().text);s.setTextSize(3);
+  s.setTextColor(T().text);_f.size(3);
   int tw=s.textWidth(tb);
   s.setCursor(cx1-tw/2,cy-12); s.print(tb);
-  s.setTextSize(1);
+  _f.size(1);
 
   char sb[10]; sprintf(sb,"Sesi %d/4", pomoCyclesDone+1);
   s.setTextColor(T().subtext);
@@ -12728,7 +12729,7 @@ void drawPomo(LGFX_Sprite& s){
   s.setTextColor(T().subtext);
   { int ltw=s.textWidth(RPTR("Lewati")); s.setCursor(x3+sideW/2-ltw/2,btnY+8); s.print(RPTR("Lewati")); }
 
-  drawBack(s); drawToast(s);
+  _f.done(), drawBack(s); drawToast(s);
 }
 
 void pomoTouch(int x,int y,bool held,bool isNew){
@@ -13021,13 +13022,13 @@ void draw3DPhoneBox(LGFX_Sprite& s,int cx,int cy,float rollDeg,float pitchDeg,fl
 void sensorEnter(){} void sensorExit(){}
 
 void drawSensor(LGFX_Sprite& s){
-  iosBackdrop(s); drawStatusBar(s);
+  iosBackdrop(s); drawStatusBar(s); UiSmooth _f(s);
   iosTitle(s,8,26,RPTR("Orientasi 3D"));
 
   if(!mpuReady){
     int bx=16, by=52, bw=SCR_W-32, bh=SCR_H-52-40;
     iosRR(s,bx,by,bw,bh,10,T().surface);
-    s.setTextColor(T().danger);s.setTextSize(1);
+    s.setTextColor(T().danger);_f.size(1);
     s.setCursor(bx+10,by+12);s.print(devImuType==DP_IMU_LSM6DS3 ? RPTR("LSM6DS3 tidak terdeteksi") : RPTR("MPU6050 tidak terdeteksi"));
     s.setTextColor(T().subtext);
     s.setCursor(bx+10,by+32);s.print(RPTR("Cek wiring:"));
@@ -13037,7 +13038,7 @@ void drawSensor(LGFX_Sprite& s){
     if(devImuType==DP_IMU_LSM6DS3){ s.setCursor(bx+10,by+82);s.print("CS -> 3V3 (I2C), SAO -> GND/3V3"); }   // IMU_SEL_V1
     iosRR(s,bx+10,by+bh-30,bw-20,22,6,T().accent);
     s.setTextColor(T().bg);s.setCursor(bx+bw/2-30,by+bh-24);s.print(RPTR("Coba Lagi"));
-    drawBack(s); drawToast(s);
+    _f.done(), drawBack(s); drawToast(s);
     return;
   }
 
@@ -13052,10 +13053,10 @@ void drawSensor(LGFX_Sprite& s){
   int y = land ? top : top+areaH+4;
   auto meter=[&](const char* name,float v){
     drawGlassPanel(s,px0,y,pw,40,10,T().surface,190);
-    s.setTextSize(1); s.setTextColor(T().subtext); s.setCursor(px0+10,y+8); s.print(name);
+    _f.size(1); s.setTextColor(T().subtext); s.setCursor(px0+10,y+8); s.print(name);
     char b[16]; snprintf(b,sizeof(b),"%+.1f",v);
-    s.setTextSize(2); s.setTextColor(fabsf(v)<1.0f ? (uint16_t)T().good : (uint16_t)T().text);
-    s.setCursor(px0+pw-10-s.textWidth(b),y+5); s.print(b); s.setTextSize(1);
+    _f.size(2); s.setTextColor(fabsf(v)<1.0f ? (uint16_t)T().good : (uint16_t)T().text);
+    s.setCursor(px0+pw-10-s.textWidth(b),y+5); s.print(b); _f.size(1);
     const int tx=px0+10, tw=pw-20, mid=tx+tw/2;
     nyxAaRR(s,tx,y+28,tw,4,2,T().divider);
     s.drawFastVLine(mid,y+25,10,T().subtext);
@@ -13065,14 +13066,14 @@ void drawSensor(LGFX_Sprite& s){
   };
   meter("Roll",roll); meter("Pitch",pitch);
   char buf[48];
-  s.setTextColor(T().subtext); s.setTextSize(1);
+  s.setTextColor(T().subtext); _f.size(1);
   snprintf(buf,sizeof(buf),"Accel  %.2f  %.2f  %.2f g",mpuAx,mpuAy,mpuAz); s.setCursor(px0+4,y+2); s.print(buf);
   snprintf(buf,sizeof(buf),"Gyro   %.0f  %.0f  %.0f dps",mpuGx,mpuGy,mpuGz); s.setCursor(px0+4,y+14); s.print(buf);
   snprintf(buf,sizeof(buf),RPTR("Suhu MPU: %.1fC  Chip: %.1fC"),mpuTempC,temperatureRead()); s.setCursor(px0+4,y+26); s.print(buf);
   const char* hint = ori3dZeroed ? (uiLang==LANG_ID?"Ketuk model: reset nol":"Tap model: reset zero")
                                  : (uiLang==LANG_ID?"Ketuk model: set nol":"Tap model: set zero");
   s.setCursor((areaW-s.textWidth(hint))/2, top+areaH-10); s.print(hint);
-  drawBack(s); drawToast(s);
+  _f.done(), drawBack(s); drawToast(s);
 }
 
 void sensorTouch(int x,int y,bool held,bool isNew){
@@ -15670,8 +15671,8 @@ static void webPwTouch(int x, int y, bool isNew){
 }
 
 void drawFileExplorer(LGFX_Sprite& s){
-  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
-  s.setTextSize(1);
+  glassBackdrop(s); drawStatusBar(s); UiSmooth _f(s);   // GLASS_PANEL_V1
+  _f.size(1);
   bool atRoot = (expCwd == "/");
 
   if(atRoot){
@@ -15715,7 +15716,7 @@ void drawFileExplorer(LGFX_Sprite& s){
     if(expViewIsImg){   // FM_FFAT_V1: pratinjau gambar dari FFat
       if(expImg.width() > 0) expImg.pushSprite(&s, 8, viewTop + 24);
       s.setTextColor(T().subtext); s.setCursor(10, viewBot - 14); s.print(expViewContent.c_str());
-      drawBack(s);drawToast(s);
+      _f.done(), drawBack(s);drawToast(s);
       return;
     }
 
@@ -15754,14 +15755,14 @@ void drawFileExplorer(LGFX_Sprite& s){
       nyxAaRR(s, trackX,thumbY,3,thumbH,1,T().accent);
     }
 
-    drawBack(s);drawToast(s);
+    _f.done(), drawBack(s);drawToast(s);
     return;
   }
 
   if(!expAvail()){   // FM_FFAT_V1
-    s.setTextColor(T().danger);s.setTextSize(2);s.setCursor(20,80);
+    s.setTextColor(T().danger);_f.size(2);s.setCursor(20,80);
     if(expUseFfat) s.print(RPTR("FFat Tdk Siap")); else s.print(RPTR("SD Card Tdk Siap"));
-    drawBack(s);drawToast(s);
+    _f.done(), drawBack(s);drawToast(s);
     return;
   }
 
@@ -15772,7 +15773,7 @@ void drawFileExplorer(LGFX_Sprite& s){
   int total = expEntryCount + upRow;
 
   if(total == 0){
-    s.setTextColor(T().subtext);s.setTextSize(1);s.setCursor(20,80);
+    s.setTextColor(T().subtext);_f.size(1);s.setCursor(20,80);
     if(expUseFfat) s.print(RPTR("FFat kosong / belum ada file.")); else s.print(RPTR("SD Card Kosong / Belum ada file."));   // FM_FFAT_V1
   }
   for(int r = 0; r < per; r++){
@@ -15842,7 +15843,7 @@ void drawFileExplorer(LGFX_Sprite& s){
     }
   }
 
-  drawBack(s);drawToast(s);
+  _f.done(), drawBack(s);drawToast(s);
 }
 
 void fileExpTouch(int x,int y,bool held,bool isNew){
