@@ -272,26 +272,31 @@ static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, 
   }
 }
 
-// SGPU_HD_V1: satu paket 'G'. true = penutup frame (paket palet).
-static bool sgHdPacket(const uint8_t* p, uint16_t len, uint16_t* pal, uint16_t* palx, bool swapRB, uint16_t** dmab, int &c){
+// SGPU_HD_V1: satu paket 'G' (baris penuh / palet) atau 'K' (kotak). true = penutup frame (paket palet).
+static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, uint16_t* pal, uint16_t* palx, bool swapRB, uint16_t** dmab, int &c){
   if(!sgHdFb || len < VF_HDR) return false;
   const int y = sl_get16(p + 4), n = sl_get16(p + 6);
-  const bool isPal = y == VFH_H && n == 0 && len == VF_HDR + 512;
-  if(!isPal && (n <= 0 || n > VFH_LINES || y + n > VFH_H || len != VF_HDR + n * VFH_W)) return false;
+  const bool isPal = !rect && y == VFH_H && n == 0 && len == VF_HDR + 512;
+  int x = 0, w = VFH_W, hdr = VF_HDR;
+  if(rect){   // SGPU_RECT_V1
+    if(len < VFR_HDR) return false;
+    x = sl_get16(p + 8); w = sl_get16(p + 10); hdr = VFR_HDR;
+    if(w <= 0 || x + w > VFH_W || n <= 0 || y + n > VFH_H || len != VFR_HDR + n * w) return false;
+  } else if(!isPal && (n <= 0 || n > VFH_LINES || y + n > VFH_H || len != VF_HDR + n * VFH_W)) return false;
   if(!sgHdOn){
     sgHdOn = true; sgHdPal = false; sgValid = false; memset(sgHdFb, 0, (size_t)VFH_W * VFH_H);
     if(mcViewFresh){ mcViewFresh = false; display.waitDMA(); display.fillScreen(TFT_BLACK); }
   }
   if(!isPal){   // kirim ke layar hanya kolom yang berubah
-    int l = VFH_W, r = -1;
+    int l = w, r = -1;
     for(int row = 0; row < n; row++){
-      const uint8_t* a = p + VF_HDR + (size_t)row * VFH_W;
-      uint8_t* b = sgHdFb + (size_t)(y + row) * VFH_W;
-      for(int x = 0; x < l; x++) if(a[x] != b[x]){ l = x; break; }
-      for(int x = VFH_W - 1; x > r; x--) if(a[x] != b[x]){ r = x; break; }
-      memcpy(b, a, VFH_W);
+      const uint8_t* a = p + hdr + (size_t)row * w;
+      uint8_t* b = sgHdFb + (size_t)(y + row) * VFH_W + x;
+      for(int k = 0; k < l; k++) if(a[k] != b[k]){ l = k; break; }
+      for(int k = w - 1; k > r; k--) if(a[k] != b[k]){ r = k; break; }
+      memcpy(b, a, w);
     }
-    if(sgHdPal && r >= l){ const int x0 = l & ~1, x1 = (r + 2) & ~1; mcRect(sgHdFb, palx, x0, y, x1 - x0, n, dmab, c); }
+    if(sgHdPal && r >= l){ const int x0 = (x + l) & ~1, x1 = (x + r + 2) & ~1; mcRect(sgHdFb, palx, x0, y, x1 - x0, n, dmab, c); }
     return false;
   }
   bool changed = !sgHdPal;

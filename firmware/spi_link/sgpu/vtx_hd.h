@@ -13,9 +13,9 @@ static void vtx_hd_reply(const uint8_t* rx) {
   rec_ctl(p[18]);
 }
 
-static int vtx_hd_xfer(uint8_t* tx, uint16_t len) {
+static int vtx_hd_xfer(uint8_t* tx, uint8_t type, uint16_t len) {
   static uint8_t rx[SL_FRAME];
-  sl_seal(tx, SL_T_VIDEOHD, VTX_FLAG_MOUSE | rec_flags(), ++vtx_seq, 0, len);
+  sl_seal(tx, type, VTX_FLAG_MOUSE | rec_flags(), ++vtx_seq, 0, len);
   if (hs_wait(500) != 0) return -1;
   struct spi_ioc_transfer tr; memset(&tr, 0, sizeof tr);
   tr.tx_buf = (unsigned long)tx; tr.rx_buf = (unsigned long)rx;
@@ -28,22 +28,52 @@ static int vtx_hd_xfer(uint8_t* tx, uint16_t len) {
 
 static int vtx_send_hd(const uint8_t* pix, const uint16_t* pal) {
   static uint8_t tx[SL_FRAME], prev[VFH_W * VFH_H];
-  static int have_prev, since_full;
-  int full = !have_prev || !(vtx_caps & VTX_CAP_SPARSE) || ++since_full >= VTX_REFRESH_FRAMES;
+  static int have_prev, since_full, band;
+  const int rect = (vtx_caps & VTX_CAP_HDRECT) != 0;          // SGPU_RECT_V1
+  int full = !have_prev || !(vtx_caps & VTX_CAP_SPARSE) || (!rect && ++since_full >= VTX_REFRESH_FRAMES);
   if (full) since_full = 0;
+  // mode kotak: pulihkan paket hilang dengan 8 baris bergilir per frame (tanpa lonjakan kiriman penuh berkala)
+  band = (band + 1) % (VFH_H / VFH_LINES);
+  static int16_t lo[VFH_H], hi[VFH_H];                        // rentang kolom berubah per baris, lo > hi = sama
+  for (int y = 0; y < VFH_H; y++) {
+    const uint8_t *a = pix + (size_t)y * VFH_W, *b = prev + (size_t)y * VFH_W;
+    int l = 0, r = VFH_W - 1;
+    if (!full && !(rect && y / VFH_LINES == band)) {
+      if (memcmp(a, b, VFH_W) == 0) { lo[y] = VFH_W; hi[y] = -1; continue; }
+      while (a[l] == b[l]) l++;
+      while (a[r] == b[r]) r--;
+    }
+    lo[y] = (int16_t)l; hi[y] = (int16_t)r;
+  }
   vtx_no++;
   uint8_t* p = tx + SL_HDR;
-  for (int i = 0; i < VFH_PKTS; i++) {
-    const int pl = (i == VFH_PKTS - 1);                       // paket palet
-    const int y = i * VFH_LINES, n = pl ? 0 : VFH_LINES;
-    const size_t off = (size_t)y * VFH_W, bytes = (size_t)n * VFH_W;
-    if (!pl && !full && memcmp(pix + off, prev + off, bytes) == 0) continue;
-    sl_put16(p, vtx_no); p[2] = (uint8_t)i; p[3] = VFH_PKTS; sl_put16(p + 4, (uint16_t)y); sl_put16(p + 6, (uint16_t)n);
-    if (pl) for (int c = 0; c < 256; c++) sl_put16(p + VF_HDR + c * 2, pal[c]);
-    else memcpy(p + VF_HDR, pix + off, bytes);
-    if (vtx_hd_xfer(tx, (uint16_t)(VF_HDR + (pl ? 512 : bytes)))) { have_prev = 0; return -1; }
-    if (!pl) memcpy(prev + off, pix + off, bytes);
+  for (int y = 0; y < VFH_H;) {
+    int n, x0, w;
+    if (rect) {                                               // gabung baris berurutan selama muat satu paket
+      if (hi[y] < 0) { y++; continue; }
+      x0 = lo[y] & ~1; int x1 = (hi[y] + 2) & ~1;
+      for (n = 1; y + n < VFH_H && hi[y + n] >= 0; n++) {
+        const int a = (lo[y + n] & ~1) < x0 ? lo[y + n] & ~1 : x0, b = ((hi[y + n] + 2) & ~1) > x1 ? (hi[y + n] + 2) & ~1 : x1;
+        if ((n + 1) * (b - a) > SL_PAYLOAD - VFR_HDR) break;
+        x0 = a; x1 = b;
+      }
+      w = x1 - x0;
+    } else {                                                  // HP lama: blok 8 baris selebar layar
+      n = VFH_LINES; x0 = 0; w = VFH_W;
+      int any = 0; for (int k = 0; k < n; k++) any |= hi[y + k] >= 0;
+      if (!any) { y += n; continue; }
+    }
+    sl_put16(p, vtx_no); p[2] = (uint8_t)(y / VFH_LINES); p[3] = VFH_PKTS; sl_put16(p + 4, (uint16_t)y); sl_put16(p + 6, (uint16_t)n);
+    const int hdr = rect ? VFR_HDR : VF_HDR;
+    if (rect) { sl_put16(p + 8, (uint16_t)x0); sl_put16(p + 10, (uint16_t)w); }
+    for (int k = 0; k < n; k++) memcpy(p + hdr + (size_t)k * w, pix + (size_t)(y + k) * VFH_W + x0, (size_t)w);
+    if (vtx_hd_xfer(tx, rect ? SL_T_VIDEORC : SL_T_VIDEOHD, (uint16_t)(hdr + n * w))) { have_prev = 0; return -1; }
+    for (int k = 0; k < n; k++) memcpy(prev + (size_t)(y + k) * VFH_W + x0, pix + (size_t)(y + k) * VFH_W + x0, (size_t)w);
+    y += n;
   }
+  sl_put16(p, vtx_no); p[2] = VFH_PKTS - 1; p[3] = VFH_PKTS; sl_put16(p + 4, VFH_H); sl_put16(p + 6, 0);
+  for (int c = 0; c < 256; c++) sl_put16(p + VF_HDR + c * 2, pal[c]);
+  if (vtx_hd_xfer(tx, SL_T_VIDEOHD, VF_HDR + 512)) { have_prev = 0; return -1; }
   have_prev = 1; vtx_frames++;
   if (rec_th_up) {                                            // REC/FOTO tetap 320x200: perkecil dulu
     static uint8_t small[VF_W * VF_H];

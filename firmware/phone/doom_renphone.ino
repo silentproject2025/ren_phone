@@ -1969,7 +1969,7 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
     {   // DOOM_LFX_SPARSE_MOUSE_V1: dx + kemampuan (len 12); Luckfox lama hanya membaca 8 byte pertama
       int32_t d = __atomic_exchange_n(&doomMouseAcc, 0, __ATOMIC_RELAXED);
       if(d > 32767) d = 32767; else if(d < -32768) d = -32768;
-      sl_put16(lfxDtx + SL_HDR + 8, (uint16_t)(int16_t)d); sl_put16(lfxDtx + SL_HDR + 10, DOOM_LFX_CAPS | (vidDualNow ? 8 : 0) | (sgHdCap ? VTX_CAP_HD : 0) | (sgpuRun && !sgFloor ? VTX_CAP_NOFLOOR : 0));
+      sl_put16(lfxDtx + SL_HDR + 8, (uint16_t)(int16_t)d); sl_put16(lfxDtx + SL_HDR + 10, DOOM_LFX_CAPS | (vidDualNow ? 8 : 0) | (sgHdCap ? VTX_CAP_HD | VTX_CAP_HDRECT : 0) | (sgpuRun && !sgFloor ? VTX_CAP_NOFLOOR : 0));
     }
     // VID_AUDIO_V1: [12..15] jam audio ms, [16] segmen, [17] output
     sl_put32(lfxDtx + SL_HDR + 12, vidAudOut ? vidAudClock(vidAudOut) : 0);
@@ -2304,7 +2304,7 @@ static bool doomLfxRun(String& err){
         if(h.len > 2) musExtWrite(a + 2, h.len - 2);
         continue;
       }
-      if(ropen == SL_OK && h.type == SL_T_VIDEOHD){   // SGPU_HD_V1
+      if(ropen == SL_OK && (h.type == SL_T_VIDEOHD || h.type == SL_T_VIDEORC)){   // SGPU_HD_V1
         if(!sgHdCap) continue;
         doomLfxMouseOK = (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;
         doomLfxRecOn = (h.flags & 2) != 0; if(h.flags & 4) doomShotOkUntil = millis() + 1500;
@@ -2312,7 +2312,7 @@ static bool doomLfxRun(String& err){
         vdWait();
         if(!played){ played = true; doomPlaying = true; display.fillScreen(TFT_BLACK); doomDrawOverlay(); toastOn = false; }
         display.clearClipRect();
-        if(sgHdPacket(rxf + SL_HDR, h.len, pal, palx, doomLfxSwapRB, dmab, c)){
+        if(sgHdPacket(rxf + SL_HDR, h.len, h.type == SL_T_VIDEORC, pal, palx, doomLfxSwapRB, dmab, c)){
           havePal = true; frames++;
           const uint32_t now = millis();
           if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; }

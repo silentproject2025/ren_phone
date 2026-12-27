@@ -29,6 +29,11 @@
 
 #define VTX_CAP_NOFLOOR 32                            // SGPU_FLOOR_V1: HP minta lantai petak tidak digambar
 
+// SGPU_RECT_V1: seperti 'G' tetapi hanya kolom yang berubah. Payload: header 8 byte + x(u16) w(u16) + n*w byte.
+#define SL_T_VIDEORC  'K'                             // Luckfox -> S3 (palet tetap paket 'G')
+#define VFR_HDR    12
+#define VTX_CAP_HDRECT 64
+
 #define BTN_UP 1
 #define BTN_DOWN 2
 #define BTN_LEFT 4

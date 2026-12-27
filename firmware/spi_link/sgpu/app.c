@@ -235,7 +235,7 @@ static P proj(float X, float Y, float Z, float light){
 }
 /* SGPU_AA_V3: tombol OK = AA tepi pintar (bawaan) -> supersampling 2x -> mati.
  * Keluaran tetap palet 256 warna: campuran dicarikan warna palet terdekat lewat tabel RGB555. */
-static int aa_mode = 0;
+static int aa_mode = 1;   /* SGPU_AA_V4: bawaan SS (0 = AA tepi, 2 = mati) */
 static void lut_build(void){
   for(int i = 0; i < 32768; i++){
     const int r = i >> 10, g = (i >> 5) & 31, b = i & 31; int best = 0, bd = 1 << 30;
@@ -270,16 +270,23 @@ static void aa_line(const uint8_t *src, int p, int side, int step, int len){
     i = e;
   }
 }
-static void aa_edges(void){
-  static uint8_t src[VFH_W*VFH_H];
-  memcpy(src, fb, W*H);
-  for(int y = 1; y < H-1; y++){ aa_line(src, y*W, -W, 1, W); aa_line(src, y*W, W, 1, W); }
-  for(int x = 1; x < W-1; x++){ aa_line(src, x, -1, W, H); aa_line(src, x, 1, W, H); }
+/* SGPU_BOX_V1: hanya kotak model yang dibersihkan, di-AA, dan diperkecil. Di luar kotak, buffer tetap latar. */
+typedef struct { int x0, y0, x1, y1, w; } Box;       /* w = lebar buffer saat ditulis, 0 = belum pernah */
+static void box_clear(void *buf, size_t el, const Box *b, int w, int h, int val){
+  if(b->w != w){ memset(buf, val, (size_t)w*h*el); return; }
+  for(int y = b->y0; y < b->y1; y++) memset((uint8_t *)buf + ((size_t)y*w + b->x0)*el, val, (size_t)(b->x1 - b->x0)*el);
 }
-static void downsample(void){
-  for(int y = 0; y < H; y++){
-    const uint8_t *a = big + (size_t)y*2*W*2, *b = a + W*2; uint8_t *o = fb + y*W;
-    for(int x = 0; x < W; x++, a += 2, b += 2){
+static void aa_edges(const Box *r){
+  static uint8_t src[VFH_W*VFH_H];
+  const int rows = r->y1 - r->y0, cols = r->x1 - r->x0;
+  for(int y = r->y0; y < r->y1; y++) memcpy(src + y*W + r->x0, fb + y*W + r->x0, (size_t)cols);
+  for(int y = r->y0 ? r->y0 : 1; y < r->y1 && y < H-1; y++){ aa_line(src, y*W + r->x0, -W, 1, cols); aa_line(src, y*W + r->x0, W, 1, cols); }
+  for(int x = r->x0 ? r->x0 : 1; x < r->x1 && x < W-1; x++){ aa_line(src, r->y0*W + x, -1, W, rows); aa_line(src, r->y0*W + x, 1, W, rows); }
+}
+static void downsample(const Box *r){
+  for(int y = r->y0; y < r->y1; y++){
+    const uint8_t *a = big + (size_t)y*2*W*2 + r->x0*2, *b = a + W*2; uint8_t *o = fb + y*W;
+    for(int x = r->x0; x < r->x1; x++, a += 2, b += 2){
       if(a[0] == a[1] && a[0] == b[0] && a[0] == b[1]){ o[x] = a[0]; continue; }
       const uint16_t c[4] = { pal[a[0]], pal[a[1]], pal[b[0]], pal[b[1]] };
       int r = 0, g = 0, bl = 0;
@@ -289,31 +296,57 @@ static void downsample(void){
   }
 }
 static void draw(unsigned fps){
+  static Box bfb[2], bbig, bdep;
   ss = aa_mode == 1 ? 2 : 1; rw = W*ss; rh = H*ss; rb = ss == 2 ? big : fb;
-  memset(rb, 240, (size_t)rw*rh); memset(dep, 0, (size_t)rw*rh*sizeof dep[0]);
+  Box *bf = &bfb[fb == out[1]];
   for(int i = 0; i < nv; i++){
     const float *n = N[i];
     const float x = n[0]*cyw + n[2]*syw, z0 = -n[0]*syw + n[2]*cyw, y = n[1]*cpt - z0*spt, z = n[1]*spt + z0*cpt;
     float d = -0.4f*x + 0.6f*y - 0.69f*z; if(d < 0) d = 0;
     pv[i] = proj(V[i][0], V[i][1], V[i][2], 3 + 16*d);
   }
-  for(int t = 0; t < nt; t++) tri(&pv[T[t][0]], &pv[T[t][1]], &pv[T[t][2]], M[t]);
-  if(!no_floor) for(int z = -3; z < 3; z++) for(int x = -3; x < 3; x++){
+  P fl[36][4]; int nf = 0;
+  if(!no_floor) for(int z = -3; z < 3; z++) for(int x = -3; x < 3; x++, nf++){
     const float a = x*0.8f, b = z*0.8f, l = 0;
-    const int fm = ((x+z)&1) ? -2 : -1;
-    const P q[4] = { proj(a,-1.6f,b+0.8f,l), proj(a+0.8f,-1.6f,b+0.8f,l), proj(a+0.8f,-1.6f,b,l), proj(a,-1.6f,b,l) };
-    tri(&q[0], &q[1], &q[2], fm); tri(&q[0], &q[2], &q[3], fm);
+    fl[nf][0] = proj(a,-1.6f,b+0.8f,l); fl[nf][1] = proj(a+0.8f,-1.6f,b+0.8f,l); fl[nf][2] = proj(a+0.8f,-1.6f,b,l); fl[nf][3] = proj(a,-1.6f,b,l);
   }
-  if(ss == 2) downsample(); else if(aa_mode == 0) aa_edges();
+  /* kotak gambar sekarang, dalam piksel keluaran (margin 3 untuk AA) */
+  float lx = 1e9f, ly = 1e9f, hx = -1e9f, hy = -1e9f;
+#define GROW(p) do{ if((p).x < lx) lx = (p).x; if((p).x > hx) hx = (p).x; if((p).y < ly) ly = (p).y; if((p).y > hy) hy = (p).y; }while(0)
+  for(int i = 0; i < nv; i++) GROW(pv[i]);
+  for(int i = 0; i < nf; i++) for(int k = 0; k < 4; k++) GROW(fl[i][k]);
+#undef GROW
+#define CL(v, m) ((int)((v) < 0 ? 0 : (v) > (m) ? (m) : (v)))
+  const Box cur_ = { CL(lx/ss - 3, W), CL(ly/ss - 3, H), CL(hx/ss + 4, W), CL(hy/ss + 4, H), W };
+#undef CL
+  const Box curb = { cur_.x0*ss, cur_.y0*ss, cur_.x1*ss, cur_.y1*ss, rw };
+  /* bersihkan sisa frame sebelumnya */
+  box_clear(dep, sizeof dep[0], &bdep, rw, rh, 0);
+  if(ss == 2){ box_clear(big, 1, &bbig, rw, rh, 240); bbig = curb; if(bf->w != W) memset(fb, 240, (size_t)W*H); }
+  else box_clear(fb, 1, bf, W, H, 240);
+  for(int y = 40; y < 80; y++) memset(fb + y*W, 240, 48);   /* area angka FPS */
+  bdep = curb;
+  for(int t = 0; t < nt; t++) tri(&pv[T[t][0]], &pv[T[t][1]], &pv[T[t][2]], M[t]);
+  for(int i = 0; i < nf; i++){
+    const int fm = ((i%6 - 3 + i/6 - 3)&1) ? -2 : -1;
+    tri(&fl[i][0], &fl[i][1], &fl[i][2], fm); tri(&fl[i][0], &fl[i][2], &fl[i][3], fm);
+  }
+  if(ss == 2){
+    Box u = cur_;   /* gabungan: hapus juga jejak lama di buffer keluaran ini */
+    if(bf->w == W){ if(bf->x0 < u.x0) u.x0 = bf->x0; if(bf->y0 < u.y0) u.y0 = bf->y0; if(bf->x1 > u.x1) u.x1 = bf->x1; if(bf->y1 > u.y1) u.y1 = bf->y1; }
+    downsample(&u);
+  } else if(aa_mode == 0) aa_edges(&cur_);
+  *bf = cur_;
+  /* angka FPS di bawah tombol kembali HP */
   if(aa_mode != 2){
     const uint16_t g = aa_mode ? 0x79CF : 0x2BED;
     for(int k = 0; k < 2; k++) for(int i = 0; i < 15; i++) if(g & (0x4000 >> i))      /* "AA" atau "SS" di bawah FPS */
-      for(int y = 0; y < 3; y++) memset(fb + (24 + i/3*3 + y)*W + 4 + k*12 + i%3*3, 241, 3);
+      for(int y = 0; y < 3; y++) memset(fb + (62 + i/3*3 + y)*W + 4 + k*12 + i%3*3, 241, 3);
   }
   static const uint16_t F[10] = { 0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,0x7BEF,0x7BCF };
   char s[12]; snprintf(s, sizeof s, "%u", fps);
-  for(int k = 0; s[k]; k++) for(int i = 0; i < 15; i++) if(F[s[k]-'0'] & (0x4000 >> i))
-    for(int y = 0; y < 3; y++) memset(fb + (4 + i/3*3 + y)*W + 4 + k*12 + i%3*3, 241, 3);
+  for(int k = 0; s[k] && k < 3; k++) for(int i = 0; i < 15; i++) if(F[s[k]-'0'] & (0x4000 >> i))
+    for(int y = 0; y < 3; y++) memset(fb + (42 + i/3*3 + y)*W + 4 + k*12 + i%3*3, 241, 3);
 }
 static void *tx_thread(void *a){
   (void)a;
