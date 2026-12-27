@@ -1,8 +1,8 @@
 #pragma once
 // AGPU_GAME_V1: logika game "Hindari Batu" jalan di S3; Luckfox (agpu) cuma menggambar.
-// Scene ditempel di paket INPUT mulai byte 26: 'A' '3' n flags skor(u16) terbaik(u16) + n x {tipe,yaw,roll,pitch, x,y,z (i16, /256)}
+// Menggambar lewat API agpu_s3.h; bentuk dan warna semuanya didefinisikan di sini.
 #include <math.h>
-#include "vframe.h"
+#include "agpu_s3.h"
 #define AG_ROCKS 10
 static bool sgGame = false;
 static struct { float x, y, z, a; } agRock[AG_ROCKS];
@@ -10,9 +10,11 @@ static float agX, agY, agRoll, agSpd, agDist;
 static uint16_t agScore, agBest;
 static uint32_t agLast, agDeadAt;
 
+static void agAssets();
 static float agRnd(float lo, float hi){ return lo + (hi - lo) * (esp_random() % 1000) / 999.0f; }
 static void agSpawn(int i, float z){ agRock[i].x = agRnd(-1.9f, 1.9f); agRock[i].y = agRnd(-1.0f, 0.6f); agRock[i].z = z; agRock[i].a = agRnd(0, 6.28f); }
 static void agReset(){
+  agAssets();
   agX = 0; agY = -0.3f; agRoll = 0; agSpd = 4.0f; agDist = 0; agScore = 0; agDeadAt = 0; agLast = millis();
   for(int i = 0; i < AG_ROCKS; i++) agSpawn(i, 6.0f + i * 1.4f);
 }
@@ -37,21 +39,25 @@ static void agStep(uint16_t btn){
     if(agRock[i].z < -2.2f){ agSpawn(i, agRock[i].z + AG_ROCKS * 1.4f); agScore++; }
   }
 }
-static void agObj(uint8_t* p, uint8_t type, float yaw, float roll, float pitch, float x, float y, float z){
-  p[0] = type;
-  p[1] = (uint8_t)(int8_t)lroundf(remainderf(yaw, 6.2831853f) * 40);
-  p[2] = (uint8_t)(int8_t)lroundf(remainderf(roll, 6.2831853f) * 40);
-  p[3] = (uint8_t)(int8_t)lroundf(remainderf(pitch, 6.2831853f) * 40);
-  sl_put16(p + 4, (uint16_t)(int16_t)(x * 256)); sl_put16(p + 6, (uint16_t)(int16_t)(y * 256)); sl_put16(p + 8, (uint16_t)(int16_t)(z * 256));
+#define AG_U(f) (int16_t)((f) * 256)
+static void agAssets(){
+  static const int16_t shipV[] = { AG_U(0),AG_U(0),AG_U(0.55), AG_U(-0.5),AG_U(-0.05),AG_U(-0.3), AG_U(0.5),AG_U(-0.05),AG_U(-0.3), AG_U(0),AG_U(0.2),AG_U(-0.25), AG_U(0),AG_U(-0.1),AG_U(-0.25) };
+  static const uint8_t shipT[] = { 0,1,3,0, 0,3,2,3, 0,4,1,0, 0,2,4,0, 1,4,3,0, 3,4,2,0 };
+  static const int16_t rockV[] = { AG_U(0.36),0,0, AG_U(-0.33),0,0, 0,AG_U(0.3),0, 0,AG_U(-0.28),0, 0,0,AG_U(0.34), 0,0,AG_U(-0.31) };
+  static const uint8_t rockT[] = { 0,2,4,1, 4,2,1,1, 1,2,5,1, 5,2,0,1, 4,3,0,1, 1,3,4,1, 5,3,1,1, 0,3,5,1 };
+  static const int16_t lineV[] = { AG_U(-0.06),0,AG_U(0.6), AG_U(0.06),0,AG_U(0.6), AG_U(0.06),0,AG_U(-0.6), AG_U(-0.06),0,AG_U(-0.6) };
+  static const uint8_t lineT[] = { 0,1,2,2, 0,2,3,2 };
+  gpuMesh(0, shipV, 5, shipT, 6); gpuMesh(1, rockV, 6, rockT, 8); gpuMesh(2, lineV, 4, lineT, 2);
+  gpuColor(0, 255,165,38); gpuColor(1, 158,140,128); gpuColor(2, 64,153,255); gpuColor(3, 128,255,255);
 }
 // Mengembalikan panjang payload total (mulai dari byte 0 paket INPUT).
+#undef AG_U
 static uint16_t agPack(uint8_t* payload, uint16_t btn){
   agStep(btn);
-  uint8_t* p = payload + 26;
-  int n = 0; uint8_t* o = p + 8;
-  if(!agDeadAt){ agObj(o, 0, 0, agRoll, 0, agX, agY, -1.0f); o += 10; n++; }
-  for(int i = 0; i < AG_ROCKS; i++){ agObj(o, 1, agRock[i].a, agRock[i].a * 0.7f, 0, agRock[i].x, agRock[i].y, agRock[i].z); o += 10; n++; }
-  for(int i = 0; i < 4; i++){ float z = 12.0f - fmodf(agDist + i * 3.5f, 14.0f); agObj(o, 2, 0, 0, 0, 0, -1.6f, z); o += 10; n++; }   // garis lantai
-  p[0] = 'A'; p[1] = '3'; p[2] = (uint8_t)n; p[3] = agDeadAt ? 1 : 0; sl_put16(p + 4, agScore); sl_put16(p + 6, agBest);
-  return (uint16_t)(26 + 8 + n * 10);
+  gpuBegin();
+  if(!agDeadAt) gpuDraw(0, agX, agY, -1.0f, 0, 0, agRoll); else gpuBorder();
+  for(int i = 0; i < AG_ROCKS; i++) gpuDraw(1, agRock[i].x, agRock[i].y, agRock[i].z, agRock[i].a, 0, agRock[i].a * 0.7f);
+  for(int i = 0; i < 4; i++) gpuDraw(2, 0, -1.6f, 12.0f - fmodf(agDist + i * 3.5f, 14.0f));
+  gpuNumber(228, 10, 6, agScore); gpuNumber(234, 46, 3, agBest);
+  return gpuSubmit(payload);
 }
