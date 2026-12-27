@@ -1,3 +1,4 @@
+#include <WiFiUdp.h>
 // =====================================================================
 // remote_renphone.ino -- REMOTE CONTROL untuk Accretion Phone / NyxOS
 // =====================================================================
@@ -1113,7 +1114,19 @@ static void rcAnnounceIp(unsigned long now) {
   }
 }
 
+// REN_PET_UDP_V1 -- kabar untuk Ren Pet di jaringan yang sama (mis. sama-sama di hotspot Android); hanya status, bukan kontrol
+static void renPetBeacon() {
+  static uint32_t last = 0; static WiFiUDP udp;
+  if (!wifiConnected || millis() - last < 2000) return;
+  last = millis();
+  char b[64];
+  int n = snprintf(b, sizeof(b), "RENPET1 {\"batteryPct\":%d,\"charging\":%d,\"lk\":%d,\"upd\":%d}",
+                   (int)battPercent, battCharging ? 1 : 0, locked ? 1 : 0, otaState() == 2 ? 1 : 0);
+  if (udp.beginPacket(WiFi.broadcastIP(), 4210)) { udp.write((const uint8_t*)b, n); udp.endPacket(); }
+}
+
 void rcLoopPoll() {
+  renPetBeacon();
   unsigned long now = millis();
   rcAnnounceIp(now);
   padLoopPoll(); // Gamepad: WebSocket + watchdog tombol (jalan terus, juga selagi NES/DOOM main)

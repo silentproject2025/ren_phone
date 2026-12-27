@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
-enum Mood { IDLE, HAPPY, TIRED, ASLEEP, SEARCH };
+enum Mood { IDLE, HAPPY, TIRED, ASLEEP, SEARCH, UPDATING };
 struct Face { float w, h, top, smile, gx, gy, mouth, r, g, b, bob, wink, heart, star, oh, blush, shades, tongue, dizzy; int fx; };
 constexpr int NV = 19;   // jumlah float yang dihaluskan
 
@@ -32,6 +32,7 @@ static Face target(Mood m, float t) {
   if (m == TIRED)  { f.top = 0.52f; f.h = 76; f.gy = 8; f.mouth = -0.6f; f.r = 255; f.g = 180; f.b = 50; f.bob = sinf(t * 1.2f) * 3; f.fx = 3; }
   if (m == ASLEEP) { f.h = 10; f.w = 78; f.gy = 18; f.mouth = 0; f.r = 80; f.g = 140; f.b = 255; f.bob = sinf(t * 1.4f) * 5; f.fx = 5; }
   if (m == SEARCH) { f.gx = sinf(t * 2.4f) * 32; f.h = 92; f.w = 62; f.mouth = -0.2f; f.r = 210; f.g = 220; f.b = 230; f.fx = 6; }
+  if (m == UPDATING) { f.h = 68; f.mouth = 0.15f; f.bob = sinf(t * 1.6f) * 1.5f; }   // tenang, biru seperti biasa
   return f;
 }
 static void ease(Face& c, const Face& t, float dt) {
@@ -225,4 +226,18 @@ static void lookUpdate(Face& f, float t) {
   const float w = ramp(0.8f) - ramp(1.5f) + ramp(2.0f) - ramp(2.9f);   // 0 = ke user, 1 = ke tanda
   f.gx = 28 * w; f.gy = -16 * w; f.h += (80 - f.h) * w;
   if (k > 3.1f && k < 4.2f) f.mouth = 1;
+}
+// bar kemajuan saat pet sedang update (menggantikan posisi IP di bawah)
+static void updateBar(Scene& s, float pct, float t) {
+  const float x0 = 60, x1 = 260, y = 214;
+  line(s, x0, y, x1, y, 7, rgb(50, 55, 70));
+  const float x = x0 + (x1 - x0) * clampf(pct, 0, 100) / 100.0f;
+  if (pct > 0) line(s, x0, y, x, y, 5, rgb(60, 235, 255));
+  ellipse(s, x, y, 8 + sinf(t * 6), 8 + sinf(t * 6), rgb(200, 250, 255));
+}
+// mantengin progress bar: mata turun & ikut ujung bar, sesekali lihat user; selesai -> senyum ke user
+static void watchProgress(Face& f, float pct, float t) {
+  if (pct >= 99) { f.smile = 1; f.mouth = 1; f.blush = 1; f.gx = 0; f.gy = 0; return; }
+  if (fmodf(t, 4.5f) > 3.8f) { f.gx = 0; f.gy = 0; f.h = 84; return; }          // lirik user sebentar
+  f.gx = -28 + 56 * clampf(pct, 0, 100) / 100.0f; f.gy = 15;
 }

@@ -59,7 +59,7 @@ void setup() {
   pixels = (uint16_t*)heap_caps_malloc(BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
   if (!pixels) { Serial.println("Alokasi DMA gagal"); while (true) delay(1000); }
   digitalWrite(0, HIGH);
-  if (xTaskCreate(netTask, "renlink", 8192, nullptr, 1, nullptr) != pdPASS) Serial.println("Task jaringan gagal");
+  if (xTaskCreate(netTask, "renlink", 12288, nullptr, 1, nullptr) != pdPASS) Serial.println("Task jaringan gagal");
 }
 
 void loop() {
@@ -74,18 +74,23 @@ void loop() {
   const int bat = int(st >> 8) - 1; const bool charging = st & 8;
   if (charging && !wasCharging) plugAt = now; wasCharging = charging;
   Mood m = IDLE;
-  if (!(st & 2)) m = SEARCH;
+  const int prog = renProg.load();
+  static float shown = 0;
+  if (prog >= 0) m = UPDATING;
+  else if (!(st & 2)) m = SEARCH;
   else if (st & 16) m = ASLEEP;
   else if (charging && now - plugAt < 20000) m = HAPPY;      // senang 20 dtk sesudah dicolok
   else if (!charging && bat >= 0 && bat <= 15) m = TIRED;
   Face want = target(m, t);
   if (m == IDLE && (st & 32)) lookUpdate(want, t);          // mata bolak-balik: user <-> tanda update
+  if (m == UPDATING) watchProgress(want, shown, t);
   ease(face, want, dt);
   buildFace(scene, face, m == ASLEEP ? 0 : blinkAt(t), t);
   static uint32_t seenIp = 0, ipAt = 0;
   const uint32_t ip = renIp.load();
   if (ip != seenIp) { seenIp = ip; ipAt = now; }
-  if (ip && now - ipAt < 15000) drawIp(scene, ip);      // IP tampil 15 dtk tiap baru tersambung
+  if (prog >= 0) { shown += (prog - shown) * fminf(1.0f, dt * 6); updateBar(scene, shown, t); }
+  else if (ip && now - ipAt < 15000) { shown = 0; drawIp(scene, ip); }      // IP tampil 15 dtk tiap baru tersambung
   // baterai kecil di kiri atas
   if (bat >= 0) {
     const uint16_t c = bat <= 15 && !charging ? rgb(255, 80, 60) : charging ? rgb(90, 255, 170) : rgb(110, 120, 140);

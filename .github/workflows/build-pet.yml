@@ -28,6 +28,7 @@ jobs:
           arduino-cli lib install "Adafruit ILI9341" "Adafruit GFX Library" "Adafruit BusIO"
       - name: Compile C3 & S3
         run: |
+          echo "#define PET_BUILD ${{ github.run_number }}" > firmware/ren_pet/version.h
           for chip in c3 s3; do
             arduino-cli compile --fqbn "esp32:esp32:esp32$chip:CDCOnBoot=cdc" firmware/ren_pet --output-dir "build_$chip"
             cp "build_$chip/ren_pet.ino.merged.bin" "ren_pet_${chip}_merged.bin"

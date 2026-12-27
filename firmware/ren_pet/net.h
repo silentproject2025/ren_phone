@@ -6,6 +6,19 @@
 #include <Preferences.h>
 #include <Update.h>
 #include <atomic>
+#include <WiFiUdp.h>
+#include <NetworkClientSecure.h>
+#include <HTTPUpdate.h>
+#include "version.h"
+extern const uint8_t caStart[] asm("_binary_x509_crt_bundle_start");
+extern const uint8_t caEnd[] asm("_binary_x509_crt_bundle_end");
+#if CONFIG_IDF_TARGET_ESP32S3
+#define PET_CHIP "s3"
+#else
+#define PET_CHIP "c3"
+#endif
+#define PET_REPO "silentproject2025/ren_phone"
+static std::atomic<int> renProg{-1};              // -1 = tidak sedang update, 0..100 = persen
 // bit: 1 hotspot, 2 Remote HP menjawab, 8 mengecas, 16 HP terkunci, 32 ada update; baterai+1 di byte atas
 static std::atomic<unsigned> renStatus{0};
 static std::atomic<uint32_t> renIp{0};            // IP di WiFi Remote (ditampilkan di layar)
@@ -32,6 +45,47 @@ static long jsonInt(const String& b, const char* key, long def) {
   int i = b.indexOf(String("\"") + key + "\":");
   return i < 0 ? def : strtol(b.c_str() + i + strlen(key) + 3, nullptr, 10);
 }
+static unsigned stateFrom(const String& b) {
+  unsigned state = 1 | 2;
+  long pct = jsonInt(b, "batteryPct", -1);
+  if (pct >= 0 && pct <= 100) state |= unsigned(pct + 1) << 8;
+  if (jsonInt(b, "charging", 0) == 1) state |= 8;
+  if (jsonInt(b, "lk", 0) == 1) state |= 16;
+  if (jsonInt(b, "upd", 0) == 1) state |= 32;
+  return state;
+}
+static WiFiUDP beacon;
+static uint32_t beaconAt = 0;
+static void pollBeacon() {                          // kabar siaran dari Accretion (satu hotspot / router)
+  for (int i = 0; i < 4 && beacon.parsePacket() > 0; i++) {
+    char b[96]; int n = beacon.read(b, sizeof(b) - 1); if (n <= 0) continue; b[n] = 0;
+    if (strncmp(b, "RENPET1 ", 8)) continue;
+    beaconAt = millis(); renStatus.store(stateFrom(String(b + 8)));
+  }
+}
+// update sendiri: cari tag pet-N terbesar di GitHub; kalau lebih baru dari build ini, unduh & pasang
+static void autoUpdate() {
+  int latest = 0;
+  {
+    NetworkClientSecure tls; tls.setCACertBundle(caStart, caEnd - caStart);
+    HTTPClient http; http.useHTTP10(true); http.setTimeout(8000);
+    if (!http.begin(tls, "https://api.github.com/repos/" PET_REPO "/git/matching-refs/tags/pet-")) return;
+    http.setUserAgent("ren-pet");
+    if (http.GET() == 200) {
+      Stream& in = http.getStream(); in.setTimeout(3000);
+      while (in.find("refs/tags/pet-")) { int n = in.parseInt(); if (n > latest) latest = n; }
+    }
+    http.end();
+  }
+  if (latest <= PET_BUILD) return;
+  NetworkClientSecure tls; tls.setCACertBundle(caStart, caEnd - caStart);
+  httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  httpUpdate.onProgress([](int now, int total) { if (total > 0) renProg.store(int(int64_t(now) * 100 / total)); });
+  renProg.store(0);
+  const String url = String("https://github.com/" PET_REPO "/releases/download/pet-") + latest + "/ren_pet_" PET_CHIP "_ota.bin";
+  if (httpUpdate.update(tls, url) != HTTP_UPDATE_OK) Serial.println(httpUpdate.getLastErrorString());   // berhasil = restart otomatis
+  renProg.store(-1);
+}
 static void pollPhone() {
   unsigned state = 1;
   HTTPClient http;
@@ -39,14 +93,7 @@ static void pollPhone() {
   if (http.begin("http://" + WiFi.gatewayIP().toString() + "/rc/st")) {
     if (http.GET() == 200 && http.getSize() > 0 && http.getSize() <= 1024) {
       String b = http.getString();
-      if (b.indexOf("\"sip\":") >= 0) {
-        state |= 2;
-        long pct = jsonInt(b, "batteryPct", -1);
-        if (pct >= 0 && pct <= 100) state |= unsigned(pct + 1) << 8;
-        if (jsonInt(b, "charging", 0) == 1) state |= 8;
-        if (jsonInt(b, "lk", 0) == 1) state |= 16;
-        if (jsonInt(b, "upd", 0) == 1) state |= 32;
-      }
+      if (b.indexOf("\"sip\":") >= 0) state = stateFrom(b);       // lewat WiFi Remote HP
     }
     http.end();
   }
@@ -89,7 +136,7 @@ static void netTask(void*) {
     delay(500); join(s, p);
   });
   otaRoutes(); portal.begin();                        // aktif di WiFi Remote maupun WiFi setup
-  bool ap = false; uint32_t lastOk = millis(), lastPoll = 0;
+  bool ap = false, listening = false; uint32_t lastOk = millis(), lastPoll = 0, checkAt = 0;
   String l1, l2;
   for (;;) {
     pollSerial(Serial, l1);
@@ -106,8 +153,14 @@ static void netTask(void*) {
     } else if (up && ap) { WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA); ap = false; }
     portal.handleClient();
     renIp.store(up ? uint32_t(WiFi.localIP()) : 0);
-    if (!up) renStatus.store(0);
-    else if (millis() - lastPoll >= 2000) { lastPoll = millis(); pollPhone(); }
+    if (!up) { renStatus.store(0); if (listening) { beacon.stop(); listening = false; } checkAt = 0; beaconAt = 0; }
+    else {
+      if (!listening) listening = beacon.begin(4210);
+      pollBeacon();
+      if ((!beaconAt || millis() - beaconAt > 7000) && millis() - lastPoll >= 2000) { lastPoll = millis(); pollPhone(); }
+      if (!checkAt) checkAt = millis() + 15000;          // 15 dtk sesudah tersambung, lalu tiap 6 jam
+      else if (PET_BUILD > 0 && int32_t(millis() - checkAt) >= 0) { autoUpdate(); checkAt = millis() + 6UL * 3600 * 1000; }
+    }
     delay(10);
   }
 }
