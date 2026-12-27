@@ -7,7 +7,16 @@
 #include <pthread.h>
 #include <sys/resource.h>
 #include <signal.h>
+// MC_GPU_V1: balasan paket HD (vtx_hd.h) tidak membaca slot/senjata/ketukan, jadi dibaca lewat hook ini
+#include <stdint.h>
+static void mc_rx_hook(const uint8_t* p, unsigned len);
+#define VTX_RX_HOOK(p, len) mc_rx_hook((p), (len))
 #include "vtx.h"
+#include "../../agpu/vtx_hd.h"
+static void mc_rx_hook(const uint8_t* p, unsigned len) {
+  if (len >= 22) { vtx_wpn = p[18]; vtx_slot = p[19]; }
+  if (len >= 26) { vtx_tapx = sl_get16(p + 22); const uint16_t tv = sl_get16(p + 24); vtx_tapy = tv & 0x3FF; vtx_tapcap = 1; __atomic_store_n(&vtx_tapseq, (uint8_t)(tv >> 10), __ATOMIC_RELEASE); }
+}
 #include "mc3_core.h"
 
 static const char* opt_dev = "/dev/spidev0.0";
@@ -45,7 +54,8 @@ static void ql_init(void) { for (int i = 0; i < NQL; i++) QL[i].cost = (QL[i].sc
 static pthread_t tx_thr;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
-static uint8_t slot_pix[2][VF_W * VF_H];
+static uint8_t slot_pix[2][MC_HD_W * MC_HD_H];
+static int slot_hd[2];                               // MC_GPU_V1: 1 = isi slot 480x320
 static uint16_t slot_pal[2][256];
 static int ready = -1, sending = -1;
 static volatile unsigned sent, fail;
@@ -59,7 +69,7 @@ static void* tx_thread(void* a) {
     sending = ready; ready = -1;
     const int s = sending;
     pthread_mutex_unlock(&mu);
-    if (vtx_send(slot_pix[s], slot_pal[s]) == 0) { sent++; t_ok = now_s(); ever_ok = 1; } else fail++;
+    if ((slot_hd[s] ? vtx_send_hd(slot_pix[s], slot_pal[s]) : vtx_send(slot_pix[s], slot_pal[s])) == 0) { sent++; t_ok = now_s(); ever_ok = 1; } else fail++;
     pthread_mutex_lock(&mu); sending = -1; pthread_mutex_unlock(&mu);
   }
   return NULL;
@@ -117,6 +127,7 @@ static int nav_rep(int down, double now, double* next) {
 static int bench(void) {
   static uint8_t fb[MC_OUT_W * MC_OUT_H];
   mc_gfx_init(&GF);
+  static uint8_t hd[MC_HD_W * MC_HD_H];
   const double a = now_s(); int n = 0;
   for (int sc = 1; sc <= 2; sc++)
     for (int t = 0; t < 4; t++) {                      // siang, senja, malam, pagi
@@ -127,6 +138,7 @@ static int bench(void) {
         mc_update(&G, &in, 0.033f); mc_gfx_light(&GF, G.p.tod);
         int hit[3], prv[3]; const int has = mc_pick(&G.w, &G.p, hit, prv, NULL);
         mc_frame(&G, &GF, fb, sc, has, hit);
+        if (sc == 1) { mc_frame_hd(&G, &GF, hd, fb, has, hit); mc_hud_hd_end(hd, fb); }   // MC_GPU_V1: ikut diprofil PGO
       }
     }
   printf("bench: %d frame, rata-rata %.2f ms\n", n, (now_s() - a) * 1000.0 / n);
@@ -156,10 +168,12 @@ int main(int argc, char** argv) {
   mc_gfx_init(&GF);
   open_world(opt_slot, mode, seed);
   if (opt_tod >= 0.0f && opt_tod < 1.0f) G.p.tod = opt_tod;
+  vtx_hd_rle = 1;                                    // MC_GPU_V1: padatkan paket HD
   if (vtx_open(opt_dev, opt_hz, opt_gpio) < 0) { fprintf(stderr, "link SPI gagal dibuka\n"); return 1; }
   pthread_create(&tx_thr, NULL, tx_thread, NULL);
 
   static uint8_t fb[MC_OUT_W * MC_OUT_H];
+  static uint8_t hdfb[MC_HD_W * MC_HD_H];
   const double period = 1.0 / opt_fps;
   int cur_scale = opt_scale, lvl = opt_scale == 2 ? 3 : 0;   // -scale 1 = tajam, turun sendiri kalau render tak kekejar (kecuali -noauto)
   double t_next = now_s();                          // tenggat frame absolut: irama tetap walau satu frame telat
@@ -265,7 +279,9 @@ int main(int argc, char** argv) {
     int hit[3], prv[3];
     const int has = !G.menu && !G.p.dead && mc_pick(&G.w, &G.p, hit, prv, NULL);
     const double r0 = now_s();
-    mc_frame(&G, &GF, fb, cur_scale, has, hit);
+    const int hd = (vtx_caps & VTX_CAP_HD) != 0;   // MC_GPU_V1: HP meminta 480x320 (mode AGPU)
+    if (hd) mc_frame_hd(&G, &GF, hdfb, fb, has, hit);
+    else mc_frame(&G, &GF, fb, cur_scale, has, hit);
     const double rd = now_s() - r0; render_acc += rd; render_n++;
     {                                                // MC_TRI_V1: fps + waktu render di layar
       static double f0, ms; static int fn; static char ft[32];
@@ -273,13 +289,15 @@ int main(int argc, char** argv) {
       if (r0 - f0 >= 1.0) { snprintf(ft, sizeof ft, "%d FPS %d MS", (int)(fn / (r0 - f0) + 0.5), (int)(ms / fn + 0.5)); f0 = r0; fn = 0; ms = 0; }
       if (!G.menu) mc_text(fb, 110, 3, ft, MC_UI_WHITE, 1, 1);
     }
+    if (hd) mc_hud_hd_end(hdfb, fb);
     ema = ema == 0 ? rd : ema * 0.9 + rd * 0.1;
 
     pthread_mutex_lock(&mu);
     const int w = (sending == 0) ? 1 : 0;
     ready = -1;
     pthread_mutex_unlock(&mu);
-    memcpy(slot_pix[w], fb, sizeof fb);
+    slot_hd[w] = hd;
+    memcpy(slot_pix[w], hd ? hdfb : fb, hd ? sizeof hdfb : sizeof fb);
     memcpy(slot_pal[w], GF.pal565, sizeof GF.pal565);
     pthread_mutex_lock(&mu); ready = w; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
 

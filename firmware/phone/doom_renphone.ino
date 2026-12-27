@@ -62,6 +62,7 @@ static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh 
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4, 4 = Minecraft (MC_APP_V1) (layar main dipakai bersama)
 static bool sgDirtyOff = false;   // AGPU_AB_V1
 static bool sgNoHd = false;       // AGPU_HD_V1
+static bool mcGpu = false;        // MC_GPU_V1: Minecraft mode AGPU (480x320), NVS ui/mcgpu
 static bool sgFloor = false;      // AGPU_FLOOR_V1: lantai petak (bawaan mati demi fps), NVS ui/sgfloor
 static bool agpuRun = false;
 static char agpuPick[96] = "";   // AGPU_PICK_V1: model dipilih, relatif ke folder SD ("" = bawaan)       // AGPU_APP_V1: true = emuSys 4 menjalankan agpu
@@ -2209,7 +2210,7 @@ static bool doomLfxRun(String& err){
     uint32_t mcMask = 0;
     mcViewReset();   // MC_VIEW_V1
     // AGPU_HD_V1: tampilan Penuh di AGPU minta frame 480x320 (matikan dengan file .update/nohd)
-    if(agpuRun && !sgNoHd && mcView == 0 && mcFull()) sgHdFb = (uint8_t*)ps_malloc((size_t)VFH_W * VFH_H);
+    if((agpuRun || (emuSys == 4 && mcGpu && !lfxWebOn)) && !sgNoHd && mcView == 0 && mcFull()) sgHdFb = (uint8_t*)ps_malloc((size_t)VFH_W * VFH_H);
     sgHdCap = sgHdFb != nullptr;
     sgHdShow = (sgHdCap && dualOn) ? (uint8_t*)ps_malloc((size_t)VFH_W * VFH_H) : nullptr;   // AGPU_DUAL_V1 (null = satu core)
     uint16_t* hiFb = nullptr;   // VID_RGB565_DUAL_V1: dialokasikan saat paket 16-bit pertama datang
@@ -2760,13 +2761,14 @@ static int mcDX = 0, mcDY = 0;
 #define MC_BTN_H 44
 static int mcPlayY(){ return SCR_H - 88; }
 static int mcDetY(){ return SCR_H - 38; }
+static int mcModeY(){ return SCR_H - 160; }   // MC_GPU_V1
 
 static bool mcMpMode = false;   // MC_MP_V1
 void mclEnter(); void mclExit(); void mclDraw(LGFX_Sprite&); void mclTouch1(int,int,bool,bool); void mpPanelShow();
 void mcEnter(){
   mcMpMode = false;
   mcReady = false; mcDown = false; mcDetail = false;
-  { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; mcView = pr.getInt("mcview", 0) % 5; pr.end(); } }
+  { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; mcView = pr.getInt("mcview", 0) % 5; mcGpu = pr.getInt("mcgpu", 0) != 0; pr.end(); } }
   if(sdReady && lfxAlive()) mcReady = lfxSD.exists("/.update/mc.ok");
   needRedraw = true;
 }
@@ -2777,6 +2779,7 @@ static void mcStart(){
   lfxWebOn = false;   // WEB_S3_V1
   agpuRun = false;
   emuRom[0] = 0; emuSys = 4;
+  if(mcGpu){ mcView = 0; sgNoHd = lfxSD.exists("/.update/nohd"); }   // MC_GPU_V1: AGPU hanya untuk tampilan Penuh
   vibTap();
   navPush(SCR_DOOM);
 }
@@ -2873,6 +2876,9 @@ void drawMc(LGFX_Sprite& s){
       s.fillRoundRect(bx, dy, bw, 30, 8, T().surface);
       s.setCursor(bx + bw / 2 - s.textWidth(cap[k]) / 2, dy + 11); s.print(cap[k]);
     } }
+  { const char* m = mcGpu ? (mcFull() ? "Mode: AGPU" : "Mode: AGPU (landscape)") : RPTR("Mode: Bawaan");   // MC_GPU_V1
+    s.fillRoundRect(16, mcModeY(), SCR_W - 32, 30, 8, T().surface); s.setTextSize(1); s.setTextColor(T().text);
+    s.setCursor(SCR_W / 2 - s.textWidth(m) / 2, mcModeY() + 11); s.print(m); }
   s.fillRoundRect(16, SCR_H - 124, SCR_W - 32, 30, 8, T().surface);   // MC_MP_V1
   s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W / 2 - s.textWidth(RPTR("Main Bareng")) / 2, SCR_H - 113); s.print(RPTR("Main Bareng"));
   drawBack(s); drawToast(s);
@@ -2887,6 +2893,11 @@ void mcTouch(int x, int y, bool held, bool isNew){
   }
   if(held || !mcDown) return;                       // aksi dijalankan saat jari dilepas
   mcDown = false;
+  if(mcDY >= mcModeY() && mcDY < mcModeY() + 30){   // MC_GPU_V1
+    mcGpu = !mcGpu;
+    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcgpu", mcGpu ? 1 : 0); pr.end(); } }
+    vibTap(); needRedraw = true; return;
+  }
   if(mcDY >= SCR_H - 124 && mcDY < SCR_H - 94){ mclEnter(); mcMpMode = true; mpPanelShow(); return; }
   if(mcDY >= mcPlayY() && mcDY < mcPlayY() + MC_BTN_H){ mcStart(); return; }
   if(mcDY >= mcDetY() - 4 && mcDY < mcDetY() + 34){

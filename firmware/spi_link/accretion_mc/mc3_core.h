@@ -2022,3 +2022,26 @@ static void mc_frame(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int s
   mc_draw_hud(g, gf, out);
   mc_draw_menu(g, gf, out);
 }
+
+// MC_GPU_V1 (mode AGPU): dunia digambar 480x320; HUD + menu tetap 320x200 lalu ditempel diperbesar.
+// mc_hud_hd_begin() -> (boleh tulis teks tambahan ke hud) -> mc_hud_hd_end(). MC_HUD_KEY = piksel tembus.
+#define MC_HUD_KEY 255
+static void mc_frame_hd(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* hd, uint8_t* hud, int hit_ok, const int* hit) {
+  const int hx = hit_ok ? hit[0] : 0, hy = hit_ok ? hit[1] : -1, hz = hit_ok ? hit[2] : 0;
+  mc_rw = MC_HD_W; mc_rh = MC_HD_H;
+  const int ok = mc_tri_on && mc_render_tri(g, gf, hd, hx, hy, hz);
+  mc_rw = MC_OUT_W; mc_rh = MC_OUT_H;
+  if (!ok) {                                   // perender lama: gambar 320x200 lalu perbesar
+    mc_render(g, gf, hud, 1, hx, hy, hz);
+    for (int y = 0; y < MC_HD_H; y++) for (int x = 0; x < MC_HD_W; x++) hd[y * MC_HD_W + x] = hud[(y * MC_OUT_H / MC_HD_H) * MC_OUT_W + x * MC_OUT_W / MC_HD_W];
+  }
+  memset(hud, MC_HUD_KEY, MC_OUT_W * MC_OUT_H);
+  mc_draw_hud(g, gf, hud);
+  mc_draw_menu(g, gf, hud);
+}
+static void mc_hud_hd_end(uint8_t* hd, const uint8_t* hud) {
+  for (int y = 0; y < MC_HD_H; y++) {
+    const uint8_t* s = hud + (y * MC_OUT_H / MC_HD_H) * MC_OUT_W; uint8_t* d = hd + y * MC_HD_W;
+    for (int x = 0; x < MC_HD_W; x++) { const uint8_t c = s[x * MC_OUT_W / MC_HD_W]; if (c != MC_HUD_KEY) d[x] = c; }
+  }
+}
