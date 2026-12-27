@@ -2633,6 +2633,18 @@ void vidSwitchTick(){
   vidPlayLfx(vidSwitchPath);
 }
 
+// LFXUI_V1: teks FreeSans (bukan Font0 yang diperbesar) untuk layar peluncur Luckfox.
+static void lfxText(LGFX_Sprite& s, const char* t, int x, int y, const lgfx::GFXfont* f, uint16_t col, bool center){
+  s.setFont(emjF(f)); s.setTextSize(1); s.setTextColor(col);
+  s.setTextDatum(center ? lgfx::textdatum_t::middle_center : lgfx::textdatum_t::middle_left);
+  s.drawString(t, x, y);
+  s.setTextDatum(lgfx::textdatum_t::top_left); s.setFont(emjF(&lgfx::fonts::Font0));
+}
+static void lfxButton(LGFX_Sprite& s, int y, int h, const char* t, uint16_t bg, uint16_t fg){
+  s.fillSmoothRoundRect(16, y, SCR_W - 32, h, h / 2, bg);
+  lfxText(s, t, SCR_W / 2, y + h / 2, &lgfx::fonts::FreeSansBold9pt7b, fg, true);
+}
+
 void drawEmu(LGFX_Sprite& s){
   s.fillSprite(T().bg);
   s.setTextSize(1);
@@ -2643,9 +2655,11 @@ void drawEmu(LGFX_Sprite& s){
     const int L = strlen(n);
     const int k = emuKind(n);
     char b[48]; snprintf(b, sizeof b, "%.*s", min(L - 4, 40), n);
-    s.fillRoundRect(8, y, SCR_W - 16, EMU_ROW - 4, 8, T().surface);
-    s.setTextColor(T().accent); s.setCursor(16, y + 9); s.print(k == 1 ? "GBA" : k == 2 ? "NES" : k == 4 ? "JAR" : k == 6 ? "PS1" : "MP4");
-    s.setTextColor(T().text); s.setCursor(44, y + 9); s.print(b);
+    s.fillSmoothRoundRect(8, y, SCR_W - 16, EMU_ROW - 4, 8, T().surface);
+    s.setTextColor(T().accent); s.setCursor(16, y + (EMU_ROW - 12) / 2); s.print(k == 1 ? "GBA" : k == 2 ? "NES" : k == 4 ? "JAR" : k == 6 ? "PS1" : "MP4");
+    s.setClipRect(44, max(0, y), SCR_W - 56, EMU_ROW - 4);
+    lfxText(s, b, 44, y + (EMU_ROW - 4) / 2, &lgfx::fonts::FreeSans9pt7b, T().text, false);
+    s.clearClipRect();
   }
   if(emuN == 0){
     s.setTextColor(T().text); s.setCursor(16, 70); s.print(RPTR("Belum ada ROM."));
@@ -2788,8 +2802,7 @@ void drawMc(LGFX_Sprite& s){
   }
   s.drawRect(lx - 1, ly - 1, 7 * p + 2, 7 * p + 2, 0x2104);
   int y = ly + 7 * p + 10;
-  s.setTextSize(2); s.setTextColor(T().text);
-  { const char* t = "Minecraft"; s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, y); s.print(t); }
+  lfxText(s, "Minecraft", SCR_W / 2, y + 9, &lgfx::fonts::FreeSansBold12pt7b, T().text, true);
   y += 24;
   s.setTextSize(1);
   s.setTextColor(mcReady ? T().subtext : T().danger);
@@ -2805,9 +2818,7 @@ void drawMc(LGFX_Sprite& s){
     for(int i = 0; i < 4; i++){ s.setCursor(SCR_W / 2 - s.textWidth(HINT[i]) / 2, y); s.print(HINT[i]); y += 14; }
   }
   const int py = mcPlayY(), dy = mcDetY();
-  s.fillRoundRect(16, py, SCR_W - 32, MC_BTN_H, 10, mcReady ? T().accent : T().surface);
-  s.setTextSize(2); s.setTextColor(mcReady ? T().bg : T().subtext);
-  { const char* t = RPTR("Main"); s.setCursor(SCR_W / 2 - s.textWidth(t) / 2, py + 15); s.print(t); }
+  lfxButton(s, py, MC_BTN_H, RPTR("Main"), mcReady ? T().accent : T().surface, mcReady ? T().bg : T().subtext);
   { const int bw = (SCR_W - 40) / 2;   // MC_VIEW_V1
     static const char* const VN[5] = { "Layar: Penuh", "Layar: Selang-seling", "Layar: Kecil", "Layar: Lebar", "Layar: Selang halus" };
     const char* cap[2] = { mcDetail ? "Detail: Tajam" : "Detail: Ringan", VN[mcView] };
@@ -2844,12 +2855,12 @@ void mcTouch(int x, int y, bool held, bool isNew){
 static bool sgpuReady = false, sgpuDown = false;
 // SGPU_PICK_V1: daftar .obj/.stl di folder SD dan .sgpu; ketuk nama untuk menampilkannya.
 #define SGPU_MAX 32
-#define SGPU_ROW 36
+#define SGPU_ROW 46
 EXT_RAM_BSS_ATTR static char sgpuFiles[SGPU_MAX][96];
 static uint8_t sgpuView = 0;   // SGPU_VIEW_V1: mode layar milik SGPU sendiri (NVS ui/sgview), terpisah dari Minecraft
 static const char* const SGPU_VN[5] = { "Tampilan: Penuh", "Tampilan: Selang-seling", "Tampilan: Kecil", "Tampilan: Lebar", "Tampilan: Selang halus" };
-static int sgpuN = 0, sgpuPage = 0, sgpuDX = 0, sgpuDY = 0;
-static int sgpuTop(){ return STATUS_H + 60; }
+static int sgpuN = 0, sgpuPage = 0, sgpuDX = 0, sgpuDY = 0, sgpuHi = -1;   // SGPU_UI_V2: baris yang sedang ditekan
+static int sgpuTop(){ return STATUS_H + 66; }
 static int sgpuPer(){ return max(1, (SCR_H - 132 - sgpuTop()) / SGPU_ROW); }
 static void sgpuScan(const char* dir, const char* pre){
   File d = lfxSD.open(dir);
@@ -2863,34 +2874,39 @@ static void sgpuScan(const char* dir, const char* pre){
   d.close();
 }
 void sgpuEnter(){
-  sgpuDown = false; sgpuN = 0; sgpuPage = 0;
+  sgpuDown = false; sgpuN = 0; sgpuPage = 0; sgpuHi = -1;
   { Preferences pr; if(pr.begin("ui", true)){ sgpuView = pr.getInt("sgview", 0) % 5; pr.end(); } }
   sgpuReady = sdReady && lfxAlive() && lfxSD.exists("/.update/sgpu.ok");
   if(sgpuReady){ sgpuScan("/", ""); sgpuScan("/.sgpu", ".sgpu/"); }
   needRedraw = true;
 }
 void sgpuExit(){ sgpuDown = false; }
-static void sgpuBtn(LGFX_Sprite& s, const char* t){
-  s.fillRoundRect(16, SCR_H - 88, SCR_W - 32, 44, 10, sgpuReady ? T().accent : T().surface);
-  s.setTextSize(2); s.setTextColor(sgpuReady ? T().bg : T().subtext); s.setCursor(SCR_W/2 - s.textWidth(t)/2, SCR_H - 73); s.print(t);
-}
 void drawSgpu(LGFX_Sprite& s){
   s.fillScreen(T().bg); drawStatusBar(s);
-  s.setTextSize(3); s.setTextColor(T().text); s.setCursor(SCR_W/2 - s.textWidth("SGPU 3D")/2, STATUS_H + 10); s.print("SGPU 3D");
+  lfxText(s, "SGPU 3D", SCR_W / 2, STATUS_H + 22, &lgfx::fonts::FreeSansBold18pt7b, T().text, true);
   const char* t = !sgpuReady ? RPTR("Jalankan Update Luckfox dulu") : sgpuN ? RPTR("Pilih model") : RPTR("Belum ada model .obj / .stl");
-  s.setTextSize(1); s.setTextColor(sgpuReady ? T().subtext : T().danger); s.setCursor(SCR_W/2 - s.textWidth(t)/2, STATUS_H + 42); s.print(t);
+  lfxText(s, t, SCR_W / 2, STATUS_H + 50, &lgfx::fonts::FreeSans9pt7b, sgpuReady ? T().subtext : T().danger, true);
   const int per = sgpuPer();
   for(int k = 0; k < per && sgpuPage * per + k < sgpuN; k++){
-    const char* p = sgpuFiles[sgpuPage * per + k]; const char* sl = strrchr(p, '/');
-    char nm[40]; snprintf(nm, min((int)sizeof(nm), max(8, (SCR_W - 56) / 12 + 1)), "%s", sl ? sl + 1 : p);
-    const int y = sgpuTop() + k * SGPU_ROW;
-    s.fillRoundRect(16, y, SCR_W - 32, SGPU_ROW - 6, 8, T().surface);
-    s.setTextSize(2); s.setTextColor(T().text); s.setCursor(28, y + 8); s.print(nm);
+    const int i = sgpuPage * per + k;
+    const char* p = sgpuFiles[i]; const char* sl = strrchr(p, '/'); const char* n = sl ? sl + 1 : p;
+    const int y = sgpuTop() + k * SGPU_ROW, h = SGPU_ROW - 8, cy = y + h / 2;
+    const bool hi = k == sgpuHi, last = !strcmp(p, sgpuPick);
+    s.fillSmoothRoundRect(16, y, SCR_W - 32, h, 12, hi ? T().accent : T().surface);
+    s.fillSmoothRoundRect(24, y + 7, 42, h - 14, 7, hi || last ? T().bg : T().accent);
+    lfxText(s, strcasecmp(n + strlen(n) - 4, ".stl") ? "OBJ" : "STL", 45, cy, &lgfx::fonts::Font0, hi || last ? T().accent : T().bg, true);
+    char nm[92]; snprintf(nm, sizeof(nm), "%.*s", (int)strlen(n) - 4, n);
+    s.setClipRect(76, y, SCR_W - 76 - 44, h);
+    lfxText(s, nm, 76, cy, &lgfx::fonts::FreeSans9pt7b, hi ? T().bg : T().text, false);
+    s.clearClipRect();
+    lfxText(s, ">", SCR_W - 34, cy, &lgfx::fonts::FreeSansBold9pt7b, hi ? T().bg : T().subtext, true);
   }
-  s.fillRoundRect(16, SCR_H - 124, SCR_W - 32, 30, 8, T().surface);
-  { const char* v = RPTR(SGPU_VN[sgpuView]); s.setTextSize(1); s.setTextColor(T().text); s.setCursor(SCR_W/2 - s.textWidth(v)/2, SCR_H - 113); s.print(v); }
-  if(!sgpuN) sgpuBtn(s, RPTR("Mulai"));
-  else if(sgpuN > per) sgpuBtn(s, RPTR("Berikutnya >>"));
+  lfxButton(s, SCR_H - 124, 30, RPTR(SGPU_VN[sgpuView]), T().surface, T().text);
+  if(!sgpuN) lfxButton(s, SCR_H - 88, 44, RPTR("Mulai"), sgpuReady ? T().accent : T().surface, sgpuReady ? T().bg : T().subtext);
+  else if(sgpuN > per){
+    char b[32]; snprintf(b, sizeof(b), "%s  %d/%d", RPTR("Berikutnya >>"), sgpuPage + 1, (sgpuN + per - 1) / per);
+    lfxButton(s, SCR_H - 88, 44, b, T().accent, T().bg);
+  }
   drawBack(s); drawToast(s);
 }
 static void sgpuStart(const char* file){
@@ -2901,9 +2917,26 @@ static void sgpuStart(const char* file){
   vibTap(); navPush(SCR_DOOM);
 }
 void sgpuTouch(int x, int y, bool held, bool isNew){
-  if(isNew){ if(isBack(x, y)){ sgpuDown = false; navBack(); return; } sgpuDown = true; sgpuDX = x; sgpuDY = y; return; }
-  if(held || !sgpuDown) return;
+  if(isNew){ if(isBack(x, y)){ sgpuDown = false; navBack(); return; }
+    sgpuDown = true; sgpuDX = x; sgpuDY = y; sgpuHi = -1;
+    if(y >= sgpuTop() && y < SCR_H - 132 && x >= 16 && x < SCR_W - 16){
+      const int k = (y - sgpuTop()) / SGPU_ROW;
+      if(k < sgpuPer() && sgpuPage * sgpuPer() + k < sgpuN){ sgpuHi = k; needRedraw = true; }
+    }
+    return;
+  }
+  if(!sgpuDown) return;
+  if(held){
+    const int mx = x - sgpuDX, my = y - sgpuDY;
+    if(abs(mx) > 40 && abs(mx) > abs(my) && sgpuN > sgpuPer()){
+      const int pages = (sgpuN + sgpuPer() - 1) / sgpuPer();
+      sgpuPage = (sgpuPage + (mx < 0 ? 1 : pages - 1)) % pages;
+      sgpuDown = false; sgpuHi = -1; needRedraw = true;
+    } else if(abs(mx) > 12 || abs(my) > 12){ sgpuDown = false; sgpuHi = -1; needRedraw = true; }
+    return;
+  }
   sgpuDown = false;
+  if(sgpuHi >= 0){ sgpuHi = -1; needRedraw = true; }
   const bool btn = sgpuDY >= SCR_H - 88 && sgpuDY < SCR_H - 44;
   if(!sgpuReady){ if(btn) showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
   const int per = sgpuPer();
