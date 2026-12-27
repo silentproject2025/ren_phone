@@ -2026,11 +2026,27 @@ static void mc_frame(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int s
 // MC_GPU_V1 (mode AGPU): dunia digambar 480x320; HUD + menu tetap 320x200 lalu ditempel diperbesar.
 // mc_hud_hd_begin() -> (boleh tulis teks tambahan ke hud) -> mc_hud_hd_end(). MC_HUD_KEY = piksel tembus.
 #define MC_HUD_KEY 255
+// MC_GPU_V2: ukuran render mode AGPU, diperbesar ke 480x320 (piksel 31% lebih sedikit). mc.c menukarnya lewat /tmp/mc_full.
+#define MC_GPU_W 400
+#define MC_GPU_H 264
+static int mc_gpu_full;                       // 1 = render 480x320 asli (pembanding)
 static void mc_frame_hd(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* hd, uint8_t* hud, int hit_ok, const int* hit) {
   const int hx = hit_ok ? hit[0] : 0, hy = hit_ok ? hit[1] : -1, hz = hit_ok ? hit[2] : 0;
-  mc_rw = MC_HD_W; mc_rh = MC_HD_H;
-  const int ok = mc_tri_on && mc_render_tri(g, gf, hd, hx, hy, hz);
+  static uint8_t lo[MC_GPU_W * MC_GPU_H];
+  mc_rw = mc_gpu_full ? MC_HD_W : MC_GPU_W; mc_rh = mc_gpu_full ? MC_HD_H : MC_GPU_H;
+  const int ok = mc_tri_on && mc_render_tri(g, gf, mc_gpu_full ? hd : lo, hx, hy, hz);
   mc_rw = MC_OUT_W; mc_rh = MC_OUT_H;
+  if (ok && !mc_gpu_full) {                    // perbesar 400x264 -> 480x320 (tetangga terdekat, warna palet tidak dicampur)
+    static uint16_t mx[MC_HD_W];
+    if (!mx[MC_HD_W - 1]) for (int x = 0; x < MC_HD_W; x++) mx[x] = (uint16_t)(x * MC_GPU_W / MC_HD_W);
+    int last = -1;
+    for (int y = 0; y < MC_HD_H; y++) {
+      const int sy = y * MC_GPU_H / MC_HD_H; uint8_t* d = hd + y * MC_HD_W;
+      if (sy == last) { memcpy(d, d - MC_HD_W, MC_HD_W); continue; }
+      const uint8_t* s = lo + sy * MC_GPU_W; last = sy;
+      for (int x = 0; x < MC_HD_W; x++) d[x] = s[mx[x]];
+    }
+  }
   if (!ok) {                                   // perender lama: gambar 320x200 lalu perbesar
     mc_render(g, gf, hud, 1, hx, hy, hz);
     for (int y = 0; y < MC_HD_H; y++) for (int x = 0; x < MC_HD_W; x++) hd[y * MC_HD_W + x] = hud[(y * MC_OUT_H / MC_HD_H) * MC_OUT_W + x * MC_OUT_W / MC_HD_W];

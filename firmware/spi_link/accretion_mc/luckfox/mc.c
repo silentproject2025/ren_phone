@@ -280,6 +280,7 @@ int main(int argc, char** argv) {
     const int has = !G.menu && !G.p.dead && mc_pick(&G.w, &G.p, hit, prv, NULL);
     const double r0 = now_s();
     const int hd = (vtx_caps & VTX_CAP_HD) != 0;   // MC_GPU_V1: HP meminta 480x320 (mode AGPU)
+    mc_gpu_full = hd && access("/tmp/mc_full", F_OK) == 0;   // MC_GPU_V2
     if (hd) mc_frame_hd(&G, &GF, hdfb, fb, has, hit);
     else mc_frame(&G, &GF, fb, cur_scale, has, hit);
     const double rd = now_s() - r0; render_acc += rd; render_n++;
@@ -323,6 +324,7 @@ int main(int argc, char** argv) {
              render_n ? render_acc / render_n * 1000.0 : 0.0, (unsigned)(render_n / (t1 - t_stat)), cur_scale, mc_view_maxt, (sent - sent0) / (t1 - t_stat),
              vtx_s3_fps, fail, G.p.x, G.p.y, G.p.z, G.p.tod, G.p.hp, nm, G.mode ? "[kreatif]" : "[survival]", G.p.swim ? " [air]" : "",
              (vtx_caps & VTX_CAP_SPARSE) && vtx_use_sparse ? " [jarang]" : "", (vtx_caps & VTX_CAP_MOUSE) ? " [mouse]" : "");
+      printf("mode=%s\n", !(vtx_caps & VTX_CAP_HD) ? "BAWAAN 320x200" : mc_gpu_full ? "AGPU 480x320" : "AGPU 400x264");   // MC_GPU_V2
       printf("link: rusak ke HP=%u  rusak dari HP=%u  paket=%u\n", vtx_s3_drop, vtx_rx_bad, (unsigned)vtx_pkts);   // LFX_BAD_V1
       printf("susun muka=%.1f ms/frame (%s)\n", render_n ? mc_tri_build_ms / render_n : 0.0, mc_tri_on ? "segitiga" : "lama"); mc_tri_build_ms = 0;
       fflush(stdout); t_stat = t1; render_acc = 0; render_n = 0; sent0 = sent;
