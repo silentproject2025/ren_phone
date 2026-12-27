@@ -27,6 +27,11 @@ static void gpuReset(){
 }
 // Supersampling 2x: tepi lebih halus, render lebih berat.
 static void gpuAA(bool on){ gpuSS = on; }
+// API independen: app mana pun cukup gpuReset(), daftar mesh/warna, lalu gpuStart(frame).
+bool gpuAvailable();      // Luckfox hidup dan agpu terpasang
+bool gpuHostStart();      // dipakai gpuStart
+void gpuStop();           // keluar dari layar GPU
+static inline bool gpuStart(GpuFrameFn fn){ gpuFrameFn = fn; return gpuHostStart(); }
 static void gpuColor(int m, uint8_t r, uint8_t g, uint8_t b){ if(m >= 0 && m < 11){ gpuCol[m][0] = r; gpuCol[m][1] = g; gpuCol[m][2] = b; } }
 static void gpuMesh(int id, const int16_t* v, int nv, const uint8_t* t, int nt){
   if(id >= 0 && id < GPU_MESHES && nv > 0 && nv <= 128 && nt > 0 && nt <= 200) gpuM[id] = { v, t, (uint8_t)nv, (uint8_t)nt };

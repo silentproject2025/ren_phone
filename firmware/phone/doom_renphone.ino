@@ -65,7 +65,7 @@ static bool sgNoHd = false;       // AGPU_HD_V1
 static bool sgFloor = false;      // AGPU_FLOOR_V1: lantai petak (bawaan mati demi fps), NVS ui/sgfloor
 static bool agpuRun = false;
 static char agpuPick[96] = "";   // AGPU_PICK_V1: model dipilih, relatif ke folder SD ("" = bawaan)       // AGPU_APP_V1: true = emuSys 4 menjalankan agpu
-#include "agame.h"   // AGPU_GAME_V1
+#include "agpu_s3.h"   // AGPU_HOST_V1
 static bool mcDetail = false;       // MC_APP_V1: true = render tajam (scale 1), false = ringan (scale 2)
 #define EMU_PAD (emuSys && emuSys != 4)   // MC_APP_V1: tata letak gamepad emulator (GBA/NES/video); Minecraft memakai tata letak DOOM
 // VID_HUD_V1
@@ -2941,33 +2941,6 @@ void agpuEnter(){
   needRedraw = true;
 }
 void agpuExit(){ agpuDown = false; }
-// BATU_APP_V1: "Hindari Batu" aplikasi sendiri; AGPU cuma dipakai sebagai GPU.
-static void agpuStart(const char* file);
-static int batuBtnY(){ return SCR_H / 2; }
-static bool batuSS = true;   // BATU_SS_V1: disimpan di NVS ui/batuss
-void batuEnter(){
-  { Preferences pr; if(pr.begin("ui", true)){ agpuView = pr.getInt("sgview", 0) % 5; batuSS = pr.getInt("batuss", 1) != 0; pr.end(); } }
-  agpuReady = sdReady && lfxAlive() && lfxSD.exists("/.update/agpu.ok");
-  needRedraw = true;
-}
-void batuExit(){}
-void drawBatu(LGFX_Sprite& s){
-  s.fillScreen(T().bg);
-  lfxText(s, "Hindari Batu", SCR_W / 2, batuBtnY() - 56, &lgfx::fonts::FreeSans9pt7b, T().accent, true);
-  if(!agpuReady) lfxText(s, RPTR("Jalankan Update Luckfox dulu"), SCR_W / 2, batuBtnY() - 24, &lgfx::fonts::FreeSans9pt7b, T().subtext, true);
-  lfxButton(s, batuBtnY(), 44, RPTR("Mulai"), agpuReady ? T().accent : T().surface, agpuReady ? T().bg : T().subtext);
-  lfxButton(s, batuBtnY() + 56, 44, batuSS ? RPTR("SS: Aktif") : RPTR("SS: Mati"), T().surface, batuSS ? T().accent : T().subtext);
-  drawBack(s); drawToast(s);
-}
-void batuTouch(int x, int y, bool held, bool isNew){
-  if(!isNew) return;
-  if(isBack(x, y)){ navBack(); return; }
-  if(agpuReady && y >= batuBtnY() && y < batuBtnY() + 44){ agpuStart("@"); return; }
-  if(y >= batuBtnY() + 56 && y < batuBtnY() + 100){
-    batuSS = !batuSS; vibTap(); needRedraw = true;
-    Preferences pr; if(pr.begin("ui", false)){ pr.putInt("batuss", batuSS ? 1 : 0); pr.end(); }
-  }
-}
 static void agpuCube(LGFX_Sprite& s, int cx, int cy, uint16_t col){   // ikon kubus isometrik
   const int w = 13, h = 7;
   s.drawLine(cx, cy - 2 * h, cx + w, cy - h, col); s.drawLine(cx + w, cy - h, cx + w, cy + h, col);
@@ -3012,15 +2985,23 @@ void drawAgpu(LGFX_Sprite& s){
   if(!agpuN) lfxButton(s, agpuStartY(), 44, RPTR("Mulai"), agpuReady ? T().accent : T().surface, agpuReady ? T().bg : T().subtext);
   drawBack(s); drawToast(s);
 }
-static void agpuStart(const char* file){
-  sgGame = file[0] == '@'; gpuReset(); if(sgGame){ agReset(); gpuAA(batuSS); gpuFrameFn = agPack; }   // AGPU_GAME_V1
-  snprintf(agpuPick, sizeof(agpuPick), "%s", sgGame ? "" : file);
+// AGPU_HOST_V1: satu-satunya jalan masuk ke layar GPU, dipakai 3D Viewer dan gpuStart().
+static void gpuLaunch(const char* model){
+  snprintf(agpuPick, sizeof(agpuPick), "%s", model);
   sgDirtyOff = lfxSD.exists("/.update/nodirty");
   sgNoHd = lfxSD.exists("/.update/nohd");   // AGPU_HD_V1
   mcView = agpuView;   // AGPU_VIEW_V1
   lfxWebOn = false; agpuRun = true; emuRom[0] = 0; emuSys = 4;
   vibTap(); navPush(SCR_DOOM);
 }
+static void agpuStart(const char* file){ gpuReset(); gpuLaunch(file); }
+bool gpuAvailable(){ return sdReady && lfxAlive() && lfxSD.exists("/.update/agpu.ok"); }
+bool gpuHostStart(){
+  if(!gpuAvailable()) return false;
+  { Preferences pr; if(pr.begin("ui", true)){ agpuView = pr.getInt("sgview", 0) % 5; pr.end(); } }
+  gpuLaunch(""); return true;
+}
+void gpuStop(){ if(agpuRun && curScreen() == SCR_DOOM) navBack(); }
 void agpuTouch(int x, int y, bool held, bool isNew){
   if(isNew){ if(isBack(x, y)){ agpuDown = false; navBack(); return; }
     agpuDown = true; agpuMoved = false; agpuDX = x; agpuDY = y; agpuDownScroll = agpuScroll; agpuHi = -1;

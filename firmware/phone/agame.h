@@ -4,7 +4,6 @@
 #include <math.h>
 #include "agpu_s3.h"
 #define AG_ROCKS 10
-static bool sgGame = false;
 static struct { float x, y, z, a; } agRock[AG_ROCKS];
 static float agX, agY, agRoll, agSpd, agDist;
 static uint16_t agScore, agBest;
