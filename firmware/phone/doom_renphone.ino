@@ -2551,8 +2551,10 @@ static bool doomLfxEnter(){
 // Pilih ROM -> layar main DOOM dipakai ulang; emulatornya jalan di Luckfox.
 // =================================================================
 #define EMU_MAX 80
-#define EMU_ROW 30
-#define EMU_TOP 40
+#define EMU_ROW 56
+#define EMU_TOP 58
+#define EMU_COLS (SCR_W >= 420 ? 2 : 1)
+#define EMU_MAXS max(0, (emuN + EMU_COLS - 1) / EMU_COLS * EMU_ROW - (SCR_H - EMU_TOP - 44))
 static char (*emuList)[96] = nullptr;
 static int emuN = 0, emuScroll = 0, emuDownX, emuDownY, emuDownScroll;
 static bool emuDown = false, emuMoved = false, emuReady = false, emuVidReady = false;
@@ -2645,17 +2647,19 @@ static void lfxButton(LGFX_Sprite& s, int y, int h, const char* t, uint16_t bg, 
 void drawEmu(LGFX_Sprite& s){
   s.fillSprite(T().bg);
   s.setTextSize(1);
+  const int cw = (SCR_W - 8) / EMU_COLS - 8, h = EMU_ROW - 8;
   for(int i = 0; i < emuN; i++){
-    const int y = EMU_TOP + i * EMU_ROW - emuScroll;
+    const int x = 8 + (i % EMU_COLS) * (cw + 8), y = EMU_TOP + i / EMU_COLS * EMU_ROW - emuScroll;
     if(y < EMU_TOP - EMU_ROW || y > SCR_H) continue;
     const char* n = strrchr(emuList[i], '/'); n = n ? n + 1 : emuList[i];
     const int L = strlen(n);
     const int k = emuKind(n);
     char b[48]; snprintf(b, sizeof b, "%.*s", min(L - 4, 40), n);
-    s.fillSmoothRoundRect(8, y, SCR_W - 16, EMU_ROW - 4, 8, T().surface);
-    s.setTextColor(T().accent); s.setCursor(16, y + (EMU_ROW - 12) / 2); s.print(k == 1 ? "GBA" : k == 2 ? "NES" : k == 4 ? "JAR" : k == 6 ? "PS1" : "MP4");
-    s.setClipRect(44, max(0, y), SCR_W - 56, EMU_ROW - 4);
-    lfxText(s, b, 44, y + (EMU_ROW - 4) / 2, &lgfx::fonts::FreeSans9pt7b, T().text, false);
+    s.fillSmoothRoundRect(x, y, cw, h, 12, T().surface);
+    s.fillSmoothRoundRect(x + 6, y + 6, 40, h - 12, 9, T().surface2);
+    lfxText(s, k == 1 ? "GBA" : k == 2 ? "NES" : k == 4 ? "JAR" : k == 6 ? "PS1" : "MP4", x + 26, y + h / 2, &lgfx::fonts::Font0, T().accent, true);
+    s.setClipRect(x + 54, max(0, y), cw - 60, h);
+    lfxText(s, b, x + 54, y + h / 2, &lgfx::fonts::FreeSans9pt7b, T().text, false);
     s.clearClipRect();
   }
   if(emuN == 0){
@@ -2666,8 +2670,7 @@ void drawEmu(LGFX_Sprite& s){
   s.fillRect(0, 0, SCR_W, EMU_TOP - 2, T().bg);
   drawStatusBar(s);
   const bool anyReady = emuReady || emuVidReady;
-  s.setTextColor(anyReady ? T().subtext : T().danger); s.setCursor(16, EMU_TOP - 14);
-  s.print(anyReady ? RPTR("Emulator - jalan di Luckfox") : RPTR("Jalankan Update Luckfox dulu"));
+  lfxText(s, anyReady ? RPTR("Emulator - jalan di Luckfox") : RPTR("Jalankan Update Luckfox dulu"), 14, STATUS_H + 18, &lgfx::fonts::FreeSansBold9pt7b, anyReady ? T().text : T().danger, false);
   drawBack(s); drawToast(s);
 }
 
@@ -2681,7 +2684,7 @@ void emuTouch(int x, int y, bool held, bool isNew){
   if(held){
     if(abs(y - emuDownY) > 8 || abs(x - emuDownX) > 8) emuMoved = true;
     if(emuMoved){
-      const int mx = max(0, emuN * EMU_ROW - (SCR_H - EMU_TOP - 30));
+      const int mx = EMU_MAXS;
       const int v = constrain(emuDownScroll + (emuDownY - y), 0, mx);
       if(v != emuScroll){ emuScroll = v; needRedraw = true; }
     }
@@ -2689,7 +2692,8 @@ void emuTouch(int x, int y, bool held, bool isNew){
   }
   emuDown = false;                                   // jari dilepas
   if(emuMoved || emuDownY < EMU_TOP) return;
-  const int i = (emuDownY - EMU_TOP + emuScroll) / EMU_ROW;
+  const int col = constrain((emuDownX - 8) / ((SCR_W - 8) / EMU_COLS), 0, EMU_COLS - 1);
+  const int i = (emuDownY - EMU_TOP + emuScroll) / EMU_ROW * EMU_COLS + col;
   if(i < 0 || i >= emuN) return;
   const int k = emuKind(emuList[i]);
   if(k == 3){                                         // VID_LFX_V1

@@ -12211,12 +12211,13 @@ void drawTtt(LGFX_Sprite& s){
     int r=i/n, c=i%n;
     int cx=gx+c*cellW, cy=gy+r*cellW;
     iosRR(s,cx+2,cy+2,cellW-4,cellW-4,6,T().surface);
+    const int mx=cx+cellW/2, my=cy+cellW/2, q=cellW/4;
     if(tttBoard[i]=='X'){
-      s.setTextColor(T().accent); s.setTextSize(2);
-      s.setCursor(cx+cellW/2-6,cy+cellW/2-8); s.print("X");
+      s.drawWideLine(mx-q,my-q,mx+q,my+q,3,T().accent);
+      s.drawWideLine(mx+q,my-q,mx-q,my+q,3,T().accent);
     } else if(tttBoard[i]=='O'){
-      s.setTextColor(T().danger); s.setTextSize(2);
-      s.setCursor(cx+cellW/2-6,cy+cellW/2-8); s.print("O");
+      s.fillSmoothCircle(mx,my,q+3,T().danger);
+      s.fillSmoothCircle(mx,my,q-3,T().surface);
     }
   }
 
@@ -20836,29 +20837,21 @@ void drawTriviaQuestion(LGFX_Sprite& s){
 }
 
 void drawTriviaResult(LGFX_Sprite& s){
-  int cx=SCR_W/2;
-  s.setTextColor(T().accent); s.setTextSize(2);
-  const char* title=RPTR("Kuis Selesai!");
-  s.setCursor(cx-(int)s.textWidth(title), STATUS_H+18); s.print(title);
-
-  char scoreB[32]; sprintf(scoreB,RPTR("%d/%d benar"),triviaCorrectCount,triviaCount);
-  s.setTextColor(T().text); s.setTextSize(2);
-  s.setCursor(cx-(int)s.textWidth(scoreB), STATUS_H+46); s.print(scoreB);
-
+  const int cx=SCR_W/2;
+  auto mid=[&](const char* str, int y, const lgfx::IFont* f, uint16_t col){
+    s.setFont(emjF(f)); s.setTextSize(1); s.setTextColor(col); s.setTextDatum(lgfx::textdatum_t::middle_center);
+    s.drawString(str, cx, y);
+    s.setTextDatum(lgfx::textdatum_t::top_left); s.setFont(emjF(&lgfx::fonts::Font0));
+  };
+  mid(RPTR("Kuis Selesai!"), STATUS_H+18, &lgfx::fonts::FreeSansBold12pt7b, T().accent);
+  char scoreB[32]; snprintf(scoreB,sizeof(scoreB),RPTR("%d/%d benar"),triviaCorrectCount,triviaCount);
+  mid(scoreB, STATUS_H+48, &lgfx::fonts::FreeSansBold18pt7b, T().text);
   int pct = triviaCount? (triviaCorrectCount*100/triviaCount) : 0;
-  const char* msg = pct>=80?RPTR("Hebat, jagoan trivia!") : pct>=50?RPTR("Lumayan, terus asah!") : RPTR("Ayo coba lagi, pasti bisa!");
-  s.setTextColor(T().subtext); s.setTextSize(1);
-  s.setCursor(cx-(int)strlen(msg)*3, STATUS_H+74); s.print(msg);
-
-  iosRR(s,8, STATUS_H+96, SCR_W-16, 26, 7, T().good);
-  s.setTextColor(T().bg); s.setTextSize(1);
-  const char* l1=RPTR("Main Lagi (tema sama)");
-  s.setCursor(cx-(int)strlen(l1)*3, STATUS_H+106); s.print(l1);
-
-  iosRR(s,8, STATUS_H+128, SCR_W-16, 26, 7, T().surface2);
-  s.setTextColor(T().text);
-  const char* l2=RPTR("Ganti Tema");
-  s.setCursor(cx-(int)strlen(l2)*3, STATUS_H+138); s.print(l2);
+  mid(pct>=80?RPTR("Hebat, jagoan trivia!") : pct>=50?RPTR("Lumayan, terus asah!") : RPTR("Ayo coba lagi, pasti bisa!"), STATUS_H+78, &lgfx::fonts::FreeSans9pt7b, T().subtext);
+  s.fillSmoothRoundRect(8, STATUS_H+96, SCR_W-16, 26, 13, T().accent);
+  mid(RPTR("Main Lagi (tema sama)"), STATUS_H+109, &lgfx::fonts::FreeSans9pt7b, T().bg);
+  s.fillSmoothRoundRect(8, STATUS_H+128, SCR_W-16, 26, 13, T().surface2);
+  mid(RPTR("Ganti Tema"), STATUS_H+141, &lgfx::fonts::FreeSans9pt7b, T().text);
 }
 
 void drawTriviaError(LGFX_Sprite& s){
