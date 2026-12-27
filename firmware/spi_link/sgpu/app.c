@@ -351,13 +351,13 @@ int main(int argc, char **argv){
     const int hd = (vtx_caps & VTX_CAP_HD) != 0;   /* SGPU_HD_V1 */
     if(hd != (W == VFH_W)){
       sem_wait(&s_free);                            /* pengirim diam dulu */
-      W = hd ? VFH_W : VF_W; H = hd ? VFH_H : VF_H; if(hd && aa_mode == 1) aa_mode = 0;
+      W = hd ? VFH_W : VF_W; H = hd ? VFH_H : VF_H;
       sem_post(&s_free); t_ok = now_s();
     }
     const double now = now_s(); float dt = (float)(now-last); last = now; if(dt > 0.1f) dt = 0.1f;
     const uint16_t b = vtx_buttons, rise = b & ~prev; prev = b;
     if(b & BTN_QUIT) return 0;
-    if(rise & BTN_OK) aa_mode = W == VFH_W ? (aa_mode ? 0 : 2) : (aa_mode + 1) % 3;   /* SS terlalu berat di 480x320 */
+    if(rise & BTN_OK) aa_mode = (aa_mode + 1) % 3;
     if(now - t_ok > 8) return 1;
     const int step = (rise & BTN_FIRE) ? 1 : (rise & BTN_USE) ? -1 : 0;
     if((nfile && step) || (nfile && (rise & BTN_MAP))){
