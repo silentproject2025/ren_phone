@@ -39,6 +39,15 @@ static int vtx_hd_xfer(uint8_t* tx, uint8_t type, uint16_t len) {
   return 0;
 }
 
+static int vtx_hd_rle;   /* AGPU_RLE_V1: 1 = padatkan (mode game) */
+static int rle_row(const uint8_t* s, int w, uint8_t* out){
+  int n = 0;
+  for(int i = 0; i < w;){
+    int j = i + 1; while(j < w && j - i < 255 && s[j] == s[i]) j++;
+    out[n++] = (uint8_t)(j - i); out[n++] = s[i]; i = j;
+  }
+  return n;
+}
 static int vtx_send_hd(const uint8_t* pix, const uint16_t* pal) {
   static uint8_t tx[SL_FRAME], prev[VFH_W * VFH_H];
   static int have_prev, since_full, band;
@@ -62,6 +71,27 @@ static int vtx_send_hd(const uint8_t* pix, const uint16_t* pal) {
   uint8_t* p = tx + SL_HDR;
   for (int y = 0; y < VFH_H;) {
     int n, x0, w;
+    if (vtx_hd_rle && rect && (vtx_caps & VTX_CAP_HDRLE)) {   // AGPU_RLE_V1: baris sebanyak yang muat sesudah dipadatkan
+      static uint8_t line[VFH_W * 2];
+      if (hi[y] < 0) { y++; continue; }
+      x0 = lo[y] & ~1; int x1 = (hi[y] + 2) & ~1;
+      for (n = VFH_H - y; hi[y + n - 1] < 0; n--) {}   // baris diam di tengah ikut (murah), ekor yang diam dibuang
+      // lebar = gabungan seluruh baris berubah yang berurutan; latar yang ikut terbawa hampir gratis sesudah dipadatkan
+      for (int k = 1; k < n; k++) if (hi[y + k] >= 0) { if ((lo[y + k] & ~1) < x0) x0 = lo[y + k] & ~1; if (((hi[y + k] + 2) & ~1) > x1) x1 = (hi[y + k] + 2) & ~1; }
+      w = x1 - x0;
+      int used = VFR_HDR, k = 0;
+      for (; k < n; k++) {
+        const int m = rle_row(pix + (size_t)(y + k) * VFH_W + x0, w, line);
+        if (used + m > SL_PAYLOAD) break;
+        memcpy(p + used, line, (size_t)m); used += m;
+      }
+      n = k;
+      sl_put16(p, vtx_no); p[2] = (uint8_t)(y / VFH_LINES); p[3] = VFH_PKTS; sl_put16(p + 4, (uint16_t)y); sl_put16(p + 6, (uint16_t)n);
+      sl_put16(p + 8, (uint16_t)x0); sl_put16(p + 10, (uint16_t)w);
+      if (vtx_hd_xfer(tx, SL_T_VIDEORL, (uint16_t)used)) { have_prev = 0; return -1; }
+      for (k = 0; k < n; k++) memcpy(prev + (size_t)(y + k) * VFH_W + x0, pix + (size_t)(y + k) * VFH_W + x0, (size_t)w);
+      y += n; continue;
+    }
     if (rect) {                                               // gabung baris berurutan selama muat satu paket
       if (hi[y] < 0) { y++; continue; }
       x0 = lo[y] & ~1; int x1 = (hi[y] + 2) & ~1;

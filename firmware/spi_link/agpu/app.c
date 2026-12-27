@@ -410,6 +410,7 @@ static void number(int x, int y, unsigned v, int sz){
   char s[12]; snprintf(s, sizeof s, "%u", v);
   for(int k = 0; s[k]; k++) glyph(x + k*4*sz, y, F[s[k]-'0'], sz);
 }
+static float g_ms, g_tx;
 static void draw_game(unsigned fps){
   uint8_t sc[sizeof sc_buf];
   pthread_mutex_lock(&sc_mx); memcpy(sc, sc_buf, sizeof sc); pthread_mutex_unlock(&sc_mx);
@@ -417,6 +418,7 @@ static void draw_game(unsigned fps){
   cyw = 1; syw = 0; cpt = cosf(-0.3f); spt = sinf(-0.3f); camz = 5.5f;
   memset(fb, 240, (size_t)W*H); memset(dep, 0, (size_t)W*H*sizeof dep[0]);
   for(int i = 0; i < sc[2]; i++) game_mesh(sc + 8 + i*10);
+  if(g_ms > 0){ number(6, 108, (unsigned)(g_ms + 0.5f), 4); number(6, 136, (unsigned)(g_tx + 0.5f), 4); }   /* atas: ms gambar, bawah: ms kirim */
   glyph(6, 44, 0x79E4, 4); glyph(22, 44, 0x7BE4, 4); glyph(38, 44, 0x79CF, 4);   /* FPS */
   number(6, 70, fps, 6);
   number(W/2 - 12, 10, sc[4] | (sc[5] << 8), 6);                  /* skor */
@@ -481,11 +483,16 @@ int main(int argc, char **argv){
     const uint16_t b = vtx_buttons, rise = b & ~prev; prev = b;
     if(b & BTN_QUIT) return 0;
     if(__atomic_load_n(&sc_on, __ATOMIC_ACQUIRE)){   /* AGPU_GAME_V1: mode game, penampil model dilewati */
-      static int ready;
+      static int ready; static double g_rd; static unsigned g_n, g_tx0;
+      vtx_hd_rle = 1;
       if(now - t_ok > 8) return 1;
       if(!ready){ sem_wait(&s_free); game_pal(); sem_post(&s_free); ready = 1; t_ok = now_s(); }   /* pengirim diam dulu: palet ganti */
-      fb = out[s]; draw_game(fps); sem_post(&s_full);
-      if(now - rep >= 1){ const unsigned n = sent; fps = (unsigned)((n-sent0)/(now-rep) + 0.5); sent0 = n; rep = now; printf("agpu game: %u fps\n", fps); fflush(stdout); }
+      fb = out[s]; { const double t0 = now_s(); draw_game(fps); g_rd += now_s() - t0; g_n++; } sem_post(&s_full);
+      if(now - rep >= 1){ const unsigned n = sent; fps = (unsigned)((n-sent0)/(now-rep) + 0.5); sent0 = n; rep = now; static unsigned n1; const unsigned f = n - n1; n1 = n;
+        g_ms = g_n ? (float)(g_rd*1000/g_n) : 0; g_tx = f ? (tx_us - g_tx0)/1000.0f/f : 0; g_rd = 0; g_n = 0; g_tx0 = tx_us;
+        printf("agpu game: %u fps  gambar=%.1f ms  kirim=%.1f ms\n", fps, g_ms, g_tx);
+        char line[200]; if(vtx_prof_line(line, sizeof line)) printf("agpu %s\n", line);
+        fflush(stdout); }
       continue;
     }
     if(rise & BTN_OK) aa_mode = (aa_mode + 1) % 3;

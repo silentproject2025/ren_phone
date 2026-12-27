@@ -273,7 +273,7 @@ static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, 
 }
 
 // AGPU_HD_V1: satu paket 'G' (baris penuh / palet) atau 'K' (kotak). true = penutup frame (paket palet).
-static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, uint16_t* pal, uint16_t* palx, bool swapRB, uint16_t** dmab, int &c){
+static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, uint16_t* pal, uint16_t* palx, bool swapRB, uint16_t** dmab, int &c){
   if(!sgHdFb || len < VF_HDR) return false;
   const int y = sl_get16(p + 4), n = sl_get16(p + 6);
   const bool isPal = !rect && y == VFH_H && n == 0 && len == VF_HDR + 512;
@@ -281,7 +281,7 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, uint16_t* pal,
   if(rect){   // AGPU_RECT_V1
     if(len < VFR_HDR) return false;
     x = sl_get16(p + 8); w = sl_get16(p + 10); hdr = VFR_HDR;
-    if(w <= 0 || x + w > VFH_W || n <= 0 || y + n > VFH_H || len != VFR_HDR + n * w) return false;
+    if(w <= 0 || x + w > VFH_W || n <= 0 || y + n > VFH_H || (!rle && len != VFR_HDR + n * w)) return false;
   } else if(!isPal && (n <= 0 || n > VFH_LINES || y + n > VFH_H || len != VF_HDR + n * VFH_W)) return false;
   if(!sgHdOn){
     sgHdOn = true; sgHdPal = false; sgValid = false; memset(sgHdFb, 0, (size_t)VFH_W * VFH_H);
@@ -289,14 +289,27 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, uint16_t* pal,
   }
   if(!isPal){   // kirim ke layar hanya kolom yang berubah
     int l = w, r = -1;
+    int at = hdr, g0 = 0;   // AGPU_RLE_V1
+    static uint8_t line[VFH_W];
     for(int row = 0; row < n; row++){
       const uint8_t* a = p + hdr + (size_t)row * w;
+      if(rle){
+        int k = 0;
+        while(k < w){
+          if(at + 2 > len || !p[at] || k + p[at] > w) return false;   // paket rusak: buang
+          memset(line + k, p[at + 1], p[at]); k += p[at]; at += 2;
+        }
+        a = line;
+      }
       uint8_t* b = sgHdFb + (size_t)(y + row) * VFH_W + x;
       for(int k = 0; k < l; k++) if(a[k] != b[k]){ l = k; break; }
       for(int k = w - 1; k > r; k--) if(a[k] != b[k]){ r = k; break; }
       memcpy(b, a, w);
+      if(row - g0 == 7 || row == n - 1){   // tiap 8 baris: kirim hanya kolom yang berubah
+        if(sgHdPal && r >= l){ const int x0 = (x + l) & ~1, x1 = (x + r + 2) & ~1; mcRect(sgHdFb, palx, x0, y + g0, x1 - x0, row - g0 + 1, dmab, c); }
+        g0 = row + 1; l = w; r = -1;
+      }
     }
-    if(sgHdPal && r >= l){ const int x0 = (x + l) & ~1, x1 = (x + r + 2) & ~1; mcRect(sgHdFb, palx, x0, y, x1 - x0, n, dmab, c); }
     return false;
   }
   bool changed = !sgHdPal;

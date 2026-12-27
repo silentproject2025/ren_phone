@@ -11,7 +11,7 @@ static uint16_t agScore, agBest;
 static uint32_t agLast, agDeadAt;
 
 static float agRnd(float lo, float hi){ return lo + (hi - lo) * (esp_random() % 1000) / 999.0f; }
-static void agSpawn(int i, float z){ agRock[i].x = agRnd(-2.1f, 2.1f); agRock[i].y = agRnd(-1.0f, 0.6f); agRock[i].z = z; agRock[i].a = agRnd(0, 6.28f); }
+static void agSpawn(int i, float z){ agRock[i].x = agRnd(-1.9f, 1.9f); agRock[i].y = agRnd(-1.0f, 0.6f); agRock[i].z = z; agRock[i].a = agRnd(0, 6.28f); }
 static void agReset(){
   agX = 0; agY = -0.3f; agRoll = 0; agSpd = 4.0f; agDist = 0; agScore = 0; agDeadAt = 0; agLast = millis();
   for(int i = 0; i < AG_ROCKS; i++) agSpawn(i, 6.0f + i * 1.4f);
@@ -24,7 +24,7 @@ static void agStep(uint16_t btn){
   if(agDeadAt){ if(now - agDeadAt > 2500) agReset(); return; }
   const int h = ((btn & (BTN_RIGHT | BTN_SRIGHT)) ? 1 : 0) - ((btn & (BTN_LEFT | BTN_SLEFT)) ? 1 : 0);
   const int v = ((btn & BTN_UP) ? 1 : 0) - ((btn & BTN_DOWN) ? 1 : 0);
-  agX = constrain(agX + h * 2.8f * dt, -2.1f, 2.1f);
+  agX = constrain(agX + h * 2.8f * dt, -1.8f, 1.8f);
   agY = constrain(agY + v * 2.0f * dt, -1.0f, 0.6f);
   agRoll += (-h * 0.6f - agRoll) * fminf(1.0f, 10 * dt);
   agSpd = fminf(9.0f, agSpd + 0.12f * dt);

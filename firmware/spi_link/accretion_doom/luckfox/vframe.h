@@ -33,6 +33,9 @@
 #define SL_T_VIDEORC  'K'                             // Luckfox -> S3 (palet tetap paket 'G')
 #define VFR_HDR    12
 #define VTX_CAP_HDRECT 64
+// AGPU_RLE_V1: seperti 'K', tetapi piksel dipadatkan per baris: pasangan (jumlah 1..255, warna).
+#define SL_T_VIDEORL  'L'                             // Luckfox -> S3
+#define VTX_CAP_HDRLE 128
 
 #define BTN_UP 1
 #define BTN_DOWN 2
