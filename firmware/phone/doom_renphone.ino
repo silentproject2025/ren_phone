@@ -2634,7 +2634,7 @@ void vidSwitchTick(){
 }
 
 // LFXUI_V1: teks FreeSans (bukan Font0 yang diperbesar) untuk layar peluncur Luckfox.
-static void lfxText(LGFX_Sprite& s, const char* t, int x, int y, const lgfx::GFXfont* f, uint16_t col, bool center){
+static void lfxText(LGFX_Sprite& s, const char* t, int x, int y, const lgfx::IFont* f, uint16_t col, bool center){
   s.setFont(emjF(f)); s.setTextSize(1); s.setTextColor(col);
   s.setTextDatum(center ? lgfx::textdatum_t::middle_center : lgfx::textdatum_t::middle_left);
   s.drawString(t, x, y);
