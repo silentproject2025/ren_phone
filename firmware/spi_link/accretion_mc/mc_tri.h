@@ -1,7 +1,7 @@
 // MC_TRI_V1 / MC_TRI_V2: perender poligon (z-buffer). Di-include oleh mc3_core.h; raycaster lama tetap ada.
 // MC_TRI_V2: daftar muka disimpan per potongan 16x16, hanya disusun ulang kalau bloknya berubah
 #include <time.h>
-typedef struct { uint8_t x, y, z, blk, dir, sky, lit; } face_t;                 // x,z relatif sudut potongan
+typedef struct { uint8_t x, y, z, blk, dir, sky, lit, w; } face_t;                 // x,z relatif sudut potongan
 typedef struct { face_t* f; int n, cap; uint8_t y0, y1; } chunk_t;
 static chunk_t CH[MC_NCH];
 // MC_GPU_V1: ukuran target perender segitiga bisa 320x200 (bawaan) atau 480x320 (mode AGPU)
@@ -30,10 +30,20 @@ static void build(const mc_world_t* w, int id) {
       if (!vis) continue;
       if (C->n == C->cap) { const int cap = C->cap ? C->cap * 2 : 512; face_t* nf = (face_t*)realloc(C->f, cap * sizeof *nf); if (!nf) return; C->f = nf; C->cap = cap; }
       int lit = 0; for (int i = 0; i < nt && !lit; i++) { const int ax = lx + DIR[d][0] - tq[i][0], ay = ny - tq[i][1], az = lz + DIR[d][2] - tq[i][2]; lit = ax*ax + ay*ay + az*az < 30; }
-      C->f[C->n++] = (face_t){ (uint8_t)lx, (uint8_t)y, (uint8_t)lz, (uint8_t)b, (uint8_t)d, (uint8_t)(ny >= MC_H || ny >= (int)w->top[MC_COL(nx, nz)]), (uint8_t)lit };
+      C->f[C->n++] = (face_t){ (uint8_t)lx, (uint8_t)y, (uint8_t)lz, (uint8_t)b, (uint8_t)d, (uint8_t)(ny >= MC_H || ny >= (int)w->top[MC_COL(nx, nz)]), (uint8_t)lit, 1 };
       if (y < C->y0) C->y0 = (uint8_t)y; if (y + 1 > C->y1) C->y1 = (uint8_t)(y + 1);
     }
   }
+  // MC_MERGE_V1: gabung muka bersebelahan yang sama persis (tekstur berulang lewat &15) -> jauh lebih sedikit poligon
+  { static int last[6][16][16][MC_H]; memset(last, 0xFF, sizeof last); int m = 0;
+    for (int i = 0; i < C->n; i++) {
+      const face_t q = C->f[i]; const int ax = q.dir < 2;          // muka X memanjang di Z, lainnya di X
+      const int u = ax ? q.z : q.x, o = ax ? q.x : q.z;
+      const int j = u ? last[q.dir][o][u - 1][q.y] : -1;
+      if (j >= 0 && C->f[j].blk == q.blk && C->f[j].sky == q.sky && C->f[j].lit == q.lit) { C->f[j].w++; last[q.dir][o][u][q.y] = j; continue; }
+      C->f[m] = q; last[q.dir][o][u][q.y] = m++;
+    }
+    C->n = m; }
   mc_chs[id] = 1;
   clock_gettime(CLOCK_MONOTONIC, &t1); mc_tri_build_ms += (t1.tv_sec - t0.tv_sec) * 1e3f + (t1.tv_nsec - t0.tv_nsec) / 1e6f;
 }
@@ -76,20 +86,22 @@ static void draw_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int c
     const float pl = base[a] + hi;
     if (hi ? o[a] <= pl : o[a] >= pl) continue;                   // muka belakang
     const int lit = !wet && q->lit && (!q->sky || dayv < 0.6f);
-    const int sel = ((wx0 + q->x) & (MC_W - 1)) == (tx & (MC_W - 1)) && q->y == ty && ((wz0 + q->z) & (MC_D - 1)) == (tz & (MC_D - 1));
+    int selu = a == 0 ? ((tz - wz0 - q->z) & (MC_D - 1)) : ((tx - wx0 - q->x) & (MC_W - 1));   // blok ke berapa dalam muka gabungan
+    const int sel = q->y == ty && selu < q->w && (a == 0 ? ((wx0 + q->x) & (MC_W - 1)) == (tx & (MC_W - 1)) : ((wz0 + q->z) & (MC_D - 1)) == (tz & (MC_D - 1)));
     vtx_c in[4], c[8]; int behind = 0, l = 0, rt = 0, up = 0, dn = 0, far_ = 0;
     for (int k = 0; k < 4; k++) {
       const int s = k == 1 || k == 2, t = k >= 2;
       float P[3] = { base[0], base[1], base[2] };
       float uu, vv;
       P[a] += hi;
-      if (a == 0)      { P[2] += s; P[1] += t; uu = s; vv = 1 - t; }
-      else if (a == 2) { P[0] += s; P[1] += t; uu = s; vv = 1 - t; }
-      else             { P[0] += s; P[2] += t; uu = s; vv = t; }
+      const int sw = s * q->w;
+      if (a == 0)      { P[2] += sw; P[1] += t; uu = sw; vv = 1 - t; }
+      else if (a == 2) { P[0] += sw; P[1] += t; uu = sw; vv = 1 - t; }
+      else             { P[0] += sw; P[2] += t; uu = s * q->w; vv = t; }
       const float X = P[0] - ox, Y = P[1] - oy, Z = P[2] - oz;
       vtx_c* v = &in[k];
       v->x = X * r[0] + Z * r[2]; v->y = X * u[0] + Y * u[1] + Z * u[2]; v->z = X * f[0] + Y * f[1] + Z * f[2];
-      v->u = uu * 15.999f; v->v = vv * 15.999f;
+      v->u = s ? uu * 16.0f - 0.001f : 0.0f; v->v = vv * 15.999f;
       behind += v->z < 0.05f; far_ += v->z > maxt;
       l += v->x < -TX * v->z; rt += v->x > TX * v->z; dn += v->y < -TY * v->z; up += v->y > TY * v->z;
     }
@@ -164,7 +176,7 @@ static void draw_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int c
           if (t == MC_TEX_CLEAR) continue;
           if (cw < invmax) continue;                              // MC_OPT_V1: sama dengan 1/cw > maxt, tanpa pembagian
           zb[x] = cw;
-          if (sel) { const int a_ = (int)cu & 15, b_ = (int)cv & 15; if (a_ == 0 || a_ == 15 || b_ == 0 || b_ == 15) { o_[x] = MC_UI_BLACK; continue; } }
+          if (sel && ((int)cu >> 4) == selu) { const int a_ = (int)cu & 15, b_ = (int)cv & 15; if (a_ == 0 || a_ == 15 || b_ == 0 || b_ == 15) { o_[x] = MC_UI_BLACK; continue; } }
           if (t >= MC_TEX_FLAME) { o_[x] = t == MC_TEX_FLAME ? MC_UI_ORANGE : MC_UI_YELLOW; continue; }
           uint8_t px = (uint8_t)((wet ? 19 : t) * MC_NS + shade);
           if (wet) { const float depth = 1.0f / cw; if (depth * 0.12f > bayer[(y & 3) * 4 + (x & 3)]) px = (uint8_t)(19 * MC_NS + 5); o_[x] = px; continue; }
@@ -202,7 +214,12 @@ static void draw_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int c
       }
       if (dy > 0.04f * len) {
         const float k = (MC_H + 12 - wy) / dy;
-        if (k > 0 && mc_hash((uint32_t)((int)floorf((p->x + dx * k + drift) / 6) & 255), (uint32_t)((int)floorf((p->z + dz * k) / 6) & 255), 77) % 100u < 22u) px = MC_CLOUD;
+        if (k > 0) {
+          static uint32_t ck = 0xFFFFFFFFu; static int cv_;       // MC_CLOUD_CACHE_V1
+          const uint32_t ax_ = (uint32_t)((int)floorf((p->x + dx * k + drift) / 6) & 255), az_ = (uint32_t)((int)floorf((p->z + dz * k) / 6) & 255), key = ax_ | (az_ << 8);
+          if (key != ck) { ck = key; cv_ = mc_hash(ax_, az_, 77) % 100u < 22u; }
+          if (cv_) px = MC_CLOUD;
+        }
       }
       out[y * mc_rw + x] = px;
     }
@@ -229,7 +246,6 @@ static int mc_render_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, i
   const float TX = 0.70f, TY = TX * mc_rh / mc_rw;
   for (int x = 0; x < mc_rw; x++) { const float c = ((x + 0.5f) / mc_rw * 2 - 1) * TX; for (int k = 0; k < 3; k++) A[x][k] = f[k] + r[k] * c; }
   for (int y = 0; y < mc_rh; y++) { const float c = -((y + 0.5f) / mc_rh * 2 - 1) * TY; for (int k = 0; k < 3; k++) Bv[y][k] = u[k] * c; }
-  for (int i = 0; i < mc_rw * mc_rh; i++) depth[i] = ZB[i] > 0 ? 1.0f / ZB[i] : 1e9f;
   mc_render_mobs(g, (const float(*)[3])A, (const float(*)[3])Bv, f, r, u, (float[3]){ p->x, p->y + MC_EYE + p->camoff, p->z }, TX, TY, mc_rw, mc_rh, depth, out);
   return 1;
 }

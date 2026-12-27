@@ -2061,6 +2061,10 @@ static void mc_frame_hd(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* hd, uin
 static void mc_hud_hd_end(uint8_t* hd, const uint8_t* hud) {
   for (int y = 0; y < MC_HD_H; y++) {
     const uint8_t* s = hud + (y * MC_OUT_H / MC_HD_H) * MC_OUT_W; uint8_t* d = hd + y * MC_HD_W;
-    for (int x = 0; x < MC_HD_W; x++) { const uint8_t c = s[x * MC_OUT_W / MC_HD_W]; if (c != MC_HUD_KEY) d[x] = c; }
+    for (int x = 0; x < MC_HD_W; x += 24) {                     // MC_HUD_SKIP_V1: 24 piksel HD = 16 piksel HUD
+      uint64_t a_, b_; const uint8_t* h = s + x * MC_OUT_W / MC_HD_W; memcpy(&a_, h, 8); memcpy(&b_, h + 8, 8);
+      if ((a_ & b_) == ~(uint64_t)0) continue;
+      for (int k = x; k < x + 24; k++) { const uint8_t c = s[k * MC_OUT_W / MC_HD_W]; if (c != MC_HUD_KEY) d[k] = c; }
+    }
   }
 }
