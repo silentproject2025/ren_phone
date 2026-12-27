@@ -6,7 +6,7 @@
 #include <Preferences.h>
 #include <Update.h>
 #include <atomic>
-// bit: 1 hotspot, 2 Remote HP menjawab, 8 mengecas, 16 HP terkunci; baterai+1 di byte atas
+// bit: 1 hotspot, 2 Remote HP menjawab, 8 mengecas, 16 HP terkunci, 32 ada update; baterai+1 di byte atas
 static std::atomic<unsigned> renStatus{0};
 static std::atomic<uint32_t> renIp{0};            // IP di WiFi Remote (ditampilkan di layar)
 #define PET_PASS "renpet123"                       // sandi WiFi setup dan halaman update (user: ren)
@@ -45,6 +45,7 @@ static void pollPhone() {
         if (pct >= 0 && pct <= 100) state |= unsigned(pct + 1) << 8;
         if (jsonInt(b, "charging", 0) == 1) state |= 8;
         if (jsonInt(b, "lk", 0) == 1) state |= 16;
+        if (jsonInt(b, "upd", 0) == 1) state |= 32;
       }
     }
     http.end();

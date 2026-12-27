@@ -206,3 +206,23 @@ static void buildFace(Scene& s, const Face& f, float blink, float t) {
       line(s, 276 + sx * 3, 52 + sy * a, 276 + sx * 4, 52 + sy * 4, 2.2f, c); line(s, 276 + sx * 4, 52 + sy * 4, 276 + sx * a, 52 + sy * 3, 2.2f, c); } }
   }
 }
+// tanda ada update: bulatan oranye berpanah di kanan atas, denyutnya pelan
+static void updateBadge(Scene& s, float t) {
+  const float bx = 284, by = 34 + sinf(t * 4.7f) * 2, u = fmodf(t, 2.0f) / 1.2f;
+  if (u < 1) {
+    const float r = 17 + 13 * u; const uint16_t c = rgb(255, 170, 50, 1 - u);
+    for (int i = 0; i < 40; i++) { float a = i * 0.15708f, b = a + 0.15708f;
+      line(s, bx + cosf(a) * r, by + sinf(a) * r, bx + cosf(b) * r, by + sinf(b) * r, 2 * (1 - u) + 0.3f, c); }
+  }
+  ellipse(s, bx, by, 17, 17, rgb(255, 170, 50));
+  const uint16_t white = rgb(255, 255, 255);
+  line(s, bx, by - 6, bx, by + 8, 2.8f, white); line(s, bx - 7, by - 1, bx, by - 8, 2.8f, white); line(s, bx + 7, by - 1, bx, by - 8, 2.8f, white);
+}
+// ajakan melihat tanda update: lihat user -> lirik tanda -> balik ke user -> lirik lagi -> senyum ke user (ulang 5 dtk)
+static void lookUpdate(Face& f, float t) {
+  const float k = fmodf(t, 5.0f);
+  auto ramp = [k](float a) { float x = clampf((k - a) / 0.3f, 0, 1); return x * x * (3 - 2 * x); };
+  const float w = ramp(0.8f) - ramp(1.5f) + ramp(2.0f) - ramp(2.9f);   // 0 = ke user, 1 = ke tanda
+  f.gx = 28 * w; f.gy = -16 * w; f.h += (80 - f.h) * w;
+  if (k > 3.1f && k < 4.2f) f.mouth = 1;
+}

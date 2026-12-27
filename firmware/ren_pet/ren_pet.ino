@@ -78,7 +78,9 @@ void loop() {
   else if (st & 16) m = ASLEEP;
   else if (charging && now - plugAt < 20000) m = HAPPY;      // senang 20 dtk sesudah dicolok
   else if (!charging && bat >= 0 && bat <= 15) m = TIRED;
-  ease(face, target(m, t), dt);
+  Face want = target(m, t);
+  if (m == IDLE && (st & 32)) lookUpdate(want, t);          // mata bolak-balik: user <-> tanda update
+  ease(face, want, dt);
   buildFace(scene, face, m == ASLEEP ? 0 : blinkAt(t), t);
   static uint32_t seenIp = 0, ipAt = 0;
   const uint32_t ip = renIp.load();
@@ -91,6 +93,7 @@ void loop() {
     if (bat > 0) line(scene, 12, 12, 12 + 28 * bat / 100.0f, 12, 5, c);
   }
 
+  if (st & 32) updateBadge(scene, t);
   for (int y = 0, s = 0; y < H; y += ROWS, s++) {
     uint32_t h = 2166136261u;
     for (int j = 0; j < ROWS; j++) {
