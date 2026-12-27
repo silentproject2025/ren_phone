@@ -48,7 +48,6 @@ static void agAssets(){
   static const int16_t lineV[] = { AG_U(-0.06),0,AG_U(0.6), AG_U(0.06),0,AG_U(0.6), AG_U(0.06),0,AG_U(-0.6), AG_U(-0.06),0,AG_U(-0.6) };
   static const uint8_t lineT[] = { 0,1,2,2, 0,2,3,2 };
   gpuMesh(0, shipV, 5, shipT, 6); gpuMesh(1, rockV, 6, rockT, 8); gpuMesh(2, lineV, 4, lineT, 2);
-  gpuAA(true);
   gpuColor(0, 255,165,38); gpuColor(1, 158,140,128); gpuColor(2, 64,153,255); gpuColor(3, 128,255,255);
 }
 // Mengembalikan panjang payload total (mulai dari byte 0 paket INPUT).
