@@ -3,7 +3,8 @@
 // daftar tautan), sentuhan ditunda dan baru diputar ulang saat jari diangkat tanpa bergeser.
 #if RP_LFX_LINK
 bool uiReplay = false;
-void mjpegSwipe(int dir); void apodSwipe(int dir); void brwSwipe(int dir); bool brwLinksOpen();
+void mjpegDragTo(int px);   // VIDLIST_V1
+void apodSwipe(int dir); void brwSwipe(int dir); bool brwLinksOpen();
 void mjpegLongPress(int x, int y); void vidBgTick(); void vidSwitchTick();   // VIDBG_V2 + VID_SWITCH_V1
 
 void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
@@ -11,11 +12,13 @@ void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
   static int sx, sy, lx, ly;
   static Screen sc;
   static uint32_t t0;
+  static int scroll0;
   vidBgTick();
   vidSwitchTick();
   if (touched && !wasT) {
     t0 = millis();
     track = edgeBackScreenOk() && tx > 12 && tx < SCR_W - 12 && ty < backY();   // tepi kiri = mundur, strip bawah = home
+    scroll0 = mjpegScrollPx;
     moved = false; sx = lx = tx; sy = ly = ty; sc = curScreen();
     return;
   }
@@ -26,6 +29,8 @@ void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
       track = false;   // angkat jari sesudahnya tidak memutar video
       mjpegLongPress(sx, sy);
     }
+    if (track && moved && sc == SCR_MJPEG && curScreen() == sc && sy >= 44 && vidMenuIdx < 0 && !vidWarn)
+      mjpegDragTo(scroll0 + sy - ly);   // VIDLIST_V1: daftar mengikuti jari
     return;
   }
   if (!wasT || !track) return;
@@ -35,8 +40,7 @@ void uiGestureTick(bool touched, bool wasT, int tx, int ty) {
   const bool swipe = abs(dx) >= 60 && abs(dx) > abs(dy) * 3 / 2;
   const int dir = dx < 0 ? 1 : -1;                              // geser ke kiri = berikutnya
   if (sc == SCR_MJPEG) {
-    if (swipe) mjpegSwipe(dir);
-    else if (!moved) { uiReplay = true; mjpegTouch(sx, sy, false, true); uiReplay = false; }
+    if (!moved) { uiReplay = true; mjpegTouch(sx, sy, false, true); uiReplay = false; }
   } else if (sc == SCR_APOD) {
     if (swipe) apodSwipe(dir);
   } else if (sc == SCR_BROWSER && brwLinksOpen()) {

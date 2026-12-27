@@ -15949,6 +15949,22 @@ int mjpegItemsPerPage(){
   int n = (backY() - 4 - 44) / MJ_CARD_P;
   return n < 2 ? 2 : n;
 }
+// VIDLIST_V1: Accretion v3 (ada gestur) = daftar digulir per piksel; board lain tetap per halaman.
+int mjpegScrollPx = 0;
+static int mjMaxPx(){ return max(0, mjpegFileCount * MJ_CARD_P - (backY() - 4 - 44)); }
+#if RP_LFX_LINK
+static int mjFirst(){ return mjpegScrollPx / MJ_CARD_P; }
+static int mjOfs(){ return mjpegScrollPx % MJ_CARD_P; }
+static int mjRows(){ return mjpegItemsPerPage() + 2; }
+void mjpegDragTo(int px){
+  px = constrain(px, 0, mjMaxPx());
+  if(px != mjpegScrollPx){ mjpegScrollPx = px; needRedraw = true; }
+}
+#else
+static int mjFirst(){ return mjpegScrollPage * mjpegItemsPerPage(); }
+static int mjOfs(){ return 0; }
+static int mjRows(){ return mjpegItemsPerPage(); }
+#endif
 void mjpegRefreshResume(){
   for(int i=0;i<mjpegFileCount;i++){
     String low = mjpegFileList[i]; low.toLowerCase();
@@ -15976,8 +15992,8 @@ void mjpegThumbPoll(){
   if((long)(millis() - vidWaitUntil) < 0){ if(millis() - vidPollAt < 300) return; vidPollAt = millis(); }
 #endif
   mjpegThumbWant = false;
-  int per = mjpegItemsPerPage();
-  int startIdx = mjpegScrollPage * per;
+  int per = mjRows();
+  int startIdx = mjFirst();
   for(int i=0;i<per && (startIdx+i)<mjpegFileCount;i++){
     int idx = startIdx+i;
     if(mjpegThumbSt[idx] == 0){
@@ -16048,9 +16064,10 @@ void vidBgTick(){
 }
 void mjpegLongPress(int x, int y){
   if(vidWarn) return;
-  const int per = mjpegItemsPerPage();
+  if(y < 44 || y >= backY() - 4) return;
+  const int per = mjRows();
   for(int i = 0; i < per; i++){
-    const int idx = mjpegScrollPage * per + i, iy = 44 + i * MJ_CARD_P;
+    const int idx = mjFirst() + i, iy = 44 + i * MJ_CARD_P - mjOfs();
     if(idx >= mjpegFileCount) break;
     if(y >= iy && y <= iy + MJ_CARD_H){
       if(!vidIsLfx(mjpegFileList[idx])) return;
@@ -16458,7 +16475,7 @@ void mjpegEnter(){
   if(!mjpegThumbBuf)
     mjpegThumbBuf = (uint16_t*)heap_caps_malloc((size_t)MJPEG_MAX_FILES * MJ_TH_W * MJ_TH_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   mjpegScanFiles();
-  mjpegScrollPage = 0;
+  mjpegScrollPage = 0; mjpegScrollPx = 0;
 }
 void mjpegExit(){
   if(mjpegThumbBuf){ heap_caps_free(mjpegThumbBuf); mjpegThumbBuf = nullptr; }
@@ -16496,7 +16513,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
   if(sdReady && mjpegFileCount > 0){
     char cn[32];
     int pages = (mjpegFileCount + itemsPerPage - 1) / itemsPerPage;
-    if(pages > 1) snprintf(cn,sizeof(cn),"%d video  |  %d/%d", mjpegFileCount, mjpegScrollPage+1, pages);
+    if(pages > 1 && !RP_LFX_LINK) snprintf(cn,sizeof(cn),"%d video  |  %d/%d", mjpegFileCount, mjpegScrollPage+1, pages);
     else          snprintf(cn,sizeof(cn),"%d video", mjpegFileCount);
     s.setTextColor(T().subtext); s.setCursor(78,28); s.print(cn);
   }
@@ -16507,7 +16524,8 @@ void drawMjpegPlayer(LGFX_Sprite& s){
   s.setTextColor(T().accent); s.setCursor(SCR_W-70+32-(int)(strlen(RPTR("Scan"))*3),29); s.print(RPTR("Scan"));
 
   int listY = 44;
-  int startIdx = mjpegScrollPage * itemsPerPage;
+  mjpegScrollPx = constrain(mjpegScrollPx, 0, mjMaxPx());
+  int startIdx = mjFirst();
 
   if(!sdReady){
     nyxAaCircle(s, SCR_W/2, 96, 26, T().surface2);
@@ -16530,9 +16548,10 @@ void drawMjpegPlayer(LGFX_Sprite& s){
     s.setCursor(cx - (int)strlen(l3)*3, 176); s.print(l3);
   } else {
     bool anyMissing = false;
-    for(int i=0; i<itemsPerPage && (startIdx+i)<mjpegFileCount; i++){
+    s.setClipRect(0, listY, SCR_W, backY() - 4 - listY);
+    for(int i=0; i<mjRows() && (startIdx+i)<mjpegFileCount; i++){
       int idx = startIdx+i;
-      int itemY = listY + i*MJ_CARD_P;
+      int itemY = listY + i*MJ_CARD_P - mjOfs();
       uint32_t dur = mjpegThumbDur[idx];
       uint32_t res = mjpegResumeMs[idx];
       iosRR(s,4,itemY,SCR_W-8,MJ_CARD_H,10,T().surface);
@@ -16638,6 +16657,7 @@ void drawMjpegPlayer(LGFX_Sprite& s){
       nyxAaCircle(s, cx, cy, 11, T().accent);
       s.fillTriangle(cx-3, cy-6, cx-3, cy+6, cx+6, cy, T().bg);
     }
+    s.clearClipRect();
     mjpegThumbWant = anyMissing;                      // loop() akan membuat thumbnail berikutnya
   }
 
@@ -16691,12 +16711,12 @@ void mjpegTouch(int x,int y,bool held,bool isNew){
 
   int listY = 44;
   int itemsPerPage = mjpegItemsPerPage();
-  int startIdx = mjpegScrollPage * itemsPerPage;
+  int startIdx = mjFirst();
 
-  for(int i=0;i<itemsPerPage && (startIdx+i)<mjpegFileCount;i++){
+  for(int i=0;i<mjRows() && (startIdx+i)<mjpegFileCount;i++){
     int idx = startIdx+i;
-    int itemY = listY + i*MJ_CARD_P;
-    if(y>=itemY && y<=itemY+MJ_CARD_H){                // ketuk di mana saja pada kartu = putar
+    int itemY = listY + i*MJ_CARD_P - mjOfs();
+    if(y>=listY && y<backY()-4 && y>=itemY && y<=itemY+MJ_CARD_H){                // ketuk di mana saja pada kartu = putar
       mjpegSelectedIdx = idx;
       {
         String lowName = mjpegFileList[idx]; lowName.toLowerCase();
