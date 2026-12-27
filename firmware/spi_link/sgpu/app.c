@@ -1,4 +1,4 @@
-/* sgpu: penampil model .obj (cahaya halus + kabut) di Luckfox. Model: berkas .obj di folder .sgpu.
+/* sgpu: penampil model .obj (cahaya halus + kabut) di Luckfox. Model: berkas .obj / .stl di folder .sgpu.
  * HAN/TAR = ganti model, LIHAT = tegakkan model (sumbu Z ke atas), stik = putar/zoom, geser = putar. -hs N, -spihz N, -ppm FILE, -obj FILE. */
 #include <string.h>
 #include <math.h>
@@ -88,8 +88,49 @@ static void finish(void){
     for(int k = 0; k < 3; k++) N[i][k] /= d;
   }
 }
+/* STL tidak berbagi titik: gabungkan titik yang sama lewat tabel hash supaya bisa dihaluskan */
+#define HS (1 << 19)
+static int hash_[HS];
+static int weld(const float *v){
+  uint32_t k[3]; memcpy(k, v, 12);
+  uint32_t h = ((k[0]*73856093u) ^ (k[1]*19349663u) ^ (k[2]*83492791u));
+  for(h = (h ^ (h >> 15)) & (HS-1); hash_[h]; h = (h+1) & (HS-1)) if(!memcmp(R[hash_[h]-1], v, 12)) return hash_[h]-1;
+  if(nr >= MV) return -1;
+  memcpy(R[nr], v, 12); hash_[h] = nr+1; return nr++;
+}
+static void stl_tri(float v[3][3], int *cut_){
+  int id[3];
+  for(int j = 0; j < 3; j++){
+    const int up = !zup;                                  /* STL umumnya sumbu Z ke atas */
+    const float w[3] = { v[j][0] + 0.0f, (up ? v[j][2] : v[j][1]) + 0.0f, (up ? v[j][1] : -v[j][2]) + 0.0f };
+    id[j] = weld(w);
+  }
+  if(nt >= MT || id[0] < 0 || id[1] < 0 || id[2] < 0){ *cut_ = 1; return; }
+  T[nt][0] = id[0]; T[nt][1] = id[2]; T[nt][2] = id[1]; M[nt] = 0; nt++;
+}
+static int load_stl(const char *path){
+  FILE *f = fopen(path, "rb"); if(!f) return -1;
+  unsigned char hd[84]; float v[3][3]; int cut_ = 0; nr = nt = 0; def_mat(); memset(hash_, 0, sizeof hash_);
+  const size_t got = fread(hd, 1, 84, f);
+  fseek(f, 0, SEEK_END); const long size = ftell(f);
+  uint32_t n = 0; if(got == 84) memcpy(&n, hd+80, 4);
+  if(got == 84 && (uint64_t)size == 84 + (uint64_t)n*50){             /* biner */
+    unsigned char rec[50]; fseek(f, 84, SEEK_SET);
+    for(uint32_t i = 0; i < n && fread(rec, 1, 50, f) == 50; i++){ memcpy(v, rec+12, 36); stl_tri(v, &cut_); }
+  } else {                                                              /* teks */
+    char line[256]; int c = 0; rewind(f);
+    while(fgets(line, sizeof line, f))
+      if(sscanf(line, " vertex %f %f %f", &v[c][0], &v[c][1], &v[c][2]) == 3 && ++c == 3){ stl_tri(v, &cut_); c = 0; }
+  }
+  fclose(f);
+  if(!nt) return -1;
+  finish(); pal_init();
+  printf("model %s: %d titik, %d segitiga%s\n", path, nv, nt, cut_ ? " (TERPOTONG)" : ""); return 0;
+}
 /* OBJ: tangan kanan -> z dibalik; urutan muka (a,c,b) menghadap keluar */
 static int load(const char *path){
+  const size_t len = strlen(path);
+  if(len > 4 && !strcasecmp(path+len-4, ".stl")) return load_stl(path);
   FILE *f = fopen(path, "r"); if(!f) return -1;
   char line[4096], w[256]; int mat = 0, cut_ = 0; nr = nt = 0; def_mat();
   while(fgets(line, sizeof line, f)){
@@ -134,7 +175,7 @@ static void next_model(int d){
 static void scan(void){
   DIR *d = opendir(".sgpu"); if(!d) return;
   struct dirent *e;
-  while((e = readdir(d)) && nfile < 32){ const size_t n = strlen(e->d_name); if(n > 4 && !strcasecmp(e->d_name+n-4, ".obj")) snprintf(files[nfile++], sizeof files[0], ".sgpu/%s", e->d_name); }
+  while((e = readdir(d)) && nfile < 32){ const size_t n = strlen(e->d_name); if(n > 4 && (!strcasecmp(e->d_name+n-4, ".obj") || !strcasecmp(e->d_name+n-4, ".stl"))) snprintf(files[nfile++], sizeof files[0], ".sgpu/%s", e->d_name); }
   closedir(d);
 }
 /* segitiga Gouraud: depan = searah jarum jam di layar */
