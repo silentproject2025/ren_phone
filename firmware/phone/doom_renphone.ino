@@ -327,8 +327,10 @@ static int doomPickBuild(){
   return doomPickN;
 }
 // ---- DOOM_WADPICK_V2: tampilan kartu, scroll, info file, tombol Mulai ----
-#define DOOM_PICK_CARD_W 170   // DOOM_CAROUSEL_V1: kartu geser mendatar seperti Recent Apps
-#define DOOM_PICK_CARD_H 140
+// DOOM_WADPICK_V4: di layar tinggi (>=300 px) kartu dan gambar diperbesar.
+#define DOOM_PICK_SCALE  (SCR_H >= 300 ? 3 : 2)
+#define DOOM_PICK_CARD_W (SCR_H >= 300 ? 208 : 170)   // DOOM_CAROUSEL_V1: kartu geser mendatar
+#define DOOM_PICK_CARD_H (SCR_H >= 300 ? 196 : 140)
 #define DOOM_PICK_PITCH  (DOOM_PICK_CARD_W + 12)
 // Nama tampil, keterangan, dan huruf lencana per nama file WAD (nama file tetap yang dikenal engine).
 static const char* doomPickInfo(const char* nm, const char** sub, const char** badge){
@@ -521,63 +523,58 @@ static void doomPickLoadLast(){
   for(int i = 0; i < doomPickN; i++) doomPickSize[i] = doomPickSizeOf(doomPickName[i], doomPickWhere[i]);   // hanya saat daftar tampil (jalur 0/1 WAD tak tersentuh)
   doomPickScroll = doomPickSel * DOOM_PICK_PITCH;
 }
-static void doomPickBg(LGFX_Sprite& s, int y0, int y1){
-  for(int yy = y0 & ~1; yy < y1; yy += 2){
-    int a = 34 - (yy * 34) / (SCR_H > 0 ? SCR_H : 1); if(a < 0) a = 0;
-    s.fillRect(0, yy, SCR_W, 2, blend565(TFT_BLACK, T().accent, (uint8_t)a));
-  }
+static void doomPickText(LGFX_Sprite& s, const char* str, int x, int y, const lgfx::IFont* f, uint16_t col, lgfx::textdatum_t datum){
+  s.setFont(emjF(f)); s.setTextSize(1); s.setTextColor(col); s.setTextDatum(datum);
+  s.drawString(str, x, y);
+  s.setTextDatum(lgfx::textdatum_t::top_left); s.setFont(emjF(&lgfx::fonts::Font0));
 }
 static void doomPickDraw(LGFX_Sprite& s){
-  s.fillSprite(TFT_BLACK);
-  doomPickBg(s, 0, SCR_H);
+  s.fillSprite(T().bg);   // latar polos: gradasi RGB565 tampak belang
   int vt, vb; doomPickView(vt, vb);
+  const auto mid = lgfx::textdatum_t::middle_center;
   // --- kartu geser ---
-  const int cw = DOOM_PICK_CARD_W, h = DOOM_PICK_CARD_H, y = doomPickCardY();
+  const int cw = DOOM_PICK_CARD_W, h = DOOM_PICK_CARD_H, y = doomPickCardY(), k = DOOM_PICK_SCALE;
+  const bool big = k == 3;
   for(int i = 0; i < doomPickN; i++){
-    const int x = doomPickCardX(i);
+    const int x = doomPickCardX(i), cx = x + cw / 2;
     if(x + cw < 0 || x > SCR_W) continue;
     const bool sel = (i == doomPickSel);
-    const uint16_t body = sel ? blend565(T().surface2, T().accent, 70) : T().surface2;
-    nyxAaRR(s, x, y + 3, cw, h, 14, blend565(TFT_BLACK, T().accent, 18));
-    nyxAaRR(s, x, y, cw, h, 14, body);
-    nyxAaRRRing(s, x, y, cw, h, 14, sel ? T().accent : blend565(body, T().text, 45));
+    if(sel){ nyxAaRR(s, x, y, cw, h, 16, T().accent); nyxAaRR(s, x + 2, y + 2, cw - 4, h - 4, 14, T().surface2); }
+    else nyxAaRR(s, x, y, cw, h, 16, T().surface);
     const char *sub, *badge; const char* title = doomPickInfo(doomPickName[i], &sub, &badge);
-    const int iw = DOOM_THUMB_W * 2, ih = DOOM_THUMB_H * 2, ix = x + (cw - iw) / 2, iy = y + 8;
+    const int iw = DOOM_THUMB_W * k, ih = DOOM_THUMB_H * k, ix = x + (cw - iw) / 2, iy = y + 8;
     if(doomPickThumb[i]){
       for(int ty = 0; ty < DOOM_THUMB_H; ty++)
         for(int tx = 0; tx < DOOM_THUMB_W; tx++)
-          s.fillRect(ix + tx * 2, iy + ty * 2, 2, 2, (uint16_t)doomPickThumb[i][ty * DOOM_THUMB_W + tx]);
+          s.fillRect(ix + tx * k, iy + ty * k, k, k, (uint16_t)doomPickThumb[i][ty * DOOM_THUMB_W + tx]);
     } else {
-      nyxAaRR(s, ix, iy, iw, ih, 8, sel ? T().accent : blend565(body, T().accent, 90));
-      s.setTextSize(4); s.setTextColor(sel ? TFT_BLACK : T().accent);
-      s.setCursor(x + (cw - s.textWidth(badge)) / 2, iy + ih / 2 - 16); s.print(badge);
+      nyxAaRR(s, ix, iy, iw, ih, 8, T().bg);
+      doomPickText(s, badge, cx, iy + ih / 2, &lgfx::fonts::FreeSansBold18pt7b, T().accent, mid);
     }
-    s.setTextSize(2); s.setTextColor(T().text);
-    s.setCursor(x + (cw - s.textWidth(title)) / 2, y + 94); s.print(title);
+    doomPickText(s, title, cx, y + (big ? 146 : 100), &lgfx::fonts::FreeSansBold9pt7b, T().text, mid);
     const char* tag = doomPickWhere[i] == 0 ? "SD" : doomPickWhere[i] == 1 ? "FFat" : "Luckfox";
     char sz[16]; doomPickFmtSize(doomPickSize[i], sz, sizeof sz);
-    char info[28]; if(sz[0]) snprintf(info, sizeof info, "%s  %s", sz, tag); else snprintf(info, sizeof info, "%s", tag);
-    s.setTextSize(1); s.setTextColor(T().subtext);
-    s.setCursor(x + (cw - s.textWidth(sub)) / 2, y + 114); s.print(sub);
-    s.setCursor(x + (cw - s.textWidth(info)) / 2, y + 126); s.print(info);
+    char info[28]; if(sz[0]) snprintf(info, sizeof info, "%s, %s", sz, tag); else snprintf(info, sizeof info, "%s", tag);
+    if(big) doomPickText(s, sub, cx, y + 167, &lgfx::fonts::FreeSans9pt7b, T().subtext, mid);
+    else    doomPickText(s, sub, cx, y + 116, &lgfx::fonts::Font0, T().subtext, mid);
+    doomPickText(s, info, cx, y + (big ? 185 : 130), &lgfx::fonts::Font0, T().subtext, mid);
   }
   // --- header ---
-  s.setTextColor(TFT_WHITE); s.setTextSize(2);
-  s.setCursor(16, 12); s.print(RPTR("Pilih WAD"));
-  char cnt[16]; snprintf(cnt, sizeof cnt, "%d WAD", doomPickN);
-  s.setTextSize(1); s.setTextColor(T().subtext);
-  s.setCursor(SCR_W - 16 - (int)strlen(cnt) * 6, 16); s.print(cnt);
-  s.drawFastHLine(14, vt - 6, SCR_W - 28, blend565(TFT_BLACK, T().text, 40));
-  // --- titik halaman ---
-  for(int i = 0; i < doomPickN && doomPickN > 1; i++)
-    s.fillCircle(SCR_W / 2 + (2 * i - (doomPickN - 1)) * 6, vb + 2, i == doomPickSel ? 3 : 2, i == doomPickSel ? T().accent : T().subtext);
+  doomPickText(s, RPTR("Pilih WAD"), 14, 22, &lgfx::fonts::FreeSansBold12pt7b, T().text, lgfx::textdatum_t::middle_left);
+  char cnt[16]; snprintf(cnt, sizeof cnt, "%d / %d", doomPickSel + 1, doomPickN);
+  nyxAaRR(s, SCR_W - 70, 10, 58, 24, 12, T().surface);
+  doomPickText(s, cnt, SCR_W - 41, 22, &lgfx::fonts::Font0, T().subtext, mid);
+  // --- titik halaman (yang aktif memanjang) ---
+  for(int i = 0, dx = SCR_W / 2 - (doomPickN * 12 + 10) / 2; i < doomPickN && doomPickN > 1; i++){
+    const int w = i == doomPickSel ? 16 : 6;
+    nyxAaRR(s, dx, vb, w, 6, 3, i == doomPickSel ? T().accent : T().surface2);
+    dx += w + 6;
+  }
   // --- tombol Mulai ---
   int bx, by, bw2, bh; doomPickBtn(bx, by, bw2, bh);
-  nyxAaRR(s, bx, by + 2, bw2, bh, bh / 2, blend565(TFT_BLACK, T().accent, 40));
   nyxAaRR(s, bx, by, bw2, bh, bh / 2, T().accent);
-  s.fillTriangle(bx + bw2 / 2 - 34, by + bh / 2 - 7, bx + bw2 / 2 - 34, by + bh / 2 + 7, bx + bw2 / 2 - 22, by + bh / 2, TFT_BLACK);
-  s.setTextSize(2); s.setTextColor(TFT_BLACK);
-  s.setCursor(bx + bw2 / 2 - 14, by + (bh - 16) / 2); s.print(RPTR("Mulai"));
+  s.fillTriangle(bx + bw2 / 2 - 32, by + bh / 2 - 6, bx + bw2 / 2 - 32, by + bh / 2 + 6, bx + bw2 / 2 - 22, by + bh / 2, T().bg);
+  doomPickText(s, RPTR("Mulai"), bx + bw2 / 2 + 8, by + bh / 2, &lgfx::fonts::FreeSansBold9pt7b, T().bg, mid);
   drawBack(s);
 }
 static void doomPickChoose(int i){
