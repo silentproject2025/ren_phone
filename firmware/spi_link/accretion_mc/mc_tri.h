@@ -94,6 +94,9 @@ static void draw_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int c
       l += v->x < -TX * v->z; rt += v->x > TX * v->z; dn += v->y < -TY * v->z; up += v->y > TY * v->z;
     }
     if (behind == 4 || far_ == 4 || l == 4 || rt == 4 || up == 4 || dn == 4) continue;
+    float zfar = in[0].z; for (int k = 1; k < 4; k++) if (in[k].z > zfar) zfar = in[k].z;
+    // MC_FAST_V1: muka tanpa sorotan, air, dan kabut -> loop piksel pendek (hasil gambar sama)
+    const int fast = !sel && !wet && zfar < ((q->sky && !lit) ? fog0 : maxt);
     int n = 0;
     for (int k = 0; k < 4; k++) {                                 // potong di bidang dekat
       const vtx_c* A = &in[k]; const vtx_c* B = &in[(k + 1) & 3];
@@ -148,7 +151,14 @@ static void draw_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int c
         const float u2 = (uw + ux * len) * z2, v2 = (vw + vx * len) * z2;
         const float du = (u2 - tu) / len, dv = (v2 - tv_) / len;
         float cu = tu, cv = tv_, cw = w_;
-        for (int k = 0; k < len; k++, x++, cu += du, cv += dv, cw += wx) {
+        if (fast) for (int k = 0; k < len; k++, x++, cu += du, cv += dv, cw += wx) {
+          if (cw <= zb[x]) continue;
+          const int t = tex[(((int)cv) & 15) * 16 + (((int)cu) & 15)];
+          if (t == MC_TEX_CLEAR) continue;
+          zb[x] = cw;
+          o_[x] = t < MC_TEX_FLAME ? (uint8_t)(t * MC_NS + shade) : (uint8_t)(t == MC_TEX_FLAME ? MC_UI_ORANGE : MC_UI_YELLOW);
+        }
+        else for (int k = 0; k < len; k++, x++, cu += du, cv += dv, cw += wx) {
           if (cw <= zb[x]) continue;
           const int t = tex[(((int)cv) & 15) * 16 + (((int)cu) & 15)];
           if (t == MC_TEX_CLEAR) continue;
@@ -177,6 +187,7 @@ static void draw_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int c
     for (int x = 0; x < mc_rw; x++) {
       if (ZB[y * mc_rw + x] != 0) continue;
       if (wet) { out[y * mc_rw + x] = (uint8_t)(19 * MC_NS + 5); continue; }
+      if ((x & 1) && ZB[y * mc_rw + x - 1] == 0) { out[y * mc_rw + x] = out[y * mc_rw + x - 1]; continue; }   // MC_SKY_HALF_V1
       const float h = ((x + 0.5f) / mc_rw * 2 - 1) * TX;
       const float dx = f[0] + r[0] * h + u[0] * c, dy = f[1] + u[1] * c, dz = f[2] + r[2] * h + u[2] * c;
       const float len = sqrtf(dx * dx + dy * dy + dz * dz), il = 1.0f / len;

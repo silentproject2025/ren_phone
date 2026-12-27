@@ -63,6 +63,7 @@ static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3
 static bool sgDirtyOff = false;   // AGPU_AB_V1
 static bool sgNoHd = false;       // AGPU_HD_V1
 static bool mcGpu = false;        // MC_GPU_V1: Minecraft mode AGPU (480x320), NVS ui/mcgpu
+static bool mcTurbo = false;      // MC_TURBO_V1: AGPU render 320x214 (FPS lebih tinggi), NVS ui/mcturbo
 static bool sgFloor = false;      // AGPU_FLOOR_V1: lantai petak (bawaan mati demi fps), NVS ui/sgfloor
 static bool agpuRun = false;
 static char agpuPick[96] = "";   // AGPU_PICK_V1: model dipilih, relatif ke folder SD ("" = bawaan)       // AGPU_APP_V1: true = emuSys 4 menjalankan agpu
@@ -2768,7 +2769,7 @@ void mclEnter(); void mclExit(); void mclDraw(LGFX_Sprite&); void mclTouch1(int,
 void mcEnter(){
   mcMpMode = false;
   mcReady = false; mcDown = false; mcDetail = false;
-  { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; mcView = pr.getInt("mcview", 0) % 5; mcGpu = pr.getInt("mcgpu", 0) != 0; pr.end(); } }
+  { Preferences pr; if(pr.begin("ui", false)){ mcDetail = pr.getInt("mcdet", 0) != 0; mcView = pr.getInt("mcview", 0) % 5; mcGpu = pr.getInt("mcgpu", 0) != 0; mcTurbo = pr.getInt("mcturbo", 0) != 0; pr.end(); } }
   if(sdReady && lfxAlive()) mcReady = lfxSD.exists("/.update/mc.ok");
   needRedraw = true;
 }
@@ -2780,6 +2781,9 @@ static void mcStart(){
   agpuRun = false;
   emuRom[0] = 0; emuSys = 4;
   if(mcGpu){ mcView = 0; sgNoHd = lfxSD.exists("/.update/nohd"); }   // MC_GPU_V1: AGPU hanya untuk tampilan Penuh
+  // MC_TURBO_V1: mc membaca berkas ini saat berjalan; dihapus kalau turbo mati
+  if(mcGpu && mcTurbo){ lfxSD.mkdir("/.update"); File t = lfxSD.open("/.update/mc_turbo", "w"); if(t){ t.print("1\n"); t.close(); } }
+  else lfxSD.remove("/.update/mc_turbo");
   vibTap();
   navPush(SCR_DOOM);
 }
@@ -2876,7 +2880,7 @@ void drawMc(LGFX_Sprite& s){
       s.fillRoundRect(bx, dy, bw, 30, 8, T().surface);
       s.setCursor(bx + bw / 2 - s.textWidth(cap[k]) / 2, dy + 11); s.print(cap[k]);
     } }
-  { const char* m = mcGpu ? (mcFull() ? "Mode: AGPU" : "Mode: AGPU (landscape)") : RPTR("Mode: Bawaan");   // MC_GPU_V1
+  { const char* m = mcGpu ? (mcTurbo ? (mcFull() ? "Mode: AGPU Turbo" : "Mode: AGPU Turbo (landscape)") : (mcFull() ? "Mode: AGPU" : "Mode: AGPU (landscape)")) : RPTR("Mode: Bawaan");   // MC_GPU_V1
     s.fillRoundRect(16, mcModeY(), SCR_W - 32, 30, 8, T().surface); s.setTextSize(1); s.setTextColor(T().text);
     s.setCursor(SCR_W / 2 - s.textWidth(m) / 2, mcModeY() + 11); s.print(m); }
   s.fillRoundRect(16, SCR_H - 124, SCR_W - 32, 30, 8, T().surface);   // MC_MP_V1
@@ -2894,8 +2898,10 @@ void mcTouch(int x, int y, bool held, bool isNew){
   if(held || !mcDown) return;                       // aksi dijalankan saat jari dilepas
   mcDown = false;
   if(mcDY >= mcModeY() && mcDY < mcModeY() + 30){   // MC_GPU_V1
-    mcGpu = !mcGpu;
-    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcgpu", mcGpu ? 1 : 0); pr.end(); } }
+    if(!mcGpu){ mcGpu = true; mcTurbo = false; }       // MC_TURBO_V1: Bawaan -> AGPU -> AGPU Turbo -> Bawaan
+    else if(!mcTurbo) mcTurbo = true;
+    else { mcGpu = false; mcTurbo = false; }
+    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcgpu", mcGpu ? 1 : 0); pr.putInt("mcturbo", mcTurbo ? 1 : 0); pr.end(); } }
     vibTap(); needRedraw = true; return;
   }
   if(mcDY >= SCR_H - 124 && mcDY < SCR_H - 94){ mclEnter(); mcMpMode = true; mpPanelShow(); return; }
