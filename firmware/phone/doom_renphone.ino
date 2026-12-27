@@ -1690,15 +1690,28 @@ static bool dlpGapOn = false;
 static uint8_t* lfxDrx2 = nullptr;
 
 // VID_DUAL_V1: layar hanya dipakai SATU core pada satu waktu. Core 1 wajib vdWait() sebelum menyentuh layar.
-struct VidDual { TaskHandle_t task; uint8_t* fb; uint16_t* dma[2]; uint16_t pal[256]; volatile bool busy; uint16_t* fb565; bool hi, big; int gx, gy; bool mc; uint32_t mask; };
+struct VidDual { TaskHandle_t task; uint8_t* fb; uint16_t* dma[2]; uint16_t pal[256]; volatile bool busy; uint16_t* fb565; bool hi, big; int gx, gy; bool mc; uint32_t mask; bool hd; };
 static VidDual vd;
 static volatile bool vidDualNow = false;   // VID_RGB565_DUAL_V1: dikirim ke Luckfox (bit3 kemampuan) untuk log
 static void vid565Blit(const uint8_t* s8, int y, int n, bool big, bool hud, uint16_t** dmab, int& c);
 static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, uint16_t** dmab, int &c);   // mc_touch.h
+static void sgHdDrawJob(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab, int &c);   // mc_touch.h (AGPU_DUAL_V1)
+static volatile uint32_t sgLcdUs = 0;
 static void vdTask(void*){
   static const uint8_t ra[6] = { 0, 0, 1, 2, 2, 3 }, rb[6] = { 0, 1, 1, 2, 3, 3 };
   for(;;){
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if(vd.hd){   // AGPU_DUAL_V1: frame 480x320 digambar di core ini, core SPI terus menerima
+      static int ch = 0;
+      extern uint8_t* sgHdShow;
+      const uint32_t t0 = micros();
+      sgHdDrawJob(sgHdShow, vd.pal, vd.dma, ch);
+      display.waitDMA();
+      sgLcdUs = micros() - t0;
+      __atomic_store_n(&vd.busy, false, __ATOMIC_RELEASE);
+      vTaskDelay(1);
+      continue;
+    }
     if(vd.mc){   // MC_DUAL_V1: hanya blok yang diterima yang digambar ulang (sama dengan jalur satu core)
       static int cm = 0;
       mcDrawFrame(vd.fb, vd.pal, vd.mask, vd.dma, cm);
@@ -1757,7 +1770,7 @@ static void vdTask(void*){
 }
 static void vdWait(){ while(__atomic_load_n(&vd.busy, __ATOMIC_ACQUIRE)) vTaskDelay(1); }
 static bool vdStart(uint16_t* d0, uint16_t* d1){
-  vd.busy = false; vd.dma[0] = d0; vd.dma[1] = d1;
+  vd.busy = false; vd.hd = false; vd.dma[0] = d0; vd.dma[1] = d1;
   vd.fb = (uint8_t*)heap_caps_malloc((size_t)VF_W * VF_H, MALLOC_CAP_SPIRAM);
   if(!vd.fb) return false;
   if(xTaskCreatePinnedToCore(vdTask, "vidDraw", 4096, NULL, 1, &vd.task, 0) != pdPASS){ heap_caps_free(vd.fb); vd.fb = nullptr; return false; }
@@ -1767,7 +1780,7 @@ static void vdSubmit(const uint8_t* fb, const uint16_t* pal, bool big, int gx, i
   vdWait();   // frame sebelumnya belum selesai: tunggu, jangan buang
   display.clearClipRect();
   memcpy(vd.fb, fb, (size_t)VF_W * VF_H); memcpy(vd.pal, pal, sizeof vd.pal);
-  vd.mc = false; vd.hi = false; vd.big = big; vd.gx = gx; vd.gy = gy;
+  vd.hd = false; vd.mc = false; vd.hi = false; vd.big = big; vd.gx = gx; vd.gy = gy;
   __atomic_store_n(&vd.busy, true, __ATOMIC_RELEASE);
   xTaskNotifyGive(vd.task);
 }
@@ -1775,7 +1788,7 @@ static void vdSubmitMc(const uint8_t* fb, const uint16_t* pal, uint32_t mask){  
   vdWait();
   display.clearClipRect();
   memcpy(vd.fb, fb, (size_t)VF_W * VF_H); memcpy(vd.pal, pal, sizeof vd.pal);
-  vd.hi = false; vd.mc = true; vd.mask = mask;
+  vd.hd = false; vd.hi = false; vd.mc = true; vd.mask = mask;
   __atomic_store_n(&vd.busy, true, __ATOMIC_RELEASE);
   xTaskNotifyGive(vd.task);
 }
@@ -1784,7 +1797,7 @@ static void vdSubmit565(uint16_t*& frame, bool big){
   vdWait();
   display.clearClipRect();
   uint16_t* t = vd.fb565; vd.fb565 = frame; frame = t;
-  vd.mc = false; vd.hi = true; vd.big = big;
+  vd.hd = false; vd.mc = false; vd.hi = true; vd.big = big;
   __atomic_store_n(&vd.busy, true, __ATOMIC_RELEASE);
   xTaskNotifyGive(vd.task);
 }
@@ -2198,6 +2211,7 @@ static bool doomLfxRun(String& err){
     // AGPU_HD_V1: tampilan Penuh di AGPU minta frame 480x320 (matikan dengan file .update/nohd)
     if(agpuRun && !sgNoHd && mcView == 0 && mcFull()) sgHdFb = (uint8_t*)ps_malloc((size_t)VFH_W * VFH_H);
     sgHdCap = sgHdFb != nullptr;
+    sgHdShow = (sgHdCap && dualOn) ? (uint8_t*)ps_malloc((size_t)VFH_W * VFH_H) : nullptr;   // AGPU_DUAL_V1 (null = satu core)
     uint16_t* hiFb = nullptr;   // VID_RGB565_DUAL_V1: dialokasikan saat paket 16-bit pertama datang
     vidDualNow = false;
     while(!doomStopRequested){
@@ -2311,9 +2325,8 @@ static bool doomLfxRun(String& err){
         doomLfxMouseOK = (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;
         doomLfxRecOn = (h.flags & 2) != 0; if(h.flags & 4) doomShotOkUntil = millis() + 1500;
         tLast = millis();
-        vdWait();
-        if(!played){ played = true; doomPlaying = true; display.fillScreen(TFT_BLACK); doomDrawOverlay(); toastOn = false; }
-        display.clearClipRect();
+        if(!sgHdShow) vdWait();   // AGPU_DUAL_V1: mode dual tidak menunggu di sini
+        if(!played){ vdWait(); played = true; doomPlaying = true; display.fillScreen(TFT_BLACK); doomDrawOverlay(); toastOn = false; display.clearClipRect(); }
         static uint32_t profUs = 0, profN = 0;   // AGPU_PROF_V1
         const uint32_t profT = micros();
         const bool akhir = sgHdPacket(rxf + SL_HDR, h.len, h.type != SL_T_VIDEOHD, h.type == SL_T_VIDEORL, pal, palx, doomLfxSwapRB, dmab, c);
@@ -2323,7 +2336,7 @@ static bool doomLfxRun(String& err){
           havePal = true; frames++;
           const uint32_t now = millis();
           if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; }
-          if(now - tLog >= 5000){ Serial.printf("[agpu-hd] %u fps, gambar=%.1f ms/frame\n", (unsigned)shown, profUs / 1000.0f / profN); profUs = 0; profN = 0; tLog = now; }
+          if(now - tLog >= 5000){ Serial.printf("[agpu-hd] %u fps, core-spi=%.1f ms/frame, lcd=%.1f ms (%s)\n", (unsigned)shown, profUs / 1000.0f / profN, sgLcdUs / 1000.0f, sgHdShow ? "dual" : "satu core"); profUs = 0; profN = 0; tLog = now; }
         }
         continue;
       }
@@ -2488,6 +2501,7 @@ static bool doomLfxRun(String& err){
     vdStop();   // VID_DUAL_V1
     sgHdCap = false; sgHdOn = false;   // AGPU_HD_V1
     if(sgHdFb){ display.waitDMA(); heap_caps_free(sgHdFb); sgHdFb = nullptr; }
+    if(sgHdShow){ heap_caps_free(sgHdShow); sgHdShow = nullptr; }
     if(hiFb) heap_caps_free(hiFb);
     vidDualNow = false;
     if(pipeOn && lfxArmed) lfxReap(150);        // LFX_PIPE_V1: buang transaksi terpasang (tombol lama) supaya BTN_QUIT tidak telat satu paket

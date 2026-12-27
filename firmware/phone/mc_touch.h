@@ -273,6 +273,22 @@ static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, 
 }
 
 // AGPU_HD_V1: satu paket 'G' (baris penuh / palet) atau 'K' (kotak). true = penutup frame (paket palet).
+// AGPU_DUAL_V1: kotak berubah dikumpulkan per pita 8 baris selama satu frame, digambar saat frame lengkap.
+#define SG_BANDS (VFH_H / 8)
+uint8_t* sgHdShow = nullptr;                       // salinan yang dibaca core gambar (tanpa tearing antar-frame)
+static int16_t sgL[SG_BANDS], sgR[SG_BANDS];       // frame yang sedang diterima (R = 0 berarti kosong)
+static int16_t sgJL[SG_BANDS], sgJR[SG_BANDS];     // pekerjaan yang sedang digambar
+static bool sgJFull, sgJBtn;
+static void sgHdDrawJob(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab, int &c){
+  if(sgJFull){ mcRect(fb, palx, 0, 0, VFH_W, VFH_H, dmab, c); return; }
+  for(int b = 0; b < SG_BANDS; b++) if(sgJR[b]) mcRect(fb, palx, sgJL[b], b * 8, sgJR[b] - sgJL[b], 8, dmab, c);
+  if(sgJBtn){
+    mcRect(fb, palx, MC_JX - MC_JR, MC_JY - MC_JR, 2 * MC_JR + 1, 2 * MC_JR + 1, dmab, c);
+    mcRect(fb, palx, MC_AX - MC_AR, MC_AY - MC_AR, 2 * MC_AR + 1, 2 * MC_AR + 1, dmab, c);
+    mcRect(fb, palx, 8, 6, 36, 30, dmab, c);
+    mcRect(fb, palx, VFH_W - 84, 10, 72, 29, dmab, c);
+  }
+}
 static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, uint16_t* pal, uint16_t* palx, bool swapRB, uint16_t** dmab, int &c){
   if(!sgHdFb || len < VF_HDR) return false;
   const int y = sl_get16(p + 4), n = sl_get16(p + 6);
@@ -284,12 +300,12 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, uint
     if(w <= 0 || x + w > VFH_W || n <= 0 || y + n > VFH_H || (!rle && len != VFR_HDR + n * w)) return false;
   } else if(!isPal && (n <= 0 || n > VFH_LINES || y + n > VFH_H || len != VF_HDR + n * VFH_W)) return false;
   if(!sgHdOn){
-    sgHdOn = true; sgHdPal = false; sgValid = false; memset(sgHdFb, 0, (size_t)VFH_W * VFH_H);
+    sgHdOn = true; sgHdPal = false; sgValid = false; vdWait(); memset(sgHdFb, 0, (size_t)VFH_W * VFH_H); memset(sgR, 0, sizeof sgR);
+    if(sgHdShow) memset(sgHdShow, 0, (size_t)VFH_W * VFH_H);
     if(mcViewFresh){ mcViewFresh = false; display.waitDMA(); display.fillScreen(TFT_BLACK); }
   }
   if(!isPal){   // kirim ke layar hanya kolom yang berubah
-    int l = w, r = -1;
-    int at = hdr, g0 = 0;   // AGPU_RLE_V1
+    int at = hdr;   // AGPU_RLE_V1
     static uint8_t line[VFH_W];
     for(int row = 0; row < n; row++){
       const uint8_t* a = p + hdr + (size_t)row * w;
@@ -301,14 +317,15 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, uint
         }
         a = line;
       }
-      uint8_t* b = sgHdFb + (size_t)(y + row) * VFH_W + x;
-      for(int k = 0; k < l; k++) if(a[k] != b[k]){ l = k; break; }
-      for(int k = w - 1; k > r; k--) if(a[k] != b[k]){ r = k; break; }
-      memcpy(b, a, w);
-      if(row - g0 == 7 || row == n - 1){   // tiap 8 baris: kirim hanya kolom yang berubah
-        if(sgHdPal && r >= l){ const int x0 = (x + l) & ~1, x1 = (x + r + 2) & ~1; mcRect(sgHdFb, palx, x0, y + g0, x1 - x0, row - g0 + 1, dmab, c); }
-        g0 = row + 1; l = w; r = -1;
-      }
+      uint8_t* d = sgHdFb + (size_t)(y + row) * VFH_W + x;
+      int l = 0, r = w - 1;
+      while(l < w && a[l] == d[l]) l++;
+      if(l == w) continue;
+      while(a[r] == d[r]) r--;
+      memcpy(d, a, w);
+      const int bd = (y + row) / 8, x0 = (x + l) & ~1, x1 = (x + r + 2) & ~1;
+      if(!sgR[bd]){ sgL[bd] = x0; sgR[bd] = x1; }
+      else { if(x0 < sgL[bd]) sgL[bd] = x0; if(x1 > sgR[bd]) sgR[bd] = x1; }
     }
     return false;
   }
@@ -325,13 +342,21 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, uint
   for(auto &f : mcF) if(f.role == 1){ kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30); break; }
   const uint32_t sig = (uint32_t)(kx + 30) | ((uint32_t)(ky + 30) << 8) | (doomBackArmed() ? 1u << 16 : 0)
                      | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0);
-  if(changed) mcRect(sgHdFb, palx, 0, 0, VFH_W, VFH_H, dmab, c);
-  else if(sig != mcSig){
-    mcRect(sgHdFb, palx, MC_JX - MC_JR, MC_JY - MC_JR, 2 * MC_JR + 1, 2 * MC_JR + 1, dmab, c);
-    mcRect(sgHdFb, palx, MC_AX - MC_AR, MC_AY - MC_AR, 2 * MC_AR + 1, 2 * MC_AR + 1, dmab, c);
-    mcRect(sgHdFb, palx, 8, 6, 36, 30, dmab, c);
-    mcRect(sgHdFb, palx, VFH_W - 84, 10, 72, 29, dmab, c);
-  }
+  const bool btn = sig != mcSig;
   mcSig = sig;
+  if(sgHdShow) vdWait();   // gambar frame sebelumnya harus selesai sebelum pekerjaan diganti
+  sgJFull = changed; sgJBtn = btn;
+  memcpy(sgJL, sgL, sizeof sgJL); memcpy(sgJR, sgR, sizeof sgJR); memset(sgR, 0, sizeof sgR);
+  if(!sgHdShow){ sgHdDrawJob(sgHdFb, palx, dmab, c); return true; }
+  // salin hanya daerah yang akan digambar
+  if(changed || btn) memcpy(sgHdShow, sgHdFb, (size_t)VFH_W * VFH_H);
+  else for(int bd = 0; bd < SG_BANDS; bd++) if(sgJR[bd])
+    for(int row = bd * 8; row < bd * 8 + 8; row++)
+      memcpy(sgHdShow + (size_t)row * VFH_W + sgJL[bd], sgHdFb + (size_t)row * VFH_W + sgJL[bd], sgJR[bd] - sgJL[bd]);
+  display.clearClipRect();
+  memcpy(vd.pal, palx, sizeof vd.pal);
+  vd.mc = false; vd.hi = false; vd.hd = true;
+  __atomic_store_n(&vd.busy, true, __ATOMIC_RELEASE);
+  xTaskNotifyGive(vd.task);
   return true;
 }
