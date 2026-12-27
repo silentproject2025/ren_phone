@@ -162,7 +162,15 @@ jobs:
         continue-on-error: true
         run: |
           make -C firmware/spi_link/vid clean
-          make -C firmware/spi_link/vid CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
+          # VID_RGA_V1: scale/rotasi/warna oleh RGA; gagal dibuild -> versi ffmpeg
+          [ -d /tmp/librga-wiki ] || { git clone https://github.com/airockchip/librga.git /tmp/librga-wiki && git -C /tmp/librga-wiki checkout 562b2cd11b2e639b27a2a7f26f3798f77d17299f; } || true
+          ( cd firmware/spi_link/vid \
+            && arm-rockchip830-linux-uclibcgnueabihf-gcc -O3 -mcpu=cortex-a7 -mfpu=neon-vfpv4 -Wno-unused-function -DVID_RGA -I../accretion_doom/luckfox -c vid.c -o vid.o \
+            && arm-rockchip830-linux-uclibcgnueabihf-g++ -O2 -mcpu=cortex-a7 -mfpu=neon-vfpv4 -I/tmp/librga-wiki/include -c vrga.cpp -o vrga.o \
+            && arm-rockchip830-linux-uclibcgnueabihf-g++ -static vid.o vrga.o /tmp/librga-wiki/libs/Linux/gcc-uclib-armhf/librga.a -lm -lpthread -o vid ) || {
+            echo "::warning::vid dengan RGA gagal dibuild -> versi ffmpeg"
+            make -C firmware/spi_link/vid CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
+          }
           arm-rockchip830-linux-uclibcgnueabihf-strip firmware/spi_link/vid/vid
           # VID_AUDIO_V1: libmp3lame statis untuk audio video
           curl -fsSL -o /tmp/lame.tar.gz https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz

@@ -329,6 +329,25 @@ static void rotate_frame(const uint16_t* src, uint16_t* dst) {
                        : src[y * w + x];
 }
 
+static int use_rga;   // VID_RGA_V1: 1 = ffmpeg hanya decode (YUV420p ukuran asli), sisanya RGA
+#ifdef VID_RGA
+#include "vrga.h"
+static void yuv_cpu(const uint8_t* yuv, uint16_t* dst) {   // cadangan bila RGA gagal di tengah video
+  const int sw = vid_w, sh = vid_h;
+  const uint8_t *pu = yuv + (size_t)sw * sh, *pv = pu + (size_t)(sw / 2) * (sh / 2);
+  const vrect_t r = vrga_fit(sw, sh, rot, SRC_W, SRC_H);
+  memset(dst, 0, SRC_BYTES);
+  for (int y = 0; y < r.h; y++) for (int x = 0; x < r.w; x++) {
+    const int sx = rot == 90 ? y * sw / r.h : rot == 180 ? sw - 1 - x * sw / r.w : rot == 270 ? sw - 1 - y * sw / r.h : x * sw / r.w;
+    const int sy = rot == 90 ? sh - 1 - x * sh / r.w : rot == 180 ? sh - 1 - y * sh / r.h : rot == 270 ? x * sh / r.w : y * sh / r.h;
+    const int c = 298 * (yuv[sy * sw + sx] - 16), d = pu[sy / 2 * (sw / 2) + sx / 2] - 128, e = pv[sy / 2 * (sw / 2) + sx / 2] - 128;
+    int R = (c + 409 * e + 128) >> 8, G = (c - 100 * d - 208 * e + 128) >> 8, B = (c + 516 * d + 128) >> 8;
+    R = R < 0 ? 0 : R > 255 ? 255 : R; G = G < 0 ? 0 : G > 255 ? 255 : G; B = B < 0 ? 0 : B > 255 ? 255 : B;
+    dst[(r.y + y) * SRC_W + r.x + x] = (uint16_t)((R >> 3) << 11 | (G >> 2) << 5 | (B >> 3));
+  }
+}
+#endif
+
 static FILE* open_decoder(const char* ff, const char* file, double ss, double fps) {
   const int w = (rot % 180) ? SRC_H : SRC_W, h = (rot % 180) ? SRC_W : SRC_H;
   char cmd[1024], ssarg[32] = "";   // VID_CODEC_V1
@@ -337,7 +356,39 @@ static FILE* open_decoder(const char* ff, const char* file, double ss, double fp
     "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 %s -noautorotate %s -i '%s' -an -sn "
     "-vf 'fps=%.3f,scale=%d:%d:force_original_aspect_ratio=decrease:flags=bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2' "
     "-f rawvideo -pix_fmt rgb565le -", ff, heavy ? "-skip_loop_filter all -flags2 fast -skip_frame noref" : "", ssarg, file, fps, w, h, w, h);
+  if (use_rga)
+    snprintf(cmd, sizeof cmd,
+      "%s -v error -nostdin -threads 1 -probesize 262144 -analyzeduration 0 %s -noautorotate %s -i '%s' -an -sn "
+      "-vf 'fps=%.3f' -f rawvideo -pix_fmt yuv420p -", ff, heavy ? "-skip_loop_filter all -flags2 fast -skip_frame noref" : "", ssarg, file, fps);
   return popen(cmd, "r");
+}
+
+// Satu frame dari ffmpeg -> turned (RGB565 SRC_W x SRC_H, sudah diputar). 0 = aliran habis.
+static int read_frame(FILE* f, uint8_t** yuv, uint8_t* buf, uint8_t* turned) {
+  static double sum_all, sum_proc; static unsigned n;
+  const double t0 = now_s(); double t1;
+#ifdef VID_RGA
+  if (use_rga) {
+    const size_t len = (size_t)vid_w * vid_h * 3 / 2;
+    if (!*yuv && !(*yuv = (uint8_t*)malloc(len))) return 0;
+    if (fread(*yuv, 1, len, f) != len) return 0;
+    t1 = now_s();
+    if (!vrga_frame(*yuv, vid_w, vid_h, rot, (uint16_t*)turned, SRC_W, SRC_H)) yuv_cpu(*yuv, (uint16_t*)turned);
+  } else
+#endif
+  {
+    (void)yuv;
+    if (fread(buf, 1, SRC_BYTES, f) != SRC_BYTES) return 0;
+    t1 = now_s();
+    rotate_frame((const uint16_t*)buf, (uint16_t*)turned);
+  }
+  const double t2 = now_s();
+  sum_all += t2 - t0; sum_proc += t2 - t1;
+  if (++n >= 150) {
+    printf("vid prof: jalur=%s  baca+olah=%.1f ms/frame  olah=%.1f ms\n", use_rga ? "RGA" : "ffmpeg", sum_all * 1000 / n, sum_proc * 1000 / n);
+    fflush(stdout); sum_all = sum_proc = 0; n = 0;
+  }
+  return 1;
 }
 
 // VID_BUF_V1: buffer besar di RAM. Thread decode membaca ffmpeg, mengubah ke 256 warna, dan menaruh frame di ring;
@@ -420,11 +471,11 @@ static void* dec_thread(void* a) {
       continue;
     }
     const double tb = now_s();
-    if (!dec || fread(buf, 1, SRC_BYTES, dec) != SRC_BYTES) {
+    static uint8_t* yuv;
+    if (!dec || !read_frame(dec, &yuv, buf, turned)) {
       pthread_mutex_lock(&rmu); if (g == ring_gen) p_eof = 1; pthread_mutex_unlock(&rmu);
       continue;
     }
-    rotate_frame((const uint16_t*)buf, (uint16_t*)turned);
     if (!rgb565) convert(turned);
     p_busy += now_s() - tb; p_done++;
     pthread_mutex_lock(&rmu);
@@ -484,8 +535,8 @@ static void* vc_thread(void* a) {
     FILE* out = fopen(vc_tmp, base ? "ab" : "wb");
     FILE* in = out ? open_decoder(vc_job.ff, vc_job.file, base / vc_job.fps, vc_job.fps) : NULL;
     n = base; bad = !out || !in; st = 0; quit = 0; npal = 0;
-    while (!bad && fread(buf, 1, SRC_BYTES, in) == SRC_BYTES) {
-      rotate_frame((const uint16_t*)buf, (uint16_t*)turned);
+    static uint8_t* yuv;
+    while (!bad && read_frame(in, &yuv, buf, turned)) {
       if (!rgb565) { convert(turned); memcpy(sl.pix, out_pix, sizeof sl.pix); memcpy(sl.pal, pal, sizeof sl.pal); }
       if (fwrite(rgb565 ? (const void*)turned : (const void*)&sl, vc_slot(), 1, out) != 1 || fflush(out) != 0) { printf("cache: SD penuh atau gagal tulis\n"); bad = 1; break; }
       pthread_mutex_lock(&rmu); vc_built = ++n; quit = vc_stop || stop; pthread_mutex_unlock(&rmu);
@@ -690,6 +741,15 @@ int main(int argc, char** argv) {
     pthread_create(&th, NULL, tx_thread, NULL);
   }
   probe(ff, file);
+#ifdef VID_RGA
+  {   // RGA untuk sumber sampai 720p (lebih besar: pipa YUV terlalu berat). Matikan: buat berkas .update/norga
+    const char* root = getenv("REC_ROOT"); char off[512] = "";
+    if (root) snprintf(off, sizeof off, "%s/.update/norga", root);
+    if (!(off[0] && access(off, F_OK) == 0) && vid_w >= 64 && vid_h >= 64 && !(vid_w & 1) && !(vid_h & 1) && vid_w * vid_h <= 1280 * 720)
+      use_rga = vrga_init(vid_w, vid_h, SRC_W, SRC_H);
+    printf("vid: RGA %s\n", use_rga ? "dipakai" : "tidak dipakai"); fflush(stdout);
+  }
+#endif
   if (rgb565) {
     if (!dump && !cacheonly) {   // tanya dulu HP-nya (balasan pertama membawa kemampuan), sambil menampilkan loading
       vc_t0 = now_s();
