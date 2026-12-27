@@ -305,7 +305,8 @@ int main(int argc, char** argv) {
     pthread_mutex_lock(&mu); ready = w; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
 
     const double t1 = now_s();
-    if (!opt_auto && mc_tri_on && t1 > t_hold) {       // MC_TRI_V2: jarak pandang menyesuaikan (22..32) supaya fps stabil
+    if (vtx_caps & VTX_CAP_HD) mc_set_view(MC_MAXT);   // MC_AGPU_JARAK_V1: AGPU selalu jarak penuh (32), tak pernah turun ke 22
+    else if (!opt_auto && mc_tri_on && t1 > t_hold) {  // MC_TRI_V2: jarak pandang menyesuaikan (22..32) supaya fps stabil
       if (ema > 0.042 && mc_view_maxt > 22.0f) { mc_set_view(mc_view_maxt - 2.0f); t_hold = t1 + 1.5; }
       else if (ema < 0.027 && mc_view_maxt < 32.0f) { mc_set_view(mc_view_maxt + 2.0f); t_hold = t1 + 3.0; }
     }
