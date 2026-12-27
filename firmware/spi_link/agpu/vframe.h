@@ -36,9 +36,9 @@
 // AGPU_RLE_V1: seperti 'K', tetapi piksel dipadatkan per baris: pasangan (jumlah 1..255, warna).
 #define SL_T_VIDEORL  'L'                             // Luckfox -> S3
 #define VTX_CAP_HDRLE 128
-// AGPU_AQC_V1: seperti 'L', tetapi baris dipadatkan AQC Turbo (aqct.h); x dan w kelipatan 4.
-#define SL_T_VIDEOAQ  'Q'                             // Luckfox -> S3
-#define VTX_CAP_HDAQC 256
+// AGPU_AQC_V1: seperti 'L', tetapi baris dipadatkan AQC (aqc.h).
+#define SL_T_VIDEOAQ  'R'                             // Luckfox -> S3
+#define VTX_CAP_HDAQC 512
 
 #define BTN_UP 1
 #define BTN_DOWN 2

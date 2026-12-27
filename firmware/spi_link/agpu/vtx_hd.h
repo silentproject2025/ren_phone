@@ -49,7 +49,7 @@ static int rle_row(const uint8_t* s, int w, uint8_t* out){
   return n;
 }
 #include <unistd.h>
-#include "aqct.h"   // AGPU_AQC_V1
+#include "aqc.h"   // AGPU_AQC_V2
 static int vtx_send_hd(const uint8_t* pix, const uint16_t* pal) {
   static uint8_t tx[SL_FRAME], prev[VFH_W * VFH_H];
   static int have_prev, since_full, band;
@@ -78,16 +78,16 @@ static int vtx_send_hd(const uint8_t* pix, const uint16_t* pal) {
     if (vtx_hd_rle && rect && use_aqc) {   // AGPU_AQC_V1
       static uint8_t line[VFH_W * 2];
       if (hi[y] < 0) { y++; continue; }
-      x0 = lo[y] & ~3; int x1 = (hi[y] + 4) & ~3;
+      x0 = lo[y]; int x1 = hi[y] + 1;
       for (n = VFH_H - y; hi[y + n - 1] < 0; n--) {}
-      for (int k = 1; k < n; k++) if (hi[y + k] >= 0) { if ((lo[y + k] & ~3) < x0) x0 = lo[y + k] & ~3; if (((hi[y + k] + 4) & ~3) > x1) x1 = (hi[y + k] + 4) & ~3; }
+      for (int k = 1; k < n; k++) if (hi[y + k] >= 0) { if (lo[y + k] < x0) x0 = lo[y + k]; if (hi[y + k] + 1 > x1) x1 = hi[y + k] + 1; }
       w = x1 - x0;
       int used = VFR_HDR, k = 0;
       for (; k < n; k++) {
         const size_t at = (size_t)(y + k) * VFH_W + x0;
         // baris penyegaran / frame penuh tidak boleh bergantung pada isi lama di S3 (pemulihan paket hilang)
         const uint8_t* old = (full || (y + k) / VFH_LINES == band) ? 0 : prev + at;
-        const int m = aqct_enc_row(pix + at, k ? pix + at - VFH_W : 0, old, w, line);
+        const int m = aqc_enc_row(pix + at, k ? pix + at - VFH_W : 0, old, w, line);
         if (used + m > SL_PAYLOAD) break;
         memcpy(p + used, line, (size_t)m); used += m;
       }
