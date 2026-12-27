@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
 
   static uint8_t fb[MC_OUT_W * MC_OUT_H];
   static uint8_t hdfb[MC_HD_W * MC_HD_H];
-  const double period = 1.0 / opt_fps;
+  double period = 1.0 / opt_fps;
   int cur_scale = opt_scale, lvl = opt_scale == 2 ? 3 : 0;   // -scale 1 = tajam, turun sendiri kalau render tak kekejar (kecuali -noauto)
   double t_next = now_s();                          // tenggat frame absolut: irama tetap walau satu frame telat
   double t_prev = now_s(), t_stat = t_prev, t_save = t_prev, t_hold = 0, render_acc = 0, ema = 0; unsigned render_n = 0, sent0 = 0;
@@ -282,6 +282,7 @@ int main(int argc, char** argv) {
     const int hd = (vtx_caps & VTX_CAP_HD) != 0;   // MC_GPU_V1: HP meminta 480x320 (mode AGPU)
     mc_gpu_full = hd && access("/tmp/mc_full", F_OK) == 0;   // MC_GPU_V2
     mc_gpu_turbo = hd && access(".update/mc_turbo", F_OK) == 0;   // MC_TURBO_V1
+    period = 1.0 / (mc_gpu_turbo && opt_fps < 45 ? 45 : opt_fps);   // MC_TURBO_FPS_V1: batas 45 FPS khusus Turbo
     if (hd) mc_frame_hd(&G, &GF, hdfb, fb, has, hit);
     else mc_frame(&G, &GF, fb, cur_scale, has, hit);
     const double rd = now_s() - r0; render_acc += rd; render_n++;
