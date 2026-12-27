@@ -55,8 +55,9 @@ static uint16_t agPack(uint8_t* payload, uint16_t btn){
   agStep(btn);
   gpuBegin();
   if(!agDeadAt) gpuDraw(0, agX, agY, -1.0f, 0, 0, agRoll); else gpuBorder();
-  for(int i = 0; i < AG_ROCKS; i++) gpuDraw(1, agRock[i].x, agRock[i].y, agRock[i].z, agRock[i].a, 0, agRock[i].a * 0.7f);
-  for(int i = 0; i < 4; i++) gpuDraw(2, 0, -1.6f, 12.0f - fmodf(agDist + i * 3.5f, 14.0f));
+  for(int i = 0; i < AG_ROCKS; i++) gpuDraw(1, agRock[i].x, agRock[i].y, agRock[i].z, agRock[i].a, 0, agRock[i].a * 0.7f, 1, GPU_TOON);
+  for(int i = 0; i < 4; i++) gpuDraw(2, 0, -1.6f, 12.0f - fmodf(agDist + i * 3.5f, 14.0f), 0, 0, 0, 1, GPU_GLOW);
   gpuNumber(228, 10, 6, agScore); gpuNumber(234, 46, 3, agBest);
+  if(agDeadAt){ gpuRect(120, 130, 240, 60, GPU_BG); gpuText(136, 145, 6, "GAME OVER"); }
   return gpuSubmit(payload);
 }

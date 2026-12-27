@@ -7,13 +7,18 @@
 #include <math.h>
 #include <string.h>
 #include "vframe.h"
-#define GPU_MESHES 16
-#define GPU_DRAWS  96
+#define GPU_MESHES 32      // AGPU_V2
+#define GPU_DRAWS  160
+#define GPU_2D     384     // byte untuk kotak + teks
 #define GPU_TEXTS  8
 struct GpuMesh { const int16_t* v; const uint8_t* t; uint8_t nv, nt; };
 static GpuMesh gpuM[GPU_MESHES];
 static uint8_t gpuCol[11][3], gpuD[GPU_DRAWS * 12], gpuT[GPU_TEXTS * 7];
 static int gpuND, gpuNT, gpuNext;
+static uint8_t gpu2[GPU_2D]; static int gpu2Len, gpu2N;
+enum { GPU_FLAT = 0, GPU_GLOW = 1, GPU_TOON = 2, GPU_SMOOTH = 3 };   // shader per objek
+#define GPU_WHITE 11
+#define GPU_BG    12
 static bool gpuSS = false;
 static uint8_t gpuFlags; static float gpuPitch = -0.3f, gpuDist = 5.5f;
 
@@ -23,7 +28,7 @@ static GpuFrameFn gpuFrameFn = nullptr;
 // Panggil sebelum mendaftarkan aset game baru, supaya sisa game lama tidak terbawa.
 static void gpuReset(){
   memset(gpuM, 0, sizeof gpuM); memset(gpuCol, 0, sizeof gpuCol);
-  gpuND = 0; gpuNT = 0; gpuNext = 0; gpuFlags = 0; gpuPitch = -0.3f; gpuDist = 5.5f; gpuFrameFn = nullptr; gpuSS = false;
+  gpuND = 0; gpuNT = 0; gpuNext = 0; gpu2Len = 0; gpu2N = 0; gpuFlags = 0; gpuPitch = -0.3f; gpuDist = 5.5f; gpuFrameFn = nullptr; gpuSS = false;
 }
 // Supersampling 2x: tepi lebih halus, render lebih berat.
 static void gpuAA(bool on){ gpuSS = on; }
@@ -34,17 +39,17 @@ void gpuStop();           // keluar dari layar GPU
 static inline bool gpuStart(GpuFrameFn fn){ gpuFrameFn = fn; return gpuHostStart(); }
 static void gpuColor(int m, uint8_t r, uint8_t g, uint8_t b){ if(m >= 0 && m < 11){ gpuCol[m][0] = r; gpuCol[m][1] = g; gpuCol[m][2] = b; } }
 static void gpuMesh(int id, const int16_t* v, int nv, const uint8_t* t, int nt){
-  if(id >= 0 && id < GPU_MESHES && nv > 0 && nv <= 128 && nt > 0 && nt <= 200) gpuM[id] = { v, t, (uint8_t)nv, (uint8_t)nt };
+  if(id >= 0 && id < GPU_MESHES && nv > 0 && nv <= 128 && t && v && nt > 0 && nt <= 200) gpuM[id] = { v, t, (uint8_t)nv, (uint8_t)nt };
 }
 static void gpuCamera(float pitch, float dist){ gpuPitch = pitch; gpuDist = dist; }
-static void gpuBegin(){ gpuND = 0; gpuNT = 0; gpuFlags = 0; }
+static void gpuBegin(){ gpuND = 0; gpuNT = 0; gpuFlags = 0; gpu2Len = 0; gpu2N = 0; }
 static uint8_t gpuAng(float a){ return (uint8_t)(int8_t)lroundf(remainderf(a, 6.2831853f) * 40); }
-static void gpuDraw(int id, float x, float y, float z, float yaw = 0, float pitch = 0, float roll = 0, float scale = 1){
+static void gpuDraw(int id, float x, float y, float z, float yaw = 0, float pitch = 0, float roll = 0, float scale = 1, int shader = GPU_FLAT){
   if(gpuND >= GPU_DRAWS) return;
   uint8_t* p = gpuD + gpuND++ * 12;
   p[0] = (uint8_t)id; p[1] = (uint8_t)fminf(255, scale * 64);
   sl_put16(p + 2, (uint16_t)(int16_t)(x * 256)); sl_put16(p + 4, (uint16_t)(int16_t)(y * 256)); sl_put16(p + 6, (uint16_t)(int16_t)(z * 256));
-  p[8] = gpuAng(yaw); p[9] = gpuAng(pitch); p[10] = gpuAng(roll); p[11] = 0;
+  p[8] = gpuAng(yaw); p[9] = gpuAng(pitch); p[10] = gpuAng(roll); p[11] = (uint8_t)shader;
 }
 static void gpuNumber(int x, int y, int size, uint16_t value){
   if(gpuNT >= GPU_TEXTS) return;
@@ -52,6 +57,20 @@ static void gpuNumber(int x, int y, int size, uint16_t value){
   sl_put16(p, (uint16_t)x); sl_put16(p + 2, (uint16_t)y); p[4] = (uint8_t)size; sl_put16(p + 5, value);
 }
 static void gpuBorder(){ gpuFlags |= 1; }
+// 2D di atas 3D, koordinat 480x320. warna = bahan 0..10, GPU_WHITE, atau GPU_BG.
+static void gpuRect(int x, int y, int w, int h, int warna){
+  if(gpu2Len + 10 > GPU_2D || gpu2N >= 255) return;
+  uint8_t* p = gpu2 + gpu2Len; p[0] = 0; p[1] = (uint8_t)warna;
+  sl_put16(p + 2, (uint16_t)x); sl_put16(p + 4, (uint16_t)y); sl_put16(p + 6, (uint16_t)w); sl_put16(p + 8, (uint16_t)h);
+  gpu2Len += 10; gpu2N++;
+}
+static void gpuText(int x, int y, int size, const char* s, int warna = GPU_WHITE){   // A-Z, 0-9, spasi
+  const int n = (int)strnlen(s, 40);
+  if(gpu2Len + 8 + n > GPU_2D || gpu2N >= 255) return;
+  uint8_t* p = gpu2 + gpu2Len; p[0] = 1; p[1] = (uint8_t)warna;
+  sl_put16(p + 2, (uint16_t)x); sl_put16(p + 4, (uint16_t)y); p[6] = (uint8_t)size; p[7] = (uint8_t)n;
+  memcpy(p + 8, s, n); gpu2Len += 8 + n; gpu2N++;
+}
 // Tulis perintah mulai byte 26 paket INPUT. Mengembalikan panjang payload total.
 static uint16_t gpuSubmit(uint8_t* payload){
   uint8_t* p = payload + 26;
@@ -70,5 +89,6 @@ static uint16_t gpuSubmit(uint8_t* payload){
   }
   memcpy(o, gpuD, gpuND * 12); o += gpuND * 12;
   memcpy(o, gpuT, gpuNT * 7); o += gpuNT * 7;
+  *o++ = 'X'; *o++ = (uint8_t)gpu2N; memcpy(o, gpu2, gpu2Len); o += gpu2Len;
   return (uint16_t)(o - payload);
 }

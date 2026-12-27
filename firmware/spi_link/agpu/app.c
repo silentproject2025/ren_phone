@@ -353,13 +353,16 @@ static void draw(unsigned fps){
     for(int y = 0; y < 3; y++) memset(fb + (42 + i/3*3 + y)*W + 4 + k*12 + i%3*3, 241, 3);
 }
 /* AGPU_API_V1: perintah gambar dari S3 (lihat firmware/phone/agpu_s3.h). */
-#define GM 16
+#define GM 32   /* AGPU_V2 */
+#define GD 160
+#define G2 384
 typedef struct { uint8_t nv, nt; float v[128][3]; uint8_t t[200][4]; } Mesh;
 static Mesh gmesh[GM];
 static pthread_mutex_t sc_mx = PTHREAD_MUTEX_INITIALIZER;
-static uint8_t sc_buf[96*12 + 8*7], sc_col[33], sc_nd, sc_nt, sc_fl, sc_pitch, sc_dist; static int sc_on;
+static uint8_t sc_2d[G2]; static int sc_2n, sc_2len;
+static uint8_t sc_buf[GD*12 + 8*7], sc_col[33], sc_nd, sc_nt, sc_fl, sc_pitch, sc_dist; static int sc_on;
 static void scene_rx(const uint8_t *p, uint16_t len){
-  if(len < 67 || p[26] != 'A' || p[27] != 'G' || p[28] > 96 || p[29] > 8) return;
+  if(len < 67 || p[26] != 'A' || p[27] != 'G' || p[28] > GD || p[29] > 8) return;
   const uint8_t *h = p + 26, *o = h + 41, *end = p + len;
   if(h[7] < GM){
     if(o + 2 > end) return;
@@ -375,6 +378,11 @@ static void scene_rx(const uint8_t *p, uint16_t len){
   if(o + n > end) return;
   pthread_mutex_lock(&sc_mx);
   sc_nd = h[2]; sc_nt = h[3]; sc_fl = h[4]; sc_pitch = h[5]; sc_dist = h[6]; memcpy(sc_col, h + 8, 33); memcpy(sc_buf, o, n);
+  sc_2n = 0; sc_2len = 0;
+  if(o + n + 2 <= end && o[n] == 'X'){
+    const size_t len2 = (size_t)(end - (o + n + 2));
+    sc_2n = o[n+1]; sc_2len = (int)(len2 > G2 ? G2 : len2); memcpy(sc_2d, o + n + 2, sc_2len);
+  }
   pthread_mutex_unlock(&sc_mx);
   __atomic_store_n(&sc_on, 1, __ATOMIC_RELEASE);
 }
@@ -388,6 +396,20 @@ static void game_pal(void){
   pal_init();
 }
 static Mesh gsnap[GM];   /* salinan untuk thread gambar */
+#define NEARZ 0.4f   /* di bawah ~0.37 kedalaman 16.16 di tri() meluap */
+typedef struct { float x, y, z, l; } CV;
+static P cam(const CV *v){
+  const float iz = 1/v->z;
+  const P p = { rw*0.5f + v->x*(1.3f*H)*ss*iz, rh*0.5f - v->y*(1.3f*H)*ss*iz, iz, v->l, v->z };
+  return p;
+}
+static void face_n(const float *a, const float *b, const float *c, float *n){
+  const float e[3] = {b[0]-a[0],b[1]-a[1],b[2]-a[2]}, g[3] = {c[0]-a[0],c[1]-a[1],c[2]-a[2]};
+  n[0] = e[1]*g[2]-e[2]*g[1]; n[1] = e[2]*g[0]-e[0]*g[2]; n[2] = e[0]*g[1]-e[1]*g[0];
+  const float s = 1/(sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]) + 1e-12f);
+  n[0] *= s; n[1] *= s; n[2] *= s;
+}
+static float lit(const float *n){ const float l = -0.4f*n[0] + 0.6f*n[1] - 0.69f*n[2]; return 3 + 16*(l < 0 ? 0 : l); }
 static void game_mesh(const uint8_t *d){
   if(d[0] >= GM) return;
   const Mesh *m = &gsnap[d[0]];
@@ -401,16 +423,53 @@ static void game_mesh(const uint8_t *d){
     w[i][0] = x1*cy + z2*sy + pos[0]; w[i][1] = y2 + pos[1]; w[i][2] = -x1*sy + z2*cy + pos[2];
   }
   const float ey = -camz*spt, ez = -camz*cpt;   /* posisi kamera di dunia */
+  const int sh = d[11];
+  static float vn[128][3];
+  if(sh == 3){   /* halus: rata-rata normal per titik */
+    memset(vn, 0, sizeof vn);
+    for(int t = 0; t < m->nt; t++){
+      const float *a = w[m->t[t][0]], *b = w[m->t[t][1]], *c = w[m->t[t][2]];
+      float n[3]; face_n(a, b, c, n);
+      for(int j = 0; j < 3; j++){
+        float *v = vn[m->t[t][j]];
+        const float s = v[0]*n[0] + v[1]*n[1] + v[2]*n[2] < 0 ? -1 : 1;
+        for(int k = 0; k < 3; k++) v[k] += s*n[k];
+      }
+    }
+  }
   for(int t = 0; t < m->nt; t++){
     const float *a = w[m->t[t][0]], *b = w[m->t[t][1]], *c = w[m->t[t][2]];
-    const float e[3] = {b[0]-a[0],b[1]-a[1],b[2]-a[2]}, g[3] = {c[0]-a[0],c[1]-a[1],c[2]-a[2]};
-    const float n[3] = { e[1]*g[2]-e[2]*g[1], e[2]*g[0]-e[0]*g[2], e[0]*g[1]-e[1]*g[0] };
-    float s = 1/(sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]) + 1e-12f);
-    if(-n[0]*a[0] + n[1]*(ey-a[1]) + n[2]*(ez-a[2]) < 0) s = -s;   /* dua sisi: normal selalu menghadap kamera */
-    float l = (-0.4f*n[0] + 0.6f*n[1] - 0.69f*n[2])*s; l = 3 + 16*(l < 0 ? 0 : l);
-    P q0 = proj(a[0],a[1],a[2],l), q1 = proj(b[0],b[1],b[2],l), q2 = proj(c[0],c[1],c[2],l);
-    if((q1.x-q0.x)*(q2.y-q0.y) - (q2.x-q0.x)*(q1.y-q0.y) < 0) tri(&q0, &q2, &q1, m->t[t][3]);
-    else tri(&q0, &q1, &q2, m->t[t][3]);
+    float n[3]; face_n(a, b, c, n);
+    if(-n[0]*a[0] + n[1]*(ey-a[1]) + n[2]*(ez-a[2]) < 0) for(int k = 0; k < 3; k++) n[k] = -n[k];   /* dua sisi */
+    CV in[3], out_[4]; int no = 0;
+    for(int j = 0; j < 3; j++){
+      const float *p = w[m->t[t][j]]; float l = lit(n);
+      if(sh == 1) l = 19;
+      else if(sh == 2) l = 4 + 5*(int)((l - 3)/5.5f);
+      else if(sh == 3){
+        float u[3] = { vn[m->t[t][j]][0], vn[m->t[t][j]][1], vn[m->t[t][j]][2] };
+        const float s = (u[0]*n[0] + u[1]*n[1] + u[2]*n[2] < 0 ? -1 : 1) / (sqrtf(u[0]*u[0] + u[1]*u[1] + u[2]*u[2]) + 1e-12f);
+        for(int k = 0; k < 3; k++) u[k] *= s;
+        l = lit(u);
+      }
+      const float z0 = -p[0]*syw + p[2]*cyw;
+      in[j].x = p[0]*cyw + p[2]*syw; in[j].y = p[1]*cpt - z0*spt; in[j].z = p[1]*spt + z0*cpt + camz; in[j].l = l;
+    }
+    for(int j = 0; j < 3; j++){   /* potong di bidang dekat */
+      const CV *p = &in[j], *q = &in[(j+1)%3];
+      const int pi_ = p->z >= NEARZ, qi = q->z >= NEARZ;
+      if(pi_) out_[no++] = *p;
+      if(pi_ != qi){
+        const float f = (NEARZ - p->z)/(q->z - p->z);
+        CV c_ = { p->x + (q->x-p->x)*f, p->y + (q->y-p->y)*f, NEARZ, p->l + (q->l-p->l)*f };
+        out_[no++] = c_;
+      }
+    }
+    for(int j = 1; j+1 < no; j++){
+      P q0 = cam(&out_[0]), q1 = cam(&out_[j]), q2 = cam(&out_[j+1]);
+      if((q1.x-q0.x)*(q2.y-q0.y) - (q2.x-q0.x)*(q1.y-q0.y) < 0) tri(&q0, &q2, &q1, m->t[t][3]);
+      else tri(&q0, &q1, &q2, m->t[t][3]);
+    }
   }
 }
 static void glyph(int x, int y, uint16_t bits, int sz){
@@ -423,11 +482,43 @@ static void number(int x, int y, unsigned v, int sz){
   for(int k = 0; s[k]; k++) glyph(x + k*4*sz, y, F[s[k]-'0'], sz);
 }
 static float g_ms, g_tx;
+static void rect2(int x, int y, int w, int h, uint8_t col){
+  int x1 = x + w, y1 = y + h;
+  if(x < 0) x = 0;
+  if(y < 0) y = 0;
+  if(x1 > W) x1 = W;
+  if(y1 > H) y1 = H;
+  for(; y < y1 && x < x1; y++) memset(fb + y*W + x, col, (size_t)(x1 - x));
+}
+static void draw_2d(const uint8_t *p, int len, int n){
+  static const uint16_t AZ[26] = { 025755,065656,034443,065556,074647,074644,034553,055755,072227,011152,055655,044447,057755,
+    065555,025552,065644,025573,065655,034216,072222,055557,055552,055775,055255,055222,071247 };
+  static const uint16_t D[10] = { 0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,0x7BEF,0x7BCF };
+  const uint8_t *end = p + len;
+  while(n-- > 0 && p + 8 <= end){
+    const int col = p[1] < NMAT ? p[1]*20 + 19 : p[1] == 12 ? 240 : 241;
+    const int x = (int16_t)(p[2] | (p[3] << 8))*W/480, y = (int16_t)(p[4] | (p[5] << 8))*H/320;
+    if(p[0] == 0){
+      if(p + 10 > end) return;
+      rect2(x, y, (p[6] | (p[7] << 8))*W/480, (p[8] | (p[9] << 8))*H/320, col); p += 10;
+    } else if(p[0] == 1){
+      const int sz = p[6] < 1 ? 1 : p[6] > 12 ? 12 : p[6], nc = p[7];
+      if(p + 8 + nc > end) return;
+      for(int i = 0; i < nc; i++){
+        const int c = p[8+i] & ~((p[8+i] >= 'a') ? 32 : 0);
+        const uint16_t g = c >= 'A' && c <= 'Z' ? AZ[c-'A'] : c >= '0' && c <= '9' ? D[c-'0'] : 0;
+        for(int k = 0; k < 15; k++) if(g & (0x4000 >> k)) rect2(x + i*4*sz + k%3*sz, y + k/3*sz, sz, sz, col);
+      }
+      p += 8 + nc;
+    } else return;
+  }
+}
 static void draw_game(unsigned fps){
   static uint8_t sc[sizeof sc_buf];
   pthread_mutex_lock(&sc_mx);
   const int nd = sc_nd, nn = sc_nt, fl = sc_fl; const float pitch = (int8_t)sc_pitch/40.0f, dist = sc_dist/16.0f;
   memcpy(sc, sc_buf, sizeof sc);
+  static uint8_t s2[G2]; const int n2 = sc_2n, l2 = sc_2len; memcpy(s2, sc_2d, sizeof s2);
   memcpy(gsnap, gmesh, sizeof gsnap);
   pthread_mutex_unlock(&sc_mx);
   ss = (fl & 2) ? 2 : 1; rw = W*ss; rh = H*ss; rb = ss == 2 ? big : fb;
@@ -443,6 +534,7 @@ static void draw_game(unsigned fps){
     const int x = (t[0] | (t[1] << 8))*W/480, y = (t[2] | (t[3] << 8))*H/320, sz = t[4];
     if(sz >= 1 && sz <= 8 && x + 5*4*sz < W && y + 5*sz < H) number(x, y, t[5] | (t[6] << 8), sz);
   }
+  draw_2d(s2, l2, n2);
   if(fl & 1) for(int y = 0; y < H; y++){                       /* kena: bingkai */
     if(y < 6 || y >= H-6) memset(fb + y*W, 241, W);
     else { memset(fb + y*W, 241, 6); memset(fb + y*W + W-6, 241, 6); }
