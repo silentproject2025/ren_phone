@@ -35,6 +35,12 @@ static void pal_init(void){
     pal[220 + m*6 + f] = rgb(c);
   }
   pal[240] = rgb(BG); pal[241] = 0xFFFF;
+  /* SGPU_AA_V1: 242..255 = warna campuran model + latar. 242..245 = bahan bawaan (4 terang), 246..255 = bahan 1..10 */
+  for(int i = 0; i < 14; i++){
+    const int m = i < 4 ? 0 : i - 3; const float sh = 0.18f + 0.82f*(i < 4 ? i*5 + 2 : 13)/19.0f;
+    for(int k = 0; k < 3; k++) c[k] = (Kd[m][k]*255*sh + BG[k])*0.5f;
+    pal[242 + i] = rgb(c);
+  }
 }
 static void def_mat(void){ nmat = 1; mname[0][0] = 0; for(int m = 0; m < NMAT; m++){ Kd[m][0] = 1; Kd[m][1] = 0.63f; Kd[m][2] = 0.2f; } }
 /* bahan: newmtl + Kd. Lebih dari 10 bahan: sisanya ikut warna bawaan */
@@ -222,6 +228,19 @@ static P proj(float X, float Y, float Z, float light){
   const P p = { W*0.5f + x*260*iz, H*0.5f - y*260*iz, iz, light, z };
   return p;
 }
+/* SGPU_AA_V1: haluskan "anak tangga" di tepi model: piksel latar yang diapit model mendatar DAN tegak diberi warna campuran */
+static int aa_on = 1;   /* SGPU_AA_V2: tombol AA di HP (BTN_OK) menyala/mematikan */
+static void aa_edges(void){
+  for(int y = 1; y < H-1; y++){
+    uint8_t *o = fb + y*W;
+    for(int x = 1; x < W-1; x++){
+      if(o[x] != 240) continue;
+      const int h = o[x-1] < 220 ? o[x-1] : o[x+1] < 220 ? o[x+1] : -1;
+      if(h < 0 || (o[x-W] >= 220 && o[x+W] >= 220)) continue;
+      o[x] = (uint8_t)(h < 20 ? 242 + h/5 : 245 + h/20);
+    }
+  }
+}
 static void draw(unsigned fps){
   memset(fb, 240, W*H); memset(dep, 0, sizeof dep);
   for(int i = 0; i < nv; i++){
@@ -236,6 +255,11 @@ static void draw(unsigned fps){
     const int fm = ((x+z)&1) ? -2 : -1;
     const P q[4] = { proj(a,-1.6f,b+0.8f,l), proj(a+0.8f,-1.6f,b+0.8f,l), proj(a+0.8f,-1.6f,b,l), proj(a,-1.6f,b,l) };
     tri(&q[0], &q[1], &q[2], fm); tri(&q[0], &q[2], &q[3], fm);
+  }
+  if(aa_on){
+    aa_edges();
+    for(int k = 0; k < 2; k++) for(int i = 0; i < 15; i++) if(0x2BED & (0x4000 >> i))      /* tulisan "AA" di bawah FPS */
+      for(int y = 0; y < 3; y++) memset(fb + (24 + i/3*3 + y)*W + 4 + k*12 + i%3*3, 241, 3);
   }
   static const uint16_t F[10] = { 0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,0x7BEF,0x7BCF };
   char s[12]; snprintf(s, sizeof s, "%u", fps);
@@ -277,6 +301,7 @@ int main(int argc, char **argv){
     const double now = now_s(); float dt = (float)(now-last); last = now; if(dt > 0.1f) dt = 0.1f;
     const uint16_t b = vtx_buttons, rise = b & ~prev; prev = b;
     if(b & BTN_QUIT) return 0;
+    if(rise & BTN_OK) aa_on = !aa_on;
     if(now - t_ok > 8) return 1;
     const int step = (rise & BTN_FIRE) ? 1 : (rise & BTN_USE) ? -1 : 0;
     if((nfile && step) || (nfile && (rise & BTN_MAP))){

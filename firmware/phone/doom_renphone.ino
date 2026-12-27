@@ -1048,7 +1048,7 @@ void doomOvlBuild(){
   doomOvlN = 0;
   doomOvlAdd(doomFireCx()-22, doomFireCy()-22, 45, 45, 0, 22, emuSys == 4 ? "HAN" : emuSys == 5 ? "OK" : emuSys ? "A" : "F",  0xF800);   // MC_APP_V1
   doomOvlAdd(doomUseCx()-16,  doomUseCy()-16,  33, 33, 0, 16, emuSys == 4 ? "TAR" : emuSys == 5 ? "CLR" : emuSys ? "B" : "U",  0x07E0);
-  doomOvlAdd(doomOkCx()-14,   doomOkCy()-14,   29, 29, 0, 14, emuSys == 4 ? "LOM" : emuSys == 5 ? "GA" : emuSys ? "ST" : "OK", 0x001F);
+  doomOvlAdd(doomOkCx()-14,   doomOkCy()-14,   29, 29, 0, 14, emuSys == 4 ? (sgpuRun ? "AA" : "LOM") : emuSys == 5 ? "GA" : emuSys ? "ST" : "OK", 0x001F);
   doomOvlAdd(doomPauseX()-16, doomPauseY()-14, 33, 29, 1, 0,  "",   0);
   // DOOM_BACK_GUARD_V1: toast -- tinggi 22, lebar ~ teks 28 huruf @6px + padding; hanya DITEMPEL saat armed.
   { int tw = 196, th = 22;
@@ -1245,7 +1245,7 @@ void doomDrawOverlay(){
   };
   btn(doomFireCx(),  doomFireCy(),  22, emuSys == 4 ? "HAN" : emuSys == 5 ? "OK" : emuSys ? "A" : "F",  0xF800 /*red*/);   // MC_APP_V1
   btn(doomUseCx(),   doomUseCy(),   16, emuSys == 4 ? "TAR" : emuSys == 5 ? "CLR" : emuSys ? "B" : "U",  0x07E0 /*green*/);
-  btn(doomOkCx(),    doomOkCy(),    14, emuSys == 4 ? "LOM" : emuSys == 5 ? "GA" : emuSys ? "ST" : "OK", 0x001F /*blue*/);
+  btn(doomOkCx(),    doomOkCy(),    14, emuSys == 4 ? (sgpuRun ? "AA" : "LOM") : emuSys == 5 ? "GA" : emuSys ? "ST" : "OK", 0x001F /*blue*/);
   display.fillRoundRect(doomPauseX()-16, doomPauseY()-14, 32, 28, 4, 0x4208 /*abu gelap*/);
   display.drawRoundRect(doomPauseX()-16, doomPauseY()-14, 32, 28, 4, TFT_BLACK);
   display.fillRect(doomPauseX()-6, doomPauseY()-8, 4, 16, TFT_WHITE);
