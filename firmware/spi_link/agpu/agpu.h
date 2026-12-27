@@ -3,6 +3,9 @@
  * Urutan tiap frame: agpu_begin, agpu_draw..., lalu agpu_rect/agpu_text, lalu agpu_present.
  * Warna/bahan 0..10, AGPU_WHITE, AGPU_BG. Koordinat 2D = 480x320. */
 #include <stdint.h>
+#include "vframe.h"   /* BTN_* */
+void agpu_link(uint32_t hz, int gpio_hs);   /* opsional, sebelum agpu_open */
+void agpu_ss(int on);                       /* supersampling 2x */
 enum { AGPU_FLAT, AGPU_GLOW, AGPU_TOON, AGPU_SMOOTH };
 #define AGPU_WHITE 11
 #define AGPU_BG 12

@@ -356,7 +356,7 @@ agpucap() {
   if [ -f "$ROOT/.bin/agpu" ]; then [ -f "$UP/agpu.ok" ] || echo 1 >"$UP/agpu.ok"; else rm -f "$UP/agpu.ok"; fi
 }
 agpurun() {
-  m=$(head -n 1 "$UP/AGPU" | tr -d '\r'); [ -f "$ROOT/$m" ] || m=   # AGPU_PICK_V1
+  m=$(head -n 1 "$UP/AGPU" | tr -d '\r'); case "$m" in :*) ;; *) [ -f "$ROOT/$m" ] || m= ;; esac   # AGPU_PICK_V1 | AGPU_V6
   rm -f "$UP/AGPU"
   x=$(xbin "$ROOT/.bin/agpu") || { state playerr noexec mc; return; }
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)

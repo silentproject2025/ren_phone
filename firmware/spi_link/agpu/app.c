@@ -331,6 +331,7 @@ static void draw_game(unsigned fps){
     else { memset(fb + y*W, 241, 6); memset(fb + y*W + W-6, 241, 6); }
   }
 }
+int batu_main(uint32_t hz, int gpio);   /* AGPU_V6 */
 int main(int argc, char **argv){
   for(int i = 1; i < argc; i++) if(!strcmp(argv[i], "-nofloor")) no_floor = 1;
   for(int i = 1; i < argc; i++) if(!strcmp(argv[i], "-hd")){ W = VFH_W; H = VFH_H; }   /* uji render: -hd -ppm FILE */
@@ -342,6 +343,7 @@ int main(int argc, char **argv){
     else if(!strcmp(argv[i], "-obj")) obj = argv[i+1];
     else if(!strcmp(argv[i], "-aa")) aa_mode = atoi(argv[i+1]) % 3;
   }
+  if(obj && !strcmp(obj, ":batu")) return batu_main(hz, gpio);
   scan1(".", ""); scan1("3D", "3D/"); scan1(".sgpu", ".sgpu/");
   if(!obj || load(obj)){ cur = -1; if(nfile) next_model(1); else donut(); }
   else for(int i = 0; i < nfile; i++) if(!strcmp(files[i], obj)) cur = i;   /* AGPU_PICK_V1: ganti model lanjut dari pilihan */

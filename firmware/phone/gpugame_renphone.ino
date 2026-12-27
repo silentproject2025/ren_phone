@@ -35,7 +35,11 @@ void drawBatu(LGFX_Sprite& s){
   static const char* const SN[5] = { "Shader: Bawaan", "Shader: Flat", "Shader: Glow", "Shader: Toon", "Shader: Smooth" };
   s.fillScreen(T().bg);
   lfxText(s, batuReady ? "Hindari Batu" : RPTR("Jalankan Update Luckfox dulu"), SCR_W / 2, STATUS_H + 14, &lgfx::fonts::FreeSans9pt7b, T().accent, true);
-  lfxButton(s, batuTop(), batuStep() - 6, RPTR("Mulai"), batuReady ? T().accent : T().surface, batuReady ? T().bg : T().subtext);
+  for(int i = 0; i < 2; i++){
+    const int w = (SCR_W - 40) / 2, h = batuStep() - 6, x = 16 + i * (w + 8);
+    s.fillSmoothRoundRect(x, batuTop(), w, h, h / 2, batuReady ? T().accent : T().surface);
+    lfxText(s, i ? "Di Luckfox" : "Mulai", x + w / 2, batuTop() + h / 2, &lgfx::fonts::FreeSansBold9pt7b, batuReady ? T().bg : T().subtext, true);
+  }
   batuChip(s, 0, batuSS ? "SS: Aktif" : "SS: Mati", batuSS);
   batuChip(s, 1, agTex ? "Tekstur: Aktif" : "Tekstur: Mati", agTex);
   batuChip(s, 2, SN[agShader], agShader != 0);
@@ -49,7 +53,7 @@ void batuTouch(int x, int y, bool held, bool isNew){
   if(isBack(x, y)){ navBack(); return; }
   if(y < batuTop()) return;
   const int row = (y - batuTop()) / batuStep();
-  if(row == 0){ if(batuReady) batuStart(); return; }
+  if(row == 0){ if(batuReady){ if(x < SCR_W / 2) batuStart(); else { gpuReset(); gpuLaunch(":batu"); } } return; }
   if(row > 3) return;
   switch((row - 1) * 2 + (x >= SCR_W / 2 ? 1 : 0)){
     case 0: batuSS = !batuSS; break;
