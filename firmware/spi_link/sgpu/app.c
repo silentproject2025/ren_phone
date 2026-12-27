@@ -172,10 +172,10 @@ static void next_model(int d){
   for(int k = 0; k < nfile; k++){ cur = (cur + d + nfile) % nfile; if(!load(files[cur])) return; printf("gagal: %s\n", files[cur]); }
   donut();
 }
-static void scan(void){
-  DIR *d = opendir(".sgpu"); if(!d) return;
+static void scan1(const char *dir, const char *pre){
+  DIR *d = opendir(dir); if(!d) return;
   struct dirent *e;
-  while((e = readdir(d)) && nfile < 32){ const size_t n = strlen(e->d_name); if(n > 4 && (!strcasecmp(e->d_name+n-4, ".obj") || !strcasecmp(e->d_name+n-4, ".stl"))) snprintf(files[nfile++], sizeof files[0], ".sgpu/%s", e->d_name); }
+  while((e = readdir(d)) && nfile < 32){ const size_t n = strlen(e->d_name); if(n > 4 && (!strcasecmp(e->d_name+n-4, ".obj") || !strcasecmp(e->d_name+n-4, ".stl"))) snprintf(files[nfile++], sizeof files[0], "%s%s", pre, e->d_name); }
   closedir(d);
 }
 /* segitiga Gouraud: depan = searah jarum jam di layar */
@@ -255,7 +255,7 @@ int main(int argc, char **argv){
     else if(!strcmp(argv[i], "-ppm")) ppm = argv[i+1];
     else if(!strcmp(argv[i], "-obj")) obj = argv[i+1];
   }
-  scan();
+  scan1(".", ""); scan1(".sgpu", ".sgpu/");
   if(!obj || load(obj)){ cur = -1; if(nfile) next_model(1); else donut(); }
   float yaw = 0.3f, pitch = -0.45f; fb = out[0];
   cyw = cosf(yaw); syw = sinf(yaw); cpt = cosf(pitch); spt = sinf(pitch);
