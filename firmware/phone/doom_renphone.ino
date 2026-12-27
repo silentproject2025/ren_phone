@@ -2312,11 +2312,16 @@ static bool doomLfxRun(String& err){
         vdWait();
         if(!played){ played = true; doomPlaying = true; display.fillScreen(TFT_BLACK); doomDrawOverlay(); toastOn = false; }
         display.clearClipRect();
-        if(sgHdPacket(rxf + SL_HDR, h.len, h.type == SL_T_VIDEORC, pal, palx, doomLfxSwapRB, dmab, c)){
+        static uint32_t profUs = 0, profN = 0;   // AGPU_PROF_V1
+        const uint32_t profT = micros();
+        const bool akhir = sgHdPacket(rxf + SL_HDR, h.len, h.type == SL_T_VIDEORC, pal, palx, doomLfxSwapRB, dmab, c);
+        profUs += micros() - profT;
+        if(akhir){
+          profN++;
           havePal = true; frames++;
           const uint32_t now = millis();
           if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; }
-          if(now - tLog >= 5000){ Serial.printf("[agpu-hd] %u fps\n", (unsigned)shown); tLog = now; }
+          if(now - tLog >= 5000){ Serial.printf("[agpu-hd] %u fps, gambar=%.1f ms/frame\n", (unsigned)shown, profUs / 1000.0f / profN); profUs = 0; profN = 0; tLog = now; }
         }
         continue;
       }

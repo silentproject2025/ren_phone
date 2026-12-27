@@ -18,6 +18,7 @@ static float R[MV][3], V[MS][3], N[MS][3], Kd[NMAT][3]; static int T[MT][3], M[M
 static char mname[NMAT][64];
 static P pv[MS]; static uint16_t dep[VFH_W*VFH_H*4], pal[256]; static uint8_t out[2][VFH_W*VFH_H], *fb;
 static char files[32][272]; static int nfile, cur;
+static volatile unsigned tx_us;   /* AGPU_PROF_V1: total waktu kirim */
 static sem_t s_free, s_full; static volatile unsigned sent; static volatile double t_ok;
 
 static const float BG[3] = {14,20,40};
@@ -350,7 +351,7 @@ static void draw(unsigned fps){
 }
 static void *tx_thread(void *a){
   (void)a;
-  for(int s = 0;; s ^= 1){ sem_wait(&s_full); if(!(W == VFH_W ? vtx_send_hd(out[s], pal) : vtx_send(out[s], pal))){ sent++; t_ok = now_s(); } else usleep(20000); sem_post(&s_free); }
+  for(int s = 0;; s ^= 1){ sem_wait(&s_full); const double t0 = now_s(); if(!(W == VFH_W ? vtx_send_hd(out[s], pal) : vtx_send(out[s], pal))){ tx_us += (unsigned)((now_s()-t0)*1e6); sent++; t_ok = now_s(); } else usleep(20000); sem_post(&s_free); }
   return NULL;
 }
 int main(int argc, char **argv){
@@ -381,6 +382,7 @@ int main(int argc, char **argv){
   sem_init(&s_free, 0, 2); sem_init(&s_full, 0, 0);
   pthread_t th; if(pthread_create(&th, NULL, tx_thread, NULL)) return 1;
   double last = now_s(), rep = last; t_ok = last; unsigned sent0 = 0, fps = 0; uint16_t prev = 0;
+  double rd_s = 0; unsigned rd_n = 0, tx0 = 0, pk0 = 0;   /* AGPU_PROF_V1 */
   for(int s = 0;; s ^= 1){
     sem_wait(&s_free);
     const int hd = (vtx_caps & VTX_CAP_HD) != 0;   /* AGPU_HD_V1 */
@@ -410,8 +412,14 @@ int main(int argc, char **argv){
     camz = camz < 4 ? 4 : camz > 10 ? 10 : camz;
     pitch = pitch < -1.1f ? -1.1f : pitch > 0.2f ? 0.2f : pitch;
     cyw = cosf(yaw); syw = sinf(yaw); cpt = cosf(pitch); spt = sinf(pitch);
-    fb = out[s]; draw(fps);
+    fb = out[s]; { const double t0 = now_s(); draw(fps); rd_s += now_s() - t0; rd_n++; }
     sem_post(&s_full);
-    if(now - rep >= 2){ const unsigned n = sent; fps = (unsigned)((n-sent0)/(now-rep) + 0.5); sent0 = n; rep = now; printf("agpu: %u fps, %d segitiga\n", fps, nt); fflush(stdout); }
+    if(now - rep >= 2){ const unsigned n = sent; fps = (unsigned)((n-sent0)/(now-rep) + 0.5); sent0 = n; rep = now; printf("agpu: %u fps, %d segitiga\n", fps, nt);
+      const unsigned got = vtx_pkts - pk0, us = tx_us - tx0;
+      static unsigned n0; const unsigned f = n - n0; n0 = n; pk0 = vtx_pkts; tx0 = tx_us;
+      if(f && rd_n) printf("agpu prof/frame: render=%.1f ms  kirim=%.1f ms  paket=%.1f\n", rd_s*1000/rd_n, us/1000.0/f, (double)got/f);
+      rd_s = 0; rd_n = 0;
+      char line[200]; if(vtx_prof_line(line, sizeof line)) printf("agpu %s\n", line);
+      fflush(stdout); }
   }
 }

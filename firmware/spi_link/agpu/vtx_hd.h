@@ -15,14 +15,24 @@ static void vtx_hd_reply(const uint8_t* rx) {
 
 static int vtx_hd_xfer(uint8_t* tx, uint8_t type, uint16_t len) {
   static uint8_t rx[SL_FRAME];
+  const double t0 = now_s();                                   // AGPU_PROF_V1
   sl_seal(tx, type, VTX_FLAG_MOUSE | rec_flags(), ++vtx_seq, 0, len);
+  const double t1 = now_s();
   if (hs_wait(500) != 0) return -1;
+  const double t2 = now_s();
   struct spi_ioc_transfer tr; memset(&tr, 0, sizeof tr);
   tr.tx_buf = (unsigned long)tx; tr.rx_buf = (unsigned long)rx;
   tr.len = SL_FRAME; tr.speed_hz = vtx_hz; tr.bits_per_word = 8;
   if (ioctl(vtx_fd, SPI_IOC_MESSAGE(1), &tr) != SL_FRAME) return -1;
+  const double t3 = now_s();
   vtx_pkts++;
   vtx_hd_reply(rx);
+  const unsigned ioc = (unsigned)((t3 - t2) * 1e6);
+  vtx_p_pack += (unsigned)((t1 - t0) * 1e6); vtx_p_hs += (unsigned)((t2 - t1) * 1e6);
+  vtx_p_ioc += ioc; vtx_p_post += (unsigned)((now_s() - t3) * 1e6);
+  if (t2 - t1 < 50e-6) vtx_p_ready++;
+  if (ioc > vtx_p_iocmax) vtx_p_iocmax = ioc;
+  vtx_p_n++;
   return 0;
 }
 
