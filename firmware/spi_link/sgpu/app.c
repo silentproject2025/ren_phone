@@ -6,8 +6,8 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include "vtx.h"
-#define W VF_W
-#define H VF_H
+#include "vtx_hd.h"
+static int W = VF_W, H = VF_H;   /* SGPU_HD_V1: 480x320 kalau HP memintanya */
 #include <stdlib.h>
 #define MV 150000      /* posisi di file */
 #define MT 150000      /* segitiga */
@@ -16,7 +16,7 @@
 typedef struct { float x, y, iz, l, z; } P;
 static float R[MV][3], V[MS][3], N[MS][3], Kd[NMAT][3]; static int T[MT][3], M[MT], src[MS], head[MV], link_[MS], nr, nv, nt, nmat, zup;
 static char mname[NMAT][64];
-static P pv[MS]; static uint16_t dep[W*H*4], pal[256]; static uint8_t out[2][W*H], *fb;
+static P pv[MS]; static uint16_t dep[VFH_W*VFH_H*4], pal[256]; static uint8_t out[2][VFH_W*VFH_H], *fb;
 static char files[32][272]; static int nfile, cur;
 static sem_t s_free, s_full; static volatile unsigned sent; static volatile double t_ok;
 
@@ -188,7 +188,7 @@ static void scan1(const char *dir, const char *pre){
   closedir(d);
 }
 /* segitiga Gouraud: depan = searah jarum jam di layar */
-static int rw = W, rh = H, ss = 1; static uint8_t *rb, big[W*H*4];   /* SGPU_AA_V3 */
+static int rw = VF_W, rh = VF_H, ss = 1; static uint8_t *rb, big[VFH_W*VFH_H*4];   /* SGPU_AA_V3 */
 static void tri(const P *a, const P *b, const P *c, int mat){
   if(a->z < 0.2f || b->z < 0.2f || c->z < 0.2f) return;
   const float area = (b->x-a->x)*(c->y-a->y) - (c->x-a->x)*(b->y-a->y);
@@ -229,7 +229,7 @@ static float cyw = 1, syw, cpt = 1, spt, camz = 5.5f;
 static P proj(float X, float Y, float Z, float light){
   const float x = X*cyw + Z*syw, z0 = -X*syw + Z*cyw, y = Y*cpt - z0*spt, z = Y*spt + z0*cpt + camz;
   const float iz = 1/(z < 0.05f ? 0.05f : z);
-  const P p = { rw*0.5f + x*260*ss*iz, rh*0.5f - y*260*ss*iz, iz, light, z };
+  const P p = { rw*0.5f + x*(1.3f*H)*ss*iz, rh*0.5f - y*(1.3f*H)*ss*iz, iz, light, z };
   return p;
 }
 /* SGPU_AA_V3: tombol OK = AA tepi pintar (bawaan) -> supersampling 2x -> mati.
@@ -270,7 +270,7 @@ static void aa_line(const uint8_t *src, int p, int side, int step, int len){
   }
 }
 static void aa_edges(void){
-  static uint8_t src[W*H];
+  static uint8_t src[VFH_W*VFH_H];
   memcpy(src, fb, W*H);
   for(int y = 1; y < H-1; y++){ aa_line(src, y*W, -W, 1, W); aa_line(src, y*W, W, 1, W); }
   for(int x = 1; x < W-1; x++){ aa_line(src, x, -1, W, H); aa_line(src, x, 1, W, H); }
@@ -316,10 +316,11 @@ static void draw(unsigned fps){
 }
 static void *tx_thread(void *a){
   (void)a;
-  for(int s = 0;; s ^= 1){ sem_wait(&s_full); if(!vtx_send(out[s], pal)){ sent++; t_ok = now_s(); } else usleep(20000); sem_post(&s_free); }
+  for(int s = 0;; s ^= 1){ sem_wait(&s_full); if(!(W == VFH_W ? vtx_send_hd(out[s], pal) : vtx_send(out[s], pal))){ sent++; t_ok = now_s(); } else usleep(20000); sem_post(&s_free); }
   return NULL;
 }
 int main(int argc, char **argv){
+  for(int i = 1; i < argc; i++) if(!strcmp(argv[i], "-hd")){ W = VFH_W; H = VFH_H; }   /* uji render: -hd -ppm FILE */
   uint32_t hz = 40000000; int gpio = 54; const char *ppm = NULL, *obj = NULL;
   for(int i = 1; i+1 < argc; i++){
     if(!strcmp(argv[i], "-hs")) gpio = atoi(argv[i+1]);
@@ -347,10 +348,16 @@ int main(int argc, char **argv){
   double last = now_s(), rep = last; t_ok = last; unsigned sent0 = 0, fps = 0; uint16_t prev = 0;
   for(int s = 0;; s ^= 1){
     sem_wait(&s_free);
+    const int hd = (vtx_caps & VTX_CAP_HD) != 0;   /* SGPU_HD_V1 */
+    if(hd != (W == VFH_W)){
+      sem_wait(&s_free);                            /* pengirim diam dulu */
+      W = hd ? VFH_W : VF_W; H = hd ? VFH_H : VF_H; if(hd && aa_mode == 1) aa_mode = 0;
+      sem_post(&s_free); t_ok = now_s();
+    }
     const double now = now_s(); float dt = (float)(now-last); last = now; if(dt > 0.1f) dt = 0.1f;
     const uint16_t b = vtx_buttons, rise = b & ~prev; prev = b;
     if(b & BTN_QUIT) return 0;
-    if(rise & BTN_OK) aa_mode = (aa_mode + 1) % 3;
+    if(rise & BTN_OK) aa_mode = W == VFH_W ? (aa_mode ? 0 : 2) : (aa_mode + 1) % 3;   /* SS terlalu berat di 480x320 */
     if(now - t_ok > 8) return 1;
     const int step = (rise & BTN_FIRE) ? 1 : (rise & BTN_USE) ? -1 : 0;
     if((nfile && step) || (nfile && (rise & BTN_MAP))){

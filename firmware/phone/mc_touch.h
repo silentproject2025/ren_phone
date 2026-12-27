@@ -86,10 +86,17 @@ static inline void mcShade(uint16_t &p, bool light){          // piksel panel (b
 
 static uint8_t* mcPrev = nullptr;    // MC_HALUS_V1: salinan frame sebelumnya (64000 byte, PSRAM)
 
+// SGPU_HD_V1: salinan frame 480x320 (PSRAM), dipakai tampilan Penuh di SGPU.
+static uint8_t* sgHdFb = nullptr;
+static bool sgHdCap = false, sgHdOn = false, sgHdPal = false;
+
 // MC_VIEW_V1: susun piksel layar baris dy, kolom [xa, xb) ke o[0..xb-xa), lalu tempel kontrol.
 static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, int xb, uint16_t* o){
   const int W = 480, H = 320;
-  if(mcView == 3){
+  if(sgHdOn){   // SGPU_HD_V1: 1:1, tanpa skala
+    const uint8_t* src = fb + (size_t)dy * W;
+    for(int x = xa; x < xb; x++) o[x - xa] = palx[src[x]];
+  } else if(mcView == 3){
     const bool in = dy >= MC_LY && dy < MC_LY + 250;
     const uint8_t* src = in ? fb + (size_t)((dy - MC_LY) * 4 / 5) * VF_W : nullptr;
     for(int x = xa; x < xb; x++) o[x - xa] = (in && x >= MC_LX && x < MC_LX + 400) ? palx[src[(x - MC_LX) * 4 / 5]] : 0;
@@ -164,7 +171,7 @@ static bool mcViewFresh = true;
 static uint8_t mcField = 0;
 static uint32_t mcPend2 = 0;
 static uint32_t mcPend = 0, mcSig = 0xFFFFFFFFu;
-static void mcViewReset(){ mcViewFresh = true; }
+static void mcViewReset(){ mcViewFresh = true; sgHdOn = false; }
 
 // Satu frame: mask = blok yang baru diterima (blok terakhir selalu ikut, jadi fungsi ini jalan tiap frame).
 // SGPU_DIRTY_V1: bandingkan dengan isi layar (sgPrev), kirim hanya kolom yang berubah per blok.
@@ -217,6 +224,7 @@ static bool sgpuDrawDirty(const uint8_t* fb, const uint16_t* palx, uint16_t** dm
 }
 
 static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, uint16_t** dmab, int &c){
+  if(sgHdOn){ sgHdOn = false; mcViewFresh = true; }   // SGPU_HD_V1
   if(mcViewFresh){
     mcViewFresh = false; mcPend = 0; mcPend2 = 0; sgValid = false;
     if(mcView == 4){ if(!mcPrev) mcPrev = (uint8_t*)ps_malloc(VF_W * VF_H); if(mcPrev) memcpy(mcPrev, fb, VF_W * VF_H); } mcSig = 0xFFFFFFFFu;
@@ -262,4 +270,50 @@ static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, 
       mcRect(fb, palx, 480 - 84, 10, 72, 29, dmab, c);
     }
   }
+}
+
+// SGPU_HD_V1: satu paket 'G'. true = penutup frame (paket palet).
+static bool sgHdPacket(const uint8_t* p, uint16_t len, uint16_t* pal, uint16_t* palx, bool swapRB, uint16_t** dmab, int &c){
+  if(!sgHdFb || len < VF_HDR) return false;
+  const int y = sl_get16(p + 4), n = sl_get16(p + 6);
+  const bool isPal = y == VFH_H && n == 0 && len == VF_HDR + 512;
+  if(!isPal && (n <= 0 || n > VFH_LINES || y + n > VFH_H || len != VF_HDR + n * VFH_W)) return false;
+  if(!sgHdOn){
+    sgHdOn = true; sgHdPal = false; sgValid = false; memset(sgHdFb, 0, (size_t)VFH_W * VFH_H);
+    if(mcViewFresh){ mcViewFresh = false; display.waitDMA(); display.fillScreen(TFT_BLACK); }
+  }
+  if(!isPal){   // kirim ke layar hanya kolom yang berubah
+    int l = VFH_W, r = -1;
+    for(int row = 0; row < n; row++){
+      const uint8_t* a = p + VF_HDR + (size_t)row * VFH_W;
+      uint8_t* b = sgHdFb + (size_t)(y + row) * VFH_W;
+      for(int x = 0; x < l; x++) if(a[x] != b[x]){ l = x; break; }
+      for(int x = VFH_W - 1; x > r; x--) if(a[x] != b[x]){ r = x; break; }
+      memcpy(b, a, VFH_W);
+    }
+    if(sgHdPal && r >= l){ const int x0 = l & ~1, x1 = (r + 2) & ~1; mcRect(sgHdFb, palx, x0, y, x1 - x0, n, dmab, c); }
+    return false;
+  }
+  bool changed = !sgHdPal;
+  for(int k = 0; k < 256; k++){
+    uint16_t v = sl_get16(p + VF_HDR + k * 2);
+    pal[k] = v;
+    if(swapRB) v = (uint16_t)(((v & 0x1F) << 11) | (v & 0x07E0) | (v >> 11));
+    v = __builtin_bswap16(v);
+    if(palx[k] != v){ palx[k] = v; changed = true; }
+  }
+  sgHdPal = true;
+  int kx = 0, ky = 0;
+  for(auto &f : mcF) if(f.role == 1){ kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30); break; }
+  const uint32_t sig = (uint32_t)(kx + 30) | ((uint32_t)(ky + 30) << 8) | (doomBackArmed() ? 1u << 16 : 0)
+                     | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0);
+  if(changed) mcRect(sgHdFb, palx, 0, 0, VFH_W, VFH_H, dmab, c);
+  else if(sig != mcSig){
+    mcRect(sgHdFb, palx, MC_JX - MC_JR, MC_JY - MC_JR, 2 * MC_JR + 1, 2 * MC_JR + 1, dmab, c);
+    mcRect(sgHdFb, palx, MC_AX - MC_AR, MC_AY - MC_AR, 2 * MC_AR + 1, 2 * MC_AR + 1, dmab, c);
+    mcRect(sgHdFb, palx, 8, 6, 36, 30, dmab, c);
+    mcRect(sgHdFb, palx, VFH_W - 84, 10, 72, 29, dmab, c);
+  }
+  mcSig = sig;
+  return true;
 }

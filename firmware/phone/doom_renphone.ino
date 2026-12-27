@@ -61,6 +61,7 @@ uint32_t musExtWrite(const uint8_t* d, uint32_t n);
 static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh = false, vidAudPaused = false;
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4, 4 = Minecraft (MC_APP_V1) (layar main dipakai bersama)
 static bool sgDirtyOff = false;   // SGPU_AB_V1
+static bool sgNoHd = false;       // SGPU_HD_V1
 static bool sgpuRun = false;
 static char sgpuPick[96] = "";   // SGPU_PICK_V1: model dipilih, relatif ke folder SD ("" = bawaan)       // SGPU_APP_V1: true = emuSys 4 menjalankan sgpu
 static bool mcDetail = false;       // MC_APP_V1: true = render tajam (scale 1), false = ringan (scale 2)
@@ -1967,7 +1968,7 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
     {   // DOOM_LFX_SPARSE_MOUSE_V1: dx + kemampuan (len 12); Luckfox lama hanya membaca 8 byte pertama
       int32_t d = __atomic_exchange_n(&doomMouseAcc, 0, __ATOMIC_RELAXED);
       if(d > 32767) d = 32767; else if(d < -32768) d = -32768;
-      sl_put16(lfxDtx + SL_HDR + 8, (uint16_t)(int16_t)d); sl_put16(lfxDtx + SL_HDR + 10, DOOM_LFX_CAPS | (vidDualNow ? 8 : 0));
+      sl_put16(lfxDtx + SL_HDR + 8, (uint16_t)(int16_t)d); sl_put16(lfxDtx + SL_HDR + 10, DOOM_LFX_CAPS | (vidDualNow ? 8 : 0) | (sgHdCap ? VTX_CAP_HD : 0));
     }
     // VID_AUDIO_V1: [12..15] jam audio ms, [16] segmen, [17] output
     sl_put32(lfxDtx + SL_HDR + 12, vidAudOut ? vidAudClock(vidAudOut) : 0);
@@ -2191,6 +2192,9 @@ static bool doomLfxRun(String& err){
     const bool dualOn = (vidCap || mcDual) && dualFlag && vdStart(dmab[0], dmab[1]);   // VID_DUAL_V1
     uint32_t mcMask = 0;
     mcViewReset();   // MC_VIEW_V1
+    // SGPU_HD_V1: tampilan Penuh di SGPU minta frame 480x320 (matikan dengan file .update/nohd)
+    if(sgpuRun && !sgNoHd && mcView == 0 && mcFull()) sgHdFb = (uint8_t*)ps_malloc((size_t)VFH_W * VFH_H);
+    sgHdCap = sgHdFb != nullptr;
     uint16_t* hiFb = nullptr;   // VID_RGB565_DUAL_V1: dialokasikan saat paket 16-bit pertama datang
     vidDualNow = false;
     while(!doomStopRequested){
@@ -2297,6 +2301,22 @@ static bool doomLfxRun(String& err){
         const bool p = (a[0] & 1) != 0;
         if(p != vidAudPaused){ vidAudPaused = p; vidAudPause(vidAudOut, p); }
         if(h.len > 2) musExtWrite(a + 2, h.len - 2);
+        continue;
+      }
+      if(ropen == SL_OK && h.type == SL_T_VIDEOHD){   // SGPU_HD_V1
+        if(!sgHdCap) continue;
+        doomLfxMouseOK = (h.flags & DOOM_LFX_FLAG_MOUSE) != 0;
+        doomLfxRecOn = (h.flags & 2) != 0; if(h.flags & 4) doomShotOkUntil = millis() + 1500;
+        tLast = millis();
+        vdWait();
+        if(!played){ played = true; doomPlaying = true; display.fillScreen(TFT_BLACK); doomDrawOverlay(); toastOn = false; }
+        display.clearClipRect();
+        if(sgHdPacket(rxf + SL_HDR, h.len, pal, palx, doomLfxSwapRB, dmab, c)){
+          havePal = true; frames++;
+          const uint32_t now = millis();
+          if(now - tFps >= 1000){ shown = (uint16_t)(frames * 1000UL / (now - tFps)); frames = 0; tFps = now; }
+          if(now - tLog >= 5000){ Serial.printf("[sgpu-hd] %u fps\n", (unsigned)shown); tLog = now; }
+        }
         continue;
       }
       const bool hi = ropen == SL_OK && emuSys == 3 && h.type == SL_T_VIDEO565;   // VID_RGB565_V1
@@ -2458,6 +2478,8 @@ static bool doomLfxRun(String& err){
     // Minta doom berhenti: kirim BTN_QUIT sampai 3 transaksi terkirim, atau doom sudah hilang (timeout).
     // Kalau HP keluar sebelum doom sempat mulai, tunggu sebentar (maks DOOM_LFX_QUIT_MS) supaya doom yang baru mulai tetap dapat QUIT.
     vdStop();   // VID_DUAL_V1
+    sgHdCap = false; sgHdOn = false;   // SGPU_HD_V1
+    if(sgHdFb){ display.waitDMA(); heap_caps_free(sgHdFb); sgHdFb = nullptr; }
     if(hiFb) heap_caps_free(hiFb);
     vidDualNow = false;
     if(pipeOn && lfxArmed) lfxReap(150);        // LFX_PIPE_V1: buang transaksi terpasang (tombol lama) supaya BTN_QUIT tidak telat satu paket
@@ -2940,6 +2962,7 @@ void drawSgpu(LGFX_Sprite& s){
 static void sgpuStart(const char* file){
   snprintf(sgpuPick, sizeof(sgpuPick), "%s", file);
   sgDirtyOff = lfxSD.exists("/.update/nodirty");
+  sgNoHd = lfxSD.exists("/.update/nohd");   // SGPU_HD_V1
   mcView = sgpuView;   // SGPU_VIEW_V1
   lfxWebOn = false; sgpuRun = true; emuRom[0] = 0; emuSys = 4;
   vibTap(); navPush(SCR_DOOM);

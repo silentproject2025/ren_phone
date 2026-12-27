@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+# apply_mc_tampilan.py -- MC_VIEW_V1: pilihan tampilan Minecraft Penuh / Selang-seling / Kecil 320x200.
+# Jalankan dari akar repo ren_phone. Hanya mengubah firmware ESP32-S3.
+import sys, pathlib
+
+T = pathlib.Path("firmware/phone/mc_touch.h")
+D = pathlib.Path("firmware/phone/doom_renphone.ino")
+if not T.exists() or not D.exists(): sys.exit("Jalankan dari folder repo ren_phone.")
+t = T.read_text(); d = D.read_text()
+if "MC_VIEW_V1" in t: sys.exit("Patch sudah terpasang.")
+
+def sub(s, old, new):
+    if s.count(old) != 1: sys.exit("GAGAL, anchor tidak cocok (tidak ada file yang diubah):\n" + old)
+    return s.replace(old, new)
+
+# ---------- mc_touch.h ----------
+t = sub(t, "static uint8_t mcSlotPick = 0;\n",
+"""static uint8_t mcView = 0;           // MC_VIEW_V1: 0 = penuh, 1 = selang-seling, 2 = kecil 320x200
+#define MC_KX 80                     // posisi frame di mode kecil
+#define MC_KY 60
+static uint8_t mcSlotPick = 0;
+""")
+t = sub(t, "mcTapX = (uint16_t)constrain(f.x, 0, 511); mcTapY = (uint16_t)constrain(f.y, 0, 1023);",
+"""mcTapX = (uint16_t)constrain(mcView == 2 ? (f.x - MC_KX) * 3 / 2 : f.x, 0, 511); mcTapY = (uint16_t)constrain(mcView == 2 ? (f.y - MC_KY) * 8 / 5 : f.y, 0, 1023);""")
+t = sub(t, "if(y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; mcSlotUntil = millis() + 180; return; }",
+"""if(mcView != 2 && y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; mcSlotUntil = millis() + 180; return; }
+    if(mcView == 2 && y >= MC_KY + 175 && y < MC_KY + 200 && x >= MC_KX + 70 && x < MC_KX + 250){ mcSlotPick = (x - MC_KX - 70) / 20 + 1; mcSlotUntil = millis() + 180; return; }""")
+
+cut = t.index("// Perbesar pita sumber")
+t = t[:cut] + r"""// MC_VIEW_V1: susun piksel layar baris dy, kolom [xa, xb) ke o[0..xb-xa), lalu tempel kontrol.
+static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, int xb, uint16_t* o){
+  const int W = 480, H = 320;
+  if(mcView == 2){
+    const bool in = dy >= MC_KY && dy < MC_KY + VF_H;
+    const uint8_t* src = in ? fb + (size_t)(dy - MC_KY) * VF_W : nullptr;
+    for(int x = xa; x < xb; x++) o[x - xa] = (in && x >= MC_KX && x < MC_KX + VF_W) ? palx[src[x - MC_KX]] : 0;
+  } else {
+    const uint8_t* src = fb + (size_t)(dy * VF_H / H) * VF_W;
+    for(int x = xa; x < xb; x++) o[x - xa] = palx[src[x * 2 / 3]];
+  }
+  int kx = 0, ky = 0;
+  if(mcF[0].role == 1 || mcF[1].role == 1){
+    const auto &f = mcF[0].role == 1 ? mcF[0] : mcF[1];
+    kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30);
+  }
+  // joystick: cincin + kenop
+  if(abs(dy - MC_JY) <= MC_JR) for(int x = max(MC_JX - MC_JR, xa); x <= min(MC_JX + MC_JR, xb - 1); x++){
+    const int a = x - MC_JX, b = dy - MC_JY, d = a*a + b*b, e = (a-kx)*(a-kx) + (b-ky)*(b-ky);
+    if(e <= 22*22) mcShade(o[x - xa], true);
+    else if(d <= MC_JR*MC_JR) mcShade(o[x - xa], d >= (MC_JR-3)*(MC_JR-3));
+  }
+  // lompat: lingkaran + panah atas
+  if(abs(dy - MC_AY) <= MC_AR) for(int x = max(MC_AX - MC_AR, xa); x <= min(MC_AX + MC_AR, xb - 1); x++){
+    const int a = x - MC_AX, b = dy - MC_AY;
+    if(a*a + b*b <= MC_AR*MC_AR) mcShade(o[x - xa], b >= -14 && b <= 8 && abs(a) <= (b + 14) * 3 / 4);
+  }
+  // tombol keluar "<" (merah = ketuk sekali lagi)
+  if(dy >= 6 && dy < 36){
+    const bool armed = doomBackArmed();
+    for(int x = max(8, xa); x < min(44, xb); x++){
+      const bool ar = abs(x - (20 + abs(dy - 21))) < 3 && abs(dy - 21) <= 9;
+      if(armed && !ar) o[x - xa] = __builtin_bswap16((uint16_t)0xF800); else mcShade(o[x - xa], ar);
+    }
+  }
+  // REC_LFX_V1: REC dan FOTO di pojok kanan atas
+  if(dy >= 10 && dy < 38) for(int i = 0; i < 2; i++){
+    const int cx = i ? W - 26 : W - 70, b = dy - 24; if(abs(b) > 14) continue;
+    const bool ok = i && (int32_t)(doomShotOkUntil - millis()) > 0;
+    for(int x = max(cx - 14, xa); x <= min(cx + 14, xb - 1); x++){
+      const int a = x - cx, d = a*a + b*b; if(d > 14*14) continue;
+      uint16_t &p = o[x - xa];
+      if(!i){ p = __builtin_bswap16((uint16_t)(doomLfxRecOn ? 0xF800 : 0x7800)); if(doomLfxRecOn ? (abs(a) <= 4 && abs(b) <= 4) : d <= 25) p = 0xFFFF; }
+      else { if(ok) p = __builtin_bswap16((uint16_t)0x07E0); else mcShade(p, false); if(d >= 25 && d <= 49) p = 0xFFFF; }
+    }
+  }
+}
+
+// Kirim kotak layar (x, y, w, h), maks 3840 piksel per transaksi DMA.
+static void mcRect(const uint8_t* fb, const uint16_t* palx, int x, int y, int w, int h, uint16_t** dmab, int &c){
+  const int step = 3840 / w;
+  for(int top = y; top < y + h; top += step){
+    const int n = min(step, y + h - top);
+    for(int j = 0; j < n; j++) mcCompose(fb, palx, top + j, x, x + w, dmab[c] + j * w);
+    display.waitDMA();
+    display.pushImageDMA(x, top, w, n, (const lgfx::swap565_t*)dmab[c]);
+    c ^= 1;
+  }
+}
+
+static bool mcViewFresh = true;
+static uint8_t mcField = 0;
+static uint32_t mcPend = 0, mcSig = 0xFFFFFFFFu;
+static void mcViewReset(){ mcViewFresh = true; }
+
+// Satu frame: mask = blok yang baru diterima (blok terakhir selalu ikut, jadi fungsi ini jalan tiap frame).
+static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, uint16_t** dmab, int &c){
+  if(mcViewFresh){
+    mcViewFresh = false; mcPend = 0; mcSig = 0xFFFFFFFFu;
+    display.waitDMA(); display.fillScreen(TFT_BLACK);
+  }
+  uint32_t draw = mask;
+  if(mcView == 1){
+    mcField ^= 1;
+    draw |= mcPend;      // blok yang baru tergambar separuh: lengkapi walau Luckfox tidak mengirimnya lagi
+    mcPend = mask;
+  }
+  for(int i = 0; i < VF_PKTS; i++){
+    if(!(draw & (1u << i))) continue;
+    const int y = i * VF_LINES, n = min((int)VF_LINES, VF_H - y);
+    if(mcView == 2){ mcRect(fb, palx, MC_KX, MC_KY + y, VF_W, n, dmab, c); continue; }
+    const int y0 = (y * 320 + VF_H - 1) / VF_H, y1 = ((y + n) * 320 + VF_H - 1) / VF_H;
+    if(mcView == 0){ mcRect(fb, palx, 0, y0, 480, y1 - y0, dmab, c); continue; }
+    for(int dy = y0 + ((y0 ^ mcField) & 1); dy < y1; dy += 2) mcRect(fb, palx, 0, dy, 480, 1, dmab, c);
+  }
+  if(mcView == 2){       // kontrol di bingkai hitam: gambar ulang hanya kalau berubah
+    int kx = 0, ky = 0;
+    for(auto &f : mcF) if(f.role == 1){ kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30); break; }
+    const uint32_t sig = (uint32_t)(kx + 30) | ((uint32_t)(ky + 30) << 8) | (doomBackArmed() ? 1u << 16 : 0)
+                       | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0);
+    if(sig != mcSig){
+      mcSig = sig;
+      mcRect(fb, palx, MC_JX - MC_JR, MC_JY - MC_JR, 2 * MC_JR + 1, 2 * MC_JR + 1, dmab, c);
+      mcRect(fb, palx, MC_AX - MC_AR, MC_AY - MC_AR, 2 * MC_AR + 1, 2 * MC_AR + 1, dmab, c);
+      mcRect(fb, palx, 8, 6, 36, 30, dmab, c);
+      mcRect(fb, palx, 480 - 84, 10, 72, 29, dmab, c);
+    }
+  }
+}
+"""
+
+# ---------- doom_renphone.ino ----------
+d = sub(d, "static void mcBlit(const uint8_t* fb, const uint16_t* palx, int y, int n, uint16_t** dmab, int &c);   // mc_touch.h",
+           "static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, uint16_t** dmab, int &c);   // mc_touch.h")
+a = d.index("      int cm = 0;\n      for(int i = 0; i < VF_PKTS; i++){")
+b = d.index("      display.waitDMA();\n", d.index("mcBlit(vd.fb", a))
+d = d[:a] + "      static int cm = 0;\n      mcDrawFrame(vd.fb, vd.pal, vd.mask, vd.dma, cm);\n" + d[b:]
+d = sub(d, "    uint32_t mcMask = 0;\n", "    uint32_t mcMask = 0;\n    mcViewReset();   // MC_VIEW_V1\n")
+d = sub(d, "if(mcUse) mcMask |= 1u << idx;", "if(mcFull()) mcMask |= 1u << idx;")
+d = sub(d, "else if(mcFull()){ mcBlit(fb, palx, y, n, dmab, c); }",
+           "else if(mcFull()){ if(last){ mcDrawFrame(fb, palx, mcMask, dmab, c); mcMask = 0; } }")
+d = sub(d, 'mcDetail = pr.getInt("mcdet", 0) != 0; pr.end();', 'mcDetail = pr.getInt("mcdet", 0) != 0; mcView = pr.getInt("mcview", 0) % 3; pr.end();')
+
+# tombol: Detail jadi separuh kiri, Layar di separuh kanan
+old_draw_a = "  s.fillRoundRect(16, dy, SCR_W - 32, 30, 8, T().surface);   // WEB_S3_V1: tombol Web uji pindah ke app Browser\n"
+i = d.index(old_draw_a); j = d.index("s.print(t); }\n", i) + len("s.print(t); }\n")
+d = d[:i] + """  { const int bw = (SCR_W - 40) / 2;   // MC_VIEW_V1
+    static const char* const VN[3] = { "Layar: Penuh", "Layar: Selang-seling", "Layar: Kecil" };
+    const char* cap[2] = { mcDetail ? "Detail: Tajam" : "Detail: Ringan", VN[mcView] };
+    s.setTextSize(1); s.setTextColor(T().text);
+    for(int k = 0; k < 2; k++){
+      const int bx = 16 + k * (bw + 8);
+      s.fillRoundRect(bx, dy, bw, 30, 8, T().surface);
+      s.setCursor(bx + bw / 2 - s.textWidth(cap[k]) / 2, dy + 11); s.print(cap[k]);
+    } }
+""" + d[j:]
+d = sub(d, """    mcDetail = !mcDetail;
+    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mcDetail ? 1 : 0); pr.end(); } }
+""", """    if(mcDX < SCR_W / 2) mcDetail = !mcDetail; else mcView = (mcView + 1) % 3;   // MC_VIEW_V1
+    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("mcdet", mcDetail ? 1 : 0); pr.putInt("mcview", mcView); pr.end(); } }
+""")
+T.write_text(t); D.write_text(d)
+print("OK: MC_VIEW_V1 terpasang.")
