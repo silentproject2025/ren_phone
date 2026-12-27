@@ -279,6 +279,9 @@ uint8_t* sgHdShow = nullptr;                       // salinan yang dibaca core g
 static int16_t sgL[SG_BANDS], sgR[SG_BANDS];       // frame yang sedang diterima (R = 0 berarti kosong)
 static int16_t sgJL[SG_BANDS], sgJR[SG_BANDS];     // pekerjaan yang sedang digambar
 static bool sgJFull, sgJBtn;
+static void sgHdCopy(int x, int y, int w, int h){   // AGPU_DUAL_V2: salin satu kotak saja ke buffer gambar
+  for(int row = y; row < y + h; row++) memcpy(sgHdShow + (size_t)row * VFH_W + x, sgHdFb + (size_t)row * VFH_W + x, w);
+}
 static void sgHdDrawJob(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab, int &c){
   if(sgJFull){ mcRect(fb, palx, 0, 0, VFH_W, VFH_H, dmab, c); return; }
   for(int b = 0; b < SG_BANDS; b++) if(sgJR[b]) mcRect(fb, palx, sgJL[b], b * 8, sgJR[b] - sgJL[b], 8, dmab, c);
@@ -318,9 +321,9 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, uint
         a = line;
       }
       uint8_t* d = sgHdFb + (size_t)(y + row) * VFH_W + x;
+      if(!memcmp(a, d, w)) continue;   // baris diam: lewati cepat
       int l = 0, r = w - 1;
-      while(l < w && a[l] == d[l]) l++;
-      if(l == w) continue;
+      while(a[l] == d[l]) l++;
       while(a[r] == d[r]) r--;
       memcpy(d, a, w);
       const int bd = (y + row) / 8, x0 = (x + l) & ~1, x1 = (x + r + 2) & ~1;
@@ -349,10 +352,16 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, uint
   memcpy(sgJL, sgL, sizeof sgJL); memcpy(sgJR, sgR, sizeof sgJR); memset(sgR, 0, sizeof sgR);
   if(!sgHdShow){ sgHdDrawJob(sgHdFb, palx, dmab, c); return true; }
   // salin hanya daerah yang akan digambar
-  if(changed || btn) memcpy(sgHdShow, sgHdFb, (size_t)VFH_W * VFH_H);
-  else for(int bd = 0; bd < SG_BANDS; bd++) if(sgJR[bd])
-    for(int row = bd * 8; row < bd * 8 + 8; row++)
-      memcpy(sgHdShow + (size_t)row * VFH_W + sgJL[bd], sgHdFb + (size_t)row * VFH_W + sgJL[bd], sgJR[bd] - sgJL[bd]);
+  if(changed) memcpy(sgHdShow, sgHdFb, (size_t)VFH_W * VFH_H);
+  else {
+    for(int bd = 0; bd < SG_BANDS; bd++) if(sgJR[bd]) sgHdCopy(sgJL[bd], bd * 8, sgJR[bd] - sgJL[bd], 8);
+    if(btn){   // stik digerakkan: cukup salin kotak tombol, bukan seluruh 150 KB
+      sgHdCopy(MC_JX - MC_JR, MC_JY - MC_JR, 2 * MC_JR + 1, 2 * MC_JR + 1);
+      sgHdCopy(MC_AX - MC_AR, MC_AY - MC_AR, 2 * MC_AR + 1, 2 * MC_AR + 1);
+      sgHdCopy(8, 6, 36, 30);
+      sgHdCopy(VFH_W - 84, 10, 72, 29);
+    }
+  }
   display.clearClipRect();
   memcpy(vd.pal, palx, sizeof vd.pal);
   vd.mc = false; vd.hi = false; vd.hd = true;
