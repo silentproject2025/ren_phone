@@ -82,9 +82,9 @@ jobs:
               {"key": "cam_wroom_aether", "prefix": "cam-", "asset": "bt_wroom_aether_merged.bin", "chip": "ESP32", "esp": "esp32",
                "title": "Co-prosesor Bluetooth (WROOM, Aether)", "sub": "ESP32 WROOM &middot; link UART2 GPIO16/17 &middot; untuk Aether Board", "short": "BT WROOM Aether"},
               {"key": "pet_c3", "prefix": "pet-", "asset": "ren_pet_c3_merged.bin", "chip": "ESP32-C3", "esp": "esp32c3",
-               "title": "Ren Pet (C3)", "sub": "ESP32-C3 &middot; ILI9341 &middot; teman meja Accretion &middot; setup: WiFi RenPet-Setup (sandi renpet123), buka 192.168.4.1", "short": "Ren Pet C3"},
+               "title": "Ren Pet (C3)", "sub": "ESP32-C3 &middot; ILI9341 &middot; teman meja Accretion &middot; setup: WiFi RenPet-Setup (sandi renpet123), buka 192.168.7.1", "short": "Ren Pet C3"},
               {"key": "pet_s3", "prefix": "pet-", "asset": "ren_pet_s3_merged.bin", "chip": "ESP32-S3", "esp": "esp32s3",
-               "title": "Ren Pet (S3)", "sub": "ESP32-S3 &middot; ILI9341 &middot; teman meja Accretion &middot; setup: WiFi RenPet-Setup (sandi renpet123), buka 192.168.4.1", "short": "Ren Pet S3"},
+               "title": "Ren Pet (S3)", "sub": "ESP32-S3 &middot; ILI9341 &middot; teman meja Accretion &middot; setup: WiFi RenPet-Setup (sandi renpet123), buka 192.168.7.1", "short": "Ren Pet S3"},
           ]
           FAMS = [
               ("v1", "Accretion v1", [("s3", "ILI9341"), ("s3_perf", "ILI9341 High Performance"), ("s3_hemat", "ILI9341 Hemat RAM"),

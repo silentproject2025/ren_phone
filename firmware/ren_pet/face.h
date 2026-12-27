@@ -42,13 +42,13 @@ static void ease(Face& c, const Face& t, float dt) {
 static float blinkAt(float t) { float k = fmodf(t + 2.8f, 3.6f); return k < 0.22f ? sinf(k / 0.22f * 3.14159f) : 0; }
 
 // ---------------- daftar bentuk per frame ----------------
-constexpr int MAXV = 40, MAXS = 130;
+constexpr int MAXV = 40, MAXS = 240;
 struct Shape { uint16_t first, n, color; int16_t y0, y1, x0, x1; };
 struct Scene {
-  Shape s[MAXS]; int32_t vx[2200], vy[2200], slope[2200]; int ns = 0, nv = 0;
+  Shape s[MAXS]; int32_t vx[3600], vy[3600], slope[3600]; int ns = 0, nv = 0;
   void clear() { ns = nv = 0; }
   void add(const float* x, const float* y, int n, uint16_t color) {   // koordinat piksel
-    if (ns >= MAXS || nv + n > 2200 || n < 3) return;
+    if (ns >= MAXS || nv + n > 3600 || n < 3) return;
     Shape& h = s[ns]; h.first = nv; h.n = n; h.color = color;
     float ax = 1e9f, bx = -1e9f, ay = 1e9f, by = -1e9f;
     for (int i = 0; i < n; i++) { vx[nv + i] = (int32_t)(x[i] * 256); vy[nv + i] = (int32_t)(y[i] * 256);

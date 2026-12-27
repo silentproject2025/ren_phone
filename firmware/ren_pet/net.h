@@ -4,9 +4,12 @@
 #include <WebServer.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <atomic>
 // bit: 1 hotspot, 2 Remote HP menjawab, 8 mengecas, 16 HP terkunci; baterai+1 di byte atas
 static std::atomic<unsigned> renStatus{0};
+static std::atomic<uint32_t> renIp{0};            // IP di WiFi Remote (ditampilkan di layar)
+#define PET_PASS "renpet123"                       // sandi WiFi setup dan halaman update (user: ren)
 static Preferences prefs;
 static WebServer portal(80);
 static String ssid, pass;
@@ -48,6 +51,26 @@ static void pollPhone() {
   }
   renStatus.store(state);
 }
+static bool otaOk = false;
+static bool authed() { if (portal.authenticate("ren", PET_PASS)) return true; portal.requestAuthentication(); return false; }
+static void otaRoutes() {                              // OTA: unggah ren_pet_xx_ota.bin lewat browser
+  portal.on("/update", HTTP_GET, []() {
+    if (!authed()) return;
+    portal.send(200, "text/html", "<meta name=viewport content='width=device-width'><body style='font:18px sans-serif;padding:20px'><h2>Update Ren Pet</h2>"
+      "<p>Pilih berkas <b>_ota.bin</b> (bukan merged)<form method=post action=/update enctype=multipart/form-data><p><input type=file name=f accept=.bin required><p><button>Update</button></form>");
+  });
+  portal.on("/update", HTTP_POST, []() {
+    if (!authed()) return;
+    portal.send(200, "text/plain", otaOk ? "Berhasil. Ren Pet restart..." : "Gagal. Cek berkasnya (harus _ota.bin sesuai chip), lalu coba lagi.");
+    if (otaOk) { delay(800); ESP.restart(); }
+  }, []() {
+    HTTPUpload& u = portal.upload();
+    if (u.status == UPLOAD_FILE_START) otaOk = portal.authenticate("ren", PET_PASS) && Update.begin(UPDATE_SIZE_UNKNOWN);
+    else if (u.status == UPLOAD_FILE_WRITE) { if (otaOk && Update.write(u.buf, u.currentSize) != u.currentSize) otaOk = false; }
+    else if (u.status == UPLOAD_FILE_END) { if (otaOk) otaOk = Update.end(true); else Update.abort(); }
+    else if (u.status == UPLOAD_FILE_ABORTED) { Update.abort(); otaOk = false; }
+  });
+}
 static void netTask(void*) {
   prefs.begin("renlink", false);
   ssid = prefs.getString("ssid"); pass = prefs.getString("pass");
@@ -56,7 +79,7 @@ static void netTask(void*) {
   portal.on("/", []() {
     portal.send(200, "text/html", "<meta name=viewport content='width=device-width'><body style='font:18px sans-serif;padding:20px'><h2>Ren Pet</h2>"
       "<form method=post action=/save><p>Nama WiFi HP<br><input name=s maxlength=32 required><p>Sandi<br><input name=p type=password minlength=8 maxlength=63 required>"
-      "<p><button>Simpan</button></form>");
+      "<p><button>Simpan</button></form><p><a href=/update>Update firmware</a>");
   });
   portal.on("/save", HTTP_POST, []() {
     String s = portal.arg("s"), p = portal.arg("p");
@@ -64,6 +87,7 @@ static void netTask(void*) {
     portal.send(200, "text/plain", "Tersimpan. Menyambung...");
     delay(500); join(s, p);
   });
+  otaRoutes(); portal.begin();                        // aktif di WiFi Remote maupun WiFi setup
   bool ap = false; uint32_t lastOk = millis(), lastPoll = 0;
   String l1, l2;
   for (;;) {
@@ -75,9 +99,12 @@ static void netTask(void*) {
     if (up) lastOk = millis();
     // belum pernah diatur, atau 40 dtk tak tersambung: buka WiFi "RenPet-Setup"
     if (!up && !ap && (!ssid.length() || millis() - lastOk > 40000)) {
-      WiFi.mode(WIFI_AP_STA); WiFi.softAP("RenPet-Setup", "renpet123"); portal.begin(); ap = true;
-    } else if (up && ap) { portal.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA); ap = false; }
-    if (ap) portal.handleClient();
+      WiFi.mode(WIFI_AP_STA);                           // 192.168.7.1: tidak bentrok dengan Remote HP (192.168.4.x)
+      WiFi.softAPConfig(IPAddress(192, 168, 7, 1), IPAddress(192, 168, 7, 1), IPAddress(255, 255, 255, 0));
+      WiFi.softAP("RenPet-Setup", PET_PASS); ap = true;
+    } else if (up && ap) { WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA); ap = false; }
+    portal.handleClient();
+    renIp.store(up ? uint32_t(WiFi.localIP()) : 0);
     if (!up) renStatus.store(0);
     else if (millis() - lastPoll >= 2000) { lastPoll = millis(); pollPhone(); }
     delay(10);

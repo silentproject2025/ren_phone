@@ -25,6 +25,21 @@ static void send(bool data, const void* buf, size_t bytes) {
 }
 static void command(uint8_t c) { send(false, &c, 1); }
 
+// IP ditulis gaya angka digital
+static void drawIp(Scene& s, uint32_t ip) {
+  static const uint8_t SEG[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+  static const float R[7][4] = {{0, 0, 9, 2}, {7, 0, 2, 9}, {7, 7, 2, 9}, {0, 14, 9, 2}, {0, 7, 2, 9}, {0, 0, 2, 9}, {0, 7, 9, 2}};
+  char t[16]; snprintf(t, sizeof t, "%u.%u.%u.%u", unsigned(ip & 255), unsigned((ip >> 8) & 255), unsigned((ip >> 16) & 255), unsigned(ip >> 24));
+  float w = 0; for (char* c = t; *c; c++) w += *c == '.' ? 6 : 13;
+  float x = (W - w) / 2; const float y = 214; const uint16_t col = rgb(150, 160, 180);
+  auto box = [&](float bx, float by, float bw, float bh) { float px[4] = {bx, bx + bw, bx + bw, bx}, py[4] = {by, by, by + bh, by + bh}; s.add(px, py, 4, col); };
+  for (char* c = t; *c; c++) {
+    if (*c == '.') { box(x, y + 13, 3, 3); x += 6; continue; }
+    for (int k = 0; k < 7; k++) if (SEG[*c - '0'] >> k & 1) box(x + R[k][0], y + R[k][1], R[k][2], R[k][3]);
+    x += 13;
+  }
+}
+
 void setup() {
   pinMode(0, OUTPUT); digitalWrite(0, LOW);
   Serial.begin(115200);
@@ -65,6 +80,10 @@ void loop() {
   else if (!charging && bat >= 0 && bat <= 15) m = TIRED;
   ease(face, target(m, t), dt);
   buildFace(scene, face, m == ASLEEP ? 0 : blinkAt(t), t);
+  static uint32_t seenIp = 0, ipAt = 0;
+  const uint32_t ip = renIp.load();
+  if (ip != seenIp) { seenIp = ip; ipAt = now; }
+  if (ip && now - ipAt < 15000) drawIp(scene, ip);      // IP tampil 15 dtk tiap baru tersambung
   // baterai kecil di kiri atas
   if (bat >= 0) {
     const uint16_t c = bat <= 15 && !charging ? rgb(255, 80, 60) : charging ? rgb(90, 255, 170) : rgb(110, 120, 140);
