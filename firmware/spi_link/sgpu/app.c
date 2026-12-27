@@ -225,6 +225,7 @@ static void tri(const P *a, const P *b, const P *c, int mat){
     }
   }
 }
+static int no_floor = 0;   /* SGPU_FLOOR_V1 */
 static float cyw = 1, syw, cpt = 1, spt, camz = 5.5f;
 static P proj(float X, float Y, float Z, float light){
   const float x = X*cyw + Z*syw, z0 = -X*syw + Z*cyw, y = Y*cpt - z0*spt, z = Y*spt + z0*cpt + camz;
@@ -297,7 +298,7 @@ static void draw(unsigned fps){
     pv[i] = proj(V[i][0], V[i][1], V[i][2], 3 + 16*d);
   }
   for(int t = 0; t < nt; t++) tri(&pv[T[t][0]], &pv[T[t][1]], &pv[T[t][2]], M[t]);
-  for(int z = -3; z < 3; z++) for(int x = -3; x < 3; x++){
+  if(!no_floor) for(int z = -3; z < 3; z++) for(int x = -3; x < 3; x++){
     const float a = x*0.8f, b = z*0.8f, l = 0;
     const int fm = ((x+z)&1) ? -2 : -1;
     const P q[4] = { proj(a,-1.6f,b+0.8f,l), proj(a+0.8f,-1.6f,b+0.8f,l), proj(a+0.8f,-1.6f,b,l), proj(a,-1.6f,b,l) };
@@ -320,6 +321,7 @@ static void *tx_thread(void *a){
   return NULL;
 }
 int main(int argc, char **argv){
+  for(int i = 1; i < argc; i++) if(!strcmp(argv[i], "-nofloor")) no_floor = 1;
   for(int i = 1; i < argc; i++) if(!strcmp(argv[i], "-hd")){ W = VFH_W; H = VFH_H; }   /* uji render: -hd -ppm FILE */
   uint32_t hz = 40000000; int gpio = 54; const char *ppm = NULL, *obj = NULL;
   for(int i = 1; i+1 < argc; i++){
@@ -354,6 +356,7 @@ int main(int argc, char **argv){
       W = hd ? VFH_W : VF_W; H = hd ? VFH_H : VF_H;
       sem_post(&s_free); t_ok = now_s();
     }
+    no_floor = (vtx_caps & VTX_CAP_NOFLOOR) != 0;
     const double now = now_s(); float dt = (float)(now-last); last = now; if(dt > 0.1f) dt = 0.1f;
     const uint16_t b = vtx_buttons, rise = b & ~prev; prev = b;
     if(b & BTN_QUIT) return 0;

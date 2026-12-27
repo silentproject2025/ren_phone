@@ -62,6 +62,7 @@ static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh 
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4, 4 = Minecraft (MC_APP_V1) (layar main dipakai bersama)
 static bool sgDirtyOff = false;   // SGPU_AB_V1
 static bool sgNoHd = false;       // SGPU_HD_V1
+static bool sgFloor = false;      // SGPU_FLOOR_V1: lantai petak (bawaan mati demi fps), NVS ui/sgfloor
 static bool sgpuRun = false;
 static char sgpuPick[96] = "";   // SGPU_PICK_V1: model dipilih, relatif ke folder SD ("" = bawaan)       // SGPU_APP_V1: true = emuSys 4 menjalankan sgpu
 static bool mcDetail = false;       // MC_APP_V1: true = render tajam (scale 1), false = ringan (scale 2)
@@ -1968,7 +1969,7 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
     {   // DOOM_LFX_SPARSE_MOUSE_V1: dx + kemampuan (len 12); Luckfox lama hanya membaca 8 byte pertama
       int32_t d = __atomic_exchange_n(&doomMouseAcc, 0, __ATOMIC_RELAXED);
       if(d > 32767) d = 32767; else if(d < -32768) d = -32768;
-      sl_put16(lfxDtx + SL_HDR + 8, (uint16_t)(int16_t)d); sl_put16(lfxDtx + SL_HDR + 10, DOOM_LFX_CAPS | (vidDualNow ? 8 : 0) | (sgHdCap ? VTX_CAP_HD : 0));
+      sl_put16(lfxDtx + SL_HDR + 8, (uint16_t)(int16_t)d); sl_put16(lfxDtx + SL_HDR + 10, DOOM_LFX_CAPS | (vidDualNow ? 8 : 0) | (sgHdCap ? VTX_CAP_HD : 0) | (sgpuRun && !sgFloor ? VTX_CAP_NOFLOOR : 0));
     }
     // VID_AUDIO_V1: [12..15] jam audio ms, [16] segmen, [17] output
     sl_put32(lfxDtx + SL_HDR + 12, vidAudOut ? vidAudClock(vidAudOut) : 0);
@@ -2880,6 +2881,7 @@ static bool sgpuReady = false, sgpuDown = false, sgpuMoved = false;
 #define SGPU_MAX 32
 #define SGPU_ROW 64
 #define SGPU_CHIP_W (SCR_W >= 420 ? 200 : 150)
+#define SGPU_FLOOR_W 120
 EXT_RAM_BSS_ATTR static char sgpuFiles[SGPU_MAX][96];
 static uint8_t sgpuView = 0;   // SGPU_VIEW_V1: mode layar milik SGPU sendiri (NVS ui/sgview), terpisah dari Minecraft
 static const char* const SGPU_VN[5] = { "Tampilan: Penuh", "Tampilan: Selang-seling", "Tampilan: Kecil", "Tampilan: Lebar", "Tampilan: Selang halus" };
@@ -2911,7 +2913,7 @@ static void sgpuScan(const char* dir, const char* pre){
 }
 void sgpuEnter(){
   sgpuDown = false; sgpuN = 0; sgpuHi = -1;
-  { Preferences pr; if(pr.begin("ui", true)){ sgpuView = pr.getInt("sgview", 0) % 5; pr.end(); } }
+  { Preferences pr; if(pr.begin("ui", true)){ sgpuView = pr.getInt("sgview", 0) % 5; sgFloor = pr.getInt("sgfloor", 0) != 0; pr.end(); } }
   sgpuReady = sdReady && lfxAlive() && lfxSD.exists("/.update/sgpu.ok");
   if(sgpuReady){ sgpuScan("/", ""); sgpuScan("/.sgpu", ".sgpu/"); }
   sgpuScroll = constrain(sgpuScroll, 0, sgpuMax());   // posisi gulir diingat
@@ -2952,6 +2954,9 @@ void drawSgpu(LGFX_Sprite& s){
   const int chx = SCR_W - 12 - SGPU_CHIP_W;
   s.fillSmoothRoundRect(chx, STATUS_H + 6, SGPU_CHIP_W, 28, 14, T().surface);
   lfxText(s, c && SCR_W < 420 ? c + 2 : v, chx + SGPU_CHIP_W / 2, STATUS_H + 20, &lgfx::fonts::FreeSans9pt7b, T().accent, true);
+  const int fx = chx - 8 - SGPU_FLOOR_W;   // SGPU_FLOOR_V1: chip lantai
+  s.fillSmoothRoundRect(fx, STATUS_H + 6, SGPU_FLOOR_W, 28, 14, T().surface);
+  lfxText(s, sgFloor ? RPTR("Lantai: Ada") : RPTR("Lantai: Mati"), fx + SGPU_FLOOR_W / 2, STATUS_H + 20, &lgfx::fonts::FreeSans9pt7b, sgFloor ? T().accent : T().subtext, true);
   if(sgpuMax() > 0){   // batang gulir
     const int area = sgpuBottom() - sgpuTop(), bar = max(24, area * area / (area + sgpuMax()));
     s.fillRoundRect(SCR_W - 7, sgpuTop() + (area - bar) * sgpuScroll / sgpuMax(), 3, bar, 1, T().subtext);
@@ -2993,6 +2998,11 @@ void sgpuTouch(int x, int y, bool held, bool isNew){
   if(sgpuDY >= STATUS_H + 6 && sgpuDY < sgpuTop() && sgpuDX >= SCR_W - 20 - SGPU_CHIP_W){
     sgpuView = (sgpuView + 1) % 5;
     { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("sgview", sgpuView); pr.end(); } }
+    vibTap(); needRedraw = true; return;
+  }
+  if(sgpuDY >= STATUS_H + 6 && sgpuDY < sgpuTop() && sgpuDX >= SCR_W - 28 - SGPU_CHIP_W - SGPU_FLOOR_W && sgpuDX < SCR_W - 20 - SGPU_CHIP_W){   // SGPU_FLOOR_V1
+    sgFloor = !sgFloor;
+    { Preferences pr; if(pr.begin("ui", false)){ pr.putInt("sgfloor", sgFloor ? 1 : 0); pr.end(); } }
     vibTap(); needRedraw = true; return;
   }
   if(hit >= 0 && hit < sgpuN) sgpuStart(sgpuFiles[hit]);

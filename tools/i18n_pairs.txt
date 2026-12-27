@@ -2605,3 +2605,5 @@ Tampilan: Selang-seling ::: View: Interlaced
 Tampilan: Kecil ::: View: Small
 Tampilan: Lebar ::: View: Wide
 Tampilan: Selang halus ::: View: Smooth interlaced
+Lantai: Ada ::: Floor: On
+Lantai: Mati ::: Floor: Off

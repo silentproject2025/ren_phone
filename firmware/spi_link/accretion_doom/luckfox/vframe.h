@@ -27,6 +27,8 @@
 #define VFH_PKTS   (VFH_H / VFH_LINES + 1)            // 40 baris + 1 palet
 #define VTX_CAP_HD 16                                 // bit kemampuan S3
 
+#define VTX_CAP_NOFLOOR 32                            // SGPU_FLOOR_V1: HP minta lantai petak tidak digambar
+
 #define BTN_UP 1
 #define BTN_DOWN 2
 #define BTN_LEFT 4
