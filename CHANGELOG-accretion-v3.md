@@ -3,6 +3,7 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
+- Improved: Minecraft triangle renderer does fewer divisions per frame (MC_OPT_V1; `mc_tri.h`), used by both Built-in and AGPU modes. Needs *Update > Luckfox*. NOT yet measured on a device.
 - Changed: Minecraft AGPU mode renders at 400x264 and scales to 480x320 (MC_GPU_V2; `mc3_core.h`, `mc.c`). Create `/tmp/mc_full` on the Luckfox for native 480x320. The log now shows `mode=`. Needs *Update > Luckfox* only. NOT yet run on a device.
 - New: **Minecraft mode: Built-in or AGPU** (MC_GPU_V1; `doom_renphone.ino`, `mc.c`, `mc_tri.h`, `mc3_core.h`). Choose it on the Minecraft page. AGPU renders the world at 480x320 and sends it over the AGPU HD link (AQC); the HUD stays 320x200, scaled up. Landscape and full view only; expect a lower frame rate. Needs the new phone firmware and *Update > Luckfox*. NOT yet run on a device.
 - New: RGB565 video is cached too (VID_RGB565_CACHE_V1; `vid.c`, `updater.sh`), in separate `.565.vc` files (about 92 MB per minute at 12 fps). The 256-colour `.vc` files are never overwritten or deleted by RGB565 mode. If the card is too full, it decodes live. This replaces the "no cache" note below. NOT yet run on a device.

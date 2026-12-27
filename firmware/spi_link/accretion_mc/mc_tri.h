@@ -49,6 +49,7 @@ static void draw_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int c
   static const float bayer[16] = { 0.5f/16, 8.5f/16, 2.5f/16, 10.5f/16, 12.5f/16, 4.5f/16, 14.5f/16, 6.5f/16,
                                    3.5f/16, 11.5f/16, 1.5f/16, 9.5f/16, 15.5f/16, 7.5f/16, 13.5f/16, 5.5f/16 };
   memset(ZB, 0, (size_t)mc_rw * mc_rh * sizeof ZB[0]);
+  const float invmax = 1.0f / maxt, invfog = 1.0f / fog0;
   // potongan yang masuk pandangan, urut dari yang terdekat
   struct { int id, rx, rz; float d; } vis[MC_NCH]; int nv = 0, budget = 2;
   const float side = sqrtf(1 + TX * TX);
@@ -122,13 +123,15 @@ static void draw_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int c
     int y0 = (int)ceilf(ymin < 0 ? 0 : ymin), yend = (int)floorf(ymax > mc_rh - 1 ? mc_rh - 1 : ymax);
     const uint8_t* tex = gf->tex[q->blk][d == 3 ? 0 : (d == 2 ? 2 : 1)];
     const int lvl = a == 0 ? 1 : (a == 2 ? 2 : (hi ? 0 : 2)), shade = wet ? lvl : (lit ? 6 + (lvl > 0) : (q->sky ? lvl : 4 + (lvl > 0)));
+    float slope[8];                                               // MC_OPT_V1: dx/dy tiap sisi, sekali per muka
+    for (int k = 0; k < n; k++) { const int j = k + 1 == n ? 0 : k + 1; slope[k] = Y[j] == Y[k] ? 0.0f : (X[j] - X[k]) / (Y[j] - Y[k]); }
     for (int y = y0; y <= yend; y++) {
       float xa = 1e9f, xb = -1e9f;
       for (int k = 0; k < n; k++) {
         const int j = k + 1 == n ? 0 : k + 1;
         if ((Y[k] <= y && Y[j] >= y) || (Y[j] <= y && Y[k] >= y)) {
           if (Y[j] == Y[k]) continue;
-          const float x = X[k] + (X[j] - X[k]) * (y - Y[k]) / (Y[j] - Y[k]);
+          const float x = X[k] + slope[k] * (y - Y[k]);
           if (x < xa) xa = x; if (x > xb) xb = x;
         }
       }
@@ -149,15 +152,14 @@ static void draw_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, int c
           if (cw <= zb[x]) continue;
           const int t = tex[(((int)cv) & 15) * 16 + (((int)cu) & 15)];
           if (t == MC_TEX_CLEAR) continue;
-          const float depth = 1.0f / cw;
-          if (depth > maxt) continue;
+          if (cw < invmax) continue;                              // MC_OPT_V1: sama dengan 1/cw > maxt, tanpa pembagian
           zb[x] = cw;
           if (sel) { const int a_ = (int)cu & 15, b_ = (int)cv & 15; if (a_ == 0 || a_ == 15 || b_ == 0 || b_ == 15) { o_[x] = MC_UI_BLACK; continue; } }
           if (t >= MC_TEX_FLAME) { o_[x] = t == MC_TEX_FLAME ? MC_UI_ORANGE : MC_UI_YELLOW; continue; }
           uint8_t px = (uint8_t)((wet ? 19 : t) * MC_NS + shade);
-          if (wet) { if (depth * 0.12f > bayer[(y & 3) * 4 + (x & 3)]) px = (uint8_t)(19 * MC_NS + 5); o_[x] = px; continue; }
-          if (q->sky && !lit && depth > fog0) {
-            const float fq = (depth - fog0) * invf, bay = bayer[(y & 3) * 4 + (x & 3)];
+          if (wet) { const float depth = 1.0f / cw; if (depth * 0.12f > bayer[(y & 3) * 4 + (x & 3)]) px = (uint8_t)(19 * MC_NS + 5); o_[x] = px; continue; }
+          if (q->sky && !lit && cw < invfog) {
+            const float fq = (1.0f / cw - fog0) * invf, bay = bayer[(y & 3) * 4 + (x & 3)];
             if (fq < 0.5f) { if (fq * 2 > bay) px = (uint8_t)(t * MC_NS + 3); }
             else px = (fq - 0.5f) * 2 > bay ? (uint8_t)MC_SKY0 : (uint8_t)(t * MC_NS + 3);
           }
@@ -204,6 +206,12 @@ static int mc_render_tri(const mc_game_t* g, const mc_gfx_t* gf, uint8_t* out, i
   if (kw != w) { memset(mc_chs, 0, sizeof mc_chs); kw = w; }
   float dayv, dusk; mc_light_params(p->tod, &dayv, &dusk);
   draw_tri(g, gf, out, cx, cz, tx, ty, tz, dayv, mc_is_water(w, cx, cy, cz));
+  int ada_mob = 0;                                                 // MC_OPT_V1
+  for (int i = 0; i < MC_MAXMOB && !ada_mob; i++) if (g->mob[i].type) {
+    const float dx = mc_wrapd(g->mob[i].x - p->x, MC_W), dz = mc_wrapd(g->mob[i].z - p->z, MC_D);
+    ada_mob = dx * dx + dz * dz <= mc_view_maxt * mc_view_maxt;
+  }
+  if (!ada_mob) return 1;
   static float A[MC_HD_W][3], Bv[MC_HD_H][3], depth[MC_HD_W * MC_HD_H];
   const float sy = sinf(p->yaw), cyw = cosf(p->yaw), sp = sinf(p->pitch), cp = cosf(p->pitch);
   const float f[3] = { sy * cp, sp, cyw * cp }, r[3] = { cyw, 0, -sy }, u[3] = { -sy * sp, cp, -cyw * sp };
