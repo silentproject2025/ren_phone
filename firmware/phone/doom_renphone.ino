@@ -61,7 +61,8 @@ uint32_t musExtWrite(const uint8_t* d, uint32_t n);
 static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh = false, vidAudPaused = false;
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4, 4 = Minecraft (MC_APP_V1) (layar main dipakai bersama)
 static bool sgDirtyOff = false;   // SGPU_AB_V1
-static bool sgpuRun = false;       // SGPU_APP_V1: true = emuSys 4 menjalankan sgpu
+static bool sgpuRun = false;
+static char sgpuPick[96] = "";   // SGPU_PICK_V1: model dipilih, relatif ke folder SD ("" = bawaan)       // SGPU_APP_V1: true = emuSys 4 menjalankan sgpu
 static bool mcDetail = false;       // MC_APP_V1: true = render tajam (scale 1), false = ringan (scale 2)
 #define EMU_PAD (emuSys && emuSys != 4)   // MC_APP_V1: tata letak gamepad emulator (GBA/NES/video); Minecraft memakai tata letak DOOM
 // VID_HUD_V1
@@ -2023,7 +2024,7 @@ static bool doomLfxSendPlay(){
     lfxSD.mkdir("/.update");
     File g = lfxSD.open("/.update/SGPU", "w");
     if(!g) return false;
-    g.print("1\n"); g.close();
+    g.print(sgpuPick); g.print("\n"); g.close();   // SGPU_PICK_V1
     return true;
   }
   if(emuSys == 4){                                         // MC_APP_V1: baris 1 = skala render (1 tajam, 2 ringan)
@@ -2840,25 +2841,73 @@ void mcTouch(int x, int y, bool held, bool isNew){
 
 // SGPU_APP_V1: peluncur penampil 3D (program sgpu di Luckfox), tampil lewat layar DOOM seperti Minecraft.
 static bool sgpuReady = false, sgpuDown = false;
-void sgpuEnter(){ sgpuDown = false; sgpuReady = sdReady && lfxAlive() && lfxSD.exists("/.update/sgpu.ok"); needRedraw = true; }
+// SGPU_PICK_V1: daftar .obj/.stl di folder SD dan .sgpu; ketuk nama untuk menampilkannya.
+#define SGPU_MAX 32
+#define SGPU_ROW 36
+EXT_RAM_BSS_ATTR static char sgpuFiles[SGPU_MAX][96];
+static int sgpuN = 0, sgpuPage = 0, sgpuDX = 0, sgpuDY = 0;
+static int sgpuTop(){ return STATUS_H + 60; }
+static int sgpuPer(){ return max(1, (SCR_H - 96 - sgpuTop()) / SGPU_ROW); }
+static void sgpuScan(const char* dir, const char* pre){
+  File d = lfxSD.open(dir);
+  if(!d) return;
+  for(File f = d.openNextFile(); f && sgpuN < SGPU_MAX; f = d.openNextFile()){
+    const char* n = f.name(); const char* sl = strrchr(n, '/'); if(sl) n = sl + 1;
+    const size_t len = strlen(n);
+    if(!f.isDirectory() && len > 4 && strlen(pre) + len < sizeof(sgpuFiles[0]) && (!strcasecmp(n + len - 4, ".obj") || !strcasecmp(n + len - 4, ".stl")))
+      snprintf(sgpuFiles[sgpuN++], sizeof(sgpuFiles[0]), "%s%s", pre, n);
+  }
+  d.close();
+}
+void sgpuEnter(){
+  sgpuDown = false; sgpuN = 0; sgpuPage = 0;
+  sgpuReady = sdReady && lfxAlive() && lfxSD.exists("/.update/sgpu.ok");
+  if(sgpuReady){ sgpuScan("/", ""); sgpuScan("/.sgpu", ".sgpu/"); }
+  needRedraw = true;
+}
 void sgpuExit(){ sgpuDown = false; }
+static void sgpuBtn(LGFX_Sprite& s, const char* t){
+  s.fillRoundRect(16, SCR_H - 88, SCR_W - 32, 44, 10, sgpuReady ? T().accent : T().surface);
+  s.setTextSize(2); s.setTextColor(sgpuReady ? T().bg : T().subtext); s.setCursor(SCR_W/2 - s.textWidth(t)/2, SCR_H - 73); s.print(t);
+}
 void drawSgpu(LGFX_Sprite& s){
   s.fillScreen(T().bg); drawStatusBar(s);
-  s.setTextSize(3); s.setTextColor(T().text); s.setCursor(SCR_W/2 - s.textWidth("SGPU 3D")/2, SCR_H/2 - 70); s.print("SGPU 3D");
-  const char* t = sgpuReady ? "Model .obj di folder .sgpu" : "Jalankan Update Luckfox dulu";
-  s.setTextSize(1); s.setTextColor(sgpuReady ? T().subtext : T().danger); s.setCursor(SCR_W/2 - s.textWidth(t)/2, SCR_H/2 - 30); s.print(t);
-  s.fillRoundRect(16, SCR_H - 88, SCR_W - 32, 44, 10, sgpuReady ? T().accent : T().surface);
-  s.setTextSize(2); s.setTextColor(sgpuReady ? T().bg : T().subtext); s.setCursor(SCR_W/2 - s.textWidth("Mulai")/2, SCR_H - 73); s.print("Mulai");
+  s.setTextSize(3); s.setTextColor(T().text); s.setCursor(SCR_W/2 - s.textWidth("SGPU 3D")/2, STATUS_H + 10); s.print("SGPU 3D");
+  const char* t = !sgpuReady ? RPTR("Jalankan Update Luckfox dulu") : sgpuN ? RPTR("Pilih model") : RPTR("Belum ada model .obj / .stl");
+  s.setTextSize(1); s.setTextColor(sgpuReady ? T().subtext : T().danger); s.setCursor(SCR_W/2 - s.textWidth(t)/2, STATUS_H + 42); s.print(t);
+  const int per = sgpuPer();
+  for(int k = 0; k < per && sgpuPage * per + k < sgpuN; k++){
+    const char* p = sgpuFiles[sgpuPage * per + k]; const char* sl = strrchr(p, '/');
+    char nm[40]; snprintf(nm, min((int)sizeof(nm), max(8, (SCR_W - 56) / 12 + 1)), "%s", sl ? sl + 1 : p);
+    const int y = sgpuTop() + k * SGPU_ROW;
+    s.fillRoundRect(16, y, SCR_W - 32, SGPU_ROW - 6, 8, T().surface);
+    s.setTextSize(2); s.setTextColor(T().text); s.setCursor(28, y + 8); s.print(nm);
+  }
+  if(!sgpuN) sgpuBtn(s, RPTR("Mulai"));
+  else if(sgpuN > per) sgpuBtn(s, RPTR("Berikutnya >>"));
   drawBack(s); drawToast(s);
 }
-void sgpuTouch(int x, int y, bool held, bool isNew){
-  if(isNew){ if(isBack(x, y)){ navBack(); return; } sgpuDown = y >= SCR_H - 88 && y < SCR_H - 44; return; }
-  if(held || !sgpuDown) return;
-  sgpuDown = false;
-  if(!sgpuReady){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
+static void sgpuStart(const char* file){
+  snprintf(sgpuPick, sizeof(sgpuPick), "%s", file);
   sgDirtyOff = lfxSD.exists("/.update/nodirty");
   lfxWebOn = false; sgpuRun = true; emuRom[0] = 0; emuSys = 4;
   vibTap(); navPush(SCR_DOOM);
+}
+void sgpuTouch(int x, int y, bool held, bool isNew){
+  if(isNew){ if(isBack(x, y)){ sgpuDown = false; navBack(); return; } sgpuDown = true; sgpuDX = x; sgpuDY = y; return; }
+  if(held || !sgpuDown) return;
+  sgpuDown = false;
+  const bool btn = sgpuDY >= SCR_H - 88 && sgpuDY < SCR_H - 44;
+  if(!sgpuReady){ if(btn) showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
+  const int per = sgpuPer();
+  if(btn){
+    if(!sgpuN) sgpuStart("");
+    else if(sgpuN > per){ sgpuPage = (sgpuPage + 1) % ((sgpuN + per - 1) / per); vibTap(); needRedraw = true; }
+    return;
+  }
+  if(sgpuDY < sgpuTop() || sgpuDX < 16 || sgpuDX >= SCR_W - 16) return;
+  const int k = (sgpuDY - sgpuTop()) / SGPU_ROW, i = sgpuPage * per + k;
+  if(k < per && i < sgpuN) sgpuStart(sgpuFiles[i]);
 }
 #endif  // RP_LFX_LINK
 

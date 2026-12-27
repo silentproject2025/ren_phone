@@ -257,6 +257,7 @@ int main(int argc, char **argv){
   }
   scan1(".", ""); scan1(".sgpu", ".sgpu/");
   if(!obj || load(obj)){ cur = -1; if(nfile) next_model(1); else donut(); }
+  else for(int i = 0; i < nfile; i++) if(!strcmp(files[i], obj)) cur = i;   /* SGPU_PICK_V1: ganti model lanjut dari pilihan */
   float yaw = 0.3f, pitch = -0.45f; fb = out[0];
   cyw = cosf(yaw); syw = sinf(yaw); cpt = cosf(pitch); spt = sinf(pitch);
   if(ppm){

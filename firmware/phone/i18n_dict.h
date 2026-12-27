@@ -1682,6 +1682,7 @@ static const I18nPair I18N_DICT[] = {
   { "JAM_CLIENT_ID belum diisi.", "JAM_CLIENT_ID not set." },
   { "JANGAN MATIKAN PERANGKAT!", "DO NOT TURN OFF THE DEVICE!" },
   { "Jalankan Update Luckfox dulu", "Run Luckfox Update first" },
+  { "Belum ada model .obj / .stl", "No .obj / .stl model yet" },
   { "Jarak terdekat: %ld km", "Closest distance: %ld km" },
   { "Jawaban kosong", "Empty answer" },
   { "Kamera gagal init (0x%02X).\nCek modul kamera & daya 5V.", "Camera init failed (0x%02X).\nCheck camera module & 5V power." },

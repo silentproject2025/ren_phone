@@ -355,6 +355,7 @@ sgpucap() {
   if [ -f "$ROOT/.bin/sgpu" ]; then [ -f "$UP/sgpu.ok" ] || echo 1 >"$UP/sgpu.ok"; else rm -f "$UP/sgpu.ok"; fi
 }
 sgpurun() {
+  m=$(head -n 1 "$UP/SGPU" | tr -d '\r'); [ -f "$ROOT/$m" ] || m=   # SGPU_PICK_V1
   rm -f "$UP/SGPU"
   x=$(xbin "$ROOT/.bin/sgpu") || { state playerr noexec mc; return; }
   cl=$(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1)
@@ -363,7 +364,7 @@ sgpurun() {
   stop_prep
   halt_d
   mkdir -p "$ROOT/.sgpu"
-  ( cd "$ROOT" && exec "$x" -hs "$hs" ${sp:+-spihz $sp} ) >>"$LOG" 2>&1 &
+  ( cd "$ROOT" && exec "$x" -hs "$hs" ${sp:+-spihz $sp} ${m:+-obj "$m"} ) >>"$LOG" 2>&1 &
   DP=$!
   state playing mc
   wait $DP; DP=
