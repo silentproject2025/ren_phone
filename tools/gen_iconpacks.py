@@ -51,6 +51,12 @@ PHOSPHOR = {  # id: (nama tampil, bobot)
 
 # sym | tabler | lucide | feather | bootstrap | heroicons   (kosong = tak ada padanan; kandidat dipisah koma)
 PICK = """
+~ | map-2,map | map | map | map | map
+^ | compass | compass | compass | compass |
+? | books | library | book | journals,book | building-library
+& | shovel | shovel,pickaxe | | |
+= | cube-3d-sphere,cube | boxes,box | box | box | cube-transparent
+; | file-type-pdf,file-text | file-text | file-text | file-earmark-pdf | document-text
 J | clock | clock | clock | clock | clock
 + | calculator | calculator | | calculator | calculator
 3 | cube | box | box | box | cube
@@ -110,6 +116,12 @@ COLS = ["tabler", "lucide", "feather", "bootstrap", "heroicons"]
 
 # ---- ICONPACK_IONIC_V1: pustaka tambahan di luar tabel PICK/PICK_UI (satu kolom per pustaka, nama sudah lengkap dgn akhiran -outline) ----
 ION_PICK = """
+~ | map-outline
+^ | compass-outline
+? | library-outline
+& | hammer-outline
+= | cube-outline
+; | document-text-outline
 J | time-outline
 + | calculator-outline
 3 | cube-outline
@@ -212,6 +224,12 @@ check    | checkmark-outline
 """
 # ---- ICONPACK_MORE2_V1: Material Design Icons (mdi) dan Remix Icon (ri), lewat Iconify API ----
 MDI_PICK = """
+~ | map-outline
+^ | compass-outline
+? | bookshelf
+& | pickaxe,shovel
+= | cube-scan
+; | file-pdf-box
 J | clock-outline
 + | calculator-variant-outline,calculator
 3 | cube-outline
@@ -321,6 +339,12 @@ power    | power
 check    | check
 """
 RI_PICK = """
+~ | map-2-line
+^ | compass-3-line
+? | book-shelf-line,book-2-line
+& | hammer-line
+= | box-3-line
+; | file-pdf-2-line
 J | time-line
 + | calculator-line
 3 | box-3-line
@@ -420,6 +444,11 @@ check    | check-line
 """
 # ---- ICONPACK_MORE3_V1: Eva Icons (eva) dan Iconoir (iconoir), lewat Iconify API ----
 EVA_PICK = """
+~ | map-outline
+^ | compass-outline
+? | book-outline
+= | cube-outline
+; | file-text-outline
 J | clock-outline
 3 | cube-outline
 @ | settings-outline
@@ -507,6 +536,11 @@ power    | power-outline
 check    | checkmark-outline
 """
 ICO_PICK = """
+~ | map
+^ | compass
+? | book-stack
+= | cube
+; | page
 J | clock
 + | calculator
 3 | box-iso

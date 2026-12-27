@@ -75,6 +75,12 @@ MAP = {
  'd': (None,   ["code"]),
  'i': (None,   ["info"]),
  'o': (None,   ["user"]),
+ '~': (None,   ["map-trifold"]),
+ '^': (None,   ["compass"]),
+ '?': (None,   ["books"]),
+ '&': (None,   ["shovel"]),
+ '=': (None,   ["cube-transparent"]),
+ ';': (None,   ["file-pdf"]),
  # sym baru (dipasang apply_icons_fix.py): app yg dulu berbagi simbol dgn glyph feedback / Dynamic Island
  'j': ("fill", ["skull"]),                          # DOOM  (dulu '!')
  'f': (None,   ["mountains", "image"]),             # Wallpaper (dulu 'W')

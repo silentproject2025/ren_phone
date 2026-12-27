@@ -9413,13 +9413,13 @@ AppDef apps[] = {  // ukuran otomatis
 #if RP_LFX_LINK
   { "Terminal", '$', 0, termEnter, termExit, drawTerm, termTouch, SCR_TERM },   // LFX_TERM_V1
   { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_APP_V1: paling akhir, indeks apps[] lain tidak bergeser
-  { "PDF", 'f', 0, pdfAppEnter, pdfAppExit, drawPdfApp, pdfAppTouch, SCR_PDF },   // PDFAPP_V1
+  { "PDF", ';', 0, pdfAppEnter, pdfAppExit, drawPdfApp, pdfAppTouch, SCR_PDF },   // PDFAPP_V1
 #else
   { "Minecraft", '&', 0, mcEnter, mcExit, drawMc, mcTouch, SCR_MC },   // MC_LOCAL_V1: versi lokal ESP32-S3 (tanpa Luckfox), juga paling akhir
 #endif
   { "Wikipedia", '?', 0, wikiEnter, wikiExit, drawWiki, wikiTouch, SCR_WIKI },   // WIKI_APP_V1: paling akhir, indeks lain tidak bergeser
 #if RP_LFX_LINK
-  { "SGPU 3D", '&', 0, sgpuEnter, sgpuExit, drawSgpu, sgpuTouch, SCR_SGPU },   // SGPU_APP_V1
+  { "SGPU 3D", '=', 0, sgpuEnter, sgpuExit, drawSgpu, sgpuTouch, SCR_SGPU },   // SGPU_APP_V1
 #endif
 };
 #if RP_LFX_LINK
@@ -9603,6 +9603,7 @@ void initAppColors(){
   apps[45 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
   for(int i=0;i<APP_COUNT;i++) if(apps[i].screen==SCR_BROWSER) apps[i].color=0x2D7F; // BROWSER_APP_V1: biru langit
   for(int i=0;i<APP_COUNT;i++){ if(apps[i].screen==SCR_MC) apps[i].color=0x5DC9; if(apps[i].screen==SCR_PDF) apps[i].color=0xE186; } // MC_APP_V1 + MC_LOCAL_V1: Minecraft - hijau rumput (app terakhir di kedua varian)
+  for(auto&a:apps) if(a.screen==SCR_SGPU) a.color=0x07FF;
   for(int i=0;i<APP_COUNT;i++) apps[i].color=modernTone(apps[i].color); // UI-MODERN: lembutkan warna neon
 }
 
