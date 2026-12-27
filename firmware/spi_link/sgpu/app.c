@@ -16,13 +16,15 @@
 typedef struct { float x, y, iz, l, z; } P;
 static float R[MV][3], V[MS][3], N[MS][3], Kd[NMAT][3]; static int T[MT][3], M[MT], src[MS], head[MV], link_[MS], nr, nv, nt, nmat, zup;
 static char mname[NMAT][64];
-static P pv[MS]; static uint16_t dep[W*H], pal[256]; static uint8_t out[2][W*H], *fb;
+static P pv[MS]; static uint16_t dep[W*H*4], pal[256]; static uint8_t out[2][W*H], *fb;
 static char files[32][272]; static int nfile, cur;
 static sem_t s_free, s_full; static volatile unsigned sent; static volatile double t_ok;
 
 static const float BG[3] = {14,20,40};
 static uint16_t rgb(const float *c){ return (uint16_t)((((int)c[0] >> 3) << 11) | (((int)c[1] >> 2) << 5) | ((int)c[2] >> 3)); }
 /* 0..219 warna model (11 bahan x 20 terang), 220..231 lantai (2 x 6 kabut) */
+static uint8_t lut[32768];
+static void lut_build(void);
 static void pal_init(void){
   static const float FL[2][3] = {{40,80,125},{75,155,225}};
   float c[3];
@@ -41,6 +43,7 @@ static void pal_init(void){
     for(int k = 0; k < 3; k++) c[k] = (Kd[m][k]*255*sh + BG[k])*0.5f;
     pal[242 + i] = rgb(c);
   }
+  lut_build();
 }
 static void def_mat(void){ nmat = 1; mname[0][0] = 0; for(int m = 0; m < NMAT; m++){ Kd[m][0] = 1; Kd[m][1] = 0.63f; Kd[m][2] = 0.2f; } }
 /* bahan: newmtl + Kd. Lebih dari 10 bahan: sisanya ikut warna bawaan */
@@ -185,6 +188,7 @@ static void scan1(const char *dir, const char *pre){
   closedir(d);
 }
 /* segitiga Gouraud: depan = searah jarum jam di layar */
+static int rw = W, rh = H, ss = 1; static uint8_t *rb, big[W*H*4];   /* SGPU_AA_V3 */
 static void tri(const P *a, const P *b, const P *c, int mat){
   if(a->z < 0.2f || b->z < 0.2f || c->z < 0.2f) return;
   const float area = (b->x-a->x)*(c->y-a->y) - (c->x-a->x)*(b->y-a->y);
@@ -201,7 +205,7 @@ static void tri(const P *a, const P *b, const P *c, int mat){
   if(r->y < q->y){ s = q; q = r; r = s; }
   int y0 = (int)ceilf(p->y-0.5f), y1 = (int)ceilf(r->y-0.5f);
   if(y0 < 0) y0 = 0;
-  if(y1 > H) y1 = H;
+  if(y1 > rh) y1 = rh;
   for(int y = y0; y < y1; y++){
     const float cy = y+0.5f;
     float l = p->x + (r->x-p->x)*(cy-p->y)/(r->y-p->y);
@@ -209,12 +213,12 @@ static void tri(const P *a, const P *b, const P *c, int mat){
     if(l > m){ const float k = l; l = m; m = k; }
     int x = (int)ceilf(l-0.5f), xe = (int)ceilf(m-0.5f);
     if(x < 0) x = 0;
-    if(xe > W) xe = W;
+    if(xe > rw) xe = rw;
     if(x >= xe) continue;
     const float dx = x+0.5f-a->x, dy = cy-a->y;
     int32_t z = (int32_t)((a->iz + zx*dx + zy*dy)*12000*65536), li = (int32_t)((a->l + lx*dx + ly*dy)*65536);
     const int32_t dz = (int32_t)(zx*12000*65536), dl = (int32_t)(lx*65536);
-    uint16_t *d = dep + y*W; uint8_t *o = fb + y*W;
+    uint16_t *d = dep + y*rw; uint8_t *o = rb + y*rw;
     for(; x < xe; x++, z += dz, li += dl){
       const uint16_t z16 = (uint16_t)(z >> 16);
       if(z16 > d[x]){ int v = li >> 16; v = v < 0 ? 0 : v > top ? top : v; d[x] = z16; o[x] = (uint8_t)(base+v); }
@@ -225,24 +229,67 @@ static float cyw = 1, syw, cpt = 1, spt, camz = 5.5f;
 static P proj(float X, float Y, float Z, float light){
   const float x = X*cyw + Z*syw, z0 = -X*syw + Z*cyw, y = Y*cpt - z0*spt, z = Y*spt + z0*cpt + camz;
   const float iz = 1/(z < 0.05f ? 0.05f : z);
-  const P p = { W*0.5f + x*260*iz, H*0.5f - y*260*iz, iz, light, z };
+  const P p = { rw*0.5f + x*260*ss*iz, rh*0.5f - y*260*ss*iz, iz, light, z };
   return p;
 }
-/* SGPU_AA_V1: haluskan "anak tangga" di tepi model: piksel latar yang diapit model mendatar DAN tegak diberi warna campuran */
-static int aa_on = 1;   /* SGPU_AA_V2: tombol AA di HP (BTN_OK) menyala/mematikan */
+/* SGPU_AA_V3: tombol OK = AA tepi pintar (bawaan) -> supersampling 2x -> mati.
+ * Keluaran tetap palet 256 warna: campuran dicarikan warna palet terdekat lewat tabel RGB555. */
+static int aa_mode = 0;
+static void lut_build(void){
+  for(int i = 0; i < 32768; i++){
+    const int r = i >> 10, g = (i >> 5) & 31, b = i & 31; int best = 0, bd = 1 << 30;
+    for(int c = 0; c < 256; c++){
+      if(c == 241 || (c > 231 && c < 240)) continue;
+      const int dr = r - (pal[c] >> 11), dg = g - ((pal[c] >> 6) & 31), db = b - (pal[c] & 31), d = 2*dr*dr + 4*dg*dg + db*db;
+      if(d < bd){ bd = d; best = c; }
+    }
+    lut[i] = (uint8_t)best;
+  }
+}
+static uint8_t mix(uint8_t a, uint8_t b, float t){   /* t = porsi warna b */
+  const uint16_t p = pal[a], q = pal[b];
+  const int r = (int)((p >> 11) + ((int)(q >> 11) - (int)(p >> 11))*t), g = (int)(((p >> 6) & 31) + ((int)((q >> 6) & 31) - (int)((p >> 6) & 31))*t),
+            bl = (int)((p & 31) + ((int)(q & 31) - (int)(p & 31))*t);
+  return lut[(r << 10) | (g << 5) | bl];
+}
+/* Satu garis batas: piksel latar/lantai di baris p yang bersebelahan dengan model di baris p+side.
+ * Panjang anak tangga menentukan gradasinya (seperti MLAA), bukan cuma satu piksel di sudut. */
+static void aa_line(const uint8_t *src, int p, int side, int step, int len){
+  for(int i = 1; i < len-1; ){
+    if(src[p+i*step] < 220 || src[p+side+i*step] >= 220){ i++; continue; }
+    int e = i; while(e < len-1 && src[p+e*step] >= 220 && src[p+side+e*step] < 220) e++;
+    const int n = e - i, lo = src[p+(i-1)*step] < 220, hi = src[p+e*step] < 220;
+    for(int k = 0; k < n; k++){
+      float a = 0, z = 0;
+      if(lo) a = 0.5f - (k + 0.5f)/n;
+      if(hi) z = 0.5f - (n - k - 0.5f)/n;
+      const float w = a > z ? a : z;
+      if(w > 0.03f) fb[p+i*step+k*step] = mix(fb[p+i*step+k*step], src[p+side+(i+k)*step], w);
+    }
+    i = e;
+  }
+}
 static void aa_edges(void){
-  for(int y = 1; y < H-1; y++){
-    uint8_t *o = fb + y*W;
-    for(int x = 1; x < W-1; x++){
-      if(o[x] != 240) continue;
-      const int h = o[x-1] < 220 ? o[x-1] : o[x+1] < 220 ? o[x+1] : -1;
-      if(h < 0 || (o[x-W] >= 220 && o[x+W] >= 220)) continue;
-      o[x] = (uint8_t)(h < 20 ? 242 + h/5 : 245 + h/20);
+  static uint8_t src[W*H];
+  memcpy(src, fb, W*H);
+  for(int y = 1; y < H-1; y++){ aa_line(src, y*W, -W, 1, W); aa_line(src, y*W, W, 1, W); }
+  for(int x = 1; x < W-1; x++){ aa_line(src, x, -1, W, H); aa_line(src, x, 1, W, H); }
+}
+static void downsample(void){
+  for(int y = 0; y < H; y++){
+    const uint8_t *a = big + (size_t)y*2*W*2, *b = a + W*2; uint8_t *o = fb + y*W;
+    for(int x = 0; x < W; x++, a += 2, b += 2){
+      if(a[0] == a[1] && a[0] == b[0] && a[0] == b[1]){ o[x] = a[0]; continue; }
+      const uint16_t c[4] = { pal[a[0]], pal[a[1]], pal[b[0]], pal[b[1]] };
+      int r = 0, g = 0, bl = 0;
+      for(int k = 0; k < 4; k++){ r += c[k] >> 11; g += (c[k] >> 6) & 31; bl += c[k] & 31; }
+      o[x] = lut[((r/4) << 10) | ((g/4) << 5) | (bl/4)];
     }
   }
 }
 static void draw(unsigned fps){
-  memset(fb, 240, W*H); memset(dep, 0, sizeof dep);
+  ss = aa_mode == 1 ? 2 : 1; rw = W*ss; rh = H*ss; rb = ss == 2 ? big : fb;
+  memset(rb, 240, (size_t)rw*rh); memset(dep, 0, (size_t)rw*rh*sizeof dep[0]);
   for(int i = 0; i < nv; i++){
     const float *n = N[i];
     const float x = n[0]*cyw + n[2]*syw, z0 = -n[0]*syw + n[2]*cyw, y = n[1]*cpt - z0*spt, z = n[1]*spt + z0*cpt;
@@ -256,9 +303,10 @@ static void draw(unsigned fps){
     const P q[4] = { proj(a,-1.6f,b+0.8f,l), proj(a+0.8f,-1.6f,b+0.8f,l), proj(a+0.8f,-1.6f,b,l), proj(a,-1.6f,b,l) };
     tri(&q[0], &q[1], &q[2], fm); tri(&q[0], &q[2], &q[3], fm);
   }
-  if(aa_on){
-    aa_edges();
-    for(int k = 0; k < 2; k++) for(int i = 0; i < 15; i++) if(0x2BED & (0x4000 >> i))      /* tulisan "AA" di bawah FPS */
+  if(ss == 2) downsample(); else if(aa_mode == 0) aa_edges();
+  if(aa_mode != 2){
+    const uint16_t g = aa_mode ? 0x79CF : 0x2BED;
+    for(int k = 0; k < 2; k++) for(int i = 0; i < 15; i++) if(g & (0x4000 >> i))      /* "AA" atau "SS" di bawah FPS */
       for(int y = 0; y < 3; y++) memset(fb + (24 + i/3*3 + y)*W + 4 + k*12 + i%3*3, 241, 3);
   }
   static const uint16_t F[10] = { 0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,0x7BEF,0x7BCF };
@@ -278,6 +326,7 @@ int main(int argc, char **argv){
     else if(!strcmp(argv[i], "-spihz")) hz = (uint32_t)strtoul(argv[i+1], NULL, 0);
     else if(!strcmp(argv[i], "-ppm")) ppm = argv[i+1];
     else if(!strcmp(argv[i], "-obj")) obj = argv[i+1];
+    else if(!strcmp(argv[i], "-aa")) aa_mode = atoi(argv[i+1]) % 3;
   }
   scan1(".", ""); scan1(".sgpu", ".sgpu/");
   if(!obj || load(obj)){ cur = -1; if(nfile) next_model(1); else donut(); }
@@ -301,7 +350,7 @@ int main(int argc, char **argv){
     const double now = now_s(); float dt = (float)(now-last); last = now; if(dt > 0.1f) dt = 0.1f;
     const uint16_t b = vtx_buttons, rise = b & ~prev; prev = b;
     if(b & BTN_QUIT) return 0;
-    if(rise & BTN_OK) aa_on = !aa_on;
+    if(rise & BTN_OK) aa_mode = (aa_mode + 1) % 3;
     if(now - t_ok > 8) return 1;
     const int step = (rise & BTN_FIRE) ? 1 : (rise & BTN_USE) ? -1 : 0;
     if((nfile && step) || (nfile && (rise & BTN_MAP))){
