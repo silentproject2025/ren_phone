@@ -35,6 +35,10 @@ extern float    mpuAx, mpuAy, mpuAz, mpuGx, mpuGy, mpuGz, mpuTempC;
 bool mpuInit();
 void loadMpuCal();
 
+#include "aqc_bench.h"   // AQC_BENCH_V1
+#define DA_AQC       40
+static unsigned long aqbPend = 0;
+
 #define DV_TITLE_Y   26
 #define DV_TAB_Y     46
 #define DV_TAB_H     20
@@ -180,6 +184,7 @@ void devoptLoopPoll() {
   if (dvCalDirty && now - dvCalDirtyMs > 900UL) { devpinsSaveBattCal(); dvCalDirty = false; }   // simpan kalibrasi setelah berhenti diubah
 
   if (curScreen() != SCR_DEVOPT) return;
+  if (aqbPend && millis() - aqbPend > 300UL) { aqbRun(); aqbPend = 0; needRedraw = true; }   // AQC_BENCH_V1
 
   if (dvGlide) {                                                 // scroll meluncur
     unsigned long dt = now - dvGlideT;
@@ -217,9 +222,9 @@ void devoptLoopPoll() {
 // gambar
 // ---------------------------------------------------------------------
 static void dvTabs(LGFX_Sprite& s) {
-  const int w = (SCR_W - 16 - 6) / 2;
-  const char* nm[2] = { "Pin", "Sensor" };
-  for (int i = 0; i < 2; i++) {
+  const int w = (SCR_W - 16 - 12) / 3;
+  const char* nm[3] = { "Pin", "Sensor", "Tes" };
+  for (int i = 0; i < 3; i++) {
     int xx = 8 + i * (w + 6); bool on = (dvTab == i);
     nyxAaRR(s, xx, DV_TAB_Y, w, DV_TAB_H, DV_TAB_H / 2, on ? T().accent : blend565(T().bg, T().text, 30));
     s.setTextSize(1); s.setTextColor(on ? T().bg : T().text);
@@ -376,6 +381,17 @@ static int dvCard(LGFX_Sprite& s, int y, int h, const char* title, uint16_t tc) 
   return y + 22;
 }
 
+static int dvDrawAqc(LGFX_Sprite& s, int y0) {   // AQC_BENCH_V1
+  int y = y0;
+  dvButton(s, y, aqbPend ? "Menguji..." : "Tes kompresi (+-5 detik)", DA_AQC, !aqbPend, true); y += 34;
+  s.setTextSize(1);
+  for (int i = 0; i < aqbLines; i++, y += 12) {
+    if (y + 10 <= dvViewTop() || y >= dvViewBottom()) continue;
+    s.setTextColor(aqbLine[i][0] == '=' ? T().accent : T().text); s.setCursor(12, y); s.print(aqbLine[i]);
+  }
+  return y - y0 + 8;
+}
+
 static int dvDrawSensor(LGFX_Sprite& s, int y0) {
   int y = y0;
   const int x = 8, w = SCR_W - 16;
@@ -527,7 +543,7 @@ void drawDevopt(LGFX_Sprite& s) {
   const int top = dvViewTop(), bot = dvViewBottom();
   s.setClipRect(0, top, SCR_W, bot - top);
   int y0 = top - (int)dvScroll;
-  dvContentH = (dvTab == 0) ? dvDrawPins(s, y0) : dvDrawSensor(s, y0);
+  dvContentH = (dvTab == 0) ? dvDrawPins(s, y0) : (dvTab == 1) ? dvDrawSensor(s, y0) : dvDrawAqc(s, y0);
   s.clearClipRect();
   dvClampScroll();
 
@@ -553,6 +569,7 @@ static void dvStepCal(int act) {
 
 static void dvDoAction(int act, int arg) {
   switch (act) {
+    case DA_AQC: aqbPend = millis(); break;
     case DA_TAB:
       if (dvTab != (uint8_t)arg) { dvTab = (uint8_t)arg; dvScroll = 0; dvVel = 0; dvGlide = false; dvLastRefresh = 0; }
       break;
