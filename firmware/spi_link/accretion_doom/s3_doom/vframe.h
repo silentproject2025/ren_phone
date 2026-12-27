@@ -39,6 +39,9 @@
 // AGPU_AQC_V1: seperti 'L', tetapi baris dipadatkan AQC (aqc.h).
 #define SL_T_VIDEOAQ  'R'                             // Luckfox -> S3
 #define VTX_CAP_HDAQC 512
+// CODEC_PILIH: AQC Turbo (aqct.h), untuk perbandingan
+#define SL_T_VIDEOTQ  'Q'
+#define VTX_CAP_HDTQ 256
 
 #define BTN_UP 1
 #define BTN_DOWN 2

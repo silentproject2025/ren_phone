@@ -293,7 +293,8 @@ static void sgHdDrawJob(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab
   }
 }
 #include "aqc.h"   // AGPU_AQC_V2
-static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, bool aqc, uint16_t* pal, uint16_t* palx, bool swapRB, uint16_t** dmab, int &c){
+#include "aqct.h"  // CODEC_PILIH
+static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, bool aqc, bool turbo, uint16_t* pal, uint16_t* palx, bool swapRB, uint16_t** dmab, int &c){
   if(!sgHdFb || len < VF_HDR) return false;
   const int y = sl_get16(p + 4), n = sl_get16(p + 6);
   const bool isPal = !rect && y == VFH_H && n == 0 && len == VF_HDR + 512;
@@ -301,7 +302,7 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, bool
   if(rect){   // AGPU_RECT_V1
     if(len < VFR_HDR) return false;
     x = sl_get16(p + 8); w = sl_get16(p + 10); hdr = VFR_HDR;
-    if(w <= 0 || x + w > VFH_W || n <= 0 || y + n > VFH_H || (!rle && !aqc && len != VFR_HDR + n * w)) return false;
+    if(w <= 0 || x + w > VFH_W || n <= 0 || y + n > VFH_H || (turbo && ((x | w) & 3)) || (!rle && !aqc && !turbo && len != VFR_HDR + n * w)) return false;
   } else if(!isPal && (n <= 0 || n > VFH_LINES || y + n > VFH_H || len != VF_HDR + n * VFH_W)) return false;
   if(!sgHdOn){
     sgHdOn = true; sgHdPal = false; sgValid = false; vdWait(); memset(sgHdFb, 0, (size_t)VFH_W * VFH_H); memset(sgR, 0, sizeof sgR);
@@ -313,10 +314,11 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, bool
     static uint8_t line[VFH_W];
     for(int row = 0; row < n; row++){
       const uint8_t* a = p + hdr + (size_t)row * w;
-      if(aqc){   // AGPU_AQC_V1: DIAM = isi lama, ATAS = baris sebelumnya di paket ini
+      if(aqc || turbo){   // AGPU_AQC_V1: DIAM = isi lama, ATAS = baris sebelumnya di paket ini
         const uint8_t* old = sgHdFb + (size_t)(y + row) * VFH_W + x;
         memcpy(line, old, w);
-        const int used = aqc_dec_row(p + at, len - at, line, row ? old - VFH_W : nullptr, w);
+        const int used = turbo ? aqct_dec_row(p + at, len - at, line, row ? old - VFH_W : nullptr, w)
+                               : aqc_dec_row(p + at, len - at, line, row ? old - VFH_W : nullptr, w);
         if(used < 0) return false;   // paket rusak: buang
         at += used; a = line;
       } else if(rle){

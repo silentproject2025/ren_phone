@@ -50,6 +50,7 @@ static int rle_row(const uint8_t* s, int w, uint8_t* out){
 }
 #include <unistd.h>
 #include "aqc.h"   // AGPU_AQC_V2
+#include "aqct.h"  // CODEC_PILIH
 static int vtx_send_hd(const uint8_t* pix, const uint16_t* pal) {
   static uint8_t tx[SL_FRAME], prev[VFH_W * VFH_H];
   static int have_prev, since_full, band;
@@ -71,30 +72,48 @@ static int vtx_send_hd(const uint8_t* pix, const uint16_t* pal) {
   }
   vtx_no++;
   // AGPU_AQC_V1: buat /tmp/aqc_off untuk kembali ke RLE (buat membandingkan)
-  const int use_aqc = (vtx_caps & VTX_CAP_HDAQC) && access("/tmp/aqc_off", F_OK) != 0;
+  // CODEC_PILIH: /tmp/codec_turbo = AQC Turbo, /tmp/aqc_off = RLE, tanpa berkas = AQC
+  const int off = access("/tmp/aqc_off", F_OK) == 0;
+  const int turbo = !off && (vtx_caps & VTX_CAP_HDTQ) && access("/tmp/codec_turbo", F_OK) == 0;
+  const int use_aqc = turbo || (!off && (vtx_caps & VTX_CAP_HDAQC));
+  static double st_t, st_enc; static unsigned st_f, st_p; static unsigned long st_b; static int st_m = -1;
+  const int mode = turbo ? 2 : use_aqc ? 1 : 0;
+  if (mode != st_m) { st_m = mode; st_t = now_s(); st_enc = 0; st_f = st_p = 0; st_b = 0; }
+  st_f++;
+  if (now_s() - st_t >= 3.0) {   // CODEC_PILIH: laporan (paket = paket gambar, tanpa palet)
+    fprintf(stderr, "[codec %s] paket/frame %.2f  KB/frame %.1f  encode %.2f ms  kirim %.1f fps  HP %u fps\n",
+            st_m == 2 ? "TURBO" : st_m == 1 ? "AQC" : "RLE", (double)st_p / st_f, st_b / 1000.0 / st_f,
+            st_enc * 1000 / st_f, st_f / (now_s() - st_t), (unsigned)vtx_s3_fps);
+    st_t = now_s(); st_enc = 0; st_f = st_p = 0; st_b = 0;
+  }
   uint8_t* p = tx + SL_HDR;
   for (int y = 0; y < VFH_H;) {
     int n, x0, w;
     if (vtx_hd_rle && rect && use_aqc) {   // AGPU_AQC_V1
       static uint8_t line[VFH_W * 2];
       if (hi[y] < 0) { y++; continue; }
-      x0 = lo[y]; int x1 = hi[y] + 1;
+      const int am = turbo ? 3 : 0;   // Turbo: x dan w kelipatan 4
+      x0 = lo[y] & ~am; int x1 = (hi[y] + 1 + am) & ~am;
       for (n = VFH_H - y; hi[y + n - 1] < 0; n--) {}
-      for (int k = 1; k < n; k++) if (hi[y + k] >= 0) { if (lo[y + k] < x0) x0 = lo[y + k]; if (hi[y + k] + 1 > x1) x1 = hi[y + k] + 1; }
+      for (int k = 1; k < n; k++) if (hi[y + k] >= 0) { if ((lo[y + k] & ~am) < x0) x0 = lo[y + k] & ~am; if (((hi[y + k] + 1 + am) & ~am) > x1) x1 = (hi[y + k] + 1 + am) & ~am; }
       w = x1 - x0;
       int used = VFR_HDR, k = 0;
       for (; k < n; k++) {
         const size_t at = (size_t)(y + k) * VFH_W + x0;
         // baris penyegaran / frame penuh tidak boleh bergantung pada isi lama di S3 (pemulihan paket hilang)
         const uint8_t* old = (full || (y + k) / VFH_LINES == band) ? 0 : prev + at;
-        const int m = aqc_enc_row(pix + at, k ? pix + at - VFH_W : 0, old, w, line);
+        const double e0 = now_s();
+        const int m = turbo ? aqct_enc_row(pix + at, k ? pix + at - VFH_W : 0, old, w, line)
+                            : aqc_enc_row(pix + at, k ? pix + at - VFH_W : 0, old, w, line);
+        st_enc += now_s() - e0;
         if (used + m > SL_PAYLOAD) break;
         memcpy(p + used, line, (size_t)m); used += m;
       }
       n = k;
       sl_put16(p, vtx_no); p[2] = (uint8_t)(y / VFH_LINES); p[3] = VFH_PKTS; sl_put16(p + 4, (uint16_t)y); sl_put16(p + 6, (uint16_t)n);
       sl_put16(p + 8, (uint16_t)x0); sl_put16(p + 10, (uint16_t)w);
-      if (vtx_hd_xfer(tx, SL_T_VIDEOAQ, (uint16_t)used)) { have_prev = 0; return -1; }
+      st_p++; st_b += (unsigned long)used;
+      if (vtx_hd_xfer(tx, turbo ? SL_T_VIDEOTQ : SL_T_VIDEOAQ, (uint16_t)used)) { have_prev = 0; return -1; }
       for (k = 0; k < n; k++) memcpy(prev + (size_t)(y + k) * VFH_W + x0, pix + (size_t)(y + k) * VFH_W + x0, (size_t)w);
       y += n; continue;
     }
@@ -115,6 +134,7 @@ static int vtx_send_hd(const uint8_t* pix, const uint16_t* pal) {
       n = k;
       sl_put16(p, vtx_no); p[2] = (uint8_t)(y / VFH_LINES); p[3] = VFH_PKTS; sl_put16(p + 4, (uint16_t)y); sl_put16(p + 6, (uint16_t)n);
       sl_put16(p + 8, (uint16_t)x0); sl_put16(p + 10, (uint16_t)w);
+      st_p++; st_b += (unsigned long)used;
       if (vtx_hd_xfer(tx, SL_T_VIDEORL, (uint16_t)used)) { have_prev = 0; return -1; }
       for (k = 0; k < n; k++) memcpy(prev + (size_t)(y + k) * VFH_W + x0, pix + (size_t)(y + k) * VFH_W + x0, (size_t)w);
       y += n; continue;
