@@ -60,6 +60,7 @@ static bool doomPcmOn = false;   // LFX_SND_V1: speaker terbuka untuk PCM dari d
 uint32_t musExtWrite(const uint8_t* d, uint32_t n);
 static int vidAudOut = 0; static uint8_t vidAudGen = 0; static bool vidAudFresh = false, vidAudPaused = false;
 static uint8_t emuSys = 0;          // EMU_LFX_V1: 0 = DOOM, 1 = GBA, 2 = NES, 3 = video mp4, 4 = Minecraft (MC_APP_V1) (layar main dipakai bersama)
+static bool sgDirtyOff = false;   // SGPU_AB_V1
 static bool sgpuRun = false;       // SGPU_APP_V1: true = emuSys 4 menjalankan sgpu
 static bool mcDetail = false;       // MC_APP_V1: true = render tajam (scale 1), false = ringan (scale 2)
 #define EMU_PAD (emuSys && emuSys != 4)   // MC_APP_V1: tata letak gamepad emulator (GBA/NES/video); Minecraft memakai tata letak DOOM
@@ -2855,6 +2856,7 @@ void sgpuTouch(int x, int y, bool held, bool isNew){
   if(held || !sgpuDown) return;
   sgpuDown = false;
   if(!sgpuReady){ showToast(RPTR("Jalankan Update Luckfox dulu")); return; }
+  sgDirtyOff = lfxSD.exists("/.update/nodirty");
   lfxWebOn = false; sgpuRun = true; emuRom[0] = 0; emuSys = 4;
   vibTap(); navPush(SCR_DOOM);
 }

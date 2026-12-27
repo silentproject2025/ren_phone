@@ -222,7 +222,7 @@ static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, 
     if(mcView == 4){ if(!mcPrev) mcPrev = (uint8_t*)ps_malloc(VF_W * VF_H); if(mcPrev) memcpy(mcPrev, fb, VF_W * VF_H); } mcSig = 0xFFFFFFFFu;
     display.waitDMA(); display.fillScreen(TFT_BLACK);
   }
-  if(sgpuRun && (mcView == 0 || mcView == 2 || mcView == 3) && sgpuDrawDirty(fb, palx, dmab, c)) return;   // SGPU_DIRTY_V1
+  if(sgpuRun && !sgDirtyOff && (mcView == 0 || mcView == 2 || mcView == 3) && sgpuDrawDirty(fb, palx, dmab, c)) return;   // SGPU_DIRTY_V1
   uint32_t draw = mask;
   if(mcView == 4){       // butuh satu giliran ekstra supaya baris campuran ikut bersih saat diam
     mcField ^= 1;
