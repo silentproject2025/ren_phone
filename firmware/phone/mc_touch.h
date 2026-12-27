@@ -86,14 +86,14 @@ static inline void mcShade(uint16_t &p, bool light){          // piksel panel (b
 
 static uint8_t* mcPrev = nullptr;    // MC_HALUS_V1: salinan frame sebelumnya (64000 byte, PSRAM)
 
-// SGPU_HD_V1: salinan frame 480x320 (PSRAM), dipakai tampilan Penuh di SGPU.
+// AGPU_HD_V1: salinan frame 480x320 (PSRAM), dipakai tampilan Penuh di AGPU.
 static uint8_t* sgHdFb = nullptr;
 static bool sgHdCap = false, sgHdOn = false, sgHdPal = false;
 
 // MC_VIEW_V1: susun piksel layar baris dy, kolom [xa, xb) ke o[0..xb-xa), lalu tempel kontrol.
 static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, int xb, uint16_t* o){
   const int W = 480, H = 320;
-  if(sgHdOn){   // SGPU_HD_V1: 1:1, tanpa skala
+  if(sgHdOn){   // AGPU_HD_V1: 1:1, tanpa skala
     const uint8_t* src = fb + (size_t)dy * W;
     for(int x = xa; x < xb; x++) o[x - xa] = palx[src[x]];
   } else if(mcView == 3){
@@ -174,11 +174,11 @@ static uint32_t mcPend = 0, mcSig = 0xFFFFFFFFu;
 static void mcViewReset(){ mcViewFresh = true; sgHdOn = false; }
 
 // Satu frame: mask = blok yang baru diterima (blok terakhir selalu ikut, jadi fungsi ini jalan tiap frame).
-// SGPU_DIRTY_V1: bandingkan dengan isi layar (sgPrev), kirim hanya kolom yang berubah per blok.
+// AGPU_DIRTY_V1: bandingkan dengan isi layar (sgPrev), kirim hanya kolom yang berubah per blok.
 static uint8_t* sgPrev = nullptr;
 static uint16_t sgPal[256];
 static bool sgValid = false;
-static bool sgpuDrawDirty(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab, int &c){
+static bool agpuDrawDirty(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab, int &c){
   if(!sgPrev) sgPrev = (uint8_t*)ps_malloc(VF_W * VF_H);
   if(!sgPrev) return false;
   const bool all = !sgValid || memcmp(sgPal, palx, sizeof sgPal) != 0;
@@ -224,13 +224,13 @@ static bool sgpuDrawDirty(const uint8_t* fb, const uint16_t* palx, uint16_t** dm
 }
 
 static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, uint16_t** dmab, int &c){
-  if(sgHdOn){ sgHdOn = false; mcViewFresh = true; }   // SGPU_HD_V1
+  if(sgHdOn){ sgHdOn = false; mcViewFresh = true; }   // AGPU_HD_V1
   if(mcViewFresh){
     mcViewFresh = false; mcPend = 0; mcPend2 = 0; sgValid = false;
     if(mcView == 4){ if(!mcPrev) mcPrev = (uint8_t*)ps_malloc(VF_W * VF_H); if(mcPrev) memcpy(mcPrev, fb, VF_W * VF_H); } mcSig = 0xFFFFFFFFu;
     display.waitDMA(); display.fillScreen(TFT_BLACK);
   }
-  if(sgpuRun && !sgDirtyOff && (mcView == 0 || mcView == 2 || mcView == 3) && sgpuDrawDirty(fb, palx, dmab, c)) return;   // SGPU_DIRTY_V1
+  if(agpuRun && !sgDirtyOff && (mcView == 0 || mcView == 2 || mcView == 3) && agpuDrawDirty(fb, palx, dmab, c)) return;   // AGPU_DIRTY_V1
   uint32_t draw = mask;
   if(mcView == 4){       // butuh satu giliran ekstra supaya baris campuran ikut bersih saat diam
     mcField ^= 1;
@@ -272,13 +272,13 @@ static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, 
   }
 }
 
-// SGPU_HD_V1: satu paket 'G' (baris penuh / palet) atau 'K' (kotak). true = penutup frame (paket palet).
+// AGPU_HD_V1: satu paket 'G' (baris penuh / palet) atau 'K' (kotak). true = penutup frame (paket palet).
 static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, uint16_t* pal, uint16_t* palx, bool swapRB, uint16_t** dmab, int &c){
   if(!sgHdFb || len < VF_HDR) return false;
   const int y = sl_get16(p + 4), n = sl_get16(p + 6);
   const bool isPal = !rect && y == VFH_H && n == 0 && len == VF_HDR + 512;
   int x = 0, w = VFH_W, hdr = VF_HDR;
-  if(rect){   // SGPU_RECT_V1
+  if(rect){   // AGPU_RECT_V1
     if(len < VFR_HDR) return false;
     x = sl_get16(p + 8); w = sl_get16(p + 10); hdr = VFR_HDR;
     if(w <= 0 || x + w > VFH_W || n <= 0 || y + n > VFH_H || len != VFR_HDR + n * w) return false;

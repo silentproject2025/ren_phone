@@ -18,7 +18,7 @@
 #define VF565_LINES    6
 #define VF565_PKTS     ((VF_H + VF565_LINES - 1) / VF565_LINES)  // 34
 
-// SGPU_HD_V1: frame 8-bit 480x320 (hanya SGPU). Paket baris: header 8 byte sama dengan 'V' + 8 baris.
+// AGPU_HD_V1: frame 8-bit 480x320 (hanya AGPU). Paket baris: header 8 byte sama dengan 'V' + 8 baris.
 // Penutup frame: y = VFH_H, n = 0, isi = palet RGB565 (512 byte). Hanya dikirim kalau HP mengiklankan VTX_CAP_HD.
 #define SL_T_VIDEOHD  'G'                             // Luckfox -> S3
 #define VFH_W      480
@@ -27,9 +27,9 @@
 #define VFH_PKTS   (VFH_H / VFH_LINES + 1)            // 40 baris + 1 palet
 #define VTX_CAP_HD 16                                 // bit kemampuan S3
 
-#define VTX_CAP_NOFLOOR 32                            // SGPU_FLOOR_V1: HP minta lantai petak tidak digambar
+#define VTX_CAP_NOFLOOR 32                            // AGPU_FLOOR_V1: HP minta lantai petak tidak digambar
 
-// SGPU_RECT_V1: seperti 'G' tetapi hanya kolom yang berubah. Payload: header 8 byte + x(u16) w(u16) + n*w byte.
+// AGPU_RECT_V1: seperti 'G' tetapi hanya kolom yang berubah. Payload: header 8 byte + x(u16) w(u16) + n*w byte.
 #define SL_T_VIDEORC  'K'                             // Luckfox -> S3 (palet tetap paket 'G')
 #define VFR_HDR    12
 #define VTX_CAP_HDRECT 64

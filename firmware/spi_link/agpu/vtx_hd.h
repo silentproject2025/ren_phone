@@ -1,5 +1,5 @@
 #pragma once
-// SGPU_HD_V1: pengirim frame 480x320. Include sesudah vtx.h. Hanya dipakai sgpu (DOOM/Minecraft tidak berubah).
+// AGPU_HD_V1: pengirim frame 480x320. Include sesudah vtx.h. Hanya dipakai agpu (DOOM/Minecraft tidak berubah).
 // Hanya blok 8 baris yang berubah yang dikirim; palet dikirim di akhir tiap frame.
 static void vtx_hd_reply(const uint8_t* rx) {
   sl_hdr_t h;
@@ -29,7 +29,7 @@ static int vtx_hd_xfer(uint8_t* tx, uint8_t type, uint16_t len) {
 static int vtx_send_hd(const uint8_t* pix, const uint16_t* pal) {
   static uint8_t tx[SL_FRAME], prev[VFH_W * VFH_H];
   static int have_prev, since_full, band;
-  const int rect = (vtx_caps & VTX_CAP_HDRECT) != 0;          // SGPU_RECT_V1
+  const int rect = (vtx_caps & VTX_CAP_HDRECT) != 0;          // AGPU_RECT_V1
   int full = !have_prev || !(vtx_caps & VTX_CAP_SPARSE) || (!rect && ++since_full >= VTX_REFRESH_FRAMES);
   if (full) since_full = 0;
   // mode kotak: pulihkan paket hilang dengan 8 baris bergilir per frame (tanpa lonjakan kiriman penuh berkala)

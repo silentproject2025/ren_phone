@@ -687,7 +687,7 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               SCR_LANGIT, SCR_TERM,
               // Browser teks: buka halaman web sebagai teks + daftar tautan -- lihat browser_renphone.ino  // BROWSER_APP_V1
               SCR_BROWSER,
-              SCR_MC, SCR_PDF, SCR_WIKI, SCR_SGPU };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
+              SCR_MC, SCR_PDF, SCR_WIKI, SCR_AGPU };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -9218,7 +9218,7 @@ void drawNes(LGFX_Sprite&); void nesTouch(int,int,bool,bool);
 bool mclActive(); void mcTouch2(int,int,bool,bool);   // MC_MP_V1
 #if RP_LFX_LINK
 void emuEnter(); void emuExit(); void drawEmu(LGFX_Sprite&); void emuTouch(int,int,bool,bool);   // EMU_LFX_V1
-void sgpuEnter(); void sgpuExit(); void drawSgpu(LGFX_Sprite&); void sgpuTouch(int,int,bool,bool);   // SGPU_APP_V1
+void agpuEnter(); void agpuExit(); void drawAgpu(LGFX_Sprite&); void agpuTouch(int,int,bool,bool);   // AGPU_APP_V1
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool);   // MC_APP_V1
 #else
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool); void mcTouch2(int,int,bool,bool); bool mclActive();   // MC_LOCAL_V1: Minecraft lokal (mc_local_renphone.ino)
@@ -9420,7 +9420,7 @@ AppDef apps[] = {  // ukuran otomatis
 #endif
   { "Wikipedia", '?', 0, wikiEnter, wikiExit, drawWiki, wikiTouch, SCR_WIKI },   // WIKI_APP_V1: paling akhir, indeks lain tidak bergeser
 #if RP_LFX_LINK
-  { "SGPU 3D", '=', 0, sgpuEnter, sgpuExit, drawSgpu, sgpuTouch, SCR_SGPU },   // SGPU_APP_V1
+  { "3D Viewer", '=', 0, agpuEnter, agpuExit, drawAgpu, agpuTouch, SCR_AGPU },   // AGPU_APP_V1
 #endif
 };
 #if RP_LFX_LINK
@@ -9604,7 +9604,7 @@ void initAppColors(){
   apps[45 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
   for(int i=0;i<APP_COUNT;i++) if(apps[i].screen==SCR_BROWSER) apps[i].color=0x2D7F; // BROWSER_APP_V1: biru langit
   for(int i=0;i<APP_COUNT;i++){ if(apps[i].screen==SCR_MC) apps[i].color=0x5DC9; if(apps[i].screen==SCR_PDF) apps[i].color=0xE186; } // MC_APP_V1 + MC_LOCAL_V1: Minecraft - hijau rumput (app terakhir di kedua varian)
-  for(auto&a:apps) if(a.screen==SCR_SGPU) a.color=0x07FF;
+  for(auto&a:apps) if(a.screen==SCR_AGPU) a.color=0x07FF;
   for(int i=0;i<APP_COUNT;i++) apps[i].color=modernTone(apps[i].color); // UI-MODERN: lembutkan warna neon
 }
 
@@ -28733,7 +28733,7 @@ void loop(){
         if(newT) apps[idx].touch(tx,ty,false,true);
         else if(touched && held) apps[idx].touch(tx,ty,true,false);
         else if(!touched && wasTouched) apps[idx].touch(tx,ty,false,false);
-      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT || curScreen()==SCR_WIKI || curScreen()==SCR_WCSI || curScreen()==SCR_THEME || curScreen()==SCR_ABOUT || curScreen()==SCR_LANGIT || curScreen()==SCR_TERM || curScreen()==SCR_PDF || curScreen()==SCR_SGPU || curScreen()==SCR_MC){   // LANGIT_V2: ketukan dieksekusi saat jari dilepas (geser = koreksi arah/pan)  // NYXSCORE_REL_V1: About butuh event lepas (kartu Nyx Score + momentum scroll)
+      } else if(curScreen()==SCR_BACKUP || curScreen()==SCR_OWNER || curScreen()==SCR_MUSIC || curScreen()==SCR_DEVOPT || curScreen()==SCR_SAT || curScreen()==SCR_WIKI || curScreen()==SCR_WCSI || curScreen()==SCR_THEME || curScreen()==SCR_ABOUT || curScreen()==SCR_LANGIT || curScreen()==SCR_TERM || curScreen()==SCR_PDF || curScreen()==SCR_AGPU || curScreen()==SCR_MC){   // LANGIT_V2: ketukan dieksekusi saat jari dilepas (geser = koreksi arah/pan)  // NYXSCORE_REL_V1: About butuh event lepas (kartu Nyx Score + momentum scroll)
         //   // THEME_REL_V1: tab Icons tap-saat-lepas (Get/Use/hapus)
           // DEVOPT_REL_V1: Opsi Developer juga tap-saat-lepas (tab/Terapkan/Reset/Sembunyikan)  // MUS_UX_V1: Musik juga butuh event lepas   // UI-REVAMP: Profil juga tap-saat-lepas
         // FIX Backup: ketukan baru dieksekusi saat JARI DILEPAS (supaya geser-scroll tdk memicu tombol),

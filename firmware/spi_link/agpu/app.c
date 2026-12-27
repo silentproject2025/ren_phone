@@ -1,4 +1,4 @@
-/* sgpu: penampil model .obj (cahaya halus + kabut) di Luckfox. Model: berkas .obj / .stl di folder .sgpu.
+/* agpu: penampil model .obj (cahaya halus + kabut) di Luckfox. Model: berkas .obj / .stl di folder 3D (folder lama .sgpu tetap dibaca).
  * HAN/TAR = ganti model, LIHAT = tegakkan model (sumbu Z ke atas), stik = putar/zoom, geser = putar. -hs N, -spihz N, -ppm FILE, -obj FILE. */
 #include <string.h>
 #include <math.h>
@@ -7,7 +7,7 @@
 #include <semaphore.h>
 #include "vtx.h"
 #include "vtx_hd.h"
-static int W = VF_W, H = VF_H;   /* SGPU_HD_V1: 480x320 kalau HP memintanya */
+static int W = VF_W, H = VF_H;   /* AGPU_HD_V1: 480x320 kalau HP memintanya */
 #include <stdlib.h>
 #define MV 150000      /* posisi di file */
 #define MT 150000      /* segitiga */
@@ -37,7 +37,7 @@ static void pal_init(void){
     pal[220 + m*6 + f] = rgb(c);
   }
   pal[240] = rgb(BG); pal[241] = 0xFFFF;
-  /* SGPU_AA_V1: 242..255 = warna campuran model + latar. 242..245 = bahan bawaan (4 terang), 246..255 = bahan 1..10 */
+  /* AGPU_AA_V1: 242..255 = warna campuran model + latar. 242..245 = bahan bawaan (4 terang), 246..255 = bahan 1..10 */
   for(int i = 0; i < 14; i++){
     const int m = i < 4 ? 0 : i - 3; const float sh = 0.18f + 0.82f*(i < 4 ? i*5 + 2 : 13)/19.0f;
     for(int k = 0; k < 3; k++) c[k] = (Kd[m][k]*255*sh + BG[k])*0.5f;
@@ -188,7 +188,7 @@ static void scan1(const char *dir, const char *pre){
   closedir(d);
 }
 /* segitiga Gouraud: depan = searah jarum jam di layar */
-static int rw = VF_W, rh = VF_H, ss = 1; static uint8_t *rb, big[VFH_W*VFH_H*4];   /* SGPU_AA_V3 */
+static int rw = VF_W, rh = VF_H, ss = 1; static uint8_t *rb, big[VFH_W*VFH_H*4];   /* AGPU_AA_V3 */
 static void tri(const P *a, const P *b, const P *c, int mat){
   if(a->z < 0.2f || b->z < 0.2f || c->z < 0.2f) return;
   const float area = (b->x-a->x)*(c->y-a->y) - (c->x-a->x)*(b->y-a->y);
@@ -225,7 +225,7 @@ static void tri(const P *a, const P *b, const P *c, int mat){
     }
   }
 }
-static int no_floor = 0;   /* SGPU_FLOOR_V1 */
+static int no_floor = 0;   /* AGPU_FLOOR_V1 */
 static float cyw = 1, syw, cpt = 1, spt, camz = 5.5f;
 static P proj(float X, float Y, float Z, float light){
   const float x = X*cyw + Z*syw, z0 = -X*syw + Z*cyw, y = Y*cpt - z0*spt, z = Y*spt + z0*cpt + camz;
@@ -233,9 +233,9 @@ static P proj(float X, float Y, float Z, float light){
   const P p = { rw*0.5f + x*(1.3f*H)*ss*iz, rh*0.5f - y*(1.3f*H)*ss*iz, iz, light, z };
   return p;
 }
-/* SGPU_AA_V3: tombol OK = AA tepi pintar (bawaan) -> supersampling 2x -> mati.
+/* AGPU_AA_V3: tombol OK = AA tepi pintar (bawaan) -> supersampling 2x -> mati.
  * Keluaran tetap palet 256 warna: campuran dicarikan warna palet terdekat lewat tabel RGB555. */
-static int aa_mode = 1;   /* SGPU_AA_V4: bawaan SS (0 = AA tepi, 2 = mati) */
+static int aa_mode = 1;   /* AGPU_AA_V4: bawaan SS (0 = AA tepi, 2 = mati) */
 static void lut_build(void){
   for(int i = 0; i < 32768; i++){
     const int r = i >> 10, g = (i >> 5) & 31, b = i & 31; int best = 0, bd = 1 << 30;
@@ -270,7 +270,7 @@ static void aa_line(const uint8_t *src, int p, int side, int step, int len){
     i = e;
   }
 }
-/* SGPU_BOX_V1: hanya kotak model yang dibersihkan, di-AA, dan diperkecil. Di luar kotak, buffer tetap latar. */
+/* AGPU_BOX_V1: hanya kotak model yang dibersihkan, di-AA, dan diperkecil. Di luar kotak, buffer tetap latar. */
 typedef struct { int x0, y0, x1, y1, w; } Box;       /* w = lebar buffer saat ditulis, 0 = belum pernah */
 static void box_clear(void *buf, size_t el, const Box *b, int w, int h, int val){
   if(b->w != w){ memset(buf, val, (size_t)w*h*el); return; }
@@ -364,9 +364,9 @@ int main(int argc, char **argv){
     else if(!strcmp(argv[i], "-obj")) obj = argv[i+1];
     else if(!strcmp(argv[i], "-aa")) aa_mode = atoi(argv[i+1]) % 3;
   }
-  scan1(".", ""); scan1(".sgpu", ".sgpu/");
+  scan1(".", ""); scan1("3D", "3D/"); scan1(".sgpu", ".sgpu/");
   if(!obj || load(obj)){ cur = -1; if(nfile) next_model(1); else donut(); }
-  else for(int i = 0; i < nfile; i++) if(!strcmp(files[i], obj)) cur = i;   /* SGPU_PICK_V1: ganti model lanjut dari pilihan */
+  else for(int i = 0; i < nfile; i++) if(!strcmp(files[i], obj)) cur = i;   /* AGPU_PICK_V1: ganti model lanjut dari pilihan */
   float yaw = 0.3f, pitch = -0.45f; fb = out[0];
   cyw = cosf(yaw); syw = sinf(yaw); cpt = cosf(pitch); spt = sinf(pitch);
   if(ppm){
@@ -383,7 +383,7 @@ int main(int argc, char **argv){
   double last = now_s(), rep = last; t_ok = last; unsigned sent0 = 0, fps = 0; uint16_t prev = 0;
   for(int s = 0;; s ^= 1){
     sem_wait(&s_free);
-    const int hd = (vtx_caps & VTX_CAP_HD) != 0;   /* SGPU_HD_V1 */
+    const int hd = (vtx_caps & VTX_CAP_HD) != 0;   /* AGPU_HD_V1 */
     if(hd != (W == VFH_W)){
       sem_wait(&s_free);                            /* pengirim diam dulu */
       W = hd ? VFH_W : VF_W; H = hd ? VFH_H : VF_H;
@@ -412,6 +412,6 @@ int main(int argc, char **argv){
     cyw = cosf(yaw); syw = sinf(yaw); cpt = cosf(pitch); spt = sinf(pitch);
     fb = out[s]; draw(fps);
     sem_post(&s_full);
-    if(now - rep >= 2){ const unsigned n = sent; fps = (unsigned)((n-sent0)/(now-rep) + 0.5); sent0 = n; rep = now; printf("sgpu: %u fps, %d segitiga\n", fps, nt); fflush(stdout); }
+    if(now - rep >= 2){ const unsigned n = sent; fps = (unsigned)((n-sent0)/(now-rep) + 0.5); sent0 = n; rep = now; printf("agpu: %u fps, %d segitiga\n", fps, nt); fflush(stdout); }
   }
 }
