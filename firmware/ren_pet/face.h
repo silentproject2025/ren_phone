@@ -8,10 +8,17 @@ struct Face { float w, h, top, smile, gx, gy, mouth, r, g, b, bob, wink, heart, 
 constexpr int NV = 19;   // jumlah float yang dihaluskan
 
 static inline float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+// diatur dari halaman config (diisi loop utama)
+static uint32_t gMask = 0x3FFFE, gColor = 0x3CEBFF;   // bit 1..17 = tingkah santai aktif; warna mata RRGGBB
+static float gSec = 3.0f, gPlayK = 0;                  // lama tiap tingkah; waktu tingkah yang dipaksa
+static int gPlay = -1;                                 // -1 = tidak ada
 static Face target(Mood m, float t) {
-  Face f{}; f.w = 70; f.h = 88; f.mouth = 0.3f; f.r = 60; f.g = 235; f.b = 255; f.bob = sinf(t * 2.0f) * 3;
+  Face f{}; f.w = 70; f.h = 88; f.mouth = 0.3f; f.r = (gColor >> 16) & 255; f.g = (gColor >> 8) & 255; f.b = gColor & 255; f.bob = sinf(t * 2.0f) * 3;
   if (m == IDLE) {                                   // 16 tingkah, masing-masing 3 detik
-    int act = (int)(t / 3.0f) % 16; float k = fmodf(t, 3.0f); bool on = k > 0.5f && k < 2.5f;
+    int act = (int)(t / gSec) % 18; float k = fmodf(t, gSec) * 3.0f / gSec;
+    if (act && !((gMask >> act) & 1)) act = 0;
+    if (gPlay >= 0) { act = gPlay; k = gPlayK; }
+    bool on = k > 0.5f && k < 2.5f;
     if (act == 1) { if (k < 1.4f) f.gx = -26; else if (k < 2.3f) f.gx = 26; }
     if (act == 2 && on) { f.wink = 1; f.mouth = 1; f.blush = 1; }
     if (act == 3 && on) { f.w = 80; f.h = 100; f.oh = 1; f.gy = -8; f.fx = 4; }
@@ -26,6 +33,9 @@ static Face target(Mood m, float t) {
     if (act == 12 && on) { f.top = 0.3f; f.mouth = -1; f.r = 255; f.g = 80; f.b = 60; f.fx = 9; f.gx = sinf(t * 30) * 3; f.blush = 1; }
     if (act == 13 && on) { f.mouth = -1; f.h = 70; f.gy = 6; f.r = 100; f.g = 170; f.b = 255; f.fx = 7; }
     if (act == 14 && on) { f.smile = 1; f.mouth = 1; f.gx = sinf(t * 5) * 14; f.bob = fabsf(sinf(t * 5)) * -8; f.fx = 8; }
+    if (act == 16 && on) { f.smile = 1; f.mouth = 1; f.blush = 1; f.gx = sinf(t * 6) * 30; f.bob = fabsf(sinf(t * 6)) * -14; f.fx = 8; }   // joget
+    if (act == 17 && on) { f.h = 12; f.gy = -6; f.oh = 2.0f; f.fx = 5; }                                                             // menguap
+    if (act == 18 && on) { f.w = 58; f.h = 100; f.oh = 0.9f; f.gx = sinf(t * 28) * 16; f.fx = 4; }                                    // kaget: charger dicabut
     if (act == 15) { if (k < 1.0f) f.gy = 160; else if (k < 2.2f) { f.gy = -10; f.h = 98; f.mouth = 1; } }
   }
   if (m == HAPPY)  { f.smile = 1; f.mouth = 1; f.w = 76; f.h = 80; f.r = 90; f.g = 255; f.b = 170; f.bob = sinf(t * 6) * 6; f.blush = 1; f.fx = 2; }

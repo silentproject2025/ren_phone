@@ -58,7 +58,7 @@ void setup() {
   ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &dev, &lcd));
   pixels = (uint16_t*)heap_caps_malloc(BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
   if (!pixels) { Serial.println("Alokasi DMA gagal"); while (true) delay(1000); }
-  digitalWrite(0, HIGH);
+  analogWrite(0, 255);
   if (xTaskCreate(netTask, "renlink", 12288, nullptr, 1, nullptr) != pdPASS) Serial.println("Task jaringan gagal");
 }
 
@@ -72,7 +72,15 @@ void loop() {
 
   const unsigned st = renStatus.load();
   const int bat = int(st >> 8) - 1; const bool charging = st & 8;
-  if (charging && !wasCharging) plugAt = now; wasCharging = charging;
+  static uint32_t playAt = 0; static int playing = -1, bright = 100;
+  if (charging && !wasCharging) plugAt = now;
+  if (!charging && wasCharging && (st & 2)) { playing = 18; playAt = now; }   // charger dicabut: kaget
+  wasCharging = charging;
+  const int req = playReq.exchange(-1); if (req >= 0) { playing = req; playAt = now; }
+  if (playing >= 0 && now - playAt > 3000) playing = -1;
+  gMask = cfgMask.load(); gColor = cfgColor.load(); gSec = cfgSec.load();
+  gPlay = playing; gPlayK = (now - playAt) / 1000.0f;
+  if (bright != cfgBright.load()) { bright = cfgBright.load(); analogWrite(0, bright * 255 / 100); }
   Mood m = IDLE;
   const int prog = renProg.load();
   static float shown = 0;
@@ -81,8 +89,9 @@ void loop() {
   else if (st & 16) m = ASLEEP;
   else if (charging && now - plugAt < 20000) m = HAPPY;      // senang 20 dtk sesudah dicolok
   else if (!charging && bat >= 0 && bat <= 15) m = TIRED;
+  if (playing >= 0 && m != UPDATING) m = IDLE;             // tombol mainkan menang atas suasana lain
   Face want = target(m, t);
-  if (m == IDLE && (st & 32)) lookUpdate(want, t);          // mata bolak-balik: user <-> tanda update
+  if (m == IDLE && playing < 0 && (st & 32)) lookUpdate(want, t);          // mata bolak-balik: user <-> tanda update
   if (m == UPDATING) watchProgress(want, shown, t);
   ease(face, want, dt);
   buildFace(scene, face, m == ASLEEP ? 0 : blinkAt(t), t);
