@@ -1,0 +1,208 @@
+// Wajah Ren Pet: semua bentuk = poligon, digambar dengan bilangan bulat (ringan di ESP32-C3), tepi halus.
+#pragma once
+#include <stdint.h>
+#include <string.h>
+#include <math.h>
+enum Mood { IDLE, HAPPY, TIRED, ASLEEP, SEARCH };
+struct Face { float w, h, top, smile, gx, gy, mouth, r, g, b, bob, wink, heart, star, oh, blush, shades, tongue, dizzy; int fx; };
+constexpr int NV = 19;   // jumlah float yang dihaluskan
+
+static inline float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+static Face target(Mood m, float t) {
+  Face f{}; f.w = 70; f.h = 88; f.mouth = 0.3f; f.r = 60; f.g = 235; f.b = 255; f.bob = sinf(t * 2.0f) * 3;
+  if (m == IDLE) {                                   // 16 tingkah, masing-masing 3 detik
+    int act = (int)(t / 3.0f) % 16; float k = fmodf(t, 3.0f); bool on = k > 0.5f && k < 2.5f;
+    if (act == 1) { if (k < 1.4f) f.gx = -26; else if (k < 2.3f) f.gx = 26; }
+    if (act == 2 && on) { f.wink = 1; f.mouth = 1; f.blush = 1; }
+    if (act == 3 && on) { f.w = 80; f.h = 100; f.oh = 1; f.gy = -8; f.fx = 4; }
+    if (act == 4 && on) { f.smile = 1; f.mouth = 1; f.blush = 1; f.gx = sinf(t * 18) * 6; f.bob = fabsf(sinf(t * 10)) * -10; }
+    if (act == 5 && on) { f.heart = 1; f.mouth = 1; f.blush = 1; f.r = 255; f.g = 90; f.b = 140; f.fx = 1; }
+    if (act == 6 && on) { f.top = 0.35f; f.h = 40; f.oh = 1.5f; f.gy = -6; }
+    if (act == 7) { f.gx = sinf(k * 2.1f) * 24; f.gy = -fabsf(cosf(k * 2.1f)) * 14; f.mouth = 0.6f; }
+    if (act == 8 && on) { f.shades = 1; f.mouth = 1; f.gy = -4; f.h = 36; f.w = 60; }
+    if (act == 9 && on) { f.star = 1; f.mouth = 1; f.r = 255; f.g = 220; f.b = 60; f.fx = 2; }
+    if (act == 10 && on) { f.dizzy = 1; f.oh = 0.8f; f.gx = sinf(t * 7) * 10; }
+    if (act == 11 && on) { f.smile = 1; f.mouth = 1; f.tongue = 1; f.blush = 1; }
+    if (act == 12 && on) { f.top = 0.3f; f.mouth = -1; f.r = 255; f.g = 80; f.b = 60; f.fx = 9; f.gx = sinf(t * 30) * 3; f.blush = 1; }
+    if (act == 13 && on) { f.mouth = -1; f.h = 70; f.gy = 6; f.r = 100; f.g = 170; f.b = 255; f.fx = 7; }
+    if (act == 14 && on) { f.smile = 1; f.mouth = 1; f.gx = sinf(t * 5) * 14; f.bob = fabsf(sinf(t * 5)) * -8; f.fx = 8; }
+    if (act == 15) { if (k < 1.0f) f.gy = 160; else if (k < 2.2f) { f.gy = -10; f.h = 98; f.mouth = 1; } }
+  }
+  if (m == HAPPY)  { f.smile = 1; f.mouth = 1; f.w = 76; f.h = 80; f.r = 90; f.g = 255; f.b = 170; f.bob = sinf(t * 6) * 6; f.blush = 1; f.fx = 2; }
+  if (m == TIRED)  { f.top = 0.52f; f.h = 76; f.gy = 8; f.mouth = -0.6f; f.r = 255; f.g = 180; f.b = 50; f.bob = sinf(t * 1.2f) * 3; f.fx = 3; }
+  if (m == ASLEEP) { f.h = 10; f.w = 78; f.gy = 18; f.mouth = 0; f.r = 80; f.g = 140; f.b = 255; f.bob = sinf(t * 1.4f) * 5; f.fx = 5; }
+  if (m == SEARCH) { f.gx = sinf(t * 2.4f) * 32; f.h = 92; f.w = 62; f.mouth = -0.2f; f.r = 210; f.g = 220; f.b = 230; f.fx = 6; }
+  return f;
+}
+static void ease(Face& c, const Face& t, float dt) {
+  float a = 1.0f - expf(-dt * 10.0f); float* p = &c.w; const float* q = &t.w;
+  for (int i = 0; i < NV; i++) p[i] += (q[i] - p[i]) * a;
+  c.fx = t.fx;
+}
+static float blinkAt(float t) { float k = fmodf(t + 2.8f, 3.6f); return k < 0.22f ? sinf(k / 0.22f * 3.14159f) : 0; }
+
+// ---------------- daftar bentuk per frame ----------------
+constexpr int MAXV = 40, MAXS = 130;
+struct Shape { uint16_t first, n, color; int16_t y0, y1, x0, x1; };
+struct Scene {
+  Shape s[MAXS]; int32_t vx[2200], vy[2200], slope[2200]; int ns = 0, nv = 0;
+  void clear() { ns = nv = 0; }
+  void add(const float* x, const float* y, int n, uint16_t color) {   // koordinat piksel
+    if (ns >= MAXS || nv + n > 2200 || n < 3) return;
+    Shape& h = s[ns]; h.first = nv; h.n = n; h.color = color;
+    float ax = 1e9f, bx = -1e9f, ay = 1e9f, by = -1e9f;
+    for (int i = 0; i < n; i++) { vx[nv + i] = (int32_t)(x[i] * 256); vy[nv + i] = (int32_t)(y[i] * 256);
+      ax = fminf(ax, x[i]); bx = fmaxf(bx, x[i]); ay = fminf(ay, y[i]); by = fmaxf(by, y[i]); }
+    for (int i = 0; i < n; i++) { int j = (i + 1) % n; int32_t dy = vy[nv + j] - vy[nv + i];
+      slope[nv + i] = dy ? (int32_t)(((int64_t)(vx[nv + j] - vx[nv + i]) << 16) / dy) : 0; }
+    if (by < 0 || ay > 240 || bx < 0 || ax > 320) return;
+    h.y0 = (int16_t)floorf(ay); h.y1 = (int16_t)ceilf(by); h.x0 = (int16_t)clampf(floorf(ax), 0, 319); h.x1 = (int16_t)clampf(ceilf(bx), 0, 319);
+    nv += n; ns++;
+  }
+  // gambar satu baris (4 sub-baris untuk tepi halus)
+  void row(int y, uint16_t* out) const {
+    static uint16_t cov[321];
+    memset(out, 0, 320 * 2);
+    for (int k = 0; k < ns; k++) {
+      const Shape& h = s[k];
+      if (y < h.y0 || y > h.y1) continue;
+      memset(cov + h.x0, 0, (h.x1 - h.x0 + 1) * 2);
+      for (int sub = 0; sub < 4; sub++) {
+        const int32_t sy = y * 256 + 32 + sub * 64;
+        int32_t xs[12]; int m = 0;
+        for (int i = 0; i < h.n; i++) {
+          const int a = h.first + i, b = h.first + (i + 1) % h.n;
+          if ((vy[a] <= sy) == (vy[b] <= sy) || m >= 12) continue;
+          const int32_t x = vx[a] + (int32_t)(((int64_t)(sy - vy[a]) * slope[a]) >> 16);
+          int j = m++; while (j > 0 && xs[j - 1] > x) { xs[j] = xs[j - 1]; j--; } xs[j] = x;
+        }
+        for (int i = 0; i + 1 < m; i += 2) {
+          int32_t a = xs[i] < 0 ? 0 : xs[i], b = xs[i + 1] > 320 * 256 ? 320 * 256 : xs[i + 1];
+          if (b <= a) continue;
+          int pa = a >> 8, pb = b >> 8;
+          if (pa == pb) { cov[pa] += (b - a) >> 2; continue; }
+          cov[pa] += (256 - (a & 255)) >> 2;
+          for (int p = pa + 1; p < pb; p++) cov[p] += 64;
+          if (pb < 320) cov[pb] += (b & 255) >> 2;
+        }
+      }
+      const int cr = h.color >> 11, cg = (h.color >> 5) & 63, cb = h.color & 31;
+      for (int x = h.x0; x <= h.x1; x++) {
+        const int c = cov[x]; if (!c) continue;
+        if (c >= 255) { out[x] = h.color; continue; }
+        const int o = out[x], or_ = o >> 11, og = (o >> 5) & 63, ob = o & 31;
+        out[x] = (uint16_t)((or_ + (((cr - or_) * c) >> 8)) << 11 | (og + (((cg - og) * c) >> 8)) << 5 | (ob + (((cb - ob) * c) >> 8)));
+      }
+    }
+  }
+};
+static uint16_t rgb(float r, float g, float b, float v = 1) {
+  return (uint16_t)(((int)(r * v) >> 3) << 11 | ((int)(g * v) >> 2) << 5 | ((int)(b * v) >> 3));
+}
+// ---------------- bentuk dasar ----------------
+static void ellipse(Scene& s, float cx, float cy, float rx, float ry, uint16_t col) {
+  float x[20], y[20];
+  for (int i = 0; i < 20; i++) { float a = i * 0.314159f; x[i] = cx + cosf(a) * rx; y[i] = cy + sinf(a) * ry; }
+  s.add(x, y, 20, col);
+}
+static void line(Scene& s, float ax, float ay, float bx, float by, float r, uint16_t col) {   // garis tebal ujung bulat
+  float x[14], y[14], an = atan2f(by - ay, bx - ax);
+  for (int i = 0; i < 7; i++) {
+    float a = an - 1.5708f + i * 0.5236f, c = cosf(a) * r, d = sinf(a) * r;
+    x[i] = bx + c; y[i] = by + d; x[7 + i] = ax - c; y[7 + i] = ay - d;
+  }
+  s.add(x, y, 14, col);
+}
+// titik ke-i (dari 40) kotak bulat, hati, bintang: urutannya sama supaya bisa saling berubah mulus
+static void roundPt(int i, float hw, float hh, float r, float& x, float& y) {
+  int q = i / 10; float a = (q + (i % 10) / 9.0f) * 1.5708f;
+  x = (q == 0 || q == 3 ? 1 : -1) * (hw - r) + r * cosf(a);
+  y = (q < 2 ? 1 : -1) * (hh - r) + r * sinf(a);
+}
+static void heartPt(int i, float s, float& x, float& y) {
+  float a = i / 40.0f * 6.28318f - 0.6f, sn = sinf(a - 1.5708f), cs = cosf(a - 1.5708f);
+  x = s * 16 * sn * sn * sn / 14.0f; y = -s * (13 * cs - 5 * cosf(2 * a - 3.14159f) - 2 * cosf(3 * a - 4.71239f) - cosf(4 * a - 6.28318f)) / 14.0f;
+}
+static void starPt(int i, float s, float& x, float& y) {   // 10 sudut, 4 titik per sisi
+  int v = (i + 2) / 4 % 10; float u = ((i + 2) % 4) / 4.0f;
+  float a0 = -1.5708f + v * 0.628318f, a1 = a0 + 0.628318f, r0 = s * (v & 1 ? 0.55f : 1.22f), r1 = s * (v & 1 ? 1.22f : 0.55f);
+  x = r0 * cosf(a0) * (1 - u) + r1 * cosf(a1) * u; y = r0 * sinf(a0) * (1 - u) + r1 * sinf(a1) * u;
+}
+// ---------------- susun satu frame ----------------
+static void buildFace(Scene& s, const Face& f, float blink, float t) {
+  s.clear();
+  const uint16_t col = rgb(f.r, f.g, f.b), black = 0;
+  float h = fmaxf(f.h * (1 - blink * 0.93f), 8);
+  const float cy = 112 + f.gy + f.bob;
+  for (int e = 0; e < 2; e++) {
+    const float cx = 160 + (e ? 62 : -62) + f.gx, hw = f.w / 2; float hh = h / 2;
+    if (e) hh = hh * (1 - f.wink) + 4 * f.wink;
+    if (f.dizzy > 0.5f) {                                  // mata pusing: spiral berputar
+      float px = cx, py = cy;
+      for (int i = 1; i <= 44; i++) {
+        float a = i * 0.375f * (e ? -1 : 1) + t * 8 * (e ? -1 : 1), rr = i * hw / 45.0f;
+        float nx = cx + cosf(a) * rr, ny = cy + sinf(a) * rr;
+        line(s, px, py, nx, ny, 3.2f, col); px = nx; py = ny;
+      }
+      continue;
+    }
+    float x[40], y[40], r = fminf(24, fminf(hw, hh));
+    for (int i = 0; i < 40; i++) {
+      float ax, ay; roundPt(i, hw, hh, r, ax, ay);
+      if (f.heart > 0.01f) { float bx, by; heartPt(i, hw * (1.0f + 0.08f * sinf(t * 12)), bx, by); ax += (bx - ax) * f.heart; ay += (by - ay) * f.heart; }
+      if (f.star > 0.01f) { float bx, by; starPt(i, hw, bx, by); ax += (bx - ax) * f.star; ay += (by - ay) * f.star; }
+      x[i] = cx + ax; y[i] = cy + ay;
+    }
+    s.add(x, y, 40, col);
+    if (f.top > 0.02f) {                                   // kelopak miring
+      float base = cy - hh + f.top * 2 * hh, sl = f.top * 0.22f * hw * (e ? 1 : -1);
+      float lx[4] = {cx - hw - 2, cx + hw + 2, cx + hw + 2, cx - hw - 2}, ly[4] = {cy - hh - 4, cy - hh - 4, base + sl, base - sl};
+      s.add(lx, ly, 4, black);
+    }
+    if (f.smile > 0.01f) ellipse(s, cx, cy + hh + hw * 1.25f - f.smile * hh * 1.25f, hw * 1.25f, hw * 1.25f, black);
+  }
+  const float mx = 160 + f.gx * 0.4f, my = cy + 66 + f.gy * 0.2f;
+  if (f.tongue > 0.05f) ellipse(s, mx, my + 10 * f.tongue, 10, 11 * f.tongue, rgb(255, 100, 130));
+  if (f.oh > 0.3f) ellipse(s, mx, cy + 68, 9 * f.oh, 10 * f.oh, col);
+  else {
+    float px = 0, py = 0;
+    for (int i = 0; i <= 8; i++) {
+      float u = i / 4.0f - 1, x = mx + u * 18, y = my + f.mouth * 9 * (0.5f - u * u);
+      if (i) line(s, px, py, x, y, 3, col); px = x; py = y;
+    }
+  }
+  if (f.blush > 0.05f) for (int e = 0; e < 2; e++) {
+    float bx = 160 + (e ? 88 : -88) + f.gx;
+    ellipse(s, bx, cy + 56, 20, 7, rgb(255, 90, 120, 0.3f * f.blush)); ellipse(s, bx, cy + 56, 13, 4.5f, rgb(255, 90, 120, 0.55f * f.blush));
+  }
+  if (f.shades > 0.02f) {
+    const float sy = cy - (1 - f.shades) * 170, c = 160 + f.gx;
+    line(s, c - 16, sy - 14, c + 16, sy - 14, 3, rgb(235, 235, 245));
+    for (int e = 0; e < 2; e++) {
+      float x[40], y[40], lx = c + (e ? 62 : -62);
+      for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < 40; i++) { float ax, ay; roundPt(i, pass ? 48 : 52, pass ? 32 : 36, pass ? 18 : 22, ax, ay); x[i] = lx + ax; y[i] = sy + ay; }
+        s.add(x, y, 40, pass ? rgb(30, 34, 60) : rgb(235, 235, 245));
+      }
+      line(s, lx - 28, sy - 20, lx + 2, sy + 20, 4, rgb(120, 130, 170));
+    }
+  }
+  // efek kecil
+  for (int i = 0; i < 3 && f.fx; i++) {
+    float p = fmodf(t * 0.6f + i / 3.0f, 1.0f), k = clampf(sinf(p * 3.14159f) * 1.5f, 0, 1);
+    float x = 270 + sinf(p * 6 + i) * 10, y = 110 - p * 90, z = 6 + p * 8;
+    if (f.fx == 1) { float hx[40], hy[40]; for (int j = 0; j < 40; j++) { float a, b; heartPt(j, z * k, a, b); hx[j] = x + a; hy[j] = y + b; } s.add(hx, hy, 40, rgb(255, 80, 130)); }
+    if (f.fx == 2) { x = i == 0 ? 30 : i == 1 ? 290 : 262; y = i == 0 ? 70 : i == 1 ? 150 : 38; z = (4 + 9 * k);
+      float qx[8], qy[8]; for (int j = 0; j < 8; j++) { float a = j * 0.7854f, rr = j & 1 ? z * 0.25f : z; qx[j] = x + cosf(a) * rr; qy[j] = y + sinf(a) * rr; } s.add(qx, qy, 8, rgb(255, 235, 120)); }
+    if (f.fx == 3 && !i) { y = 60 + p * 50; ellipse(s, 262, y, 7, 7, rgb(110, 200, 255)); float qx[3] = {256, 268, 262}, qy[3] = {y - 3, y - 3, y - 17}; s.add(qx, qy, 3, rgb(110, 200, 255)); }
+    if (f.fx == 4 && !i) { float yy = 48 + sinf(t * 5) * 5; line(s, 278, yy - 16, 278, yy + 4, 3.5f, col); line(s, 278, yy + 15, 278, yy + 16, 3.5f, col); }
+    if (f.fx == 5) { float a = z * 0.6f; uint16_t c = rgb(80, 140, 255, k); line(s, x - a, y - a, x + a, y - a, 2, c); line(s, x + a, y - a, x - a, y + a, 2, c); line(s, x - a, y + a, x + a, y + a, 2, c); }
+    if (f.fx == 6 && !i) { float yy = 48 + sinf(t * 5) * 5; const float q[5][2] = {{-7, -9}, {0, -14}, {7, -9}, {0, -1}, {0, 4}};
+      for (int j = 0; j < 4; j++) line(s, 278 + q[j][0], yy + q[j][1], 278 + q[j + 1][0], yy + q[j + 1][1], 3, col); line(s, 278, yy + 12, 278, yy + 13, 3, col); }
+    if (f.fx == 7 && i < 2) { float q = fmodf(t * 1.4f + i / 3.0f, 1.0f), dx = 160 + (i ? 82 : -82) + f.gx, dy = 150 + q * 70, a = 5 * (1 - q * q);
+      ellipse(s, dx, dy, a, a, rgb(120, 200, 255)); float qx[3] = {dx - a * 0.85f, dx + a * 0.85f, dx}, qy[3] = {dy - a * 0.5f, dy - a * 0.5f, dy - a * 2.3f}; s.add(qx, qy, 3, rgb(120, 200, 255)); }
+    if (f.fx == 8) { x = i == 1 ? 284 : i == 0 ? 36 : 40; y = (i == 2 ? 200 : 150) - p * 100; ellipse(s, x - 3, y + 7, 6, 4.5f, col); line(s, x + 2, y + 6, x + 2, y - 11, 2, col); line(s, x + 2, y - 11, x + 10, y - 6, 2, col); }
+    if (f.fx == 9 && !i) { float a = 11 + sinf(t * 12) * 2; for (int j = 0; j < 4; j++) { float sx = j & 1 ? -1 : 1, sy = j & 2 ? -1 : 1; uint16_t c = rgb(255, 80, 60);
+      line(s, 276 + sx * 3, 52 + sy * a, 276 + sx * 4, 52 + sy * 4, 2.2f, c); line(s, 276 + sx * 4, 52 + sy * 4, 276 + sx * a, 52 + sy * 3, 2.2f, c); } }
+  }
+}

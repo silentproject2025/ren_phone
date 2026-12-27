@@ -1,0 +1,54 @@
+name: Build Ren Pet
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    paths: [ "firmware/ren_pet/**", ".github/workflows/build-pet.yml" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Pasang core ESP32 & library
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config set board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          for try in 1 2 3 4; do
+            arduino-cli core install esp32:esp32 && break
+            [ "$try" = 4 ] && exit 1
+            sleep 20
+          done
+          arduino-cli lib install "Adafruit ILI9341" "Adafruit GFX Library" "Adafruit BusIO"
+      - name: Compile C3 & S3
+        run: |
+          for chip in c3 s3; do
+            arduino-cli compile --fqbn "esp32:esp32:esp32$chip:CDCOnBoot=cdc" firmware/ren_pet --output-dir "build_$chip"
+            cp "build_$chip/ren_pet.ino.merged.bin" "ren_pet_${chip}_merged.bin"
+          done
+      - name: Publish Release (prerelease)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="pet-${{ github.run_number }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ren_pet_*_merged.bin --clobber
+          else
+            gh release create "$TAG" ren_pet_*_merged.bin --prerelease --target "${{ github.sha }}" \
+              --title "Ren Pet build ${{ github.run_number }}" --notes "Commit ${{ github.sha }} (${{ github.ref_name }})"
+          fi
+
+  flasher:
+    needs: build
+    permissions:
+      contents: read
+      pages: write
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/flasher-pages.yml

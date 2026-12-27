@@ -683,6 +683,8 @@ static void rcHandleStatus() {
   j += ",\"ch\":"; j += (int)rcCfg.channel;
   j += ",\"b\":"; j += brightness;
   j += ",\"lk\":"; j += locked ? 1 : 0;
+  j += ",\"batteryPct\":"; j += battPercent;          // REN_PET_V1
+  j += ",\"charging\":"; j += battCharging ? 1 : 0;
   j += ",\"kb\":"; j += (kbVisible && kbTarget) ? 1 : 0;
   j += ",\"sip\":\"";
   if (wifiConnected) { IPAddress si = WiFi.localIP(); char ib[20]; snprintf(ib, sizeof(ib), "%u.%u.%u.%u", si[0], si[1], si[2], si[3]); j += ib; }

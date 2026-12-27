@@ -81,6 +81,10 @@ jobs:
                "title": "Co-prosesor Bluetooth (WROOM)", "sub": "ESP32 WROOM &middot; tanpa kamera, tanpa PSRAM", "short": "BT WROOM"},
               {"key": "cam_wroom_aether", "prefix": "cam-", "asset": "bt_wroom_aether_merged.bin", "chip": "ESP32", "esp": "esp32",
                "title": "Co-prosesor Bluetooth (WROOM, Aether)", "sub": "ESP32 WROOM &middot; link UART2 GPIO16/17 &middot; untuk Aether Board", "short": "BT WROOM Aether"},
+              {"key": "pet_c3", "prefix": "pet-", "asset": "ren_pet_c3_merged.bin", "chip": "ESP32-C3", "esp": "esp32c3",
+               "title": "Ren Pet (C3)", "sub": "ESP32-C3 &middot; ILI9341 &middot; teman meja Accretion &middot; setup: WiFi RenPet-Setup (sandi renpet123), buka 192.168.4.1", "short": "Ren Pet C3"},
+              {"key": "pet_s3", "prefix": "pet-", "asset": "ren_pet_s3_merged.bin", "chip": "ESP32-S3", "esp": "esp32s3",
+               "title": "Ren Pet (S3)", "sub": "ESP32-S3 &middot; ILI9341 &middot; teman meja Accretion &middot; setup: WiFi RenPet-Setup (sandi renpet123), buka 192.168.4.1", "short": "Ren Pet S3"},
           ]
           FAMS = [
               ("v1", "Accretion v1", [("s3", "ILI9341"), ("s3_perf", "ILI9341 High Performance"), ("s3_hemat", "ILI9341 Hemat RAM"),
@@ -90,6 +94,7 @@ jobs:
               ("aether", "Aether Board", [("s3_aether", "Standar"), ("s3_aether_perf", "High Performance"), ("s3_aether_hemat", "Hemat RAM")]),
               ("es3c35p", "ES3C35P", [("s3_es3c35p", "Standar"), ("s3_es3c35p_perf", "High Performance"), ("s3_es3c35p_hemat", "Hemat RAM")]),
               ("cardputer", "Cardputer ADV", [("cardputer_adv", "Standar")]),
+              ("pet", "Ren Pet", [("pet_c3", "ESP32-C3"), ("pet_s3", "ESP32-S3")]),
               ("bt", "Co-prosesor BT", [("cam", "ESP32-CAM"), ("cam_wroom", "WROOM"), ("cam_wroom_aether", "WROOM (Aether)")]),
           ]
           FAM_OF = {k: fid for fid, _, ms in FAMS for k, _ in ms}
