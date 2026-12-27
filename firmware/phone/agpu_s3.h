@@ -16,6 +16,14 @@ static uint8_t gpuCol[11][3], gpuD[GPU_DRAWS * 12], gpuT[GPU_TEXTS * 7];
 static int gpuND, gpuNT, gpuNext;
 static uint8_t gpuFlags; static float gpuPitch = -0.3f, gpuDist = 5.5f;
 
+// Game yang sedang jalan: isi gpuFrameFn. Dipanggil tiap paket INPUT, harus mengembalikan gpuSubmit(payload).
+typedef uint16_t (*GpuFrameFn)(uint8_t* payload, uint16_t buttons);
+static GpuFrameFn gpuFrameFn = nullptr;
+// Panggil sebelum mendaftarkan aset game baru, supaya sisa game lama tidak terbawa.
+static void gpuReset(){
+  memset(gpuM, 0, sizeof gpuM); memset(gpuCol, 0, sizeof gpuCol);
+  gpuND = 0; gpuNT = 0; gpuNext = 0; gpuFlags = 0; gpuPitch = -0.3f; gpuDist = 5.5f; gpuFrameFn = nullptr;
+}
 static void gpuColor(int m, uint8_t r, uint8_t g, uint8_t b){ if(m >= 0 && m < 11){ gpuCol[m][0] = r; gpuCol[m][1] = g; gpuCol[m][2] = b; } }
 static void gpuMesh(int id, const int16_t* v, int nv, const uint8_t* t, int nt){
   if(id >= 0 && id < GPU_MESHES && nv > 0 && nv <= 128 && nt > 0 && nt <= 200) gpuM[id] = { v, t, (uint8_t)nv, (uint8_t)nt };

@@ -1999,7 +1999,7 @@ static bool doomLfxArm(uint16_t buttons, uint16_t fps, uint8_t* rx){
     }
     uint16_t wl = 0;   // WEB_S3_V1: satu potongan halaman web di ekor frame INPUT (Luckfox lama hanya membaca 22 byte pertama)
     if(lfxWebOn){ lfxWebPoll(); wl = web_tx_next(&lfxWebTx, lfxDtx + SL_HDR); }
-    const uint16_t gl = (agpuRun && sgGame) ? agPack(lfxDtx + SL_HDR, buttons) : 0;   // AGPU_GAME_V1
+    const uint16_t gl = (agpuRun && gpuFrameFn) ? gpuFrameFn(lfxDtx + SL_HDR, buttons) : 0;   // AGPU_GAME_V1
     sl_seal(lfxDtx, SL_T_INPUT, 0, ++seq, 0, gl ? gl : wl ? wl : 26);   // MC_TOUCHMENU_V1: 26 (dulu 22); Luckfox lama hanya membaca 22 byte pertama
     memset(&t, 0, sizeof t);
     t.length = SL_FRAME * 8; t.tx_buffer = lfxDtx; t.rx_buffer = rx;
@@ -2986,7 +2986,7 @@ void drawAgpu(LGFX_Sprite& s){
   drawBack(s); drawToast(s);
 }
 static void agpuStart(const char* file){
-  sgGame = file[0] == '@'; if(sgGame) agReset();   // AGPU_GAME_V1
+  sgGame = file[0] == '@'; gpuReset(); if(sgGame){ agReset(); gpuFrameFn = agPack; }   // AGPU_GAME_V1
   snprintf(agpuPick, sizeof(agpuPick), "%s", sgGame ? "" : file);
   sgDirtyOff = lfxSD.exists("/.update/nodirty");
   sgNoHd = lfxSD.exists("/.update/nohd");   // AGPU_HD_V1

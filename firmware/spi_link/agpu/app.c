@@ -369,7 +369,7 @@ static void scene_rx(const uint8_t *p, uint16_t len){
     for(int i = 0; i < nv*3; i++, o += 2) m.v[i/3][i%3] = (int16_t)(o[0] | (o[1] << 8))/256.0f;
     memcpy(m.t, o, nt*4); o += nt*4;
     for(int i = 0; i < nt; i++) if(m.t[i][0] >= nv || m.t[i][1] >= nv || m.t[i][2] >= nv || m.t[i][3] >= NMAT) return;
-    if(memcmp(&gmesh[h[7]], &m, sizeof m)) gmesh[h[7]] = m;   /* hanya ditulis kalau berubah */
+    if(memcmp(&gmesh[h[7]], &m, sizeof m)){ pthread_mutex_lock(&sc_mx); gmesh[h[7]] = m; pthread_mutex_unlock(&sc_mx); }   /* hanya ditulis kalau berubah */
   }
   const size_t n = h[2]*12 + h[3]*7;
   if(o + n > end) return;
@@ -387,9 +387,10 @@ static void game_pal(void){
   def_mat(); for(int m = 0; m < NMAT; m++) for(int k = 0; k < 3; k++) Kd[m][k] = col_now[m*3+k]/255.0f;
   pal_init();
 }
+static Mesh gsnap[GM];   /* salinan untuk thread gambar */
 static void game_mesh(const uint8_t *d){
   if(d[0] >= GM) return;
-  const Mesh *m = &gmesh[d[0]];
+  const Mesh *m = &gsnap[d[0]];
   const float sc = d[1]/64.0f, ya = (int8_t)d[8]/40.0f, pi = (int8_t)d[9]/40.0f, ro = (int8_t)d[10]/40.0f;
   float pos[3]; for(int k = 0; k < 3; k++) pos[k] = (int16_t)(d[2+k*2] | (d[3+k*2] << 8))/256.0f;
   const float cr = cosf(ro), sr = sinf(ro), cp = cosf(pi), sp = sinf(pi), cy = cosf(ya), sy = sinf(ya);
@@ -427,6 +428,7 @@ static void draw_game(unsigned fps){
   pthread_mutex_lock(&sc_mx);
   const int nd = sc_nd, nn = sc_nt, fl = sc_fl; const float pitch = (int8_t)sc_pitch/40.0f, dist = sc_dist/16.0f;
   memcpy(sc, sc_buf, sizeof sc);
+  memcpy(gsnap, gmesh, sizeof gsnap);
   pthread_mutex_unlock(&sc_mx);
   ss = 1; rw = W; rh = H; rb = fb;
   cyw = 1; syw = 0; cpt = cosf(pitch); spt = sinf(pitch); camz = dist;
