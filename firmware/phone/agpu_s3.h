@@ -14,6 +14,7 @@ struct GpuMesh { const int16_t* v; const uint8_t* t; uint8_t nv, nt; };
 static GpuMesh gpuM[GPU_MESHES];
 static uint8_t gpuCol[11][3], gpuD[GPU_DRAWS * 12], gpuT[GPU_TEXTS * 7];
 static int gpuND, gpuNT, gpuNext;
+static bool gpuSS = false;
 static uint8_t gpuFlags; static float gpuPitch = -0.3f, gpuDist = 5.5f;
 
 // Game yang sedang jalan: isi gpuFrameFn. Dipanggil tiap paket INPUT, harus mengembalikan gpuSubmit(payload).
@@ -22,8 +23,10 @@ static GpuFrameFn gpuFrameFn = nullptr;
 // Panggil sebelum mendaftarkan aset game baru, supaya sisa game lama tidak terbawa.
 static void gpuReset(){
   memset(gpuM, 0, sizeof gpuM); memset(gpuCol, 0, sizeof gpuCol);
-  gpuND = 0; gpuNT = 0; gpuNext = 0; gpuFlags = 0; gpuPitch = -0.3f; gpuDist = 5.5f; gpuFrameFn = nullptr;
+  gpuND = 0; gpuNT = 0; gpuNext = 0; gpuFlags = 0; gpuPitch = -0.3f; gpuDist = 5.5f; gpuFrameFn = nullptr; gpuSS = false;
 }
+// Supersampling 2x: tepi lebih halus, render lebih berat.
+static void gpuAA(bool on){ gpuSS = on; }
 static void gpuColor(int m, uint8_t r, uint8_t g, uint8_t b){ if(m >= 0 && m < 11){ gpuCol[m][0] = r; gpuCol[m][1] = g; gpuCol[m][2] = b; } }
 static void gpuMesh(int id, const int16_t* v, int nv, const uint8_t* t, int nt){
   if(id >= 0 && id < GPU_MESHES && nv > 0 && nv <= 128 && nt > 0 && nt <= 200) gpuM[id] = { v, t, (uint8_t)nv, (uint8_t)nt };
@@ -47,7 +50,7 @@ static void gpuBorder(){ gpuFlags |= 1; }
 // Tulis perintah mulai byte 26 paket INPUT. Mengembalikan panjang payload total.
 static uint16_t gpuSubmit(uint8_t* payload){
   uint8_t* p = payload + 26;
-  p[0] = 'A'; p[1] = 'G'; p[2] = (uint8_t)gpuND; p[3] = (uint8_t)gpuNT; p[4] = gpuFlags;
+  p[0] = 'A'; p[1] = 'G'; p[2] = (uint8_t)gpuND; p[3] = (uint8_t)gpuNT; p[4] = gpuFlags | (gpuSS ? 2 : 0);
   p[5] = gpuAng(gpuPitch); p[6] = (uint8_t)(gpuDist * 16); p[7] = 0xFF;
   memcpy(p + 8, gpuCol, sizeof gpuCol);
   uint8_t* o = p + 8 + sizeof gpuCol;

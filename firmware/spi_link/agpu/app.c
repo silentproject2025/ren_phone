@@ -430,10 +430,11 @@ static void draw_game(unsigned fps){
   memcpy(sc, sc_buf, sizeof sc);
   memcpy(gsnap, gmesh, sizeof gsnap);
   pthread_mutex_unlock(&sc_mx);
-  ss = 1; rw = W; rh = H; rb = fb;
+  ss = (fl & 2) ? 2 : 1; rw = W*ss; rh = H*ss; rb = ss == 2 ? big : fb;
   cyw = 1; syw = 0; cpt = cosf(pitch); spt = sinf(pitch); camz = dist;
-  memset(fb, 240, (size_t)W*H); memset(dep, 0, (size_t)W*H*sizeof dep[0]);
+  memset(rb, 240, (size_t)rw*rh); memset(dep, 0, (size_t)rw*rh*sizeof dep[0]);
   for(int i = 0; i < nd; i++) game_mesh(sc + i*12);
+  if(ss == 2){ const Box all = { 0, 0, W, H, W }; downsample(&all); }   /* angka HUD digambar sesudahnya */
   if(g_ms > 0){ number(6, 108, (unsigned)(g_ms + 0.5f), 4); number(6, 136, (unsigned)(g_tx + 0.5f), 4); }
   glyph(6, 44, 0x79E4, 4); glyph(22, 44, 0x7BE4, 4); glyph(38, 44, 0x79CF, 4);   /* FPS */
   number(6, 70, fps, 6);
