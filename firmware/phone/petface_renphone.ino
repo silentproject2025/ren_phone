@@ -92,14 +92,14 @@ void vaPetDraw(LGFX_Sprite& s, int x, int y, int w, int h, int st, float level, 
                                      : petHas(reply, "maaf|sorry|sedih") ? 3 : strchr(reply, '?') ? 4 : 0;
     lastSt = st; since = now;
   }
-  nyxAaRR(s, x, y, w, h, 16, 0x0000);
+  const bool light = ((s.readPixel(x + w / 2, y + h / 2) >> 5) & 63) > 40;   // latar terang: wajah digelapkan supaya kontras
   petFaceBuild(sc, st, level, err, mood, now, now - since);
   const float k = fminf((w - 4) / 112.0f, (h - 4) / 56.0f);
   const int cx = x + w / 2, top = y + (h - (int)(56 * k)) / 2, half = (int)(56 * k);
   for (int py = 0; py < (int)(56 * k); py++)
     for (int px = -half; px < half; px++) {
       const uint16_t bg = s.readPixel(cx + px, top + py);
-      const uint16_t c = piShade(sc, (px + 0.5f) / k, (py + 0.5f) / k, bg, 256, k);
+      const uint16_t c = piShade(sc, (px + 0.5f) / k, (py + 0.5f) / k, bg, light ? 165 : 256, k);
       if (c != bg) s.drawPixel(cx + px, top + py, c);
     }
 }

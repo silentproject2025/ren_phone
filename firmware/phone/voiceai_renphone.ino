@@ -1618,7 +1618,8 @@ static void vaPkTouch(int x, int y) {
 }
 
 void drawVoiceAi(LGFX_Sprite& s) {
-  if (wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s);
+  const bool blur = !vaPick && drawBlurBackdrop(s, 150);   // PET_FACE_V1: seluruh latar buram (salinan buram siap pakai)
+  if (!blur) { if (wallpaperReady) wallpaperImg.pushSprite(&s, 0, 0); else iosBackdrop(s); }
   drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   s.setTextWrap(false, false);
@@ -1639,9 +1640,10 @@ void drawVoiceAi(LGFX_Sprite& s) {
   // kartu percakapan
   int cardX = 8, cardY = 44, cardW = SCR_W - 16, cardH = (cy - r - 10) - cardY;
   if (cardH > 24) {
-    drawGlassCard(s, cardX, cardY, cardW, cardH, 12, T().surface2, 150);
-    const int faceH = min(112, cardH * 62 / 100);         // PET_FACE_V1
-    vaPetDraw(s, cardX + 4, cardY + 4, cardW - 8, faceH, (int)st, vaLevel, st == VA_IDLE && vaErrBuf[0], vaReplyBuf);
+    const uint16_t dimCol = blur ? (uint16_t)0xC618 : (uint16_t)T().subtext;   // PET_FACE_V1: tanpa kartu; teks terang di latar buram
+    const uint16_t txtCol = blur ? (uint16_t)0xFFFF : (uint16_t)T().text;
+    const int faceH = min(128, cardH * 68 / 100);         // PET_FACE_V1
+    vaPetDraw(s, cardX, cardY + 4, cardW, faceH, (int)st, vaLevel, st == VA_IDLE && vaErrBuf[0], vaReplyBuf);
     int tx = cardX + 10, ty = cardY + faceH + 10, maxCh = (cardW - 20) / 6;
     const char* status;
     uint16_t sc = acc;
@@ -1655,17 +1657,17 @@ void drawVoiceAi(LGFX_Sprite& s) {
     if (vaUserBuf[0] || vaReplyBuf[0]) {
       int left = (cardY + cardH - 6 - ty) / 10;           // jumlah baris yang muat
       int ul = left >= 5 ? 2 : 1;                        // PET_FACE_V1: ruang teks di bawah wajah
-      s.setTextColor(T().subtext); s.setCursor(tx, ty); s.print(RPTR("Kamu:"));
-      int n = vaWrap(s, vaUserBuf, tx + 36, ty, maxCh - 6, ul, T().subtext);
+      s.setTextColor(dimCol); s.setCursor(tx, ty); s.print(RPTR("Kamu:"));
+      int n = vaWrap(s, vaUserBuf, tx + 36, ty, maxCh - 6, ul, dimCol);
       ty += (n > 0 ? n : 1) * 10 + 4;
       left = (cardY + cardH - 4 - ty) / 10;
       if (left > 0) {
         s.setTextColor(acc); s.setCursor(tx, ty); s.print("AI:");
-        vaWrap(s, vaReplyBuf, tx + 36, ty, maxCh - 6, left, T().text);
+        vaWrap(s, vaReplyBuf, tx + 36, ty, maxCh - 6, left, txtCol);
       }
     } else if (st == VA_IDLE && !vaErrBuf[0]) {
-      s.setTextColor(T().subtext);
-      vaWrap(s, RPTR("Bicara bebas, AI menjawab dengan suara. Nyalakan Auto untuk ngobrol terus tanpa mengetuk lagi."), tx, ty, maxCh, (cardY + cardH - 6 - ty) / 10, T().subtext);
+      s.setTextColor(dimCol);
+      vaWrap(s, RPTR("Bicara bebas, AI menjawab dengan suara. Nyalakan Auto untuk ngobrol terus tanpa mengetuk lagi."), tx, ty, maxCh, (cardY + cardH - 6 - ty) / 10, dimCol);
     }
   }
 
