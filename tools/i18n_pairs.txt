@@ -2607,3 +2607,7 @@ Tampilan: Lebar ::: View: Wide
 Tampilan: Selang halus ::: View: Smooth interlaced
 Lantai: Ada ::: Floor: On
 Lantai: Mati ::: Floor: Off
+Tes Scroll Setting ::: Settings scroll test
+Putar ke lanskap dulu ::: Rotate to landscape first
+Menyiapkan gambar... ::: Preparing image...
+Gagal menyiapkan gambar ::: Failed to prepare image
