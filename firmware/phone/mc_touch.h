@@ -42,10 +42,58 @@ static inline uint16_t mcWarnai(int k, uint16_t v){
   return (uint16_t)((((W[mcWarna][0] * t / 255) >> 3) << 11) | (((W[mcWarna][1] * t / 255) >> 2) << 5) | ((W[mcWarna][2] * t / 255) >> 3));
 }
 
+// VIEWER_HUD_V1: bilah 11 kotak 36x34 di x 72..468, y 46..80 (8 warna, model <, model >, AA)
+static uint32_t mcHudSampai = 0, mcHudPulsa = 0;
+static uint16_t mcHudBtn = 0;
+static inline bool mcHudBuka(){ return mcBersih() && (int32_t)(mcHudSampai - millis()) > 0; }
+static inline uint32_t mcHudSig(){ return mcBersih() ? ((mcHudBuka() ? 1u << 19 : 0) | ((uint32_t)mcWarna << 20)) : 0; }
+static inline uint16_t mcHudWarna(int i){   // warna bulatan, byte sudah dibalik utk panel
+  static const uint16_t C[MC_WARNA_N] = { 0xFD06, 0xEF5D, 0xF9E7, 0x3EEB, 0x447F, 0xFEA5, 0xB33F, 0x2EFC };
+  return __builtin_bswap16(C[i]);
+}
+static void mcHudGambar(int dy, int xa, int xb, uint16_t* o){
+  const uint16_t putih = 0xFFFF;
+  if(dy >= 8 && dy < 38) for(int x = max(442, xa); x < min(472, xb); x++){   // tombol: bulatan warna aktif
+    const int a = x - 457, b = dy - 23, d = a*a + b*b;
+    if(d <= 81) o[x - xa] = mcHudWarna(mcWarna); else if(d <= 121) o[x - xa] = putih; else if(d <= 225) mcShade(o[x - xa], false);
+  }
+  if(!mcHudBuka() || dy < 46 || dy >= 80) return;
+  static const uint8_t A[7] = { 0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11 };
+  for(int x = max(72, xa); x < min(468, xb); x++){
+    const int i = (x - 72) / 36, a = (x - 72) % 36 - 18, b = dy - 63;
+    uint16_t &p = o[x - xa];
+    mcShade(p, false);
+    if(i < MC_WARNA_N){
+      const int d = a*a + b*b;
+      if(d <= 100) p = mcHudWarna(i); else if(i == mcWarna && d >= 144 && d <= 196) p = putih;
+    } else if(i < 10){
+      const int u = i == 8 ? a : -a;
+      if(abs(b) <= 8 && abs(u - (abs(b) - 4)) < 3) p = putih;
+    } else {
+      const int gx = a + 11, gy = b + 7;   // "AA" skala 2
+      if(gx >= 0 && gx < 22 && gy >= 0 && gy < 14 && gx % 12 < 10 && (A[gy / 2] & (0x10 >> ((gx % 12) / 2)))) p = putih;
+    }
+  }
+}
+// true = ketukan dipakai HUD
+static bool mcHudSentuh(int x, int y){
+  if(x >= 432 && y < 44){ mcHudSampai = mcHudBuka() ? 0 : millis() + 4000; return true; }
+  if(!mcHudBuka() || y < 44 || y >= 84 || x < 72 || x >= 468) return false;
+  const int i = (x - 72) / 36;
+  if(i < MC_WARNA_N){
+    mcWarna = i;
+    Preferences p; if(p.begin("ui", false)){ p.putUChar("sgwarna", mcWarna); p.end(); }
+  } else {
+    mcHudBtn = i == 8 ? BTN_USE : i == 9 ? BTN_FIRE : BTN_OK;
+    mcHudPulsa = millis() + 150;
+  }
+  mcHudSampai = millis() + 4000;
+  return true;
+}
+
 static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
   auto &f = mcF[s];
   if(!held && !isNew){
-    if(mcBersih() && f.role == 4 && !f.moved && millis() - f.t0 < 300) mcWarnaLanjut();   // VIEWER_WARNA_V1
     if(f.role == 2 && !f.moved && !f.breaking && millis() - f.t0 < 300){
       mcPlaceUntil = millis() + 120;
       mcTapX = (uint16_t)constrain(mcView == 2 ? (f.x - MC_KX) * 3 / 2 : mcView == 3 ? (f.x - MC_LX) * 6 / 5 : f.x, 0, 511); mcTapY = (uint16_t)constrain(mcView == 2 ? (f.y - MC_KY) * 8 / 5 : mcView == 3 ? (f.y - MC_LY) * 32 / 25 : f.y, 0, 1023);   // MC_TOUCHMENU_V1: Luckfox memakai ini hanya kalau menu terbuka
@@ -57,6 +105,7 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
     f = {};
     f.sx = f.x = f.lx = x; f.sy = f.y = f.ly = y; f.t0 = millis();
     if(x < 56 && y < 44){ if(doomExitGuard()) navBack(); return; }            // keluar (ketuk 2x)
+    if(mcBersih() && mcHudSentuh(x, y)){ f.role = 0; return; }   // VIEWER_HUD_V1
     if(mcBersih()){ f.role = x >= SCR_W - 90 ? 4 : 2; mcZoomMs = 0; return; }   // VIEWER_BERSIH_V1
     if(y < 42 && x >= SCR_W - 90){ if(x < SCR_W - 48) doomRecUntil = millis() + DOOM_EXT_LATCH_MS; else doomShotUntil = millis() + DOOM_EXT_LATCH_MS; return; }   // REC_LFX_V1: REC / FOTO
     const int hx = (SCR_W - 270) / 2;                                          // hotbar 9 slot x 30 px (= 9 x 20 px di frame 320x200)
@@ -111,6 +160,7 @@ static uint16_t mcTouchButtons(){
     } else if(f.role == 3) b |= BTN_OK;
   }
   if((int32_t)(mcPlaceUntil - now) > 0) b |= BTN_USE;
+  if(mcBersih() && (int32_t)(mcHudPulsa - now) > 0) b |= mcHudBtn;   // VIEWER_HUD_V1
   return b;
 }
 
@@ -190,6 +240,7 @@ static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, i
       else { if(ok) p = __builtin_bswap16((uint16_t)0x07E0); else mcShade(p, false); if(d >= 25 && d <= 49) p = 0xFFFF; }
     }
   }
+  if(mcBersih()) mcHudGambar(dy, xa, xb, o);   // VIEWER_HUD_V1
 }
 
 // Kirim kotak layar (x, y, w, h), maks 3840 piksel per transaksi DMA.
@@ -249,12 +300,13 @@ static bool agpuDrawDirty(const uint8_t* fb, const uint16_t* palx, uint16_t** dm
   int kx = 0, ky = 0;
   for(auto &f : mcF) if(f.role == 1){ kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30); break; }
   const uint32_t sig = (uint32_t)(kx + 30) | ((uint32_t)(ky + 30) << 8) | (doomBackArmed() ? 1u << 16 : 0)
-                     | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0);
+                     | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0) | mcHudSig();
   if(sig != mcSig){
     mcSig = sig;
     mcRect(fb, palx, MC_JX - MC_JR, MC_JY - MC_JR, 2 * MC_JR + 1, 2 * MC_JR + 1, dmab, c);
     mcRect(fb, palx, MC_AX - MC_AR, MC_AY - MC_AR, 2 * MC_AR + 1, 2 * MC_AR + 1, dmab, c);
     mcRect(fb, palx, 8, 6, 36, 30, dmab, c);
+    if(mcBersih()) mcRect(fb, palx, 64, 6, 416, 76, dmab, c);
     mcRect(fb, palx, 480 - 84, 10, 72, 29, dmab, c);
   }
   return true;
@@ -298,12 +350,13 @@ static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, 
     int kx = 0, ky = 0;
     for(auto &f : mcF) if(f.role == 1){ kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30); break; }
     const uint32_t sig = (uint32_t)(kx + 30) | ((uint32_t)(ky + 30) << 8) | (doomBackArmed() ? 1u << 16 : 0)
-                       | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0);
+                       | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0) | mcHudSig();
     if(sig != mcSig){
       mcSig = sig;
       mcRect(fb, palx, MC_JX - MC_JR, MC_JY - MC_JR, 2 * MC_JR + 1, 2 * MC_JR + 1, dmab, c);
       mcRect(fb, palx, MC_AX - MC_AR, MC_AY - MC_AR, 2 * MC_AR + 1, 2 * MC_AR + 1, dmab, c);
       mcRect(fb, palx, 8, 6, 36, 30, dmab, c);
+      if(mcBersih()) mcRect(fb, palx, 64, 6, 416, 76, dmab, c);
       mcRect(fb, palx, 480 - 84, 10, 72, 29, dmab, c);
     }
   }
@@ -326,6 +379,7 @@ static void sgHdDrawJob(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab
     mcRect(fb, palx, MC_JX - MC_JR, MC_JY - MC_JR, 2 * MC_JR + 1, 2 * MC_JR + 1, dmab, c);
     mcRect(fb, palx, MC_AX - MC_AR, MC_AY - MC_AR, 2 * MC_AR + 1, 2 * MC_AR + 1, dmab, c);
     mcRect(fb, palx, 8, 6, 36, 30, dmab, c);
+    if(mcBersih()) mcRect(fb, palx, 64, 6, 416, 76, dmab, c);
     mcRect(fb, palx, VFH_W - 84, 10, 72, 29, dmab, c);
   }
 }
@@ -390,7 +444,7 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, bool
   int kx = 0, ky = 0;
   for(auto &f : mcF) if(f.role == 1){ kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30); break; }
   const uint32_t sig = (uint32_t)(kx + 30) | ((uint32_t)(ky + 30) << 8) | (doomBackArmed() ? 1u << 16 : 0)
-                     | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0);
+                     | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0) | mcHudSig();
   const bool btn = sig != mcSig;
   mcSig = sig;
   if(sgHdShow){ vdWait(); }   // gambar frame sebelumnya harus selesai sebelum pekerjaan diganti
@@ -405,6 +459,7 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, bool
       sgHdCopy(MC_JX - MC_JR, MC_JY - MC_JR, 2 * MC_JR + 1, 2 * MC_JR + 1);
       sgHdCopy(MC_AX - MC_AR, MC_AY - MC_AR, 2 * MC_AR + 1, 2 * MC_AR + 1);
       sgHdCopy(8, 6, 36, 30);
+      if(mcBersih()) sgHdCopy(64, 6, 416, 76);
       sgHdCopy(VFH_W - 84, 10, 72, 29);
     }
   }
