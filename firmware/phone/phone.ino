@@ -14117,7 +14117,11 @@ void drawSettings(LGFX_Sprite& s){
   const uint32_t t0=micros();
   const bool gerak = RP_SETT_CACHE && (settTouchMode==3 || settGlide) && !kbVisible && settPage!=6 && !wifiScanning
                      && s.width()==SCR_W && s.getColorDepth()==16;
-  if(!gerak) settCacheOk=false;          // diam: gambar penuh, cache dibuat ulang pada geseran berikutnya
+  // SETT_PREBUILD_V1: begitu daftar diam (jari lepas), cache langsung disiapkan untuk geseran berikutnya
+  if(RP_SETT_CACHE && !gerak && settTouchMode==0 && !settGlide){
+    settCacheOk=false;                   // isi mungkin berubah
+    if(!kbVisible && settPage!=6 && !wifiScanning && s.width()==SCR_W && s.getColorDepth()==16) settCacheBuild();
+  }
   if(gerak && settCacheBuild()){
     settCacheBlit(s,top,bot);
     settDrawRows(s,oy,top,bot,2);
