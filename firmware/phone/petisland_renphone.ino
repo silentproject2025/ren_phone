@@ -35,7 +35,8 @@ static bool piAllowed() {
   if (batSaverOn || chgAnimActive || aodFxMode != AODFX_NONE) return false;
   if (diState != DI_IDLE || diTargetState != DI_IDLE || diMenuOpen) return false;   // notif selalu menang
   if (powerMenuOpen || lcOpen || callOverlayActive() || callBannerActive() || vaOvActive()) return false;
-  if (piAod()) return true;
+  if (!petCfg.on) return false;
+  if (piAod()) return petCfg.aod;
   if (locked || appSwitcherOpen || controlCenterOpen || notifShadeOpen || panelPullActive || kbVisible || nyxShotThumbActive()) return false;
   if (curScreen() == SCR_HOME)   // Home pakai cache geser (warm): hanya saat diam
     return !homeJiggle && !homeScrollSpringing && !hpMotionNow() && !toastVisibleNow();
@@ -54,12 +55,13 @@ static void piPatch(LGFX_Sprite& s, bool save) {
 static void piPaint(LGFX_Sprite& s) {
   static PiScene sc;
   const bool aod = piAod();
-  piBuild(sc, piAct, millis() - piT0, piTotal, piRgb(60, 235, 255));
-  const int cx = SCR_W / 2, half = (int)(sc.w / 2) + 2, h = (int)sc.h + 1;
+  piBuild(sc, piAct, millis() - piT0, piTotal, piRgb888(petCfg.color), &petCfg);
+  const float k = PI_SIZE_K[petCfg.size];
+  const int cx = SCR_W / 2, half = (int)(sc.w * k / 2) + 2, h = (int)(sc.h * k) + 1;
   for (int y = 0; y < h; y++)
     for (int x = -half; x < half; x++) {
       const uint16_t bg = s.readPixel(cx + x, 2 + y);
-      const uint16_t c = piShade(sc, x + 0.5f, y + 0.5f, bg, aod ? 180 : 256);   // AOD: sedikit diredupkan
+      const uint16_t c = piShade(sc, (x + 0.5f) / k, (y + 0.5f) / k, bg, aod ? 180 : 256, k);   // AOD: sedikit diredupkan
       if (c != bg) s.drawPixel(cx + x, 2 + y, c);
     }
 }
@@ -79,7 +81,9 @@ static void piStop(bool redraw) {
   piOn = false; piEndMs = millis();
   if (redraw || !piBgOk) needRedraw = true; else { piPatch(canvas, false); push(); }
   piBgOk = false;
-  piNext = millis() + random(PI_GAP_MIN_MS, PI_GAP_MAX_MS);
+  const uint32_t lo = petCfg.freq == 0 ? 180000UL : petCfg.freq == 2 ? 30000UL : PI_GAP_MIN_MS;
+  const uint32_t hi = petCfg.freq == 0 ? 360000UL : petCfg.freq == 2 ? 75000UL : PI_GAP_MAX_MS;
+  piNext = millis() + random(lo, hi);
 }
 static void piStart(int act, uint32_t total) {
   piAct = act; piTotal = total; piT0 = millis(); piOn = true; piBgOk = false; needRedraw = true; uiBoostKick();
@@ -121,6 +125,7 @@ bool petIslandTick(bool touched, bool newT, int tx, int ty) {
   static bool eat = false;
   static int lastScreen = -1;
   const unsigned long now = millis();
+  petCfgLoad();
   piWatch();
   if ((int)curScreen() != lastScreen) {   // baru pindah layar: tunggu dulu, jangan ikut nongol
     lastScreen = (int)curScreen(); piScreenMs = now;
@@ -143,7 +148,7 @@ bool petIslandTick(bool touched, bool newT, int tx, int ty) {
     else if (now - piFrameMs >= 33) { piFrameMs = now; piStep(); }
     return false;
   }
-  if (piEvent >= 0 && now - piEventAt > 15000UL) piEvent = -1;   // basi
+  if (piEvent >= 0 && (now - piEventAt > 15000UL || !(petCfg.events & (1 << piEvent)))) piEvent = -1;   // basi / dimatikan user
   const bool charger = piEvent == PIE_CHARGE || piEvent == PIE_UNPLUG;
   const bool still = curScreen() != SCR_HOME || now - piTouchMs >= 2000;
   if (piEvent >= 0) {
@@ -152,8 +157,12 @@ bool petIslandTick(bool touched, bool newT, int tx, int ty) {
       piStart(ACT[piEvent], PI_EVENT_MS); piEvent = -1;
     }
   } else if (!touched && (long)(now - piNext) >= 0 && now - piTouchMs >= PI_IDLE_MS && (piAod() || curScreen() == SCR_HOME) && piAllowed()) {
-    int a; do a = random(PI_ACTS); while (a == piLastAct);
-    piLastAct = a; piStart(a, PI_SHOW_MS);
+    int pool[PI_ACTS], n = 0;
+    for (int i = 0; i < PI_ACTS; i++) if ((petCfg.acts >> i) & 1) pool[n++] = i;
+    if (n) {
+      int a; do a = pool[random(n)]; while (n > 1 && a == piLastAct);
+      piLastAct = a; piStart(a, PI_DUR_MS[petCfg.dur]);
+    }
   }
   return false;
 }

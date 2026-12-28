@@ -4408,6 +4408,11 @@ void notepadRequestConfirm(int act); // act: 1=Back, 2=Home -> tampilkan dialog 
 // Back  = layar sblmnya masuk dari KIRI (kebalikan dari Push)
 // Home  = geser TURUN (kesan "menutup/pulang", searah swipe unlock)
 // =============================================
+#include "petisland_core.h"
+PiStyle petCfg;   // PET_SETT_V1
+void petCfgLoad(); void petCfgSave(); void petHueFromX(int x);
+void petSettDraw(LGFX_Sprite& s, int type, int x, int y, int w, int h);
+void petSettTap(int type, int x, int y, int rx, int ry, int w);
 bool petIslandTick(bool touched, bool newT, int tx, int ty); void petIslandDraw(LGFX_Sprite& s); void petIslandInvalidate();   // PET_ISLAND_V1
 void renderCurrentFrame(); // forward decl - dipakai utk render frame BARU sblm animasi
 void swThumbCaptureCurrent(); // v133: preview App Switcher, definisi dekat blok APP SWITCHER
@@ -13197,8 +13202,9 @@ void devoptSetOn(bool on){
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG, SR_BLURSCR,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */, SR_KBSIZE /* KB_SIZE_V1 */,
-       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */, SR_ZOPEN, SR_ZCLOSE /* NAV_CFG_V1 */ };
-#define SETT_MAXROWS 56   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
+       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */, SR_ZOPEN, SR_ZCLOSE /* NAV_CFG_V1 */,
+       SR_PETPREV, SR_PETON, SR_PETCOL, SR_PETHUE, SR_PETSHAPE, SR_PETEYE, SR_PETSIZE, SR_PETSPEED, SR_PETMOUTH, SR_PETDECO, SR_PETFREQ, SR_PETDUR, SR_PETAOD, SR_PETACTS, SR_PETEVT, SR_PETRESET /* PET_SETT_V1 */ };
+#define SETT_MAXROWS 80   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
 int settRT[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRG[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRY[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRH[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRA[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 const char* settRL[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
 int settRowN=0, settTotalH=0;
@@ -13318,11 +13324,12 @@ const char* settPageName(int p){
     case 3: return "Wi-Fi";
     case 4: return RPTR("Sensor & Layar");
     case 5: return RPTR("Sistem");
+    case 6: return "Pet";   // PET_SETT_V1
   }
   return RPTR("Pengaturan");
 }
 int settCatRep(int p){   // baris wakil tiap kategori -> dipakai utk ikon (chip) & warna
-  switch(p){ case 1: return SR_THEME; case 2: return SR_SPI; case 3: return SR_SCAN; case 4: return SR_MPU; }
+  switch(p){ case 1: return SR_THEME; case 2: return SR_SPI; case 3: return SR_SCAN; case 4: return SR_MPU; case 6: return SR_PETON; }
   return SR_ABOUT;
 }
 // kata kunci pencarian (Indonesia + English) per baris
@@ -13357,6 +13364,7 @@ const char* settKeys(int t){
     case SR_LOCKSCR:  return "kunci layar lock screen pin pola pattern sandi keamanan security";   // LOCKCRED_V1
     case SR_DEVOPT:   return "developer opsi pengembang pin gpio adc ina219 baterai sensor";   // DEVOPT_IN_SETTINGS_V1
   }
+  if(t>=SR_PETPREV && t<=SR_PETRESET) return "pet robot wajah face mata eye warna color dynamic island animasi";   // PET_SETT_V1
   return "";
 }
 bool settMatch(int t){   // semua kata di kolom pencarian harus ada di kata kunci baris
@@ -13402,7 +13410,7 @@ void settBuildLayout(){
     settAddRow(SR_GAP,0,6,0,nullptr,y);
     settAddRow(SR_BRIGHT,g,34,0,nullptr,y); g++;
     settAddRow(SR_GAP,0,10,0,nullptr,y);
-    for(int c=1;c<=5;c++) settAddRow(SR_CAT,g,40,c,nullptr,y);
+    { const int order[6]={1,6,2,3,4,5}; for(int c=0;c<6;c++) settAddRow(SR_CAT,g,40,order[c],nullptr,y); }
     g++;
     settAddRow(SR_FOOT,0,40,0,nullptr,y);
   } else {
@@ -13415,6 +13423,16 @@ void settBuildLayout(){
 #if RP_LFX_LINK
       navCfgLoad(); SADD(SR_ZOPEN,38); SADD(SR_ZCLOSE,38);   /* NAV_CFG_V1 */
 #endif
+      SGRP();
+    }
+    if(sq || pg==6){   // PET_SETT_V1
+      petCfgLoad();
+      SADD(SR_PETPREV,96); SGRP();
+      SADD(SR_PETON,34); SADD(SR_PETCOL,38); SADD(SR_PETHUE,34); SADD(SR_PETSHAPE,52); SADD(SR_PETEYE,52); SADD(SR_PETSIZE,52); SADD(SR_PETSPEED,52); SADD(SR_PETMOUTH,34); SADD(SR_PETDECO,34);
+      SGRP();
+      SADD(SR_PETFREQ,52); SADD(SR_PETDUR,52); SADD(SR_PETAOD,34); SADD(SR_PETACTS,64); SADD(SR_PETEVT,64);
+      SGRP();
+      SADD(SR_PETRESET,34);
       SGRP();
     }
     if(sq || pg==2){   // KINERJA
@@ -13487,7 +13505,7 @@ bool settPressable(int t){
   switch(t){
     case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_HEAPLOG: case SR_FXLITE: case SR_BLURSCR: case SR_SPIAPPLY: case SR_WALL:
     case SR_SCAN: case SR_WIFI: case SR_SSID: case SR_PASS: case SR_CONNECT: case SR_MPU: case SR_TCAL:
-    case SR_OWNER: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_FACTORY: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE:
+    case SR_OWNER: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_FACTORY: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE: case SR_PETRESET:
       return true;
   }
   return false;
@@ -13532,6 +13550,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_DEVOPT:   col=CHIP_GREEN;  break;   // DEVOPT_IN_SETTINGS_V1
     case SR_CLKSTYLE: col=CHIP_BLUE;   break;
     case SR_LOCKSCR:  col=CHIP_BLUE;   break;   // LOCKCRED_V1
+    case SR_PETON:    col=CHIP_PINK;   break;   // PET_SETT_V1
     default: return;
   }
   const uint16_t W=0xFFFF;
@@ -13555,6 +13574,9 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     if(us>=0 && uiIconDraw(s, us, cx, cy, 11, W)) return;
   }
   switch(type){
+    case SR_PETON:     // PET_SETT_V1: wajah pet
+      nyxAaRR(s, cx-6,cy-5,4,7,2,W); nyxAaRR(s, cx+3,cy-5,4,7,2,W); s.drawFastHLine(cx-2,cy+5,5,W);
+      break;
     case SR_BRIGHT: {  // matahari
       nyxAaCircle(s, cx,cy,3,W);
       static const int dxs[8]={0,1,1,1,0,-1,-1,-1}, dys[8]={-1,-1,0,1,1,1,0,-1};
@@ -13743,9 +13765,14 @@ void drawSettings(LGFX_Sprite& s){
         if(pg2==1) v=String(themes[themeIdx].name);
         else if(pg2==2){ char b[12]; snprintf(b,sizeof(b),"%dMHz",SPI_OC_OPTIONS[spiOcIdx]); v=String(b); }
         else if(pg2==3) v=(WiFi.status()==WL_CONNECTED)?WiFi.SSID():String(RPTR("Mati"));
+        else if(pg2==6){ petCfgLoad(); v=String(petCfg.on?(uiLang==LANG_ID?"Aktif":"On"):(uiLang==LANG_ID?"Mati":"Off")); }
         else if(pg2==5){ char vl[16]; otaVersionLabel(vl,sizeof(vl)); v=String(vl); }
         if(v.length()){ v=settFit(s,v,xr-12-xl-s.textWidth(nm)-16); settTextR(s,xr-12,ty,v.c_str(),T().subtext); }
         } break;
+      case SR_PETPREV: case SR_PETON: case SR_PETCOL: case SR_PETHUE: case SR_PETSHAPE: case SR_PETEYE: case SR_PETSIZE: case SR_PETSPEED:
+      case SR_PETMOUTH: case SR_PETDECO: case SR_PETFREQ: case SR_PETDUR: case SR_PETAOD: case SR_PETACTS: case SR_PETEVT: case SR_PETRESET:
+        petSettDraw(s,settRT[i],cx,ry,cw,rh);   // PET_SETT_V1
+        break;
       case SR_NOHIT:
         s.setTextColor(T().subtext); s.setCursor(cx+cw/2-s.textWidth(RPTR("Tidak ada hasil"))/2,ty); s.print(RPTR("Tidak ada hasil"));
         break;
@@ -14064,6 +14091,10 @@ void settSetBrightnessFromX(int x){
 void settTap(int x,int y){
   int r=settRowAt(y); if(r<0) return;
   const int cx=10, cw=SCR_W-20, xr=cx+cw-14;
+  if(settRT[r]>=SR_PETPREV && settRT[r]<=SR_PETRESET){   // PET_SETT_V1
+    petSettTap(settRT[r],x,y-settAreaTop()+(int)lroundf(settScroll),cx,settRY[r],cw);
+    return;
+  }
   switch(settRT[r]){
     case SR_SEARCH:   // UI-REVAMP: ketuk = buka keyboard; ketuk (x) = hapus
       if(settQuery.length()>0 && x>=cx+cw-34){ settQuery=""; settScroll=0; needRedraw=true; break; }
@@ -14267,6 +14298,10 @@ void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
   if(clkPickOpen){ clkPickPointer(touched,wasT,tx,ty); return; }   // CLKPICK_STRIP_V1
   if(wifiScanning) checkWifiScanComplete();
   settBuildLayout();
+  {   // PET_SETT_V1: preview bergerak ~15 fps selama terlihat
+    static unsigned long petFrame=0;
+    if(millis()-petFrame>=66) for(int i=0;i<settRowN;i++) if(settRT[i]==SR_PETPREV && settRY[i]+settRH[i]>settScroll && settRY[i]<settScroll+settAreaBot()-settAreaTop()){ petFrame=millis(); needRedraw=true; }
+  }
   if(settGlide && !touched){   // SETT_UX_V1: scroll meluncur setelah jari diangkat
     unsigned long nw=millis(), dt=nw-settGlideT;
     if(dt>0){
@@ -14287,12 +14322,14 @@ void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
     if(ty>=settAreaTop() && ty<settAreaBot()){
       int r=settRowAt(ty);
       if(r>=0 && settRT[r]==SR_BRIGHT){ settTouchMode=2; settSetBrightnessFromX(tx); }
+      else if(r>=0 && settRT[r]==SR_PETHUE && tx>=74){ settTouchMode=4; petHueFromX(tx); }   // PET_SETT_V1
       else { settTouchMode=1; settPressRow=r; if(r>=0 && settPressable(settRT[r])) needRedraw=true; }   // SETT_UX_V1
     }
     return;
   }
   if(touched && wasT){
     if(settTouchMode==2){ settSetBrightnessFromX(tx); }
+    else if(settTouchMode==4){ petHueFromX(tx); }
     else if(settTouchMode==1 || settTouchMode==3){
       if(settTouchMode==1 && abs(ty-settTouchY0)>8){ settTouchMode=3; settPressRow=-1; needRedraw=true; }   // SETT_UX_V1
       if(settTouchMode==3){
@@ -14308,6 +14345,7 @@ void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
   }
   if(!touched && wasT){
     settPressRow=-1;   // SETT_UX_V1
+    if(settTouchMode==4) petCfgSave();   // PET_SETT_V1: simpan sekali saat jari dilepas
     if(settTouchMode==1 && millis()-settTouchT0<600) settTap(settTouchX0,settTouchY0);
     else if(settTouchMode==3 && millis()-settMoveT<90 && settMaxScroll()>0){
 #if RP_VEL_HIST
