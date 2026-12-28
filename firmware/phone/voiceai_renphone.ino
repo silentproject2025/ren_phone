@@ -1395,7 +1395,7 @@ static void vaTaskFnRest(void*) {
   vTaskDelete(NULL);
 }
 
-static void vaTimerCb(TimerHandle_t) { if (vaState != VA_IDLE) needRedraw = true; }   // animasi saat aktif
+static void vaTimerCb(TimerHandle_t) { if (vaState != VA_IDLE || curScreen() == SCR_VOICEAI) needRedraw = true; }   // PET_FACE_V1: wajah pet tetap bergerak saat santai
 
 // ---- UI ----
 static int vaMicR()  { return 26; }
@@ -1640,7 +1640,9 @@ void drawVoiceAi(LGFX_Sprite& s) {
   int cardX = 8, cardY = 44, cardW = SCR_W - 16, cardH = (cy - r - 10) - cardY;
   if (cardH > 24) {
     drawGlassCard(s, cardX, cardY, cardW, cardH, 12, T().surface2, 150);
-    int tx = cardX + 10, ty = cardY + 8, maxCh = (cardW - 20) / 6;
+    const int faceH = min(112, cardH * 62 / 100);         // PET_FACE_V1
+    vaPetDraw(s, cardX + 4, cardY + 4, cardW - 8, faceH, (int)st, vaLevel, st == VA_IDLE && vaErrBuf[0], vaReplyBuf);
+    int tx = cardX + 10, ty = cardY + faceH + 10, maxCh = (cardW - 20) / 6;
     const char* status;
     uint16_t sc = acc;
     if (st == VA_LISTEN)     status = RPTR("Mendengarkan... (ketuk mik jika selesai)");
@@ -1652,7 +1654,7 @@ void drawVoiceAi(LGFX_Sprite& s) {
     ty += 16;
     if (vaUserBuf[0] || vaReplyBuf[0]) {
       int left = (cardY + cardH - 6 - ty) / 10;           // jumlah baris yang muat
-      int ul = left >= 5 ? 2 : 1;
+      int ul = left >= 5 ? 2 : 1;                        // PET_FACE_V1: ruang teks di bawah wajah
       s.setTextColor(T().subtext); s.setCursor(tx, ty); s.print(RPTR("Kamu:"));
       int n = vaWrap(s, vaUserBuf, tx + 36, ty, maxCh - 6, ul, T().subtext);
       ty += (n > 0 ? n : 1) * 10 + 4;

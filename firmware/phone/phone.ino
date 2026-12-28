@@ -9316,6 +9316,7 @@ void pdfAppEnter(); void pdfAppExit(); void drawPdfApp(LGFX_Sprite&); void pdfAp
 void termEnter(); void termExit(); void drawTerm(LGFX_Sprite&); void termTouch(int,int,bool,bool); void termPoll();   // LFX_TERM_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
 void wcsiEnter(); void wcsiExit(); void drawWcsi(LGFX_Sprite&); void wcsiTouch(int,int,bool,bool); void wcsiPoll();   // WCSI_V1
+void vaPetDraw(LGFX_Sprite&, int, int, int, int, int, float, bool, const char*);   // PET_FACE_V1
 void vaiEnter(); void vaiExit(); void drawVoiceAi(LGFX_Sprite&); void vaiTouch(int,int,bool,bool);   // VOICEAI_V1
 void vaPrefsBoot();   // VA_VOICE_PICK_V1 (voiceai_renphone.ino)
 // ---- backup_renphone.ino: Backup & Restore pengaturan ----
