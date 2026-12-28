@@ -4,20 +4,21 @@
 #include <string.h>
 #include <math.h>
 enum Mood { IDLE, HAPPY, TIRED, ASLEEP, SEARCH, UPDATING };
-struct Face { float w, h, top, smile, gx, gy, mouth, r, g, b, bob, wink, heart, star, oh, blush, shades, tongue, dizzy; int fx; };
+struct Face { float w, h, top, smile, gx, gy, mouth, r, g, b, bob, wink, heart, star, oh, blush, shades, tongue, dizzy; int fx; float ph; };   // ACPET_ANIM2: ph = waktu tingkah 0..3 (tidak dihaluskan)
 constexpr int NV = 19;   // jumlah float yang dihaluskan
 
 static inline float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 // diatur dari halaman config (diisi loop utama)
-static uint32_t gMask = 0x3FFFE, gColor = 0x3CEBFF;   // bit 1..17 = tingkah santai aktif; warna mata RRGGBB
+static uint32_t gMask = 0x0FFFFFFE, gColor = 0x3CEBFF;   // bit 1..27 = tingkah santai aktif; warna mata RRGGBB
 static float gSec = 3.0f, gPlayK = 0;                  // lama tiap tingkah; waktu tingkah yang dipaksa
 static int gPlay = -1;                                 // -1 = tidak ada
 static Face target(Mood m, float t) {
   Face f{}; f.w = 70; f.h = 88; f.mouth = 0.3f; f.r = (gColor >> 16) & 255; f.g = (gColor >> 8) & 255; f.b = gColor & 255; f.bob = sinf(t * 2.0f) * 3;
   if (m == IDLE) {                                   // 16 tingkah, masing-masing 3 detik
-    int act = (int)(t / gSec) % 18; float k = fmodf(t, gSec) * 3.0f / gSec;
+    int act = (int)(t / gSec) % 28; float k = fmodf(t, gSec) * 3.0f / gSec;
     if (act && !((gMask >> act) & 1)) act = 0;
     if (gPlay >= 0) { act = gPlay; k = gPlayK; }
+    f.ph = k;
     bool on = k > 0.5f && k < 2.5f;
     if (act == 1) { if (k < 1.4f) f.gx = -26; else if (k < 2.3f) f.gx = 26; }
     if (act == 2 && on) { f.wink = 1; f.mouth = 1; f.blush = 1; }
@@ -35,7 +36,17 @@ static Face target(Mood m, float t) {
     if (act == 14 && on) { f.smile = 1; f.mouth = 1; f.gx = sinf(t * 5) * 14; f.bob = fabsf(sinf(t * 5)) * -8; f.fx = 8; }
     if (act == 16 && on) { f.smile = 1; f.mouth = 1; f.blush = 1; f.gx = sinf(t * 6) * 30; f.bob = fabsf(sinf(t * 6)) * -14; f.fx = 8; }   // joget
     if (act == 17 && on) { f.h = 12; f.gy = -6; f.oh = 2.0f; f.fx = 5; }                                                             // menguap
-    if (act == 18 && on) { f.w = 58; f.h = 100; f.oh = 0.9f; f.gx = sinf(t * 28) * 16; f.fx = 4; }                                    // kaget: charger dicabut
+    if (act == 40 && on) { f.w = 58; f.h = 100; f.oh = 0.9f; f.gx = sinf(t * 28) * 16; f.fx = 4; }                                    // kaget: charger dicabut
+    if (act == 18 && on) { f.smile = 0.6f; f.mouth = 1; f.blush = 1; f.gx = 14; f.gy = 8; f.fx = 10; }                              // makan kue
+    if (act == 19 && on) { f.top = 0.35f; f.mouth = 1; f.blush = 1; f.gx = -8; f.fx = 11; }                                          // ngopi
+    if (act == 20 && on) { if (k < 1.7f) { f.h = 30; f.oh = 0.8f + (k - 0.5f); f.gy = -14; } else { f.h = 10; f.oh = 1.8f; f.gy = 18; f.fx = 12; } }   // bersin
+    if (act == 21 && on) { f.top = 0.3f; f.mouth = -0.8f; f.gy = 10; f.r = 120; f.g = 160; f.b = 220; f.fx = 13; }                    // kehujanan
+    if (act == 22 && on) { float u = (k - 0.5f) * 3.14159f; f.gx = sinf(u * 1.5f) * 28; f.gy = 10 - fabsf(sinf(u * 3)) * 22; f.mouth = 1; f.fx = 14; }   // main bola
+    if (act == 23 && on) { f.gx = 18; f.gy = -14; f.h = 70; f.mouth = -0.2f; f.fx = 15; }                                            // mikir
+    if (act == 24 && on) { f.top = 0.4f; f.oh = 0.6f; f.gx = sinf(t * 3) * 12; f.fx = 8; }                                           // bersiul
+    if (act == 25 && on) { f.oh = 1.1f; f.gy = -6; f.fx = 16; }                                                                      // tiup gelembung
+    if (act == 26 && on) { f.gx = sinf(t * 2.2f) * 28; f.gy = sinf(t * 4.4f) * 10 - 6; f.mouth = 1; f.fx = 17; }                     // kupu-kupu
+    if (act == 27 && on) { f.smile = 1; f.mouth = 1; f.blush = 1; f.bob = fabsf(sinf(t * 9)) * -12; f.fx = 18; }                      // pesta
     if (act == 15) { if (k < 1.0f) f.gy = 160; else if (k < 2.2f) { f.gy = -10; f.h = 98; f.mouth = 1; } }
   }
   if (m == HAPPY)  { f.smile = 1; f.mouth = 1; f.w = 76; f.h = 80; f.r = 90; f.g = 255; f.b = 170; f.bob = sinf(t * 6) * 6; f.blush = 1; f.fx = 2; }
@@ -48,7 +59,7 @@ static Face target(Mood m, float t) {
 static void ease(Face& c, const Face& t, float dt) {
   float a = 1.0f - expf(-dt * 10.0f); float* p = &c.w; const float* q = &t.w;
   for (int i = 0; i < NV; i++) p[i] += (q[i] - p[i]) * a;
-  c.fx = t.fx;
+  c.fx = t.fx; c.ph = t.ph;
 }
 static float blinkAt(float t) { float k = fmodf(t + 2.8f, 3.6f); return k < 0.22f ? sinf(k / 0.22f * 3.14159f) : 0; }
 
@@ -139,6 +150,73 @@ static void starPt(int i, float s, float& x, float& y) {   // 10 sudut, 4 titik 
   float a0 = -1.5708f + v * 0.628318f, a1 = a0 + 0.628318f, r0 = s * (v & 1 ? 0.55f : 1.22f), r1 = s * (v & 1 ? 1.22f : 0.55f);
   x = r0 * cosf(a0) * (1 - u) + r1 * cosf(a1) * u; y = r0 * sinf(a0) * (1 - u) + r1 * sinf(a1) * u;
 }
+// ACPET_ANIM2: hiasan untuk tingkah 18..27
+static void animExtra(Scene& s, const Face& f, float t) {
+  const float k = f.ph, cy = 112 + f.gy + f.bob, mx = 160 + f.gx * 0.4f, my = cy + 66 + f.gy * 0.2f;
+  auto box = [&](float x, float y, float w, float h, uint16_t c) { float px[4] = {x, x + w, x + w, x}, py[4] = {y, y, y + h, y + h}; s.add(px, py, 4, c); };
+  if (f.fx == 10) {                                        // kue: digigit 3 kali
+    const float x = mx + 46, y = my + 4;
+    ellipse(s, x, y, 18, 18, rgb(215, 150, 75));
+    for (int i = 0; i < 4; i++) ellipse(s, x + (i & 1 ? 6 : -4) + i, y + (i & 2 ? 7 : -6), 3, 3, rgb(90, 50, 25));
+    const int bite = (int)clampf((k - 0.8f) / 0.5f, 0, 3);
+    for (int i = 0; i < bite; i++) ellipse(s, x - 16 + i * 5, y - 8 + i * 8, 9, 9, 0);
+  }
+  if (f.fx == 11) {                                        // cangkir + uap
+    const float x = 262, y = 176;
+    line(s, x + 22, y + 8, x + 30, y + 16, 3, rgb(235, 235, 245)); line(s, x + 30, y + 16, x + 22, y + 24, 3, rgb(235, 235, 245));
+    box(x - 20, y, 42, 32, rgb(235, 235, 245)); box(x - 16, y + 3, 34, 6, rgb(130, 80, 45));
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 4; j++) {
+      const float ux = x - 11 + i * 12, a = j * 9.0f, b = a + 9;
+      line(s, ux + sinf(t * 4 + a * 0.2f + i) * 4, y - 6 - a, ux + sinf(t * 4 + b * 0.2f + i) * 4, y - 6 - b, 2, rgb(170, 180, 200, 1 - j * 0.22f));
+    }
+  }
+  if (f.fx == 12) {                                        // semburan bersin
+    const float u = clampf((k - 1.7f) / 0.8f, 0, 1);
+    for (int i = 0; i < 12; i++) {
+      const float a = 0.3f + i * 0.22f, d = 18 + u * (60 + (i % 3) * 18);
+      ellipse(s, mx + cosf(a) * d * 1.5f, cy + 68 + sinf(a) * d * 0.6f, 4 * (1 - u) + 1, 4 * (1 - u) + 1, rgb(160, 220, 255));
+    }
+  }
+  if (f.fx == 13) {                                        // awan + hujan
+    const uint16_t c = rgb(150, 160, 185);
+    ellipse(s, 135, 30, 26, 18, c); ellipse(s, 165, 22, 30, 22, c); ellipse(s, 195, 32, 24, 16, c);
+    for (int i = 0; i < 14; i++) {
+      const float p = fmodf(t * 1.3f + i * 0.37f, 1.0f), x = 18 + i * 22.0f, y = 45 + p * 180;
+      line(s, x, y, x - 3, y + 10, 1.6f, rgb(110, 190, 255));
+    }
+  }
+  if (f.fx == 14) {                                        // bola memantul
+    const float u = (k - 0.5f) * 3.14159f, x = 160 + sinf(u * 1.5f) * 130, y = 218 - fabsf(sinf(u * 3)) * 60;
+    ellipse(s, x, y, 14, 14, rgb(255, 110, 70)); ellipse(s, x + cosf(u * 8) * 6, y + sinf(u * 8) * 6, 4, 4, rgb(255, 235, 220));
+  }
+  if (f.fx == 15) {                                        // titik mikir lalu lampu ide
+    const uint16_t c = rgb(235, 235, 245);
+    if (k < 1.9f) { for (int i = 0; i < 3; i++) if (k > 0.6f + i * 0.35f) ellipse(s, 250 + i * 22, 56 - i * 11, 4 + i * 2, 4 + i * 2, c); }
+    else {
+      const uint16_t yl = rgb(255, 225, 70);
+      ellipse(s, 278, 40, 14, 14, yl); box(272, 53, 12, 9, rgb(150, 160, 180));
+      for (int i = 0; i < 8; i++) { const float a = i * 0.7854f; line(s, 278 + cosf(a) * 20, 40 + sinf(a) * 20, 278 + cosf(a) * 27, 40 + sinf(a) * 27, 2, yl); }
+    }
+  }
+  if (f.fx == 16) for (int i = 0; i < 6; i++) {            // gelembung sabun
+    const float p = fmodf(t * 0.5f + i / 6.0f, 1.0f), r = 4 + p * 12;
+    const float x = mx + (i & 1 ? 1 : -1) * p * (60 + i * 12) + sinf(p * 9 + i) * 8, y = cy + 68 - p * 150;
+    for (int j = 0; j < 12; j++) { const float a = j * 0.5236f, b = a + 0.5236f; line(s, x + cosf(a) * r, y + sinf(a) * r, x + cosf(b) * r, y + sinf(b) * r, 1.1f, rgb(150, 220, 255)); }
+    ellipse(s, x - r * 0.35f, y - r * 0.35f, 2, 2, rgb(255, 255, 255));
+  }
+  if (f.fx == 17) {                                        // kupu-kupu
+    const float x = 160 + sinf(t * 2.2f) * 125, y = 44 + sinf(t * 4.4f) * 20, w = 4 + 8 * fabsf(sinf(t * 14));
+    const uint16_t c = rgb(255, 150, 210);
+    ellipse(s, x - w, y - 5, w, 9, c); ellipse(s, x + w, y - 5, w, 9, c);
+    ellipse(s, x - w * 0.7f, y + 7, w * 0.7f, 6, c); ellipse(s, x + w * 0.7f, y + 7, w * 0.7f, 6, c);
+    line(s, x, y - 9, x, y + 10, 2, rgb(255, 235, 120));
+  }
+  if (f.fx == 18) for (int i = 0; i < 24; i++) {           // konfeti
+    static const uint8_t C[4][3] = {{255, 90, 120}, {255, 220, 60}, {90, 255, 170}, {60, 200, 255}};
+    const float p = fmodf(t * (0.45f + (i % 3) * 0.12f) + i * 0.173f, 1.0f), x = 10 + (i * 67 % 300) + sinf(t * 3 + i) * 8, y = p * 250 - 10;
+    const float a = t * 6 + i; line(s, x - cosf(a) * 5, y - sinf(a) * 5, x + cosf(a) * 5, y + sinf(a) * 5, 2.2f, rgb(C[i & 3][0], C[i & 3][1], C[i & 3][2]));
+  }
+}
 // ---------------- susun satu frame ----------------
 static void buildFace(Scene& s, const Face& f, float blink, float t) {
   s.clear();
@@ -198,6 +276,7 @@ static void buildFace(Scene& s, const Face& f, float blink, float t) {
       line(s, lx - 28, sy - 20, lx + 2, sy + 20, 4, rgb(120, 130, 170));
     }
   }
+  animExtra(s, f, t);
   // efek kecil
   for (int i = 0; i < 3 && f.fx; i++) {
     float p = fmodf(t * 0.6f + i / 3.0f, 1.0f), k = clampf(sinf(p * 3.14159f) * 1.5f, 0, 1);

@@ -5,8 +5,8 @@
 #include <WiFiUdp.h>
 
 static const uint32_t ACP_RGB[6] = {0x3CEBFF, 0x5AFFAA, 0xFFDC3C, 0xFF9640, 0xFF5A8C, 0xF0F4FF};
-static const char* const ACP_ID[17] = {"Lirik","Genit","Kaget","Ketawa","Cinta","Melongo","Intip","Keren","Bintang","Pusing","Melet","Marah","Nangis","Nyanyi","Cilukba","Joget","Nguap"};
-static const char* const ACP_EN[17] = {"Look","Wink","Wow","Laugh","Love","Stare","Around","Cool","Stars","Dizzy","Tongue","Angry","Cry","Sing","Peek","Dance","Yawn"};
+static const char* const ACP_ID[27] = {"Lirik","Genit","Kaget","Ketawa","Cinta","Melongo","Intip","Keren","Bintang","Pusing","Melet","Marah","Nangis","Nyanyi","Cilukba","Joget","Nguap","Makan","Ngopi","Bersin","Hujan","Bola","Mikir","Siul","Busa","Kupu","Pesta"};
+static const char* const ACP_EN[27] = {"Look","Wink","Wow","Laugh","Love","Stare","Around","Cool","Stars","Dizzy","Tongue","Angry","Cry","Sing","Peek","Dance","Yawn","Eat","Coffee","Sneeze","Rain","Ball","Think","Whistle","Bubble","Fly","Party"};
 static int acpColor = -1, acpBright = 100;
 
 static void acpBroadcast(const char* msg) {
@@ -42,7 +42,7 @@ void acpEnter() {
 }
 void acpExit() {}
 
-static int acpCols() { return SCR_W > SCR_H ? 6 : 3; }
+static int acpCols() { return SCR_W > SCR_H ? 6 : 4; }
 static void acpButton(LGFX_Sprite& s, int x, int y, int w, int h, const char* label, uint16_t bg, uint16_t fg) {
   s.fillRoundRect(x, y, w, h, 6, bg);
   s.setTextColor(fg); s.setCursor(x + (w - s.textWidth(label)) / 2, y + (h - 8) / 2); s.print(label);
@@ -64,8 +64,8 @@ void drawAcp(LGFX_Sprite& s) {
   acpButton(s, SCR_W - 52, 76, 44, 24, "+", bg, fg);
   char t[32]; snprintf(t, sizeof(t), id ? "Kecerahan %d%%" : "Brightness %d%%", acpBright);
   s.setTextColor(fg); s.setCursor((SCR_W - s.textWidth(t)) / 2, 84); s.print(t);
-  const int cols = acpCols(), rows = (17 + cols - 1) / cols, bw = (SCR_W - 16) / cols, bh = (SCR_H - 20 - 106) / rows;
-  for (int i = 0; i < 17; i++)
+  const int cols = acpCols(), rows = (27 + cols - 1) / cols, bw = (SCR_W - 16) / cols, bh = (SCR_H - 20 - 106) / rows;
+  for (int i = 0; i < 27; i++)
     acpButton(s, 8 + (i % cols) * bw + 2, 106 + (i / cols) * bh + 2, bw - 4, bh - 4, id ? ACP_ID[i] : ACP_EN[i], bg, fg);
   drawBack(s); drawToast(s);
 }
@@ -80,8 +80,8 @@ void acpTouch(int x, int y, bool held, bool isNew) {
     const int d = x < 64 ? -10 : (x > SCR_W - 64 ? 10 : 0);
     if (d) { vibTap(); acpBright = constrain(acpBright + d, 10, 100); acpSave(); acpCmd('b', acpBright); needRedraw = true; }
   } else if (y >= 106) {
-    const int cols = acpCols(), rows = (17 + cols - 1) / cols, bw = (SCR_W - 16) / cols, bh = (SCR_H - 20 - 106) / rows;
+    const int cols = acpCols(), rows = (27 + cols - 1) / cols, bw = (SCR_W - 16) / cols, bh = (SCR_H - 20 - 106) / rows;
     const int c = (x - 8) / bw, r = (y - 106) / bh, i = r * cols + c;
-    if (c >= 0 && c < cols && r >= 0 && r < rows && i < 17) { vibTap(); acpCmd('p', i + 1); }
+    if (c >= 0 && c < cols && r >= 0 && r < rows && i < 27) { vibTap(); acpCmd('p', i + 1); }
   }
 }

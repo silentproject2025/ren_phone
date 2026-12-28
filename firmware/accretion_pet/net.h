@@ -24,10 +24,11 @@ static std::atomic<unsigned> renStatus{0};
 static std::atomic<uint32_t> renIp{0};            // IP di WiFi Remote (ditampilkan di layar)
 #define PET_PASS "renpet123"                       // sandi WiFi setup dan halaman update (user: ren)
 static Preferences prefs;
-static std::atomic<uint32_t> cfgMask{0x3FFFE}, cfgColor{0x3CEBFF};
+static std::atomic<uint32_t> cfgMask{0x0FFFFFFE}, cfgColor{0x3CEBFF};
 static std::atomic<int> cfgBright{100}, cfgSec{3}, playReq{-1};
-static const char* const ACTS[17] = {"Lirik kiri-kanan", "Kedip genit", "Kaget", "Ketawa", "Jatuh cinta", "Melongo", "Lihat sekeliling",
-  "Kacamata keren", "Mata bintang", "Pusing", "Melet", "Marah", "Nangis", "Nyanyi", "Cilukba", "Joget", "Menguap"};
+static const char* const ACTS[27] = {"Lirik kiri-kanan", "Kedip genit", "Kaget", "Ketawa", "Jatuh cinta", "Melongo", "Lihat sekeliling",
+  "Kacamata keren", "Mata bintang", "Pusing", "Melet", "Marah", "Nangis", "Nyanyi", "Cilukba", "Joget", "Menguap",
+  "Makan kue", "Ngopi", "Bersin", "Kehujanan", "Main bola", "Mikir", "Bersiul", "Tiup gelembung", "Kupu-kupu", "Pesta"};
 static WebServer portal(80);
 static String ssid, pass;
 
@@ -61,7 +62,7 @@ static unsigned stateFrom(const String& b) {
 static void petCommand(const char* c) {                // p=animasi, c=warna RRGGBB, b=kecerahan
   if (!c[0] || c[1] != '=') return;
   const long v = strtol(c + 2, nullptr, c[0] == 'c' ? 16 : 10);
-  if (c[0] == 'p' && v >= 1 && v <= 17) playReq.store(int(v));
+  if (c[0] == 'p' && v >= 1 && v <= 27) playReq.store(int(v));
   if (c[0] == 'c' && v > 0 && v <= 0xFFFFFF && uint32_t(v) != cfgColor.load()) { cfgColor.store(v); prefs.putUInt("color", v); }
   if (c[0] == 'b' && v >= 5 && v <= 100 && v != cfgBright.load()) { cfgBright.store(int(v)); prefs.putInt("bright", int(v)); }
 }
@@ -136,9 +137,9 @@ static void sendPage() {
   String h = F("<meta charset=utf-8><meta name=viewport content='width=device-width'><style>body{font:17px sans-serif;padding:16px;background:#111;color:#eee}"
     "button{font:inherit;padding:8px 12px;margin:3px;border-radius:8px;border:0;background:#2a3348;color:#eee}a{color:#3cebff}input[type=range]{width:100%}</style>"
     "<h2>Accretion Pet</h2><h3>Mainkan</h3>");
-  for (int i = 1; i <= 17; i++) h += String("<button onclick=\"fetch('/play?a=") + i + "',{method:'POST'})\">" + ACTS[i - 1] + "</button>";
+  for (int i = 1; i <= 27; i++) h += String("<button onclick=\"fetch('/play?a=") + i + "',{method:'POST'})\">" + ACTS[i - 1] + "</button>";
   h += F("<form method=post action=/cfg><h3>Tingkah santai yang aktif</h3>");
-  for (int i = 1; i <= 17; i++) h += String("<label><input type=checkbox name=a") + i + ((cfgMask >> i) & 1 ? " checked> " : "> ") + ACTS[i - 1] + "</label><br>";
+  for (int i = 1; i <= 27; i++) h += String("<label><input type=checkbox name=a") + i + ((cfgMask >> i) & 1 ? " checked> " : "> ") + ACTS[i - 1] + "</label><br>";
   char color[8]; snprintf(color, sizeof color, "#%06x", unsigned(cfgColor.load()));
   h += String("<p>Warna mata <input type=color name=c value='") + color + "'><p>Kecerahan<input type=range name=b min=5 max=100 value=" + cfgBright.load()
      + "><p>Ganti tingkah tiap (detik)<input type=range name=d min=2 max=10 value=" + cfgSec.load() + "><p><button>Simpan</button></form>";
@@ -149,7 +150,7 @@ static void sendPage() {
 static void netTask(void*) {
   prefs.begin("renlink", false);
   ssid = prefs.getString("ssid"); pass = prefs.getString("pass");
-  cfgMask.store(prefs.getUInt("mask", 0x3FFFE)); cfgColor.store(prefs.getUInt("color", 0x3CEBFF));
+  cfgMask.store(prefs.isKey("mask2") ? prefs.getUInt("mask2") : prefs.getUInt("mask", 0x3FFFE) | 0x0FFC0000); cfgColor.store(prefs.getUInt("color", 0x3CEBFF));
   cfgBright.store(prefs.getInt("bright", 100)); cfgSec.store(prefs.getInt("sec", 3));
   WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true);
   if (ssid.length()) WiFi.begin(ssid.c_str(), pass.c_str());
@@ -164,18 +165,18 @@ static void netTask(void*) {
   portal.on("/play", HTTP_POST, []() {
     if (!authed()) return;
     const int a = portal.arg("a").toInt();
-    if (a >= 1 && a <= 17) playReq.store(a);
+    if (a >= 1 && a <= 27) playReq.store(a);
     portal.send(204, "text/plain", "");
   });
   portal.on("/cfg", HTTP_POST, []() {
     if (!authed()) return;
     uint32_t mask = 0;
-    for (int i = 1; i <= 17; i++) if (portal.hasArg(String("a") + i)) mask |= 1UL << i;
+    for (int i = 1; i <= 27; i++) if (portal.hasArg(String("a") + i)) mask |= 1UL << i;
     const uint32_t color = strtoul(portal.arg("c").c_str() + 1, nullptr, 16) & 0xFFFFFF;
     cfgMask.store(mask); if (color) cfgColor.store(color);
     cfgBright.store(constrain(int(portal.arg("b").toInt()), 5, 100));
     cfgSec.store(constrain(int(portal.arg("d").toInt()), 2, 10));
-    prefs.putUInt("mask", cfgMask); prefs.putUInt("color", cfgColor); prefs.putInt("bright", cfgBright); prefs.putInt("sec", cfgSec);
+    prefs.putUInt("mask2", cfgMask); prefs.putUInt("color", cfgColor); prefs.putInt("bright", cfgBright); prefs.putInt("sec", cfgSec);
     portal.sendHeader("Location", "/"); portal.send(303, "text/plain", "");
   });
   otaRoutes(); portal.begin();                        // aktif di WiFi Remote maupun WiFi setup

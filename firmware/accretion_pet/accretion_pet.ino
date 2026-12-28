@@ -74,7 +74,7 @@ void loop() {
   const int bat = int(st >> 8) - 1; const bool charging = st & 8;
   static uint32_t playAt = 0; static int playing = -1, bright = 100;
   if (charging && !wasCharging) plugAt = now;
-  if (!charging && wasCharging && (st & 2)) { playing = 18; playAt = now; }   // charger dicabut: kaget
+  if (!charging && wasCharging && (st & 2)) { playing = 40; playAt = now; }   // charger dicabut: kaget
   wasCharging = charging;
   const int req = playReq.exchange(-1); if (req >= 0) { playing = req; playAt = now; }
   if (playing >= 0 && now - playAt > 3000) playing = -1;
