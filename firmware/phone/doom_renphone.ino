@@ -2944,7 +2944,7 @@ static void agpuScan(const char* dir, const char* pre){
   for(File f = d.openNextFile(); f && agpuN < AGPU_MAX; f = d.openNextFile()){
     const char* n = f.name(); const char* sl = strrchr(n, '/'); if(sl) n = sl + 1;
     const size_t len = strlen(n);
-    if(!f.isDirectory() && len > 4 && strlen(pre) + len < sizeof(agpuFiles[0]) && (!strcasecmp(n + len - 4, ".obj") || !strcasecmp(n + len - 4, ".stl")))
+    if(!f.isDirectory() && len > 4 && strlen(pre) + len < sizeof(agpuFiles[0]) && (!strcasecmp(n + len - 4, ".obj") || !strcasecmp(n + len - 4, ".stl") || !strcasecmp(n + len - 4, ".ply") || !strcasecmp(n + len - 4, ".off") || !strcasecmp(n + len - 4, ".glb")))
       snprintf(agpuFiles[agpuN++], sizeof(agpuFiles[0]), "%s%s", pre, n);
   }
   d.close();
@@ -2979,7 +2979,7 @@ void drawAgpu(LGFX_Sprite& s){
     char nm[92]; snprintf(nm, sizeof(nm), "%.*s", (int)strlen(n) - (p[0] == '@' ? 0 : 4), p[0] == '@' ? n + 1 : n);
     s.setClipRect(x + 50, y, cw - 58, h);
     lfxText(s, nm, x + 50, y + 19, &lgfx::fonts::FreeSans9pt7b, T().text, false);
-    lfxText(s, p[0] == '@' ? "GAME" : strcasecmp(n + strlen(n) - 4, ".stl") ? "OBJ" : "STL", x + 50, y + 40, &lgfx::fonts::Font0, T().subtext, false);
+    lfxText(s, p[0] == '@' ? "GAME" : !strcasecmp(n + strlen(n) - 4, ".stl") ? "STL" : !strcasecmp(n + strlen(n) - 4, ".ply") ? "PLY" : !strcasecmp(n + strlen(n) - 4, ".off") ? "OFF" : !strcasecmp(n + strlen(n) - 4, ".glb") ? "GLB" : "OBJ", x + 50, y + 40, &lgfx::fonts::Font0, T().subtext, false);
     s.clearClipRect();
   }
   s.fillRect(0, 0, SCR_W, agpuTop(), T().bg);

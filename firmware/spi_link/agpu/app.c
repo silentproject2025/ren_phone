@@ -106,10 +106,18 @@ static int load_stl(const char *path){
   finish(); pal_init();
   printf("model %s: %d titik, %d segitiga%s\n", path, nv, nt, cut_ ? " (TERPOTONG)" : ""); return 0;
 }
+#include "models.h"   /* MODEL_FMT_V1 */
+static int model_ext(const char *n){
+  const size_t len = strlen(n); const char *e = len > 4 ? n+len-4 : "";
+  return !strcasecmp(e, ".obj") || !strcasecmp(e, ".stl") || !strcasecmp(e, ".ply") || !strcasecmp(e, ".off") || !strcasecmp(e, ".glb");
+}
 /* OBJ: tangan kanan -> z dibalik; urutan muka (a,c,b) menghadap keluar */
 static int load(const char *path){
   const size_t len = strlen(path);
   if(len > 4 && !strcasecmp(path+len-4, ".stl")) return load_stl(path);
+  if(len > 4 && !strcasecmp(path+len-4, ".ply")) return load_ply(path);
+  if(len > 4 && !strcasecmp(path+len-4, ".off")) return load_off(path);
+  if(len > 4 && !strcasecmp(path+len-4, ".glb")) return load_glb(path);
   FILE *f = fopen(path, "r"); if(!f) return -1;
   char line[4096], w[256]; int mat = 0, cut_ = 0; nr = nt = 0; def_mat();
   while(fgets(line, sizeof line, f)){
@@ -154,7 +162,7 @@ static void next_model(int d){
 static void scan1(const char *dir, const char *pre){
   DIR *d = opendir(dir); if(!d) return;
   struct dirent *e;
-  while((e = readdir(d)) && nfile < 32){ const size_t n = strlen(e->d_name); if(n > 4 && (!strcasecmp(e->d_name+n-4, ".obj") || !strcasecmp(e->d_name+n-4, ".stl"))) snprintf(files[nfile++], sizeof files[0], "%s%s", pre, e->d_name); }
+  while((e = readdir(d)) && nfile < 32){ const size_t n = strlen(e->d_name); if(model_ext(e->d_name)) snprintf(files[nfile++], sizeof files[0], "%s%s", pre, e->d_name); }
   closedir(d);
 }
 /* Satu garis batas: piksel latar/lantai di baris p yang bersebelahan dengan model di baris p+side.
