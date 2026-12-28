@@ -51,27 +51,56 @@ static inline uint16_t mcHudWarna(int i){   // warna bulatan, byte sudah dibalik
   static const uint16_t C[MC_WARNA_N] = { 0xFD06, 0xEF5D, 0xF9E7, 0x3EEB, 0x447F, 0xFEA5, 0xB33F, 0x2EFC };
   return __builtin_bswap16(C[i]);
 }
+// VIEWER_HUD_V2: campur warna (RGB565 biasa) ke piksel panel, alpha 0..256
+static inline void mcMix(uint16_t &p, uint16_t c, int al){
+  if(al <= 0) return;
+  const uint16_t v = __builtin_bswap16(p);
+  const int r = v >> 11, g = (v >> 5) & 63, b = v & 31;
+  const int nr = r + ((((c >> 11) - r) * al) >> 8), ng = g + (((((c >> 5) & 63) - g) * al) >> 8), nb = b + ((((c & 31) - b) * al) >> 8);
+  p = __builtin_bswap16((uint16_t)((nr << 11) | (ng << 5) | nb));
+}
+// cakupan 0..1 kotak bersudut tumpul (tepi halus); dx, dy = jarak dari pusat
+static inline float mcKotak(float dx, float dy, float hw, float hh, float r){
+  const float qx = fabsf(dx) - (hw - r), qy = fabsf(dy) - (hh - r);
+  const float d = (qx > 0 && qy > 0 ? sqrtf(qx*qx + qy*qy) : max(qx, qy)) - r;
+  return d <= -0.5f ? 1.0f : d >= 0.5f ? 0.0f : 0.5f - d;
+}
 static void mcHudGambar(int dy, int xa, int xb, uint16_t* o){
-  const uint16_t putih = 0xFFFF;
-  if(dy >= 8 && dy < 38) for(int x = max(442, xa); x < min(472, xb); x++){   // tombol: bulatan warna aktif
-    const int a = x - 457, b = dy - 23, d = a*a + b*b;
-    if(d <= 81) o[x - xa] = mcHudWarna(mcWarna); else if(d <= 121) o[x - xa] = putih; else if(d <= 225) mcShade(o[x - xa], false);
+  const uint16_t HITAM = 0x0000, TERANG = 0xDEFB, GARIS = 0x4208;
+  const float y = dy + 0.5f;
+  if(dy >= 8 && dy < 36) for(int x = max(438, xa); x < min(474, xb); x++){   // tombol: ikon pengatur
+    const float px = x + 0.5f - 456, py = y - 22;
+    const float luar = mcKotak(px, py, 17, 13, 7);
+    if(luar <= 0) continue;
+    uint16_t &p = o[x - xa];
+    mcMix(p, GARIS, (int)(luar * 230));
+    mcMix(p, HITAM, (int)(mcKotak(px, py, 16, 12, 6) * 225));
+    static const int8_t KY[3] = { -5, 0, 5 }, KX[3] = { 3, -4, 1 };
+    for(int i = 0; i < 3; i++){
+      mcMix(p, TERANG, (int)(mcKotak(px, py - KY[i], 9, 0.75f, 0.5f) * 170));
+      mcMix(p, TERANG, (int)(mcKotak(px - KX[i], py - KY[i], 2, 2.5f, 1) * 256));
+    }
   }
   if(!mcHudBuka() || dy < 46 || dy >= 80) return;
   static const uint8_t A[7] = { 0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11 };
   for(int x = max(72, xa); x < min(468, xb); x++){
-    const int i = (x - 72) / 36, a = (x - 72) % 36 - 18, b = dy - 63;
+    const float px = x + 0.5f - 270, py = y - 63;
+    const float luar = mcKotak(px, py, 198, 17, 9);
+    if(luar <= 0) continue;
     uint16_t &p = o[x - xa];
-    mcShade(p, false);
+    mcMix(p, GARIS, (int)(luar * 230));
+    mcMix(p, HITAM, (int)(mcKotak(px, py, 197, 16, 8) * 225));
+    const int i = (x - 72) / 36, a = (x - 72) % 36 - 18, b = dy - 63;
+    if(i == MC_WARNA_N && a == -18 && abs(b) <= 9) mcMix(p, GARIS, 256);   // pemisah warna | tombol
     if(i < MC_WARNA_N){
-      const int d = a*a + b*b;
-      if(d <= 100) p = mcHudWarna(i); else if(i == mcWarna && d >= 144 && d <= 196) p = putih;
+      mcMix(p, __builtin_bswap16(mcHudWarna(i)), (int)(mcKotak(a + 0.5f, py - (i == mcWarna ? -2 : 0), 8, 8, 4) * 256));
+      if(i == mcWarna) mcMix(p, TERANG, (int)(mcKotak(a + 0.5f, py - 11, 6, 1.25f, 1) * 256));
     } else if(i < 10){
       const int u = i == 8 ? a : -a;
-      if(abs(b) <= 8 && abs(u - (abs(b) - 4)) < 3) p = putih;
+      if(abs(b) <= 7){ const int e = abs(u - (abs(b) - 3)); mcMix(p, TERANG, e == 0 ? 256 : e == 1 ? 140 : 0); }
     } else {
-      const int gx = a + 11, gy = b + 7;   // "AA" skala 2
-      if(gx >= 0 && gx < 22 && gy >= 0 && gy < 14 && gx % 12 < 10 && (A[gy / 2] & (0x10 >> ((gx % 12) / 2)))) p = putih;
+      const int gx = a + 11, gy = b + 7;   // "AA"
+      if(gx >= 0 && gx < 22 && gy >= 0 && gy < 14 && gx % 12 < 10 && (A[gy / 2] & (0x10 >> ((gx % 12) / 2)))) mcMix(p, TERANG, 256);
     }
   }
 }
