@@ -118,6 +118,18 @@ static void v3dBlit(int x0, int y0, int x1, int y1){
   display.endWrite();
 }
 
+// V3D_KEDIP_V1: canvas tidak berisi model, jadi hanya bagian atas dan bawah yang dikirim selagi model tampil.
+bool v3dPushHook(){
+  if(!v3dView || curScreen() != SCR_AGPU || toastVisibleNow() || locked || controlCenterOpen || notifShadeOpen || appSwitcherOpen || diMenuOpen) return false;
+  display.startWrite();
+  display.setClipRect(0, 0, SCR_W, v3dTop()); canvas.pushSprite(0, 0);
+  display.setClipRect(0, v3dBottom(), SCR_W, SCR_H - v3dBottom()); canvas.pushSprite(0, 0);
+  display.clearClipRect();
+  display.endWrite();
+  rpPushForceFull();   // salinan diff-push tidak cocok lagi: push normal berikutnya kirim penuh
+  return true;
+}
+
 // Dipanggil tiap putaran loop() SETELAH canvas dikirim. false = tidak ada yang digambar.
 bool v3dTick(){
   if(!v3dView || toastVisibleNow()) { v3dFull = true; return false; }

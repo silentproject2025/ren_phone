@@ -18328,6 +18328,9 @@ unsigned long getPushLastUs(){ return nyxPushLastUs; }
 // justru karena push() lama synchronous 100% (jaminan "bus pasti idle
 // begitu push() selesai"). Versi async ngerusak jaminan itu -> dua
 // transfer numpuk di kabel yg sama. Balik ke synchronous biasa.
+#if !RP_LFX_LINK
+bool v3dPushHook();   // V3D_KEDIP_V1
+#endif
 void push(){ if(nyxThFreezeFrame()) return;
   if(curScreen()==SCR_DOOM && doomIsBusy()) return;   // DOOM_RACE_FIX_V1: core 0 dilarang nyentuh display selagi task DOOM hidup
 #if RP_TOUCH_CAPACITIVE
@@ -18338,6 +18341,10 @@ void push(){ if(nyxThFreezeFrame()) return;
 #if RP_PIN_TE >= 0
   rpTeWait();
   t0=micros();   // waktu menunggu TE tidak dihitung sbg push
+#endif
+  
+#if !RP_LFX_LINK
+  if(!v3dPushHook())
 #endif
   if(!hpPushHook() && !hwsPushHook()) rpPushCanvas(); nyxPushLastUs=micros()-t0;   // ST7796_DIFFPUSH_V1 + HW_SCROLL_V1
 #if RP_TOUCH_CAPACITIVE
