@@ -102,7 +102,16 @@ static int gulir_main(uint32_t hz, int gpio){
       const uint16_t *src = isi + (size_t)(off + y - top) * 480; uint8_t *dst = fb + y * 480;
       for(int x = 0; x < 480; x++) if(src[x] < 256) dst[x] = (uint8_t)src[x];
     }
-    rect2(432, 300, 48, 20, 240); number(438, 305, fps, 2);
+    {   /* GULIR_PROF_V1: angka hanya diperbarui selama bergerak, jadi sesudah berhenti bisa difoto */
+      static unsigned tampil[5];
+      if(down || vel > 20 || vel < -20){ tampil[0] = fps; for(int i = 0; i < 4; i++) tampil[i+1] = __atomic_load_n(&gl_stat[i], __ATOMIC_RELAXED); }
+      static const char *nama[5] = { "FPS", "DEC MS", "WAIT MS", "LCD MS", "CORE" };
+      rect2(360, 236, 120, 84, 240);
+      for(int i = 0; i < 5; i++){
+        text2(366, 240 + i*16, 2, (const uint8_t *)nama[i], (int)strlen(nama[i]), 241);
+        number(430, 240 + i*16, i == 0 ? tampil[0] : i == 4 ? tampil[4] + 1 : (tampil[i] + 5) / 10, 2);
+      }
+    }
     if(ppm){
       FILE *o = fopen(ppm, "wb"); if(!o) return 1;
       fprintf(o, "P6 480 320 255\n");

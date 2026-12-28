@@ -356,10 +356,10 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, bool
                      | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0);
   const bool btn = sig != mcSig;
   mcSig = sig;
-  if(sgHdShow) vdWait();   // gambar frame sebelumnya harus selesai sebelum pekerjaan diganti
+  if(sgHdShow){ const uint32_t w0 = micros(); vdWait(); sgWaitAcc += micros() - w0; }   // gambar frame sebelumnya harus selesai sebelum pekerjaan diganti
   sgJFull = changed; sgJBtn = btn;
   memcpy(sgJL, sgL, sizeof sgJL); memcpy(sgJR, sgR, sizeof sgJR); memset(sgR, 0, sizeof sgR);
-  if(!sgHdShow){ sgHdDrawJob(sgHdFb, palx, dmab, c); return true; }
+  if(!sgHdShow){ const uint32_t d0 = micros(); sgHdDrawJob(sgHdFb, palx, dmab, c); const uint32_t d = micros() - d0; sgLcdUs = d; sgDrawAcc += d; return true; }   // GULIR_PROF_V1
   // salin hanya daerah yang akan digambar
   if(changed) memcpy(sgHdShow, sgHdFb, (size_t)VFH_W * VFH_H);
   else {

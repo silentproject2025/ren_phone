@@ -251,8 +251,11 @@ static uint8_t sc_2d[G2]; static int sc_2n, sc_2len;
 static uint8_t sc_buf[GD*12 + 8*7], sc_col[33], sc_nd, sc_nt, sc_fl, sc_pitch, sc_dist; static int sc_on;
 static uint8_t tex[4][1024];
 static unsigned gl_touch_rx(const uint8_t *p);
+static unsigned gl_stat[4];
 static void scene_rx(const uint8_t *p, uint16_t len){
-  if(len >= 32 && p[26] == 'S' && p[27] == 'C'){ gl_touch_rx(p + 26); return; }   /* AGPU_GULIR_V1 */
+  if(len >= 32 && p[26] == 'S' && p[27] == 'C'){ gl_touch_rx(p + 26);
+    if(len >= 40) for(int i = 0; i < 4; i++) __atomic_store_n(&gl_stat[i], (unsigned)(p[32+i*2] | p[33+i*2] << 8), __ATOMIC_RELAXED);
+    return; }   /* AGPU_GULIR_V1 */
   if(len < 67 || p[26] != 'A' || p[27] != 'G' || p[28] > GD || p[29] > 8) return;
   const uint8_t *h = p + 26, *o = h + 41, *end = p + len;
   if(h[7] < GM){

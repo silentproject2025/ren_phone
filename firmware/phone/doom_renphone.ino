@@ -1699,6 +1699,8 @@ static void vid565Blit(const uint8_t* s8, int y, int n, bool big, bool hud, uint
 static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, uint16_t** dmab, int &c);   // mc_touch.h
 static void sgHdDrawJob(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab, int &c);   // mc_touch.h (AGPU_DUAL_V1)
 static volatile uint32_t sgLcdUs = 0;
+static uint32_t sgWaitAcc = 0, sgDrawAcc = 0;                       // GULIR_PROF_V1: akumulasi sejak laporan terakhir
+static uint16_t sgStDec = 0, sgStWait = 0, sgStLcd = 0, sgStDual = 0;   // rata-rata per frame, satuan 0,1 ms
 static void vdTask(void*){
   static const uint8_t ra[6] = { 0, 0, 1, 2, 2, 3 }, rb[6] = { 0, 1, 1, 2, 3, 3 };
   for(;;){
@@ -2332,7 +2334,23 @@ static bool doomLfxRun(String& err){
         static uint32_t profUs = 0, profN = 0;   // AGPU_PROF_V1
         const uint32_t profT = micros();
         const bool akhir = sgHdPacket(rxf + SL_HDR, h.len, h.type != SL_T_VIDEOHD, h.type == SL_T_VIDEORL, h.type == SL_T_VIDEOAQ, h.type == SL_T_VIDEOTQ, pal, palx, doomLfxSwapRB, dmab, c);
-        profUs += micros() - profT;
+        const uint32_t pakaiUs = micros() - profT;
+        profUs += pakaiUs;
+        {   // GULIR_PROF_V1: rata-rata tiap 500 ms untuk layar tes scroll
+          static uint32_t acc = 0, fr = 0, t0 = 0;
+          acc += pakaiUs;
+          if(akhir){
+            fr++;
+            if(millis() - t0 >= 500){
+              const uint32_t lain = sgWaitAcc + sgDrawAcc;
+              sgStDec = (uint16_t)((acc > lain ? acc - lain : 0) / fr / 100);
+              sgStWait = (uint16_t)(sgWaitAcc / fr / 100);
+              sgStLcd = (uint16_t)(sgLcdUs / 100);
+              sgStDual = sgHdShow ? 1 : 0;
+              acc = 0; fr = 0; sgWaitAcc = 0; sgDrawAcc = 0; t0 = millis();
+            }
+          }
+        }
         if(akhir){
           profN++;
           havePal = true; frames++;

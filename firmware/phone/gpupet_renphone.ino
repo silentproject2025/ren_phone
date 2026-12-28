@@ -71,7 +71,8 @@ static uint16_t gulirFrame(uint8_t* payload, uint16_t buttons){
   uint8_t* p = payload + 26;
   p[0] = 'S'; p[1] = 'C'; p[2] = down ? 1 : 0; p[3] = 0;
   sl_put16(p + 4, (uint16_t)(down ? tp.y * 320 / display.height() : 0));
-  return 32;
+  sl_put16(p + 6, sgStDec); sl_put16(p + 8, sgStWait); sl_put16(p + 10, sgStLcd); sl_put16(p + 12, sgStDual);   // GULIR_PROF_V1
+  return 40;
 }
 static bool gulirCapture(){
   const int W = SCR_W, H = SCR_H;
