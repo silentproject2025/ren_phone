@@ -7,10 +7,13 @@
 #define V3D_MAXV 6000
 #define V3D_MAXT 8000
 #define V3D_HS   16384
-#define V3D_NB   256
-struct V3dModel { float v[V3D_MAXV][3]; int16_t n[V3D_MAXT][3]; uint16_t t[V3D_MAXT][3]; int nv, nt; };
-struct V3dWork  { int16_t x[V3D_MAXV], y[V3D_MAXV]; float z[V3D_MAXV]; int16_t next[V3D_MAXT], head[V3D_NB];
-                  uint16_t hs[V3D_HS]; uint32_t key[V3D_MAXV]; uint8_t shade[V3D_MAXT]; };
+#define V3D_HALUS  0
+#define V3D_RATA   1
+#define V3D_RANGKA 2
+#define V3D_CREASE 0.64f      // cos ~50 derajat: sudut lebih tajam dari ini tetap bersiku   // V3D_ZBUF_V2
+struct V3dModel { float v[V3D_MAXV][3]; int16_t n[V3D_MAXT][3]; int8_t cn[V3D_MAXT][3][3]; uint16_t t[V3D_MAXT][3]; int nv, nt; };
+struct V3dWork  { int16_t x[V3D_MAXV], y[V3D_MAXV]; uint16_t z[V3D_MAXV];
+                  uint16_t hs[V3D_HS]; uint32_t key[V3D_MAXV]; uint8_t shade[V3D_MAXT][3], vis[V3D_MAXT]; };
 struct V3dBox   { int x0, y0, x1, y1; };
 
 // ---- pemuat: titik dibulatkan ke kisi (grid^3); model terlalu besar otomatis disederhanakan ----
@@ -82,6 +85,37 @@ static void v3dParse(const uint8_t* d, size_t len, bool obj, V3dLoad& L, int pas
     }
   }
 }
+// Normal per sudut: rata-rata (berbobot luas) muka tetangga yang sudutnya tidak tajam
+static void v3dCorners(V3dModel* m){
+  for(int i = 0; i < m->nt; i++) for(int c = 0; c < 3; c++) for(int k = 0; k < 3; k++) m->cn[i][c][k] = (int8_t)(m->n[i][k] / 258);
+  int32_t* st = (int32_t*)calloc(m->nv + 1, sizeof(int32_t));
+  uint16_t* adj = (uint16_t*)malloc((size_t)m->nt * 3 * sizeof(uint16_t));
+  float* area = (float*)malloc((size_t)m->nt * sizeof(float));
+  if(st && adj && area){
+    for(int i = 0; i < m->nt; i++){
+      const float *a = m->v[m->t[i][0]], *b = m->v[m->t[i][1]], *c = m->v[m->t[i][2]];
+      const float e[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] }, g[3] = { c[0]-a[0], c[1]-a[1], c[2]-a[2] };
+      const float x = e[1]*g[2]-e[2]*g[1], y = e[2]*g[0]-e[0]*g[2], z = e[0]*g[1]-e[1]*g[0];
+      area[i] = sqrtf(x*x + y*y + z*z);
+      for(int k = 0; k < 3; k++) st[m->t[i][k]]++;
+    }
+    for(int v = 1; v <= m->nv; v++) st[v] += st[v-1];
+    for(int i = 0; i < m->nt; i++) for(int k = 0; k < 3; k++) adj[--st[m->t[i][k]]] = i;
+    for(int i = 0; i < m->nt; i++) for(int c = 0; c < 3; c++){
+      const int v = m->t[i][c];
+      const int16_t* f = m->n[i];
+      float s[3] = { 0, 0, 0 };
+      for(int j = st[v]; j < st[v+1]; j++){
+        const int16_t* o = m->n[adj[j]];
+        const float d = ((float)f[0]*o[0] + (float)f[1]*o[1] + (float)f[2]*o[2]) / (32767.0f * 32767.0f);
+        if(d >= V3D_CREASE) for(int k = 0; k < 3; k++) s[k] += o[k] * area[adj[j]];
+      }
+      const float q = sqrtf(s[0]*s[0] + s[1]*s[1] + s[2]*s[2]);
+      if(q > 0) for(int k = 0; k < 3; k++) m->cn[i][c][k] = (int8_t)(s[k] / q * 127);
+    }
+  }
+  free(st); free(adj); free(area);
+}
 // map: buffer sementara (OBJ). Kembali false bila tidak ada segitiga. *simplified = model disederhanakan.
 static bool v3dLoadMem(const uint8_t* d, size_t len, bool obj, V3dModel* m, V3dWork* w, uint16_t* map, int mapCap, bool* simplified){
   static const int GRID[] = { 1024, 96, 64, 48, 32, 24, 16 };
@@ -115,6 +149,7 @@ static bool v3dLoadMem(const uint8_t* d, size_t len, bool obj, V3dModel* m, V3dW
     const float q = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]) + 1e-20f;
     for(int k = 0; k < 3; k++) m->n[i][k] = (int16_t)(n[k] / q * 32767);
   }
+  v3dCorners(m);
   return true;
 }
 
@@ -127,12 +162,21 @@ static inline void v3dSpanLine(uint8_t* fb, int W, int H, int x0, int y0, int x1
     const int e2 = 2*e; if(e2 >= dy){ e += dy; x0 += sx; } if(e2 <= dx){ e += dx; y0 += sy; }
   }
 }
-static void v3dFill(uint8_t* fb, int W, int H, int x0, int y0, int x1, int y1, int x2, int y2, uint8_t c){
+// Segitiga dengan uji kedalaman per piksel; kedalaman dan terang diinterpolasi.
+static inline float v3dClamp(float v, float lo, float hi){ return v < lo ? lo : v > hi ? hi : v; }
+static void v3dFill(uint8_t* fb, uint16_t* zb, int W, int H, int x0, int y0, int x1, int y1, int x2, int y2,
+                    int z0, int z1, int z2, int s0, int s1, int s2){
   int t;
 #define SW(a,b) { t = a; a = b; b = t; }
-  if(y0 > y1){ SW(y0,y1) SW(x0,x1) } if(y1 > y2){ SW(y1,y2) SW(x1,x2) } if(y0 > y1){ SW(y0,y1) SW(x0,x1) }
+  if(y0 > y1){ SW(y0,y1) SW(x0,x1) SW(z0,z1) SW(s0,s1) } if(y1 > y2){ SW(y1,y2) SW(x1,x2) SW(z1,z2) SW(s1,s2) }
+  if(y0 > y1){ SW(y0,y1) SW(x0,x1) SW(z0,z1) SW(s0,s1) }
 #undef SW
   if(y2 < 0 || y0 >= H) return;
+  const float det = (float)(x1-x0)*(y2-y0) - (float)(x2-x0)*(y1-y0);
+  if(det == 0) return;
+  const float id = 1.0f / det;
+  const float zx = ((float)(z1-z0)*(y2-y0) - (float)(z2-z0)*(y1-y0)) * id, zy = ((float)(z2-z0)*(x1-x0) - (float)(z1-z0)*(x2-x0)) * id;
+  const float sx = ((float)(s1-s0)*(y2-y0) - (float)(s2-s0)*(y1-y0)) * id, sy = ((float)(s2-s0)*(x1-x0) - (float)(s1-s0)*(x2-x0)) * id;
   const int32_t dl = y2 > y0 ? (int32_t)(x2 - x0) * 65536 / (y2 - y0) : 0;
   for(int half = 0; half < 2; half++){
     const int ya = half ? y1 : y0, yb = half ? y2 : y1, xa = half ? x1 : x0, xb = half ? x2 : x1;
@@ -142,12 +186,28 @@ static void v3dFill(uint8_t* fb, int W, int H, int x0, int y0, int x1, int y1, i
       int a = (x0 * 65536 + dl * (y - y0) + 32768) >> 16, b = (xa * 65536 + ds * (y - ya) + 32768) >> 16;
       if(a > b){ t = a; a = b; b = t; }
       if(a < 0) a = 0; if(b >= W) b = W - 1;
-      if(b >= a) memset(fb + y*W + a, c, b - a + 1);
+      if(b < a) continue;
+      // nilai dijepit di kedua ujung baris, jadi segitiga sangat tipis tidak bisa meluap
+      const float zr = z0 + zy * (y - y0), sr = s0 + sy * (y - y0);
+      const int32_t za = (int32_t)(v3dClamp(zr + zx * (a - x0), 1, 65535) * 16384), ze = (int32_t)(v3dClamp(zr + zx * (b - x0), 1, 65535) * 16384);
+      const int32_t ca = (int32_t)(v3dClamp(sr + sx * (a - x0), 1, 32) * 65536), ce = (int32_t)(v3dClamp(sr + sx * (b - x0), 1, 32) * 65536);
+      const int len = b - a;
+      const int32_t dz = len ? (ze - za) / len : 0, dc = len ? (ce - ca) / len : 0;
+      int32_t z = za, c = ca + 32768;
+      uint8_t* p = fb + y*W + a; uint16_t* q = zb + y*W + a;
+      for(int n = 0; n <= len; n++, z += dz, c += dc){
+        const uint16_t d = (uint16_t)(z >> 14);
+        if(d >= q[n]){ q[n] = d; p[n] = (uint8_t)(c >> 16); }
+      }
     }
   }
 }
-// Sekali per frame: proyeksi, urutkan, hitung terang. Kembalikan kotak yang berisi piksel model.
-static V3dBox v3dPrepare(const V3dModel* m, V3dWork* w, int W, int H, float yaw, float pitch, float zoom, bool wire){
+static inline uint8_t v3dLit(const float* L, float x, float y, float z, float div){
+  const float l = v3dClamp((L[0]*x + L[1]*y + L[2]*z) / div, 0, 1);
+  return 1 + (uint8_t)(6 + 25.0f * l);
+}
+// Sekali per frame: proyeksi, buang muka belakang, hitung terang. Kembalikan kotak yang berisi piksel model.
+static V3dBox v3dPrepare(const V3dModel* m, V3dWork* w, int W, int H, float yaw, float pitch, float zoom, int mode){
   const float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
   const float R[3][3] = { { cy, 0, sy }, { sp*sy, cp, -sp*cy }, { -cp*sy, sp, cp*cy } };
   const float f = (W < H ? W : H) * 0.48f * zoom * 3.0f;
@@ -155,38 +215,37 @@ static V3dBox v3dPrepare(const V3dModel* m, V3dWork* w, int W, int H, float yaw,
   for(int i = 0; i < m->nv; i++){
     const float* p = m->v[i];
     const float x = R[0][0]*p[0] + R[0][2]*p[2], y = R[1][0]*p[0] + R[1][1]*p[1] + R[1][2]*p[2], z = R[2][0]*p[0] + R[2][1]*p[1] + R[2][2]*p[2];
-    const float k = f / (3.0f - z);                                  // kamera di z = 3, radius model 1
+    const float iz = 1.0f / (3.0f - z), k = f * iz;                  // kamera di z = 3, radius model 1
     const int X = (int)(W*0.5f + x*k), Y = (int)(H*0.5f - y*k);
-    w->x[i] = X; w->y[i] = Y; w->z[i] = z;
+    w->x[i] = X; w->y[i] = Y;
+    w->z[i] = (uint16_t)(1 + v3dClamp((iz - 0.25f) * 4.0f, 0, 1) * 65534);   // makin besar = makin dekat
     if(X < bx.x0) bx.x0 = X; if(X + 1 > bx.x1) bx.x1 = X + 1; if(Y < bx.y0) bx.y0 = Y; if(Y + 1 > bx.y1) bx.y1 = Y + 1;
   }
-  memset(w->head, 0xFF, sizeof w->head);
+  float L[3];                                       // arah cahaya di ruang model
+  for(int k = 0; k < 3; k++) L[k] = -0.4f*R[0][k] + 0.55f*R[1][k] + 0.73f*R[2][k];
   for(int i = 0; i < m->nt; i++){
     const uint16_t* t = m->t[i];
-    if(!wire){   // buang muka belakang (layar y ke bawah: muka depan berlawanan jarum jam -> negatif)
-      const int32_t a = (int32_t)(w->x[t[1]] - w->x[t[0]]) * (w->y[t[2]] - w->y[t[0]]) - (int32_t)(w->y[t[1]] - w->y[t[0]]) * (w->x[t[2]] - w->x[t[0]]);
-      if(a > 0) continue;
-    }
-    int b = (int)((w->z[t[0]] + w->z[t[1]] + w->z[t[2]] + 3.0f) * (V3D_NB / 6.0f));
-    b = b < 0 ? 0 : b >= V3D_NB ? V3D_NB - 1 : b;
-    w->next[i] = w->head[b]; w->head[b] = i;
-    const int16_t* n = m->n[i];
-    float l = 0;
-    for(int k = 0; k < 3; k++) l += (-0.4f*R[0][k] + 0.55f*R[1][k] + 0.73f*R[2][k]) * n[k];
-    l /= 32767.0f; if(l < 0) l = 0;
-    w->shade[i] = 1 + (uint8_t)(6 + 25.0f * (l > 1 ? 1 : l));
+    w->vis[i] = 1;
+    if(mode == V3D_RANGKA) continue;
+    // buang muka belakang (layar y ke bawah: muka depan berlawanan jarum jam -> negatif)
+    const int32_t a = (int32_t)(w->x[t[1]] - w->x[t[0]]) * (w->y[t[2]] - w->y[t[0]]) - (int32_t)(w->y[t[1]] - w->y[t[0]]) * (w->x[t[2]] - w->x[t[0]]);
+    if(a >= 0){ w->vis[i] = 0; continue; }
+    if(mode == V3D_HALUS) for(int c = 0; c < 3; c++) w->shade[i][c] = v3dLit(L, m->cn[i][c][0], m->cn[i][c][1], m->cn[i][c][2], 127);
+    else w->shade[i][0] = w->shade[i][1] = w->shade[i][2] = v3dLit(L, m->n[i][0], m->n[i][1], m->n[i][2], 32767);
   }
   if(bx.x0 < 0) bx.x0 = 0; if(bx.y0 < 0) bx.y0 = 0; if(bx.x1 > W) bx.x1 = W; if(bx.y1 > H) bx.y1 = H;
   return bx;
 }
-// Gambar satu pita (baris top .. top+rows-1) ke fb berukuran W x rows.
-static void v3dDraw(const V3dModel* m, const V3dWork* w, uint8_t* fb, int W, int top, int rows, bool wire){
+// Gambar satu pita (baris top .. top+rows-1) ke fb + zb berukuran W x rows.
+static void v3dDraw(const V3dModel* m, const V3dWork* w, uint8_t* fb, uint16_t* zb, int W, int top, int rows, int mode){
   memset(fb, 0, (size_t)W * rows);
-  for(int b = 0; b < V3D_NB; b++) for(int i = w->head[b]; i >= 0; i = w->next[i]){   // jauh -> dekat
+  if(mode != V3D_RANGKA) memset(zb, 0, (size_t)W * rows * sizeof(uint16_t));
+  for(int i = 0; i < m->nt; i++){
+    if(!w->vis[i]) continue;
     const uint16_t* t = m->t[i];
     const int x0 = w->x[t[0]], y0 = w->y[t[0]] - top, x1 = w->x[t[1]], y1 = w->y[t[1]] - top, x2 = w->x[t[2]], y2 = w->y[t[2]] - top;
     if((y0 < 0 && y1 < 0 && y2 < 0) || (y0 >= rows && y1 >= rows && y2 >= rows)) continue;
-    if(wire){ v3dSpanLine(fb,W,rows,x0,y0,x1,y1,30); v3dSpanLine(fb,W,rows,x1,y1,x2,y2,30); v3dSpanLine(fb,W,rows,x2,y2,x0,y0,30); }
-    else v3dFill(fb, W, rows, x0, y0, x1, y1, x2, y2, w->shade[i]);
+    if(mode == V3D_RANGKA){ v3dSpanLine(fb,W,rows,x0,y0,x1,y1,30); v3dSpanLine(fb,W,rows,x1,y1,x2,y2,30); v3dSpanLine(fb,W,rows,x2,y2,x0,y0,30); }
+    else v3dFill(fb, zb, W, rows, x0, y0, x1, y1, x2, y2, w->z[t[0]], w->z[t[1]], w->z[t[2]], w->shade[i][0], w->shade[i][1], w->shade[i][2]);
   }
 }

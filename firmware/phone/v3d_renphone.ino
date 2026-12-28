@@ -2,7 +2,7 @@
 // v3d_renphone.ino -- 3D Viewer lokal ESP32-S3 (varian tanpa Luckfox)   // V3D_S3_V1
 // STL / OBJ dari folder akar dan /3D. Mode Penuh (bawaan) atau 2x. Render per pita ke RAM, dikirim
 // langsung ke layar lewat DMA (hanya kotak yang berubah), tanpa lewat canvas layar penuh.
-// Geser = putar. Tombol: Warna, Rangka, Putar otomatis, Penuh/2x, zoom - / +.
+// Geser = putar. Tombol: Warna, Halus/Rata/Rangka, Putar otomatis, Penuh/2x, zoom - / +.
 // =====================================================================
 #include "hw_conf.h"
 #if !RP_LFX_LINK
@@ -15,9 +15,10 @@
 
 static char v3dName[V3D_FILES][64] EXT_RAM_BSS_ATTR;
 static int v3dN = 0, v3dScroll = 0, v3dDownScroll = 0, v3dDX, v3dDY, v3dLX, v3dLY;
-static bool v3dDown = false, v3dMoved = false, v3dView = false, v3dWire = false, v3dSpin = true, v3dDirty = true, v3dFull = true;
+static bool v3dDown = false, v3dMoved = false, v3dView = false, v3dSpin = true, v3dDirty = true, v3dFull = true;
 static float v3dYaw, v3dPitch, v3dZoom = 1;
-static uint8_t v3dCol = 0;
+static uint8_t v3dCol = 0, v3dMode = V3D_HALUS;
+static uint16_t* v3dZb = nullptr;
 static V3dModel* v3dM = nullptr; static V3dWork* v3dW = nullptr;
 static uint8_t* v3dFb = nullptr; static uint16_t* v3dDma[2] = { nullptr, nullptr };
 static bool v3dHalus = true;              // true = resolusi penuh
@@ -32,8 +33,8 @@ static void v3dSize(){
 }
 
 static void v3dFreeAll(){
-  free(v3dM); free(v3dW); free(v3dFb); free(v3dDma[0]); free(v3dDma[1]);
-  v3dM = nullptr; v3dW = nullptr; v3dFb = nullptr; v3dDma[0] = v3dDma[1] = nullptr; v3dView = false;
+  free(v3dM); free(v3dW); free(v3dFb); free(v3dZb); free(v3dDma[0]); free(v3dDma[1]);
+  v3dM = nullptr; v3dW = nullptr; v3dFb = nullptr; v3dZb = nullptr; v3dDma[0] = v3dDma[1] = nullptr; v3dView = false;
 }
 // RAM internal jauh lebih cepat; kalau sisa sempit, pakai PSRAM
 static void* v3dFast(size_t n){
@@ -64,11 +65,12 @@ static void v3dOpen(const char* path){
   uint8_t* raw = (uint8_t*)ps_malloc(len);
   uint16_t* map = (uint16_t*)ps_malloc(mapCap * sizeof(uint16_t));
   v3dM = (V3dModel*)ps_malloc(sizeof(V3dModel));
-  v3dW = (V3dWork*)v3dFast(sizeof(V3dWork));
   v3dSize();
   v3dFb = (uint8_t*)v3dFast((size_t)SCR_W * V3D_PITA);
+  v3dZb = (uint16_t*)v3dFast((size_t)SCR_W * V3D_PITA * sizeof(uint16_t));
+  v3dW = (V3dWork*)v3dFast(sizeof(V3dWork));
   for(int i = 0; i < 2; i++) v3dDma[i] = (uint16_t*)heap_caps_malloc((size_t)SCR_W * V3D_BAND * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-  bool ok = raw && map && v3dM && v3dW && v3dFb && v3dDma[0] && v3dDma[1], simp = false;
+  bool ok = raw && map && v3dM && v3dW && v3dFb && v3dZb && v3dDma[0] && v3dDma[1], simp = false;
   if(!ok) showToast(RPTR("Memori belum cukup"));
   else if(f.read(raw, len) != len || !v3dLoadMem(raw, len, !strcasecmp(path + strlen(path) - 4, ".obj"), v3dM, v3dW, map, mapCap, &simp)){
     ok = false; showToast(RPTR("Model tidak terbaca"));
@@ -94,7 +96,7 @@ static void v3dBlit(int x0, int y0, int x1, int y1){
   display.startWrite();
   for(int py = y0; py < y1; py += V3D_PITA){
     const int ph = min(V3D_PITA, y1 - py);
-    v3dDraw(v3dM, v3dW, v3dFb, v3dFw, py, ph, v3dWire);
+    v3dDraw(v3dM, v3dW, v3dFb, v3dZb, v3dFw, py, ph, v3dMode);
     for(int y = 0; y < ph; y += step){
       const int rows = min(step, ph - y);
       display.waitDMA();
@@ -124,7 +126,7 @@ bool v3dTick(){
   if(v3dSpin && !v3dDown){ v3dYaw += 0.8f * dt; v3dDirty = true; }
   if(!v3dDirty && !v3dFull) return false;
   uiBoostKick();
-  const V3dBox b = v3dPrepare(v3dM, v3dW, v3dFw, v3dFh, v3dYaw, v3dPitch, v3dZoom, v3dWire);
+  const V3dBox b = v3dPrepare(v3dM, v3dW, v3dFw, v3dFh, v3dYaw, v3dPitch, v3dZoom, v3dMode);
   V3dBox u = { min(b.x0, v3dPrev.x0), min(b.y0, v3dPrev.y0), max(b.x1, v3dPrev.x1), max(b.y1, v3dPrev.y1) };
   if(v3dFull) u = { 0, 0, v3dFw, v3dFh };
   v3dBlit(u.x0, u.y0, u.x1, u.y1);
@@ -148,11 +150,12 @@ void drawV3d(LGFX_Sprite& s){
   s.fillScreen(T().bg);
   s.setTextSize(1);
   if(v3dView){
-    static const char* const L[6] = { "Warna", "Rangka", "Putar", "Penuh", "-", "+" };
+    static const char* const M[3] = { "Halus", "Rata", "Rangka" };
+    const char* const L[6] = { "Warna", M[v3dMode], "Putar", "Penuh", "-", "+" };
     const int w = SCR_W / 6;
     s.fillRect(0, v3dTop(), SCR_W, v3dBottom() - v3dTop(), TFT_BLACK);
     for(int i = 0; i < 6; i++){
-      const bool on = (i == 1 && v3dWire) || (i == 2 && v3dSpin) || (i == 3 && v3dHalus);
+      const bool on = (i == 1 && v3dMode == V3D_HALUS) || (i == 2 && v3dSpin) || (i == 3 && v3dHalus);
       s.fillRoundRect(i * w + 3, STATUS_H + 8, w - 6, 30, 10, on ? T().accent : T().surface);
       s.setTextColor(on ? T().bg : T().text); s.setCursor(i * w + (w - s.textWidth(RPTR(L[i]))) / 2, STATUS_H + 19); s.print(RPTR(L[i]));
     }
@@ -198,7 +201,7 @@ void v3dTouch(int x, int y, bool held, bool isNew){
     if(v3dDY < STATUS_H || v3dDY >= v3dTop()) return;
     const int i = min(5, v3dDX / (SCR_W / 6));
     if(i == 0) v3dCol = (v3dCol + 1) % 6;
-    else if(i == 1) v3dWire = !v3dWire;
+    else if(i == 1) v3dMode = (v3dMode + 1) % 3;
     else if(i == 2) v3dSpin = !v3dSpin;
     else if(i == 3){ v3dHalus = !v3dHalus; v3dSize(); }
     else v3dZoom = constrain(v3dZoom * (i == 4 ? 0.8f : 1.25f), 0.4f, 3.0f);
