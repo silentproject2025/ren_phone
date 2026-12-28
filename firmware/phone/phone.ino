@@ -5329,6 +5329,10 @@ void drawToast(LGFX_Sprite& s){
 // vertikal halus + rim + bayangan. Murah dirender tiap frame scroll.
 void drawGlassCard(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t tint,uint8_t a){
   if(w<=0||h<=0||y>=SCR_H||y+h<=0) return;
+  if(!rpBlurScroll && !ccNoShadow && curScreen()!=SCR_HOME && (long)(glassMoveUntilMs-millis())>0){   // CARD_MOVE_V1: jari menggeser -> kartu rata
+    nyxAaRR(s, x,y,w,h,r, blend565(hwsFlatBgNow()?T().bg:glassSampleAvg(s,x,y,w,h,3), tint, a));
+    return;
+  }
 #if GLASS_PANEL_V1
   if(uiGlassPanelOk(s,w,h)){ drawFrostGlassPanel(s,x,y,w,h,r,tint,a); return; }   // GLASS_PANEL_V1: layar berlatar wallpaper buram
 #endif

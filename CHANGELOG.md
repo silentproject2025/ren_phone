@@ -3,6 +3,7 @@
 Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-accretion-v3.md).
 
 ## Unreleased
+- Improved: list cards are drawn flat while your finger is moving, on every screen except Home (CARD_MOVE_V1; off when *Blur while scrolling* is on). NOT yet run on a device.
 - Improved: Settings scrolling draws the cards from a PSRAM cache while the list moves (SETT_CACHE_V1; cards are opaque while moving). NOT yet run on a device.
 - New: **Blur while scrolling** switch in Settings (BLUR_SCROLL_V1, off by default; turns off hardware scroll on list screens while on). Smoother anti-aliased circles, arcs and hands on the clock widgets and Clock app. Not yet compiled or run on a device.
 - Changed: new UI/UX for Clock, Calculator (tap the result to delete one character, active operator highlighted) and 3D Orientation (solid model, roll/pitch meters, set zero) (APPS_UI_V2). Not yet compiled or run on a device.
