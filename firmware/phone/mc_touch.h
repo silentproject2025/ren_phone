@@ -25,10 +25,27 @@ static inline bool mcFull(){ return emuSys == 4 && doomLfxMode && doomWide(); }
 static int32_t mcZoomMs = 0;     // VIEWER_ZOOM_V2: sisa zoom (ms), + dekat, - jauh
 static bool mcBersihOn = false;   // VIEWER_BERSIH_V1: diisi gpuLaunch()
 static inline bool mcBersih(){ return mcBersihOn && agpuRun; }
+// VIEWER_WARNA_V1: 0 = warna asli model
+#define MC_WARNA_N 8
+static uint8_t mcWarna = 0;
+static void mcWarnaMuat(){ Preferences p; if(p.begin("ui", true)){ mcWarna = p.getUChar("sgwarna", 0) % MC_WARNA_N; p.end(); } }
+static void mcWarnaLanjut(){
+  mcWarna = (mcWarna + 1) % MC_WARNA_N;
+  Preferences p; if(p.begin("ui", false)){ p.putUChar("sgwarna", mcWarna); p.end(); }
+}
+// k = indeks palet: 0..219 bahan model, 242..255 tepi halus. Lantai dan latar tidak diubah.
+static inline uint16_t mcWarnai(int k, uint16_t v){
+  static const uint8_t W[MC_WARNA_N][3] = { {0,0,0}, {235,235,235}, {255,60,60}, {60,220,90}, {70,140,255}, {255,215,40}, {180,100,255}, {40,220,230} };
+  if(!mcBersih() || !mcWarna || (k >= 220 && k < 242)) return v;
+  const int r = (v >> 11) << 3, g = ((v >> 5) & 63) << 2, b = (v & 31) << 3;
+  const int t = max(r, max(g, b));   // terang asli dipertahankan
+  return (uint16_t)((((W[mcWarna][0] * t / 255) >> 3) << 11) | (((W[mcWarna][1] * t / 255) >> 2) << 5) | ((W[mcWarna][2] * t / 255) >> 3));
+}
 
 static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
   auto &f = mcF[s];
   if(!held && !isNew){
+    if(mcBersih() && f.role == 4 && !f.moved && millis() - f.t0 < 300) mcWarnaLanjut();   // VIEWER_WARNA_V1
     if(f.role == 2 && !f.moved && !f.breaking && millis() - f.t0 < 300){
       mcPlaceUntil = millis() + 120;
       mcTapX = (uint16_t)constrain(mcView == 2 ? (f.x - MC_KX) * 3 / 2 : mcView == 3 ? (f.x - MC_LX) * 6 / 5 : f.x, 0, 511); mcTapY = (uint16_t)constrain(mcView == 2 ? (f.y - MC_KY) * 8 / 5 : mcView == 3 ? (f.y - MC_LY) * 32 / 25 : f.y, 0, 1023);   // MC_TOUCHMENU_V1: Luckfox memakai ini hanya kalau menu terbuka
@@ -52,6 +69,10 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
     return;
   }
   f.x = x; f.y = y;
+  if(f.role == 4 && !f.moved){
+    if(abs(y - f.sy) <= 8) return;   // VIEWER_WARNA_V1: masih dianggap ketukan
+    f.moved = true;
+  }
   if(f.role == 4){   // VIEWER_ZOOM_V2: 1 px = 10 ms, geser 200 px = seluruh rentang zoom
     mcZoomMs = constrain(mcZoomMs + (int32_t)(f.ly - y) * 10, -2000, 2000);
     f.ly = y; return;
@@ -362,7 +383,7 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, bool
     uint16_t v = sl_get16(p + VF_HDR + k * 2);
     pal[k] = v;
     if(swapRB) v = (uint16_t)(((v & 0x1F) << 11) | (v & 0x07E0) | (v >> 11));
-    v = __builtin_bswap16(v);
+    v = __builtin_bswap16(mcWarnai(k, v));   // VIEWER_WARNA_V1
     if(palx[k] != v){ palx[k] = v; changed = true; }
   }
   sgHdPal = true;

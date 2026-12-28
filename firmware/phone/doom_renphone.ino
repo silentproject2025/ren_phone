@@ -2360,7 +2360,7 @@ static bool doomLfxRun(String& err){
         for(int k = 0; k < 256; k++){
           uint16_t v = pal[k];
           if(doomLfxSwapRB) v = (uint16_t)(((v & 0x1F) << 11) | (v & 0x07E0) | (v >> 11));   // DOOM_LFX_RB_TOGGLE_V1 (runtime)
-          palx[k] = __builtin_bswap16(v);
+          palx[k] = __builtin_bswap16(mcWarnai(k, v));   // VIEWER_WARNA_V1
         }
       }
       DLP_T(dlp.unp += micros() - tq;)
@@ -3011,6 +3011,7 @@ static void gpuLaunch(const char* model){
   mcView = agpuView;   // AGPU_VIEW_V1
   lfxWebOn = false; agpuRun = true; emuRom[0] = 0; emuSys = 4;
   mcBersihOn = !gpuFrameFn && model[0] != '@' && model[0] != ':';   // VIEWER_BERSIH_V1
+  mcWarnaMuat();   // VIEWER_WARNA_V1
   vibTap(); navPush(SCR_DOOM);
 }
 static void agpuStart(const char* file){ gpuReset(); gpuLaunch(file); }
