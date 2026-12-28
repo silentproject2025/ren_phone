@@ -21,7 +21,7 @@ jobs:
           arduino-cli config set board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
           arduino-cli core update-index
           for try in 1 2 3 4; do
-            arduino-cli core install esp32:esp32 && break
+            arduino-cli core install esp32:esp32@3.3.6 && break
             [ "$try" = 4 ] && exit 1
             sleep 20
           done
