@@ -5,7 +5,7 @@
 
 #define PI_W 112
 #define PI_H 30
-#define PI_ACTS 7            // 0 lirik, 1 kedip, 2 ketawa, 3 cinta, 4 ngantuk, 5 siul, 6 kaget
+#define PI_ACTS 7            // 0..6 = santai: lirik, kedip, ketawa, cinta, ngantuk, siul, kaget; 7 joget musik; 8 mengecas
 #define PI_GROW_MS 450
 #define PI_SHOW_MS 7000
 #define PI_SPEED 1.6f          // pengali kecepatan gerak (kedip, lirik, hiasan)
@@ -62,6 +62,16 @@ static void piBuild(PiScene& s, int act, uint32_t el, uint32_t total, uint16_t e
     PiPrim* m = piAdd(s, PI_RR, ex, ey, hw, h, fminf(4.5f, fminf(hw, h)), eye, fa);
     if (m && act == 2 && mid > 0.01f) { m->cutY = ey + 17.0f - 9.0f * mid; m->cutR = 10.0f; }   // mata "^ ^"
   }
+  if (act == 7 || act == 8) {                                          // mata "^ ^" digambar ulang
+    s.n -= 2;
+    const float bx = act == 7 ? sinf(t * 7) * 5 * mid : 0, by = act == 7 ? -fabsf(sinf(t * 7)) * 2.5f * mid : 0;
+    gx = bx; gy = by; smile = 1;
+    for (int e = 0; e < 2; e++) {
+      const float ex = (e ? 17.0f : -17.0f) + gx, ey = cy - 2.5f + gy;
+      PiPrim* m = piAdd(s, PI_RR, ex, ey, 6.5f, fmaxf(8.5f * (1 - blink * 0.85f), 1.3f), 1.3f, eye, fa);
+      if (m) { m->r = fminf(4.5f, m->q); if (mid > 0.01f) { m->cutY = ey + 17.0f - 9.0f * mid; m->cutR = 10.0f; } }
+    }
+  }
   const float my = cy + 8.5f + gy * 0.4f, mx = gx * 0.4f;
   if (open > 0.5f) piAdd(s, PI_RR, mx, my, open, open, open, eye, fa);
   else {
@@ -78,8 +88,10 @@ static void piBuild(PiScene& s, int act, uint32_t el, uint32_t total, uint16_t e
     if (act == 3) piAdd(s, PI_HEART, x, y, 0, 0, 7, piRgb(255, 90, 140), al);
     if (act == 4 && i) { const float z = 1.5f + p * 2; piAdd(s, PI_CAP, x - z, y - z, x + z, y - z, 0.8f, eye, al);
       piAdd(s, PI_CAP, x + z, y - z, x - z, y + z, 0.8f, eye, al); piAdd(s, PI_CAP, x - z, y + z, x + z, y + z, 0.8f, eye, al); }
-    if (act == 5) { piAdd(s, PI_RR, x - 1, y + 3, 2.6f, 2.0f, 2.0f, eye, al); piAdd(s, PI_CAP, x + 1, y + 3, x + 1, y - 4, 0.8f, eye, al);
+    if (act == 5 || act == 7) { piAdd(s, PI_RR, x - 1, y + 3, 2.6f, 2.0f, 2.0f, eye, al); piAdd(s, PI_CAP, x + 1, y + 3, x + 1, y - 4, 0.8f, eye, al);
       piAdd(s, PI_CAP, x + 1, y - 4, x + 4, y - 2, 0.8f, eye, al); }
+    if (act == 8 && i) { const uint16_t c = piRgb(255, 220, 60); const float a = mid * fa;
+      piAdd(s, PI_CAP, x + 2, cy - 8, x - 3, cy + 1, 1.3f, c, a); piAdd(s, PI_CAP, x - 3, cy + 1, x + 3, cy - 1, 1.3f, c, a); piAdd(s, PI_CAP, x + 3, cy - 1, x - 2, cy + 8, 1.3f, c, a); }
     if (act == 6 && i) { piAdd(s, PI_CAP, x, cy - 7, x, cy + 1, 1.5f, piRgb(255, 220, 60), mid * fa); piAdd(s, PI_CAP, x, cy + 6, x, cy + 6, 1.5f, piRgb(255, 220, 60), mid * fa); }
   }
 }

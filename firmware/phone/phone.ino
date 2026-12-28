@@ -4408,7 +4408,7 @@ void notepadRequestConfirm(int act); // act: 1=Back, 2=Home -> tampilkan dialog 
 // Back  = layar sblmnya masuk dari KIRI (kebalikan dari Push)
 // Home  = geser TURUN (kesan "menutup/pulang", searah swipe unlock)
 // =============================================
-bool petIslandTick(bool touched, bool newT, int tx, int ty); void petIslandDraw(LGFX_Sprite& s);   // PET_ISLAND_V1
+bool petIslandTick(bool touched, bool newT, int tx, int ty); void petIslandDraw(LGFX_Sprite& s); void petIslandInvalidate();   // PET_ISLAND_V1
 void renderCurrentFrame(); // forward decl - dipakai utk render frame BARU sblm animasi
 void swThumbCaptureCurrent(); // v133: preview App Switcher, definisi dekat blok APP SWITCHER
 extern bool panelPullActive; void panelPullBegin(bool shade,int startY); void panelPullHandle(bool touched,int tx,int ty); // ptr_renphone.ino: CC/shade mengikuti jari
@@ -18411,6 +18411,7 @@ static void diStripRender(){
 void renderCurrentFrame(){
   if(nyxThFreezeFrame()) return;   // NYX_TH_V4
   uiGlassOn=false;   // GLASS_PANEL_V1: dinyalakan lagi oleh layar yg memang berlatar wallpaper buram
+  if(!homeBandMode) petIslandInvalidate();   // PET_ISLAND_V2
   diSnapValid=false; diStripReq=false;   // DI_STRIP_V1: frame penuh/layar lain -> snapshot lama tak sah (dibuat lagi saat pil digambar di Home)
   // v68 FIX: font custom (Mono/Sans/Tebal/Serif) ternyata KETINGGIAN buat
   // kotak2 UI yg didesain pas-pasan buat teks 8px (tombol, status bar, grid
