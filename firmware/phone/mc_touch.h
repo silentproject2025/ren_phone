@@ -22,6 +22,9 @@ static uint32_t mcPlaceUntil = 0;
 
 static inline bool mcFull(){ return emuSys == 4 && doomLfxMode && doomWide(); }
 
+static bool mcBersihOn = false;   // VIEWER_BERSIH_V1: diisi gpuLaunch()
+static inline bool mcBersih(){ return mcBersihOn && agpuRun; }
+
 static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
   auto &f = mcF[s];
   if(!held && !isNew){
@@ -36,6 +39,7 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
     f = {};
     f.sx = f.x = f.lx = x; f.sy = f.y = f.ly = y; f.t0 = millis();
     if(x < 56 && y < 44){ if(doomExitGuard()) navBack(); return; }            // keluar (ketuk 2x)
+    if(mcBersih()){ f.role = 2; return; }   // VIEWER_BERSIH_V1
     if(y < 42 && x >= SCR_W - 90){ if(x < SCR_W - 48) doomRecUntil = millis() + DOOM_EXT_LATCH_MS; else doomShotUntil = millis() + DOOM_EXT_LATCH_MS; return; }   // REC_LFX_V1: REC / FOTO
     const int hx = (SCR_W - 270) / 2;                                          // hotbar 9 slot x 30 px (= 9 x 20 px di frame 320x200)
     if(mcView != 2 && mcView != 3 && y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; mcSlotUntil = millis() + 180; return; }
@@ -60,6 +64,17 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
 static uint16_t mcTouchButtons(){
   uint16_t b = 0;
   const uint32_t now = millis();
+  if(mcBersih()){   // VIEWER_BERSIH_V1
+    static int awal = -1;
+    if(mcF[0].role == 2 && mcF[1].role == 2){
+      const int dx = mcF[0].x - mcF[1].x, dy = mcF[0].y - mcF[1].y;
+      const int d = (int)sqrtf((float)(dx*dx + dy*dy));
+      if(awal < 0) awal = d;
+      for(auto &f : mcF){ f.moved = true; f.breaking = false; f.lx = f.x; f.ly = f.y; }
+      return d > awal + 30 ? BTN_UP : d < awal - 30 ? BTN_DOWN : 0;
+    }
+    awal = -1;
+  }
   for(auto &f : mcF){
     if(f.role == 1){
       const int ox = f.x - MC_JX, oy = f.y - MC_JY;
@@ -124,18 +139,18 @@ static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, i
     kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30);
   }
   // joystick: cincin + kenop
-  if(abs(dy - MC_JY) <= MC_JR) for(int x = max(MC_JX - MC_JR, xa); x <= min(MC_JX + MC_JR, xb - 1); x++){
+  if(!mcBersih() && abs(dy - MC_JY) <= MC_JR) for(int x = max(MC_JX - MC_JR, xa); x <= min(MC_JX + MC_JR, xb - 1); x++){
     const int a = x - MC_JX, b = dy - MC_JY, d = a*a + b*b, e = (a-kx)*(a-kx) + (b-ky)*(b-ky);
     if(e <= 22*22) mcShade(o[x - xa], true);
     else if(d <= MC_JR*MC_JR) mcShade(o[x - xa], d >= (MC_JR-3)*(MC_JR-3));
   }
   // lompat: lingkaran + panah atas
-  if(abs(dy - MC_AY) <= MC_AR) for(int x = max(MC_AX - MC_AR, xa); x <= min(MC_AX + MC_AR, xb - 1); x++){
+  if(!mcBersih() && abs(dy - MC_AY) <= MC_AR) for(int x = max(MC_AX - MC_AR, xa); x <= min(MC_AX + MC_AR, xb - 1); x++){
     const int a = x - MC_AX, b = dy - MC_AY;
     if(a*a + b*b <= MC_AR*MC_AR) mcShade(o[x - xa], (b >= -14 && b <= 8 && abs(a) <= (b + 14) * 3 / 4) || ((mcView == 2 || mcView == 3) && a*a + b*b >= (MC_AR-3)*(MC_AR-3)));
   }
   // tombol keluar "<" (merah = ketuk sekali lagi)
-  if(dy >= 6 && dy < 36){
+  if(dy >= 6 && dy < 36 && (!mcBersih() || doomBackArmed())){
     const bool armed = doomBackArmed();
     for(int x = max(8, xa); x < min(44, xb); x++){
       const bool ar = abs(x - (20 + abs(dy - 21))) < 3 && abs(dy - 21) <= 9;
@@ -143,7 +158,7 @@ static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, i
     }
   }
   // REC_LFX_V1: REC dan FOTO di pojok kanan atas
-  if(dy >= 10 && dy < 38) for(int i = 0; i < 2; i++){
+  if(!mcBersih() && dy >= 10 && dy < 38) for(int i = 0; i < 2; i++){
     const int cx = i ? W - 26 : W - 70, b = dy - 24; if(abs(b) > 14) continue;
     const bool ok = i && (int32_t)(doomShotOkUntil - millis()) > 0;
     for(int x = max(cx - 14, xa); x <= min(cx + 14, xb - 1); x++){

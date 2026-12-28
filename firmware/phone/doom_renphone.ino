@@ -3010,6 +3010,7 @@ static void gpuLaunch(const char* model){
   sgNoHd = lfxSD.exists("/.update/nohd");   // AGPU_HD_V1
   mcView = agpuView;   // AGPU_VIEW_V1
   lfxWebOn = false; agpuRun = true; emuRom[0] = 0; emuSys = 4;
+  mcBersihOn = !gpuFrameFn && model[0] != '@' && model[0] != ':';   // VIEWER_BERSIH_V1
   vibTap(); navPush(SCR_DOOM);
 }
 static void agpuStart(const char* file){ gpuReset(); gpuLaunch(file); }
