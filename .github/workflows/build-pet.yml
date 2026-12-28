@@ -30,7 +30,7 @@ jobs:
         run: |
           echo "#define PET_BUILD ${{ github.run_number }}" > firmware/accretion_pet/version.h
           for chip in c3 s3; do
-            arduino-cli compile --fqbn "esp32:esp32:esp32$chip:CDCOnBoot=cdc" firmware/accretion_pet --output-dir "build_$chip"
+            arduino-cli compile --fqbn "esp32:esp32:esp32$chip:CDCOnBoot=cdc,PartitionScheme=min_spiffs" firmware/accretion_pet --output-dir "build_$chip"
             cp "build_$chip/accretion_pet.ino.merged.bin" "accretion_pet_${chip}_merged.bin"
             cp "build_$chip/accretion_pet.ino.bin" "accretion_pet_${chip}_ota.bin"
           done
