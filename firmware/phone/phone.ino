@@ -14053,10 +14053,12 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
 #ifndef RP_SETT_CACHE
 #define RP_SETT_CACHE 1          // 0 = matikan (buat membandingkan)
 #endif
-#define SETT_CACHE_MAXH 2000
+#define SETT_CACHE_MAXH 3000
 static LGFX_Sprite settCache;
 static bool settCacheOk=false;
 static int  settCacheKey[4];
+static bool settCacheDirty=false;          // SETT_PREBUILD_V2
+static unsigned long settCacheDirtyMs=0;
 static void settCacheFree(){ settCache.deleteSprite(); settCacheOk=false; }
 static bool settCacheBuild(){
   const int key[4]={ settPage, settTotalH, SCR_W, themeIdx };
@@ -14071,7 +14073,17 @@ static bool settCacheBuild(){
   settDrawRows(settCache,0,0,settTotalH,1);
   memcpy(settCacheKey,key,sizeof key);
   settCacheOk=true;
+  settCacheDirty=false;
   return true;
+}
+// SETT_PREBUILD_V2: dipanggil dari loop(); bangun cache saat jari tidak menyentuh
+void settCachePoll(){
+  if(!RP_SETT_CACHE || !settCacheDirty || millis()-settCacheDirtyMs<120) return;
+  if(curScreen()!=SCR_SETTINGS || settTouchMode!=0 || settGlide) return;
+  if(kbVisible || settPage==6 || clkEditOpen || clkPickOpen || (wifiScanning && settPage==3)) return;
+  const uint32_t t=millis();
+  if(!settCacheBuild()) settCacheDirty=false;   // gagal (memori/terlalu tinggi): jangan diulang terus
+  else Serial.printf("[sett] cache siap %lu ms\n", (unsigned long)(millis()-t));
 }
 static void settCacheBlit(LGFX_Sprite& s,int top,int bot){
   uint16_t* dst=(uint16_t*)s.getBuffer();
@@ -14119,12 +14131,12 @@ void drawSettings(LGFX_Sprite& s){
 
   // SETT_CACHE_V1: selama daftar bergerak, isi kartu disalin dari cache PSRAM
   const uint32_t t0=micros();
-  const bool gerak = RP_SETT_CACHE && (settTouchMode==3 || settGlide) && !kbVisible && settPage!=6 && !wifiScanning
+  const bool gerak = RP_SETT_CACHE && (settTouchMode==3 || settGlide) && !kbVisible && settPage!=6 && !(wifiScanning && settPage==3)
                      && s.width()==SCR_W && s.getColorDepth()==16;
   // SETT_PREBUILD_V1: begitu daftar diam (jari lepas), cache langsung disiapkan untuk geseran berikutnya
   if(RP_SETT_CACHE && !gerak && settTouchMode==0 && !settGlide){
     settCacheOk=false;                   // isi mungkin berubah
-    if(!kbVisible && settPage!=6 && !wifiScanning && s.width()==SCR_W && s.getColorDepth()==16) settCacheBuild();
+    if(!settCacheDirty){ settCacheDirty=true; settCacheDirtyMs=millis(); }   // SETT_PREBUILD_V2
   }
   if(gerak && settCacheBuild()){
     settCacheBlit(s,top,bot);
@@ -28173,7 +28185,10 @@ void homeWarmMarkReady(){
 }
 
 void mcSyncTick();   // MC_SYNC_V1
+void settCachePoll();
+static bool rpFlingOn=false;   // LIST_FLING_V1
 void loop(){
+  settCachePoll();   // SETT_PREBUILD_V2
 #if RP_ASYNC_ON
   rpAsyncIdleTick();   // PUSH_ASYNC_V1
 #endif
@@ -28253,6 +28268,40 @@ void loop(){
   bool touched=getInputPoint(tp); // touchscreen fisik (lihat getInputPoint())
   int tx=touched?(int)tp.x:0,ty=touched?(int)tp.y:0;
   bool newT=touched&&!wasTouched;
+  {   // LIST_FLING_V1: momentum daftar lewat jari bayangan
+    static bool telan=false;
+    bool& on=rpFlingOn;
+    static int x0=0, y0=0, lx=0, ly=0;
+    static float v=0, fy=0;
+    static uint32_t last=0;
+    static Screen sc=SCR_HOME;
+    const uint32_t now=millis();
+    const Screen c=curScreen();
+    bool list = c==SCR_WIKI || c==SCR_SAT || c==SCR_BACKUP || c==SCR_OWNER || c==SCR_GEMPA || c==SCR_FLIGHT || c==SCR_BROWSER || c==SCR_EBOOK || c==SCR_REMOTE || c==SCR_CHAT;
+    if(telan){                       // sentuhan yang menghentikan luncuran tidak dianggap ketukan
+      if(!touched) telan=false;
+      touched=false; newT=false; tx=0; ty=0;
+    } else if(on){
+      uint32_t dt=now-last; if(dt>50) dt=50; last=now;
+      v*=expf(-(float)dt/325.0f);
+      fy-=v*(float)dt;
+      if(touched || !list || c!=sc || locked || kbVisible || fabsf(v)<0.04f){
+        on=false; telan=touched;
+        touched=false; newT=false; tx=0; ty=0;   // lepas jari bayangan
+      } else { touched=true; newT=false; tx=lx; ty=(int)lroundf(fy); }
+    } else if(touched){
+      if(newT){ x0=tx; y0=ty; sc=c; }
+      lx=tx; ly=ty;
+    } else if(wasTouched && list && c==sc && !locked && !kbVisible){
+      const int dy=ly-y0, dx=lx-x0;
+      v=rpTouchVel.velocity(now);
+      if(abs(dy)>=12 && abs(dy)*2>abs(dx)*3 && y0>24 && y0<SCR_H-30 && fabsf(v)>0.25f){
+        v=constrain(v,-2.5f,2.5f);
+        on=true; fy=(float)ly; last=now;
+        touched=true; tx=lx; ty=ly;
+      }
+    }
+  }
   {   // SMOOTH_LVGL_V1: riwayat gerak vertikal utk semua daftar
     static int vy=0;
     if(touched){
@@ -28834,7 +28883,7 @@ void loop(){
     if(needRedraw){renderCurrentFrame();push();needRedraw=false;}
 
   } else {
-    ptrPointerTick(touched,wasTouched,tx,ty);                                        // pull-to-refresh + swipe-back tepi kiri
+    ptrPointerTick(touched && !rpFlingOn,wasTouched,tx,ty);                                        // pull-to-refresh + swipe-back tepi kiri
 #if RP_LFX_LINK
     const bool rawT=touched, rawW=wasTouched, rawN=newT; const int rawX=tx, rawY=ty;   // GESTUR_TAHAN_V6
     edgeGuard(touched,wasTouched,tx,ty); newT=touched&&!wasTouched;
