@@ -489,6 +489,7 @@ class WkSink;   // WIKI_APP_V1: harus dikenal sebelum prototipe otomatis arduino
 #include "iconpack_core.h"   // UI_ICONS_V1: simbol UIC_* (ikon UI dari Icon Pack)
 #include "devpins.h"   // DEVPINS_V1: pin runtime yg bisa diubah dari app Opsi Developer (devopt_renphone.ino)
 #include "i18n.h" // I18N_V1_CORE: sistem 2 bahasa (English default + Indonesia) // profil layar: ILI9341 (default) / ST7796 (-DRP_DISPLAY_ST7796)
+#include "petisland_core.h"   // PET_FIX_V1
 #include "esp_bt.h"   // v29 FIX: buat esp_bt_controller_mem_release()
 #include <esp_system.h> // v125: esp_reset_reason() utk bedain restart dari menu Daya vs cold boot
 #include "esp_freertos_hooks.h" // v31: idle hook per-core buat app HWmonitor
