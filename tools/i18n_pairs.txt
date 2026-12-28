@@ -2611,3 +2611,4 @@ Tes Scroll Setting ::: Settings scroll test
 Putar ke lanskap dulu ::: Rotate to landscape first
 Menyiapkan gambar... ::: Preparing image...
 Gagal menyiapkan gambar ::: Failed to prepare image
+Tes Aplikasi Luckfox ::: Luckfox app test

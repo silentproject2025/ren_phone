@@ -1699,6 +1699,7 @@ static void vid565Blit(const uint8_t* s8, int y, int n, bool big, bool hud, uint
 static void mcDrawFrame(const uint8_t* fb, const uint16_t* palx, uint32_t mask, uint16_t** dmab, int &c);   // mc_touch.h
 static void sgHdDrawJob(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab, int &c);   // mc_touch.h (AGPU_DUAL_V1)
 static volatile uint32_t sgLcdUs = 0;
+static bool sgBersih = false;   // AGPU_LAPP_V1: tes aplikasi, tanpa joystick/REC/tombol HUD
 static uint32_t sgWaitAcc = 0, sgDrawAcc = 0;                       // GULIR_PROF_V1: akumulasi sejak laporan terakhir
 static uint16_t sgStDec = 0, sgStWait = 0, sgStLcd = 0, sgStDual = 0;   // rata-rata per frame, satuan 0,1 ms
 static void vdTask(void*){
@@ -3023,6 +3024,7 @@ void drawAgpu(LGFX_Sprite& s){
 // AGPU_HOST_V1: satu-satunya jalan masuk ke layar GPU, dipakai 3D Viewer dan gpuStart().
 static void gpuLaunch(const char* model){
   snprintf(agpuPick, sizeof(agpuPick), "%s", model);
+  sgBersih = !strcmp(model, ":gulir") || !strcmp(model, ":app");
   sgDirtyOff = lfxSD.exists("/.update/nodirty");
   sgNoHd = lfxSD.exists("/.update/nohd");   // AGPU_HD_V1
   mcView = agpuView;   // AGPU_VIEW_V1

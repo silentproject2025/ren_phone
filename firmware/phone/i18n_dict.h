@@ -2547,5 +2547,6 @@ static const I18nPair I18N_DICT[] = {
   { "Putar ke lanskap dulu", "Rotate to landscape first" },
   { "Menyiapkan gambar...", "Preparing image..." },
   { "Gagal menyiapkan gambar", "Failed to prepare image" },
+  { "Tes Aplikasi Luckfox", "Luckfox app test" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

@@ -72,7 +72,8 @@ static uint16_t gulirFrame(uint8_t* payload, uint16_t buttons){
   p[0] = 'S'; p[1] = 'C'; p[2] = down ? 1 : 0; p[3] = 0;
   sl_put16(p + 4, (uint16_t)(down ? tp.y * 320 / display.height() : 0));
   sl_put16(p + 6, sgStDec); sl_put16(p + 8, sgStWait); sl_put16(p + 10, sgStLcd); sl_put16(p + 12, sgStDual);   // GULIR_PROF_V1
-  return 40;
+  sl_put16(p + 14, uiLang == LANG_ID ? 1 : 0);
+  return 42;
 }
 static bool gulirCapture(){
   const int W = SCR_W, H = SCR_H;
@@ -125,20 +126,26 @@ static void gulirStart(){
   if(!gulirCapture()){ showToast(RPTR("Gagal menyiapkan gambar"), 1500); return; }
   gpuReset(); gpuFrameFn = gulirFrame; gpuLaunch(":gulir");
 }
+static void lappStart(){
+  if(SCR_W != 480 || SCR_H != 320){ showToast(RPTR("Putar ke lanskap dulu"), 1500); return; }
+  gpuReset(); gpuFrameFn = gulirFrame; gpuLaunch(":app");
+}
 void demoEnter(){ demoReady = gpuAvailable(); needRedraw = true; }
 void demoExit(){}
 void drawDemo(LGFX_Sprite& s){
   s.fillScreen(T().bg);
   lfxText(s, "Demo AGPU", SCR_W / 2, STATUS_H + 24, &lgfx::fonts::FreeSansBold9pt7b, T().accent, true);
-  lfxButton(s, SCR_H / 2 - 22, 44, demoReady ? "Mulai" : RPTR("Jalankan Update Luckfox dulu"), demoReady ? T().accent : T().surface, demoReady ? T().bg : T().subtext);
-  lfxButton(s, SCR_H / 2 + 34, 44, RPTR("Tes Scroll Setting"), demoReady ? T().accent : T().surface, demoReady ? T().bg : T().subtext);
+  lfxButton(s, SCR_H / 2 - 62, 44, demoReady ? "Mulai" : RPTR("Jalankan Update Luckfox dulu"), demoReady ? T().accent : T().surface, demoReady ? T().bg : T().subtext);
+  lfxButton(s, SCR_H / 2 - 10, 44, RPTR("Tes Scroll Setting"), demoReady ? T().accent : T().surface, demoReady ? T().bg : T().subtext);
+  lfxButton(s, SCR_H / 2 + 42, 44, RPTR("Tes Aplikasi Luckfox"), demoReady ? T().accent : T().surface, demoReady ? T().bg : T().subtext);
   drawBack(s); drawToast(s);
 }
 void demoTouch(int x, int y, bool held, bool isNew){
   (void)held;
   if(!isNew) return;
   if(isBack(x, y)){ navBack(); return; }
-  if(y >= SCR_H / 2 - 22 && y < SCR_H / 2 + 22 && gpuAvailable()){ vibTap(); demoStart(); }
-  else if(y >= SCR_H / 2 + 34 && y < SCR_H / 2 + 78 && gpuAvailable()){ vibTap(); gulirStart(); needRedraw = true; }
+  if(y >= SCR_H / 2 - 62 && y < SCR_H / 2 - 18 && gpuAvailable()){ vibTap(); demoStart(); }
+  else if(y >= SCR_H / 2 - 10 && y < SCR_H / 2 + 34 && gpuAvailable()){ vibTap(); gulirStart(); needRedraw = true; }
+  else if(y >= SCR_H / 2 + 42 && y < SCR_H / 2 + 86 && gpuAvailable()){ vibTap(); lappStart(); needRedraw = true; }
 }
 #endif  // RP_LFX_LINK
