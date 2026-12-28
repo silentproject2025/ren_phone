@@ -9339,6 +9339,9 @@ void remotePointerTick(bool,bool,int,int);
 void acpEnter(); void acpExit(); void drawAcp(LGFX_Sprite& s); void acpTouch(int,int,bool,bool); void acPetBeacon();   // ACPET_V1
 void rcLoopPoll(); void rcRegisterRoutes(); bool rcApIsUp(); bool rcInputPoll(int*,int*); void rcFrameMark();
 
+#if !RP_LFX_LINK
+void v3dEnter(); void v3dExit(); void drawV3d(LGFX_Sprite&); void v3dTouch(int,int,bool,bool); bool v3dTick();   // V3D_S3_V1
+#endif
 AppDef apps[] = {  // ukuran otomatis
   { "Jam",        'J', 0, clockEnter,    clockExit,    drawClock,        clockTouch,    SCR_CLOCK },
   { "Kalkulator", '+', 0, calcEnter,     calcExit,     drawCalc,         calcTouch,     SCR_CALC },
@@ -9448,11 +9451,14 @@ AppDef apps[] = {  // ukuran otomatis
   { "Demo AGPU", 'a', 0, demoEnter, demoExit, drawDemo, demoTouch, SCR_AGDEMO },   // AGPU_DEMO_V1
 #endif
   { "Accretion Pet", '}', 0, acpEnter, acpExit, drawAcp, acpTouch, SCR_ACPET },   // ACPET_V1: paling akhir
+#if !RP_LFX_LINK
+  { "3D Viewer", '=', 0, v3dEnter, v3dExit, drawV3d, v3dTouch, SCR_AGPU },   // V3D_S3_V1: setelah semua, indeks lain tidak bergeser
+#endif
 };
 #if RP_LFX_LINK
 #define APP_COUNT (64 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
 #else
-#define APP_COUNT (59 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
+#define APP_COUNT (60 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
 #endif
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
@@ -29071,6 +29077,9 @@ void loop(){
       renderCurrentFrame();push();needRedraw=false;
     }
   }
+#if !RP_LFX_LINK   // V3D_S3_V1: model digambar langsung ke layar setelah canvas
+  if(curScreen()==SCR_AGPU && !locked && !controlCenterOpen && !notifShadeOpen && !appSwitcherOpen && !diMenuOpen) v3dTick();
+#endif
   nyxShotThumbFastFrame();   // NYX_TH_STRIP_V3: frame animasi thumbnail = strip kecil, tanpa render UI
   wasTouched=touched;
   // v95: SEMUA delay(8) di file ini (loop() + loop animasi boot + early-
