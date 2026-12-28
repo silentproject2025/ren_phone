@@ -3,8 +3,7 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
-- New: Luckfox app render test (AGPU_LAPP_V1; Demo AGPU > Luckfox app test), drawn entirely on the Luckfox every frame, with no joystick/REC HUD. Scroll tests print S3 timings in the log. NOT yet run on a device.
-- New: Settings scroll test (AGPU_GULIR_V1; Demo AGPU > Settings scroll test). The S3 captures the real Settings page and the Luckfox scrolls it. Landscape only, no taps yet. Needs the new phone firmware and *Update > Luckfox*. NOT yet run on a device.
+- Removed: the two Luckfox UI render tests (AGPU_LAPP_V1, AGPU_GULIR_V1); the UI stays on the ESP32-S3.
 - Improved: Minecraft triangle renderer does fewer divisions per frame (MC_OPT_V1; `mc_tri.h`), used by both Built-in and AGPU modes. Needs *Update > Luckfox*. NOT yet measured on a device.
 - Changed: Minecraft AGPU mode renders at 400x264 and scales to 480x320 (MC_GPU_V2; `mc3_core.h`, `mc.c`). Create `/tmp/mc_full` on the Luckfox for native 480x320. The log now shows `mode=`. Needs *Update > Luckfox* only. NOT yet run on a device.
 - New: **Minecraft mode: Built-in or AGPU** (MC_GPU_V1; `doom_renphone.ino`, `mc.c`, `mc_tri.h`, `mc3_core.h`). Choose it on the Minecraft page. AGPU renders the world at 480x320 and sends it over the AGPU HD link (AQC); the HUD stays 320x200, scaled up. Landscape and full view only; expect a lower frame rate. Needs the new phone firmware and *Update > Luckfox*. NOT yet run on a device.

@@ -13309,7 +13309,8 @@ void settingsEnter(){
   startWifiScan();
   spiOcPendingIdx = spiOcIdx; // v104: reset pilihan "lagi dicoba" ke yg BENERAN aktif tiap buka Settings -- biar gak nyisa pilihan lama yg pernah digeser tapi gak jadi diterapkan
 }
-void settingsExit(){}
+static void settCacheFree();
+void settingsExit(){ settCacheFree(); }   // SETT_CACHE_V1
 
 int settAreaTop(){ return STATUS_H; }
 int settAreaBot(){ return kbVisible ? (kbY()-2) : (backY()-4); }
@@ -13668,44 +13669,22 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
   }
 }
 
-void drawSettings(LGFX_Sprite& s){
-  checkWifiScanComplete();
-  if(clkEditOpen){ clkEditDraw(s); return; }   // CLKEDIT_V1
-  if(clkPickOpen){ clkPickDraw(s); return; }
-  // CC-LONGPRESS: dibuka dari tahan-lama tile Control Center -> buka sub-menu terkait (sekali pakai)
-  if(settJumpCode){
-    settQuery=""; settScroll=0;
-    settPage = settJumpCode==1 ? 3 : (settJumpCode==2 || settJumpCode==3) ? 1 : 4;   // UI-REVAMP: Wi-Fi / Tampilan / Sensor & Layar
-    settJumpCode=0;
-  }
-  settBuildLayout();
-
-  // keyboard terbuka: geser daftar supaya kolom yg lagi diisi tetap kelihatan di atas keyboard
-  if(kbVisible){
-    int want=(settFocus==2)?SR_SEARCH:(settFocus==0)?SR_SSID:SR_PASS;
-    for(int i=0;i<settRowN;i++) if(settRT[i]==want){
-      int vis=settAreaBot()-settAreaTop(); int bottom=settRY[i]+settRH[i]+10;
-      if(bottom-(int)settScroll>vis) settScroll=(float)(bottom-vis);
-    }
-  }
-  float mxs=settMaxScroll(); if(settScroll>mxs) settScroll=mxs; if(settScroll<0) settScroll=0;
-
-  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
-  const int top=settAreaTop(), bot=settAreaBot();
+// SETT_CACHE_V1: isi daftar Setting. pass 0 = semua digambar langsung, 1 = isi kartu utk cache, 2 = sisanya.
+static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
   const int cx=10, cw=SCR_W-20;
-  const int oy=top-(int)lroundf(settScroll);
   s.setClipRect(0,top,SCR_W,bot-top);
   s.setFont(emjF(&lgfx::fonts::Font0));
   s.setTextSize(1);
 
   // 1) kartu kaca per grup + garis pemisah antar baris
-  for(int i=0;i<settRowN;){
+  for(int i=0;pass!=2 && i<settRowN;){
     int g=settRG[i]; if(g==0){ i++; continue; }
     int j=i; while(j+1<settRowN && settRG[j+1]==g) j++;
     int gy=oy+settRY[i], gh=settRY[j]+settRH[j]-settRY[i];
     if(settRT[i]==SR_SEARCH || settRT[i]==SR_QUICK){ i=j+1; continue; }   // UI-REVAMP: digambar sendiri
     if(gy+gh>top && gy<bot){
-      drawGlassCard(s,cx,gy,cw,gh,14,T().surface,215);
+      if(pass==1) s.fillRoundRect(cx,gy,cw,gh,14,T().surface);   // SETT_CACHE_V1: kartu padat
+      else drawGlassCard(s,cx,gy,cw,gh,14,T().surface,215);
       for(int k=i;k<j;k++){
         int ly=oy+settRY[k]+settRH[k];
         if(ly>top && ly<bot){ int lx=settHasChip(settRT[k])?cx+44:cx+14; s.drawFastHLine(lx,ly,cx+cw-lx,T().divider); } // UI-POLISH-V2
@@ -13718,6 +13697,8 @@ void drawSettings(LGFX_Sprite& s){
   for(int i=0;i<settRowN;i++){
     int ry=oy+settRY[i], rh=settRH[i];
     if(ry+rh<=top || ry>=bot) continue;
+    const bool cached = settRG[i]!=0 && settRT[i]!=SR_SEARCH && settRT[i]!=SR_QUICK;   // SETT_CACHE_V1
+    if((pass==1 && !cached) || (pass==2 && cached)) continue;
     int ty=ry+rh/2-4;
     int xl=cx+14, xr=cx+cw-14;
     s.setClipRect(cx,top,cw,bot-top);   // SETT_FIT_V1: isi baris tidak bisa keluar dari kartunya
@@ -14063,6 +14044,90 @@ void drawSettings(LGFX_Sprite& s){
     }
   }
   s.clearClipRect();
+}
+
+#ifndef RP_SETT_CACHE
+#define RP_SETT_CACHE 1          // 0 = matikan (buat membandingkan)
+#endif
+#define SETT_CACHE_MAXH 2000
+static LGFX_Sprite settCache;
+static bool settCacheOk=false;
+static int  settCacheKey[4];
+static void settCacheFree(){ settCache.deleteSprite(); settCacheOk=false; }
+static bool settCacheBuild(){
+  const int key[4]={ settPage, settTotalH, SCR_W, themeIdx };
+  if(settCacheOk && !memcmp(key,settCacheKey,sizeof key)) return true;
+  if(settTotalH<=0 || settTotalH>SETT_CACHE_MAXH) return false;
+  if(!settCache.getBuffer() || settCache.width()!=SCR_W || settCache.height()!=settTotalH){
+    settCacheFree();
+    settCache.setPsram(true); settCache.setColorDepth(16);
+    if(!settCache.createSprite(SCR_W,settTotalH)) return false;
+  }
+  settCache.fillScreen((uint16_t)0xF81F);   // kunci tembus
+  settDrawRows(settCache,0,0,settTotalH,1);
+  memcpy(settCacheKey,key,sizeof key);
+  settCacheOk=true;
+  return true;
+}
+static void settCacheBlit(LGFX_Sprite& s,int top,int bot){
+  uint16_t* dst=(uint16_t*)s.getBuffer();
+  const uint16_t* src=(const uint16_t*)settCache.getBuffer();
+  const uint16_t kunci=__builtin_bswap16((uint16_t)0xF81F);   // buffer sprite 16-bit = byte tertukar
+  const int off=(int)lroundf(settScroll);
+  for(int y=top;y<bot && y<s.height();y++){
+    const int sy=off+y-top;
+    if(sy>=settTotalH) break;
+    const uint16_t* a=src+(size_t)sy*SCR_W;
+    uint16_t* d=dst+(size_t)y*SCR_W;
+    for(int x=0;x<SCR_W;x++) if(a[x]!=kunci) d[x]=a[x];
+  }
+}
+
+void drawSettings(LGFX_Sprite& s){
+  checkWifiScanComplete();
+  if(clkEditOpen){ clkEditDraw(s); return; }   // CLKEDIT_V1
+  if(clkPickOpen){ clkPickDraw(s); return; }
+  // CC-LONGPRESS: dibuka dari tahan-lama tile Control Center -> buka sub-menu terkait (sekali pakai)
+  if(settJumpCode){
+    settQuery=""; settScroll=0;
+    settPage = settJumpCode==1 ? 3 : (settJumpCode==2 || settJumpCode==3) ? 1 : 4;   // UI-REVAMP: Wi-Fi / Tampilan / Sensor & Layar
+    settJumpCode=0;
+  }
+  settBuildLayout();
+
+  // keyboard terbuka: geser daftar supaya kolom yg lagi diisi tetap kelihatan di atas keyboard
+  if(kbVisible){
+    int want=(settFocus==2)?SR_SEARCH:(settFocus==0)?SR_SSID:SR_PASS;
+    for(int i=0;i<settRowN;i++) if(settRT[i]==want){
+      int vis=settAreaBot()-settAreaTop(); int bottom=settRY[i]+settRH[i]+10;
+      if(bottom-(int)settScroll>vis) settScroll=(float)(bottom-vis);
+    }
+  }
+  float mxs=settMaxScroll(); if(settScroll>mxs) settScroll=mxs; if(settScroll<0) settScroll=0;
+
+  glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
+  const int top=settAreaTop(), bot=settAreaBot();
+  const int cx=10, cw=SCR_W-20;
+  const int oy=top-(int)lroundf(settScroll);
+  s.setClipRect(0,top,SCR_W,bot-top);
+  s.setFont(emjF(&lgfx::fonts::Font0));
+  s.setTextSize(1);
+
+  // SETT_CACHE_V1: selama daftar bergerak, isi kartu disalin dari cache PSRAM
+  const uint32_t t0=micros();
+  const bool gerak = RP_SETT_CACHE && (settTouchMode==3 || settGlide) && !kbVisible && settPage!=6 && !wifiScanning
+                     && s.width()==SCR_W && s.getColorDepth()==16;
+  if(!gerak) settCacheOk=false;          // diam: gambar penuh, cache dibuat ulang pada geseran berikutnya
+  if(gerak && settCacheBuild()){
+    settCacheBlit(s,top,bot);
+    settDrawRows(s,oy,top,bot,2);
+  } else settDrawRows(s,oy,top,bot,0);
+  if(gerak){   // ukur: "gambar" = drawSettings bagian daftar, "frame" = jarak antar frame (termasuk kirim ke LCD)
+    static uint32_t n=0, jg=0, jf=0, lalu=0;
+    const uint32_t now=micros();
+    if(lalu && now-lalu<200000){ jg+=now-t0; jf+=now-lalu; if(++n>=30){ Serial.printf("[sett] gambar=%.1f ms frame=%.1f ms cache=%d\n", jg/30000.0f, jf/30000.0f, (int)settCacheOk); n=0; jg=0; jf=0; } }
+    lalu=now;
+  }
 
   // indikator scroll
   if(mxs>0){

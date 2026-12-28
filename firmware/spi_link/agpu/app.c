@@ -250,14 +250,7 @@ static pthread_mutex_t sc_mx = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t sc_2d[G2]; static int sc_2n, sc_2len;
 static uint8_t sc_buf[GD*12 + 8*7], sc_col[33], sc_nd, sc_nt, sc_fl, sc_pitch, sc_dist; static int sc_on;
 static uint8_t tex[4][1024];
-static unsigned gl_touch_rx(const uint8_t *p);
-static unsigned gl_stat[4];
-static unsigned gl_lang;
 static void scene_rx(const uint8_t *p, uint16_t len){
-  if(len >= 32 && p[26] == 'S' && p[27] == 'C'){ gl_touch_rx(p + 26);
-    if(len >= 40) for(int i = 0; i < 4; i++) __atomic_store_n(&gl_stat[i], (unsigned)(p[32+i*2] | p[33+i*2] << 8), __ATOMIC_RELAXED);
-    if(len >= 42) gl_lang = p[40] ? 1 : 0;
-    return; }   /* AGPU_GULIR_V1 */
   if(len < 67 || p[26] != 'A' || p[27] != 'G' || p[28] > GD || p[29] > 8) return;
   const uint8_t *h = p + 26, *o = h + 41, *end = p + len;
   if(h[7] < GM){
@@ -346,12 +339,6 @@ static void draw_game(unsigned fps){
     else { memset(fb + y*W, 241, 6); memset(fb + y*W + W-6, 241, 6); }
   }
 }
-#include "gulir.h"   /* AGPU_GULIR_V1 */
-#include "lapp.h"    /* AGPU_LAPP_V1 */
-static unsigned gl_touch_rx(const uint8_t *p){
-  const unsigned v = (p[2] ? 1u << 16 : 0) | (unsigned)(p[4] | p[5] << 8);
-  __atomic_store_n(&gl_touch, v, __ATOMIC_RELAXED); return v;
-}
 int batu_main(uint32_t hz, int gpio);   /* AGPU_V6 */
 int main(int argc, char **argv){
   for(int i = 1; i < argc; i++) if(!strcmp(argv[i], "-nofloor")) no_floor = 1;
@@ -365,8 +352,6 @@ int main(int argc, char **argv){
     else if(!strcmp(argv[i], "-aa")) aa_mode = atoi(argv[i+1]) % 3;
   }
   if(obj && !strcmp(obj, ":batu")) return batu_main(hz, gpio);
-  if(obj && !strcmp(obj, ":gulir")) return gulir_main(hz, gpio);
-  if(obj && !strcmp(obj, ":app")) return lapp_main(hz, gpio);
   scan1(".", ""); scan1("3D", "3D/"); scan1(".sgpu", ".sgpu/");
   if(!obj || load(obj)){ cur = -1; if(nfile) next_model(1); else donut(); }
   else for(int i = 0; i < nfile; i++) if(!strcmp(files[i], obj)) cur = i;   /* AGPU_PICK_V1: ganti model lanjut dari pilihan */

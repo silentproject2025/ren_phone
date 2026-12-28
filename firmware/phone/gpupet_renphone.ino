@@ -63,81 +63,12 @@ static void demoStart(){
   gpuMesh(0, dmHeadV, 8, dmHeadT, 12); gpuMesh(1, dmOpenV, 12, dmFaceT, 6); gpuMesh(2, dmShutV, 12, dmFaceT, 6);
   demoReady = gpuStart(demoFrame); needRedraw = true;
 }
-// AGPU_GULIR_V1: potret Setting asli (drawSettings) lalu biarkan Luckfox yang menggesernya.
-static uint16_t gulirFrame(uint8_t* payload, uint16_t buttons){
-  (void)buttons;
-  lgfx::touch_point_t tp;
-  const bool down = display.getTouch(&tp);
-  uint8_t* p = payload + 26;
-  p[0] = 'S'; p[1] = 'C'; p[2] = down ? 1 : 0; p[3] = 0;
-  sl_put16(p + 4, (uint16_t)(down ? tp.y * 320 / display.height() : 0));
-  sl_put16(p + 6, sgStDec); sl_put16(p + 8, sgStWait); sl_put16(p + 10, sgStLcd); sl_put16(p + 12, sgStDual);   // GULIR_PROF_V1
-  sl_put16(p + 14, uiLang == LANG_ID ? 1 : 0);
-  return 42;
-}
-static bool gulirCapture(){
-  const int W = SCR_W, H = SCR_H;
-  const int oldPage = settPage; const float oldScroll = settScroll; const String oldQuery = settQuery;
-  settPage = 0; settQuery = ""; settScroll = 0;
-  drawSettings(canvas);                                  // membangun tata letak
-  const int top = settAreaTop(), bot = settAreaBot(), vis = bot - top, th = settTotalH;
-  uint16_t* bg = (uint16_t*)ps_malloc((size_t)W * H * 2);
-  uint16_t* body = (th > 0 && th <= 4000) ? (uint16_t*)ps_malloc((size_t)W * th * 2) : nullptr;
-  bool ok = bg && body && vis > 0;
-  if(ok){
-    const uint16_t* fb = (const uint16_t*)canvas.getBuffer();
-    memcpy(bg + (size_t)bot * W, fb + (size_t)bot * W, (size_t)W * (H - bot) * 2);   // tombol kembali
-    glassBackdrop(canvas); drawStatusBar(canvas);
-    memcpy(bg, fb, (size_t)W * bot * 2);
-    const uint16_t KEY = __builtin_bswap16(0xF81F);
-    for(int off = 0; off < th; off += vis){
-      settScroll = fminf((float)off, settMaxScroll());
-      const int skew = off - (int)lroundf(settScroll);
-      drawSettings(canvas);
-      for(int y = 0; y < vis && off + y < th; y++){
-        const int sy = top + skew + y;
-        uint16_t* d = body + (size_t)(off + y) * W;
-        for(int x = 0; x < W; x++){
-          const uint16_t c = fb[(size_t)sy * W + x];
-          d[x] = (x >= W - 8 || c == bg[(size_t)sy * W + x]) ? KEY : c;   // 8 kolom kanan = batang gulir
-        }
-      }
-    }
-    File f = lfxSD.open("/.update/setting.scr", "w");
-    ok = (bool)f;
-    if(ok){
-      const uint16_t hd[4] = { (uint16_t)W, (uint16_t)top, (uint16_t)bot, (uint16_t)th };
-      ok = f.write((const uint8_t*)"SCR1", 4) == 4 && f.write((const uint8_t*)hd, 8) == 8;
-      auto put = [&](const uint8_t* src, size_t n){
-        for(size_t at = 0; ok && at < n; at += 4096){ const size_t k = n - at < 4096 ? n - at : 4096; ok = f.write(src + at, k) == k; }
-      };
-      put((const uint8_t*)bg, (size_t)W * H * 2);
-      put((const uint8_t*)body, (size_t)W * th * 2);
-      f.close();
-    }
-  }
-  free(bg); free(body);
-  settPage = oldPage; settScroll = oldScroll; settQuery = oldQuery;
-  return ok;
-}
-static void gulirStart(){
-  if(SCR_W != 480 || SCR_H != 320){ showToast(RPTR("Putar ke lanskap dulu"), 1500); return; }
-  showToast(RPTR("Menyiapkan gambar..."), 1500);
-  if(!gulirCapture()){ showToast(RPTR("Gagal menyiapkan gambar"), 1500); return; }
-  gpuReset(); gpuFrameFn = gulirFrame; gpuLaunch(":gulir");
-}
-static void lappStart(){
-  if(SCR_W != 480 || SCR_H != 320){ showToast(RPTR("Putar ke lanskap dulu"), 1500); return; }
-  gpuReset(); gpuFrameFn = gulirFrame; gpuLaunch(":app");
-}
 void demoEnter(){ demoReady = gpuAvailable(); needRedraw = true; }
 void demoExit(){}
 void drawDemo(LGFX_Sprite& s){
   s.fillScreen(T().bg);
   lfxText(s, "Demo AGPU", SCR_W / 2, STATUS_H + 24, &lgfx::fonts::FreeSansBold9pt7b, T().accent, true);
   lfxButton(s, SCR_H / 2 - 62, 44, demoReady ? "Mulai" : RPTR("Jalankan Update Luckfox dulu"), demoReady ? T().accent : T().surface, demoReady ? T().bg : T().subtext);
-  lfxButton(s, SCR_H / 2 - 10, 44, RPTR("Tes Scroll Setting"), demoReady ? T().accent : T().surface, demoReady ? T().bg : T().subtext);
-  lfxButton(s, SCR_H / 2 + 42, 44, RPTR("Tes Aplikasi Luckfox"), demoReady ? T().accent : T().surface, demoReady ? T().bg : T().subtext);
   drawBack(s); drawToast(s);
 }
 void demoTouch(int x, int y, bool held, bool isNew){
@@ -145,7 +76,5 @@ void demoTouch(int x, int y, bool held, bool isNew){
   if(!isNew) return;
   if(isBack(x, y)){ navBack(); return; }
   if(y >= SCR_H / 2 - 62 && y < SCR_H / 2 - 18 && gpuAvailable()){ vibTap(); demoStart(); }
-  else if(y >= SCR_H / 2 - 10 && y < SCR_H / 2 + 34 && gpuAvailable()){ vibTap(); gulirStart(); needRedraw = true; }
-  else if(y >= SCR_H / 2 + 42 && y < SCR_H / 2 + 86 && gpuAvailable()){ vibTap(); lappStart(); needRedraw = true; }
 }
 #endif  // RP_LFX_LINK

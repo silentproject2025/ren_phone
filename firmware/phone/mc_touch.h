@@ -118,7 +118,6 @@ static void mcCompose(const uint8_t* fb, const uint16_t* palx, int dy, int xa, i
       }
     } else for(int x = xa; x < xb; x++) o[x - xa] = palx[src[x * 2 / 3]];
   }
-  if(sgBersih) return;   // AGPU_LAPP_V1
   int kx = 0, ky = 0;
   if(mcF[0].role == 1 || mcF[1].role == 1){
     const auto &f = mcF[0].role == 1 ? mcF[0] : mcF[1];
@@ -355,12 +354,12 @@ static bool sgHdPacket(const uint8_t* p, uint16_t len, bool rect, bool rle, bool
   for(auto &f : mcF) if(f.role == 1){ kx = constrain(f.x - MC_JX, -30, 30); ky = constrain(f.y - MC_JY, -30, 30); break; }
   const uint32_t sig = (uint32_t)(kx + 30) | ((uint32_t)(ky + 30) << 8) | (doomBackArmed() ? 1u << 16 : 0)
                      | (doomLfxRecOn ? 1u << 17 : 0) | ((int32_t)(doomShotOkUntil - millis()) > 0 ? 1u << 18 : 0);
-  const bool btn = !sgBersih && sig != mcSig;
+  const bool btn = sig != mcSig;
   mcSig = sig;
-  if(sgHdShow){ const uint32_t w0 = micros(); vdWait(); sgWaitAcc += micros() - w0; }   // gambar frame sebelumnya harus selesai sebelum pekerjaan diganti
+  if(sgHdShow){ vdWait(); }   // gambar frame sebelumnya harus selesai sebelum pekerjaan diganti
   sgJFull = changed; sgJBtn = btn;
   memcpy(sgJL, sgL, sizeof sgJL); memcpy(sgJR, sgR, sizeof sgJR); memset(sgR, 0, sizeof sgR);
-  if(!sgHdShow){ const uint32_t d0 = micros(); sgHdDrawJob(sgHdFb, palx, dmab, c); const uint32_t d = micros() - d0; sgLcdUs = d; sgDrawAcc += d; return true; }   // GULIR_PROF_V1
+  if(!sgHdShow){ const uint32_t d0 = micros(); sgHdDrawJob(sgHdFb, palx, dmab, c); const uint32_t d = micros() - d0; sgLcdUs = d; return true; }
   // salin hanya daerah yang akan digambar
   if(changed) memcpy(sgHdShow, sgHdFb, (size_t)VFH_W * VFH_H);
   else {
