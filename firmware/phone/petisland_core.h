@@ -1,0 +1,118 @@
+// PET_ISLAND_V1: wajah pet kecil di Dynamic Island. Logika murni (tanpa Arduino), tepi anti-alias (SDF).
+#pragma once
+#include <stdint.h>
+#include <math.h>
+
+#define PI_W 112
+#define PI_H 30
+#define PI_ACTS 7            // 0 lirik, 1 kedip, 2 ketawa, 3 cinta, 4 ngantuk, 5 siul, 6 kaget
+#define PI_GROW_MS 450
+#define PI_SHOW_MS 7000
+
+enum { PI_RR, PI_RING, PI_CAP, PI_HEART };
+struct PiPrim { uint8_t type, a; uint16_t col; float x, y, p, q, r, cutY, cutR; };   // a = alfa 0..255
+struct PiScene { PiPrim v[24]; int n; float w, h; };
+
+static inline float piClamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+static inline float piSmooth(float v) { v = piClamp(v, 0, 1); return v * v * (3 - 2 * v); }
+static inline uint16_t piRgb(int r, int g, int b) { return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)); }
+static inline uint16_t piBlend(uint16_t bg, uint16_t fg, int a) {   // a 0..256
+  const int br = bg >> 11, bgg = (bg >> 5) & 63, bb = bg & 31;
+  return (uint16_t)(((br + ((((fg >> 11) - br) * a) >> 8)) << 11) | ((bgg + (((((fg >> 5) & 63) - bgg) * a) >> 8)) << 5) | (bb + ((((fg & 31) - bb) * a) >> 8)));
+}
+static inline PiPrim* piAdd(PiScene& s, int type, float x, float y, float p, float q, float r, uint16_t col, float alpha) {
+  if (s.n >= 24) return nullptr;
+  PiPrim& m = s.v[s.n++];
+  m.type = (uint8_t)type; m.a = (uint8_t)(255 * piClamp(alpha, 0, 1)); m.col = col;
+  m.x = x; m.y = y; m.p = p; m.q = q; m.r = r; m.cutY = 0; m.cutR = 0;
+  return &m;
+}
+
+// Koordinat relatif ke tengah-atas pil. el = ms sejak muncul, total = lama tampil.
+static void piBuild(PiScene& s, int act, uint32_t el, uint32_t total, uint16_t eye) {
+  s.n = 0;
+  float grow = piSmooth((float)el / PI_GROW_MS);
+  if (el + PI_GROW_MS > total) grow = piSmooth(el < total ? (float)(total - el) / PI_GROW_MS : 0);
+  s.h = PI_H * piSmooth(grow * 2.0f);
+  s.w = s.h + (PI_W - s.h) * piSmooth((grow - 0.2f) / 0.8f);
+  if (s.h < 1) return;
+  const float cy = s.h / 2;
+  piAdd(s, PI_RR, 0, cy, s.w / 2, s.h / 2, s.h / 2, 0, 1);
+  piAdd(s, PI_RING, 0, cy, s.w / 2 - 0.5f, s.h / 2 - 0.5f, s.h / 2 - 0.5f, piRgb(70, 74, 86), 1);
+  const float fa = piSmooth((grow - 0.65f) / 0.35f);                  // wajah memudar masuk/keluar
+  if (fa <= 0) return;
+  const float t = el / 1000.0f, k = piClamp((float)((int)el - PI_GROW_MS) / (float)(total - 2 * PI_GROW_MS), 0, 1);   // 0..1
+  const float mid = piSmooth((k - 0.2f) / 0.1f) * (1 - piSmooth((k - 0.8f) / 0.1f));                                  // porsi tingkah
+  float gx = 0, gy = 0, hw = 6.5f, hh = 8.5f, smile = 0.5f, open = 0, heart = 0;
+  float blink = 0; { const float b = fmodf(t + 1.1f, 2.7f); if (b < 0.18f) blink = sinf(b / 0.18f * 3.14159f); }
+  float wink = 0;
+  if (act == 0) gx = sinf(k * 12.566f) * 9 * mid;
+  if (act == 1) { wink = mid; smile = 0.5f + 0.5f * mid; }
+  if (act == 2) { smile = 1; gy = -fabsf(sinf(t * 9)) * 2 * mid; }
+  if (act == 3) { heart = mid > 0.5f ? 1 : 0; eye = heart ? piRgb(255, 90, 140) : eye; smile = 1; }
+  if (act == 4) { hh = 8.5f - 6.5f * mid; gy = 3 * mid; smile = 0.5f * (1 - mid); open = 3.2f * piSmooth(1 - fabsf(k - 0.45f) / 0.2f); }
+  if (act == 5) { gx = sinf(t * 2.5f) * 4 * mid; if (mid > 0.5f) open = 1.8f; }
+  if (act == 6) { hw = 6.5f - 1.5f * mid; hh = 8.5f + 1.5f * mid; gx = sinf(t * 26) * 1.5f * mid; if (mid > 0.5f) open = 3.0f; }
+  for (int e = 0; e < 2; e++) {
+    const float ex = (e ? 17.0f : -17.0f) + gx, ey = cy - 2.5f + gy;
+    if (heart > 0) { piAdd(s, PI_HEART, ex, ey, 0, 0, 14.0f + sinf(t * 11), eye, fa); continue; }
+    float h = fmaxf(hh * (1 - blink * 0.85f), 1.3f);
+    if (e && wink > 0) h = fmaxf(h * (1 - wink), 1.3f);
+    PiPrim* m = piAdd(s, PI_RR, ex, ey, hw, h, fminf(4.5f, fminf(hw, h)), eye, fa);
+    if (m && act == 2 && mid > 0.01f) { m->cutY = ey + 17.0f - 9.0f * mid; m->cutR = 10.0f; }   // mata "^ ^"
+  }
+  const float my = cy + 8.5f + gy * 0.4f, mx = gx * 0.4f;
+  if (open > 0.5f) piAdd(s, PI_RR, mx, my, open, open, open, eye, fa);
+  else {
+    float px = 0, py = 0;
+    for (int i = 0; i <= 6; i++) {
+      const float u = i / 3.0f - 1, x = mx + u * 6, y = my + smile * 3.0f * (0.5f - u * u);
+      if (i) piAdd(s, PI_CAP, px, py, x, y, 1.1f, eye, fa);
+      px = x; py = y;
+    }
+  }
+  for (int i = 0; i < 2; i++) {                                       // hiasan di sisi pil
+    const float p = fmodf(t * 0.7f + i * 0.5f, 1.0f), al = sinf(p * 3.14159f) * mid * fa;
+    const float x = (i ? 40.0f : -40.0f) + sinf(p * 6) * 2, y = cy + 8 - p * 16;
+    if (act == 3) piAdd(s, PI_HEART, x, y, 0, 0, 7, piRgb(255, 90, 140), al);
+    if (act == 4 && i) { const float z = 1.5f + p * 2; piAdd(s, PI_CAP, x - z, y - z, x + z, y - z, 0.8f, eye, al);
+      piAdd(s, PI_CAP, x + z, y - z, x - z, y + z, 0.8f, eye, al); piAdd(s, PI_CAP, x - z, y + z, x + z, y + z, 0.8f, eye, al); }
+    if (act == 5) { piAdd(s, PI_RR, x - 1, y + 3, 2.6f, 2.0f, 2.0f, eye, al); piAdd(s, PI_CAP, x + 1, y + 3, x + 1, y - 4, 0.8f, eye, al);
+      piAdd(s, PI_CAP, x + 1, y - 4, x + 4, y - 2, 0.8f, eye, al); }
+    if (act == 6 && i) { piAdd(s, PI_CAP, x, cy - 7, x, cy + 1, 1.5f, piRgb(255, 220, 60), mid * fa); piAdd(s, PI_CAP, x, cy + 6, x, cy + 6, 1.5f, piRgb(255, 220, 60), mid * fa); }
+  }
+}
+
+static inline float piDist(const PiPrim& m, float x, float y) {
+  if (m.type == PI_CAP) {
+    const float ax = x - m.x, ay = y - m.y, bx = m.p - m.x, by = m.q - m.y, l = bx * bx + by * by;
+    const float h = l > 0 ? piClamp((ax * bx + ay * by) / l, 0, 1) : 0, dx = ax - bx * h, dy = ay - by * h;
+    return sqrtf(dx * dx + dy * dy) - m.r;
+  }
+  if (m.type == PI_HEART) {                                           // r = ukuran (px)
+    const float px = fabsf(x - m.x) / m.r, py = 0.55f - (y - m.y) / m.r;
+    if (px + py > 1) return (sqrtf((px - 0.25f) * (px - 0.25f) + (py - 0.75f) * (py - 0.75f)) - 0.35355f) * m.r;
+    const float a = px * px + (py - 1) * (py - 1), j = 0.5f * fmaxf(px + py, 0), b = (px - j) * (px - j) + (py - j) * (py - j);
+    return sqrtf(fminf(a, b)) * (px > py ? 1.0f : -1.0f) * m.r;
+  }
+  const float qx = fabsf(x - m.x) - m.p + m.r, qy = fabsf(y - m.y) - m.q + m.r;
+  const float ox = fmaxf(qx, 0), oy = fmaxf(qy, 0);
+  float d = sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0) - m.r;
+  if (m.type == PI_RING) return fabsf(d) - 0.5f;
+  if (m.cutR > 0) { const float dx = x - m.x, dy = y - m.cutY; d = fmaxf(d, m.cutR - sqrtf(dx * dx + dy * dy)); }
+  return d;
+}
+
+// bg = warna piksel di bawahnya; (x,y) = pusat piksel relatif ke tengah-atas pil. dim 0..256.
+static inline uint16_t piShade(const PiScene& s, float x, float y, uint16_t bg, int dim) {
+  uint16_t c = bg;
+  for (int i = 0; i < s.n; i++) {
+    const PiPrim& m = s.v[i];
+    if (m.type != PI_CAP && (fabsf(x - m.x) > (m.type == PI_HEART ? m.r : m.p) + 1)) continue;   // lewati cepat
+    float cov = 0.5f - piDist(m, x, y);
+    if (cov <= 0) continue;
+    if (cov > 1) cov = 1;
+    c = piBlend(c, piBlend(0, m.col, dim), (int)(cov * m.a * 256.0f / 255.0f));
+  }
+  return c;
+}

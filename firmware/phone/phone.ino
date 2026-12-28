@@ -4408,6 +4408,7 @@ void notepadRequestConfirm(int act); // act: 1=Back, 2=Home -> tampilkan dialog 
 // Back  = layar sblmnya masuk dari KIRI (kebalikan dari Push)
 // Home  = geser TURUN (kesan "menutup/pulang", searah swipe unlock)
 // =============================================
+bool petIslandTick(bool touched, bool newT, int tx, int ty); void petIslandDraw(LGFX_Sprite& s);   // PET_ISLAND_V1
 void renderCurrentFrame(); // forward decl - dipakai utk render frame BARU sblm animasi
 void swThumbCaptureCurrent(); // v133: preview App Switcher, definisi dekat blok APP SWITCHER
 extern bool panelPullActive; void panelPullBegin(bool shade,int startY); void panelPullHandle(bool touched,int tx,int ty); // ptr_renphone.ino: CC/shade mengikuti jari
@@ -6886,6 +6887,7 @@ static bool aodFxFrame(LGFX_Sprite& s,bool home){
 void drawHomeAod(LGFX_Sprite& s){
   if(aodFxFrame(s,true)) return;
   aodFace(s,255);
+  petIslandDraw(s);   // PET_ISLAND_V1
 }
 
 // =================================================================
@@ -7062,6 +7064,7 @@ void drawLockScreen(LGFX_Sprite& s){
   if(aodActive){
     if(aodFxFrame(s,false)) return;   // AOD_FX_V1: transisi redup / bangun
     aodFace(s,255);                   // AOD_FX_V1: wajah AOD baru (jam, tanggal, notifikasi, IP)
+    petIslandDraw(s);                 // PET_ISLAND_V1
     return;
   }
 
@@ -18400,6 +18403,7 @@ static void diStripRender(){
   canvas.setTextSize(1);
   canvas.setClipRect(0, 0, W, DI_STRIP_H);
   drawDynamicIsland(canvas);
+  petIslandDraw(canvas);   // PET_ISLAND_V1
   canvas.clearClipRect();
   push();
 }
@@ -18455,6 +18459,7 @@ void renderCurrentFrame(){
     // & gak berubah, jadi gak perlu digambar ulang tiap frame scroll.
     if(!homeBandMode){
       if(curScreen()==SCR_HOME) diSnapCapture();   // DI_STRIP_V1: latar strip tanpa pil
+      petIslandDraw(canvas);   // PET_ISLAND_V1 (sesudah diSnapCapture)
       drawDynamicIsland(canvas); // v14: overlay di atas semua layar (kecuali lock/CC/shade/App Switcher)
     }
     if(diMenuOpen) drawDiMenu(canvas); // v90: context menu ketuk-lama, ditumpuk di atas pil DI
@@ -28157,6 +28162,11 @@ void loop(){
   }
   if(tapFxMs){ static uint32_t last=0; if(millis()-last>=30){ last=millis(); needRedraw=true; if(millis()-tapFxMs>=TAP_FX_LEN) tapFxMs=0; } }
   kbHoldTick(touched,tx,ty);                 // KB_UX_V1: tahan HAPUS = hapus berulang
+  if(petIslandTick(touched,newT,tx,ty)){   // PET_ISLAND_V1: ketukan di pet
+    if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
+    else if(diStripReq){ diStripReq=false; if(diStripPossible()) diStripRender(); }
+    wasTouched=touched; delay(1); return;
+  }
 
   if(ccAnimating){
     uiBoostKick(); // v108
