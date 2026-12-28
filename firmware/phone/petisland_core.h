@@ -6,9 +6,9 @@
 #define PI_W 112
 #define PI_H 30
 #define PI_ACTS 7            // 0..6 = santai: lirik, kedip, ketawa, cinta, ngantuk, siul, kaget; 7 joget musik; 8 mengecas
-#define PI_GROW_MS 450
-#define PI_SHOW_MS 7000
-#define PI_SPEED 1.6f          // pengali kecepatan gerak (kedip, lirik, hiasan)
+#define PI_GROW_MS 420
+#define PI_SHOW_MS 6000
+#define PI_SPEED 1.4f          // pengali kecepatan gerak (kedip, lirik, hiasan)
 
 enum { PI_RR, PI_RING, PI_CAP, PI_HEART };
 struct PiPrim { uint8_t type, a; uint16_t col; float x, y, p, q, r, cutY, cutR; };   // a = alfa 0..255

@@ -3,10 +3,10 @@
 #ifndef RP_PET_ISLAND
 #define RP_PET_ISLAND 1
 #endif
-#define PI_IDLE_MS 6000UL        // layar harus diam dulu
-#define PI_FIRST_MS 45000UL      // kemunculan pertama sesudah boot
-#define PI_GAP_MIN_MS 120000UL   // jeda acak 2..5 menit
-#define PI_GAP_MAX_MS 300000UL
+#define PI_IDLE_MS 8000UL        // layar harus diam dulu
+#define PI_FIRST_MS 30000UL      // kemunculan pertama sesudah boot
+#define PI_GAP_MIN_MS 90000UL   // jeda acak 1,5..3,5 menit
+#define PI_GAP_MAX_MS 210000UL
 
 #define PI_EVENT_MS 5000UL       // lama reaksi kejadian
 #define PI_EVENT_GAP_MS 15000UL  // jeda antar reaksi (charger dikecualikan)
