@@ -22,6 +22,7 @@ static uint32_t mcPlaceUntil = 0;
 
 static inline bool mcFull(){ return emuSys == 4 && doomLfxMode && doomWide(); }
 
+static int32_t mcZoomMs = 0;     // VIEWER_ZOOM_V2: sisa zoom (ms), + dekat, - jauh
 static bool mcBersihOn = false;   // VIEWER_BERSIH_V1: diisi gpuLaunch()
 static inline bool mcBersih(){ return mcBersihOn && agpuRun; }
 
@@ -39,7 +40,7 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
     f = {};
     f.sx = f.x = f.lx = x; f.sy = f.y = f.ly = y; f.t0 = millis();
     if(x < 56 && y < 44){ if(doomExitGuard()) navBack(); return; }            // keluar (ketuk 2x)
-    if(mcBersih()){ f.role = 2; return; }   // VIEWER_BERSIH_V1
+    if(mcBersih()){ f.role = x >= SCR_W - 90 ? 4 : 2; mcZoomMs = 0; return; }   // VIEWER_BERSIH_V1
     if(y < 42 && x >= SCR_W - 90){ if(x < SCR_W - 48) doomRecUntil = millis() + DOOM_EXT_LATCH_MS; else doomShotUntil = millis() + DOOM_EXT_LATCH_MS; return; }   // REC_LFX_V1: REC / FOTO
     const int hx = (SCR_W - 270) / 2;                                          // hotbar 9 slot x 30 px (= 9 x 20 px di frame 320x200)
     if(mcView != 2 && mcView != 3 && y >= SCR_H - 40 && x >= hx && x < hx + 270){ mcSlotPick = (x - hx) / 30 + 1; mcSlotUntil = millis() + 180; return; }
@@ -51,6 +52,10 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
     return;
   }
   f.x = x; f.y = y;
+  if(f.role == 4){   // VIEWER_ZOOM_V2: 1 px = 10 ms, geser 200 px = seluruh rentang zoom
+    mcZoomMs = constrain(mcZoomMs + (int32_t)(f.ly - y) * 10, -2000, 2000);
+    f.ly = y; return;
+  }
   if(f.role == 2){
     if(abs(x - f.sx) > 8 || abs(y - f.sy) > 8) f.moved = true;
     if(f.moved){
@@ -64,16 +69,12 @@ static void mcSlotTouch(int s,int x,int y,bool held,bool isNew){
 static uint16_t mcTouchButtons(){
   uint16_t b = 0;
   const uint32_t now = millis();
-  if(mcBersih()){   // VIEWER_BERSIH_V1
-    static int awal = -1;
-    if(mcF[0].role == 2 && mcF[1].role == 2){
-      const int dx = mcF[0].x - mcF[1].x, dy = mcF[0].y - mcF[1].y;
-      const int d = (int)sqrtf((float)(dx*dx + dy*dy));
-      if(awal < 0) awal = d;
-      for(auto &f : mcF){ f.moved = true; f.breaking = false; f.lx = f.x; f.ly = f.y; }
-      return d > awal + 30 ? BTN_UP : d < awal - 30 ? BTN_DOWN : 0;
-    }
-    awal = -1;
+  {   // VIEWER_ZOOM_V2: kirim maju/mundur selama jatah zoom belum habis
+    static uint32_t lalu = 0;
+    const int32_t dt = (int32_t)min(now - lalu, (uint32_t)50); lalu = now;
+    if(!mcBersih()) mcZoomMs = 0;
+    else if(mcZoomMs > 0){ b |= BTN_UP;   mcZoomMs = max((int32_t)0, (int32_t)(mcZoomMs - dt)); }
+    else if(mcZoomMs < 0){ b |= BTN_DOWN; mcZoomMs = min((int32_t)0, (int32_t)(mcZoomMs + dt)); }
   }
   for(auto &f : mcF){
     if(f.role == 1){
