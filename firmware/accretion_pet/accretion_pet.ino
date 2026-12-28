@@ -78,7 +78,7 @@ void loop() {
   wasCharging = charging;
   const int req = playReq.exchange(-1); if (req >= 0) { playing = req; playAt = now; }
   if (playing >= 0 && now - playAt > 3000) playing = -1;
-  gMask = cfgMask.load(); gColor = cfgColor.load(); gSec = cfgSec.load();
+  gMask = cfgMask.load(); gColor = cfgColor.load(); gMusColor = renMusColor.load(); gSec = cfgSec.load();
   gPlay = playing; gPlayK = (now - playAt) / 1000.0f;
   if (bright != cfgBright.load()) { bright = cfgBright.load(); analogWrite(0, bright * 255 / 100); }
   Mood m = IDLE;
@@ -86,8 +86,9 @@ void loop() {
   static float shown = 0;
   if (prog >= 0) m = UPDATING;
   else if (!(st & 2)) m = SEARCH;
-  else if (st & 16) m = ASLEEP;
   else if (charging && now - plugAt < 20000) m = HAPPY;      // senang 20 dtk sesudah dicolok
+  else if (st & 64) m = MUSIC;                              // tetap joget walau HP terkunci
+  else if (st & 16) m = ASLEEP;
   else if (!charging && bat >= 0 && bat <= 15) m = TIRED;
   if (playing >= 0 && m != UPDATING) m = IDLE;             // tombol mainkan menang atas suasana lain
   Face want = target(m, t);

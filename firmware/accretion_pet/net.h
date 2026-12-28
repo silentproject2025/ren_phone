@@ -19,8 +19,9 @@ extern const uint8_t caEnd[] asm("_binary_x509_crt_bundle_end");
 #endif
 #define PET_REPO "silentproject2025/ren_phone"
 static std::atomic<int> renProg{-1};              // -1 = tidak sedang update, 0..100 = persen
-// bit: 1 hotspot, 2 Remote HP menjawab, 8 mengecas, 16 HP terkunci, 32 ada update; baterai+1 di byte atas
+// bit: 1 hotspot, 2 Remote HP menjawab, 8 mengecas, 16 HP terkunci, 32 ada update, 64 musik; baterai+1 di byte atas
 static std::atomic<unsigned> renStatus{0};
+static std::atomic<uint32_t> renMusColor{0};      // warna sampul lagu (RRGGBB), 0 = pakai warna mata biasa
 static std::atomic<uint32_t> renIp{0};            // IP di WiFi Remote (ditampilkan di layar)
 #define PET_PASS "renpet123"                       // sandi WiFi setup dan halaman update (user: ren)
 static Preferences prefs;
@@ -57,6 +58,8 @@ static unsigned stateFrom(const String& b) {
   if (jsonInt(b, "charging", 0) == 1) state |= 8;
   if (jsonInt(b, "lk", 0) == 1) state |= 16;
   if (jsonInt(b, "upd", 0) == 1) state |= 32;
+  if (jsonInt(b, "mus", 0) == 1) state |= 64;
+  renMusColor.store(uint32_t(jsonInt(b, "col", 0)) & 0xFFFFFF);
   return state;
 }
 static void petCommand(const char* c) {                // p=animasi, c=warna RRGGBB, b=kecerahan
@@ -70,7 +73,7 @@ static WiFiUDP beacon;
 static uint32_t beaconAt = 0;
 static void pollBeacon() {                          // kabar siaran dari Accretion (satu hotspot / router)
   for (int i = 0; i < 4 && beacon.parsePacket() > 0; i++) {
-    char b[96]; int n = beacon.read(b, sizeof(b) - 1); if (n <= 0) continue; b[n] = 0;
+    char b[128]; int n = beacon.read(b, sizeof(b) - 1); if (n <= 0) continue; b[n] = 0;
     if (!strncmp(b, "ACPET1C ", 8)) { petCommand(b + 8); continue; }        // perintah dari app di HP
     if (strncmp(b, "ACPET1 ", 7)) continue;
     beaconAt = millis(); renStatus.store(stateFrom(String(b + 7)));

@@ -17,14 +17,20 @@ static void acpBroadcast(const char* msg) {
   for (int i = 0; i < n; i++)
     if (udp.beginPacket(to[i], 4210)) { udp.write((const uint8_t*)msg, strlen(msg)); udp.endPacket(); }
 }
-// kabar status tiap 2 detik (dipanggil dari rcLoopPoll)
-void acPetBeacon() {
+bool homeMusPlaying(); uint16_t homeMusAccent(uint16_t fallback);
+// kabar status tiap 2 detik, langsung kalau musik mulai/berhenti/ganti warna (dipanggil dari rcLoopPoll)
+void acPetBeacon() {   // ACPET_MUS_V1
   static uint32_t last = 0;
-  if (millis() - last < 2000) return;
-  last = millis();
-  char b[80];
-  snprintf(b, sizeof(b), "ACPET1 {\"batteryPct\":%d,\"charging\":%d,\"lk\":%d,\"upd\":%d}",
-           (int)battPercent, battCharging ? 1 : 0, locked ? 1 : 0, otaState() == 2 ? 1 : 0);
+  static bool lastMus = false; static uint16_t lastCol = 0;
+  const bool mus = homeMusPlaying();
+  const uint16_t c = mus ? homeMusAccent(0) : 0;          // 0 = tidak ada sampul
+  if (mus == lastMus && c == lastCol && millis() - last < 2000) return;
+  if (millis() - last < 250) return;
+  last = millis(); lastMus = mus; lastCol = c;
+  const uint32_t rgb = ((uint32_t)((c >> 11) * 255 / 31) << 16) | ((uint32_t)(((c >> 5) & 63) * 255 / 63) << 8) | ((c & 31) * 255 / 31);
+  char b[128];
+  snprintf(b, sizeof(b), "ACPET1 {\"batteryPct\":%d,\"charging\":%d,\"lk\":%d,\"upd\":%d,\"mus\":%d,\"col\":%u}",
+           (int)battPercent, battCharging ? 1 : 0, locked ? 1 : 0, otaState() == 2 ? 1 : 0, mus ? 1 : 0, (unsigned)rgb);
   acpBroadcast(b);
 }
 static void acpCmd(char key, uint32_t v) {

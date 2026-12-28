@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
-enum Mood { IDLE, HAPPY, TIRED, ASLEEP, SEARCH, UPDATING };
+enum Mood { IDLE, HAPPY, TIRED, ASLEEP, SEARCH, UPDATING, MUSIC };
 struct Face { float w, h, top, smile, gx, gy, mouth, r, g, b, bob, wink, heart, star, oh, blush, shades, tongue, dizzy; int fx; float ph; };   // ACPET_ANIM2: ph = waktu tingkah 0..3 (tidak dihaluskan)
 constexpr int NV = 19;   // jumlah float yang dihaluskan
 
@@ -11,6 +11,7 @@ static inline float clampf(float v, float a, float b) { return v < a ? a : v > b
 // diatur dari halaman config (diisi loop utama)
 static uint32_t gMask = 0x0FFFFFFE, gColor = 0x3CEBFF;   // bit 1..27 = tingkah santai aktif; warna mata RRGGBB
 static float gSec = 3.0f, gPlayK = 0;                  // lama tiap tingkah; waktu tingkah yang dipaksa
+static uint32_t gMusColor = 0;                         // warna sampul lagu, 0 = tidak ada
 static int gPlay = -1;                                 // -1 = tidak ada
 static Face target(Mood m, float t) {
   Face f{}; f.w = 70; f.h = 88; f.mouth = 0.3f; f.r = (gColor >> 16) & 255; f.g = (gColor >> 8) & 255; f.b = gColor & 255; f.bob = sinf(t * 2.0f) * 3;
@@ -53,6 +54,18 @@ static Face target(Mood m, float t) {
   if (m == TIRED)  { f.top = 0.52f; f.h = 76; f.gy = 8; f.mouth = -0.6f; f.r = 255; f.g = 180; f.b = 50; f.bob = sinf(t * 1.2f) * 3; f.fx = 3; }
   if (m == ASLEEP) { f.h = 10; f.w = 78; f.gy = 18; f.mouth = 0; f.r = 80; f.g = 140; f.b = 255; f.bob = sinf(t * 1.4f) * 5; f.fx = 5; }
   if (m == SEARCH) { f.gx = sinf(t * 2.4f) * 32; f.h = 92; f.w = 62; f.mouth = -0.2f; f.r = 210; f.g = 220; f.b = 230; f.fx = 6; }
+  if (m == MUSIC) {                                  // joget, ganti gaya tiap 6 detik
+    if (gMusColor) {                                 // dicerahkan supaya sampul gelap tetap kelihatan di latar hitam
+      const float r = (gMusColor >> 16) & 255, g = (gMusColor >> 8) & 255, b = gMusColor & 255, mx = fmaxf(fmaxf(r, g), fmaxf(b, 1.0f));
+      f.r = 40 + r * 215 / mx; f.g = 40 + g * 215 / mx; f.b = 40 + b * 215 / mx;
+    }
+    const float beat = t * 6.28318f;                 // 2 ketukan per detik
+    const int style = (int)(t / 6.0f) % 3;
+    f.mouth = 1; f.blush = 1; f.fx = 8; f.bob = fabsf(sinf(beat)) * -12;
+    if (style == 0)      { f.smile = 1; f.gx = sinf(beat * 0.5f) * 30; }              // goyang kiri-kanan
+    else if (style == 1) { f.shades = 1; f.h = 36; f.w = 60; f.gy = -4; f.gx = sinf(beat * 0.5f) * 14; }   // kacamata
+    else                 { f.oh = 0.8f + fabsf(sinf(beat)) * 0.5f; f.h = 70; f.gx = sinf(beat * 0.25f) * 22; }   // nyanyi
+  }
   if (m == UPDATING) { f.h = 68; f.mouth = 0.15f; f.bob = sinf(t * 1.6f) * 1.5f; }   // tenang, biru seperti biasa
   return f;
 }
