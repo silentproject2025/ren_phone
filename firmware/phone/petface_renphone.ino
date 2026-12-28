@@ -95,11 +95,22 @@ void vaPetDraw(LGFX_Sprite& s, int x, int y, int w, int h, int st, float level, 
   const bool light = ((s.readPixel(x + w / 2, y + h / 2) >> 5) & 63) > 40;   // latar terang: wajah digelapkan supaya kontras
   petFaceBuild(sc, st, level, err, mood, now, now - since);
   const float k = fminf((w - 4) / 112.0f, (h - 4) / 56.0f);
-  const int cx = x + w / 2, top = y + (h - (int)(56 * k)) / 2, half = (int)(56 * k);
-  for (int py = 0; py < (int)(56 * k); py++)
-    for (int px = -half; px < half; px++) {
-      const uint16_t bg = s.readPixel(cx + px, top + py);
-      const uint16_t c = piShade(sc, (px + 0.5f) / k, (py + 0.5f) / k, bg, light ? 165 : 256, k);
-      if (c != bg) s.drawPixel(cx + px, top + py, c);
-    }
+  const int cx = x + w / 2, top = y + (h - (int)(56 * k)) / 2, half = (int)(56 * k), ph = (int)(56 * k);
+  // PET_FPS_V1: hanya piksel di sekitar tiap bentuk yang dihitung, bukan seluruh kotak wajah
+  for (int i = 0; i < sc.n; i++) {
+    const PiPrim& m = sc.v[i];
+    float x0, x1, y0, y1;
+    if (m.type == PI_CAP) { x0 = fminf(m.x, m.p) - m.r; x1 = fmaxf(m.x, m.p) + m.r; y0 = fminf(m.y, m.q) - m.r; y1 = fmaxf(m.y, m.q) + m.r; }
+    else { const float ex = m.type == PI_HEART ? m.r : m.p, ey = m.type == PI_HEART ? m.r : m.q; x0 = m.x - ex; x1 = m.x + ex; y0 = m.y - ey; y1 = m.y + ey; }
+    const int ax = max(-half, (int)floorf(x0 * k) - 1), bx = min(half, (int)ceilf(x1 * k) + 1);
+    const int ay = max(0, (int)floorf(y0 * k) - 1), by = min(ph, (int)ceilf(y1 * k) + 1);
+    const uint16_t col = light ? piBlend(0, m.col, 165) : m.col;
+    for (int py = ay; py < by; py++)
+      for (int px = ax; px < bx; px++) {
+        float cov = 0.5f - piDist(m, (px + 0.5f) / k, (py + 0.5f) / k) * k;
+        if (cov <= 0) continue;
+        if (cov > 1) cov = 1;
+        s.drawPixel(cx + px, top + py, piBlend(s.readPixel(cx + px, top + py), col, (int)(cov * m.a * 256.0f / 255.0f)));
+      }
+  }
 }

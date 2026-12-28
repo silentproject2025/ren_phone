@@ -1761,7 +1761,7 @@ void vaiEnter() {
   vaPrefsLoad(); vaPick = false;                         // VA_VOICE_PICK_V1 (loop utama: aman menyentuh NVS)
   if (!vaTaskH) { vaStop = false; vaState = VA_IDLE; }
   vaErrBuf[0] = 0;
-  if (!vaTimer) vaTimer = xTimerCreate("vaTmr", pdMS_TO_TICKS(110), pdTRUE, NULL, vaTimerCb);
+  if (!vaTimer) vaTimer = xTimerCreate("vaTmr", pdMS_TO_TICKS(50), pdTRUE, NULL, vaTimerCb);
   if (vaTimer) xTimerStart(vaTimer, 0);
 #if VA_USE_WS
   if (!vaTaskH) {                                       // sambung ke Gemini Live sekarang, jadi ketukan mik tidak menunggu
