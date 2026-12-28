@@ -40,7 +40,7 @@ bool petIslandTick(bool touched, bool newT, int tx, int ty) {
     piTouchMs = now;
     if (piOn) {
       if (newT && !piAod() && piAllowed() && ty <= PI_H + 8 && abs(tx - SCR_W / 2) <= PI_W / 2) {
-        piAct = 3; piT0 = now - PI_GROW_MS; piTotal = 2200; vibTap();
+        piAct = 3; piT0 = now - PI_GROW_MS; piTotal = 3000; vibTap();
         eat = true; lastHomeActivityMs = now; return true;
       }
       piStop();

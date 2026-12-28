@@ -6,8 +6,8 @@
 #define PI_W 112
 #define PI_H 30
 #define PI_ACTS 7            // 0 lirik, 1 kedip, 2 ketawa, 3 cinta, 4 ngantuk, 5 siul, 6 kaget
-#define PI_GROW_MS 260
-#define PI_SHOW_MS 4200
+#define PI_GROW_MS 450
+#define PI_SHOW_MS 7000
 #define PI_SPEED 1.6f          // pengali kecepatan gerak (kedip, lirik, hiasan)
 
 enum { PI_RR, PI_RING, PI_CAP, PI_HEART };
@@ -43,11 +43,11 @@ static void piBuild(PiScene& s, int act, uint32_t el, uint32_t total, uint16_t e
   const float fa = piSmooth((grow - 0.65f) / 0.35f);                  // wajah memudar masuk/keluar
   if (fa <= 0) return;
   const float t = el / 1000.0f * PI_SPEED, k = piClamp((float)((int)el - PI_GROW_MS) / (float)(total - 2 * PI_GROW_MS), 0, 1);   // 0..1
-  const float mid = piSmooth((k - 0.2f) / 0.1f) * (1 - piSmooth((k - 0.8f) / 0.1f));                                  // porsi tingkah
+  const float mid = piSmooth((k - 0.12f) / 0.05f) * (1 - piSmooth((k - 0.85f) / 0.05f));                                  // porsi tingkah
   float gx = 0, gy = 0, hw = 6.5f, hh = 8.5f, smile = 0.5f, open = 0, heart = 0;
   float blink = 0; { const float b = fmodf(t + 1.1f, 2.7f); if (b < 0.18f) blink = sinf(b / 0.18f * 3.14159f); }
   float wink = 0;
-  if (act == 0) gx = sinf(k * 12.566f) * 9 * mid;
+  if (act == 0) gx = sinf(k * 12.566f * PI_SPEED) * 9 * mid;
   if (act == 1) { wink = mid; smile = 0.5f + 0.5f * mid; }
   if (act == 2) { smile = 1; gy = -fabsf(sinf(t * 9)) * 2 * mid; }
   if (act == 3) { heart = mid > 0.5f ? 1 : 0; eye = heart ? piRgb(255, 90, 140) : eye; smile = 1; }
