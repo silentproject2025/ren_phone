@@ -688,7 +688,7 @@ enum Screen { SCR_HOME, SCR_CLOCK, SCR_CALC, SCR_SENSOR,
               SCR_LANGIT, SCR_TERM,
               // Browser teks: buka halaman web sebagai teks + daftar tautan -- lihat browser_renphone.ino  // BROWSER_APP_V1
               SCR_BROWSER,
-              SCR_MC, SCR_PDF, SCR_WIKI, SCR_AGPU, SCR_BATU, SCR_ACPET };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
+              SCR_MC, SCR_PDF, SCR_WIKI, SCR_AGPU, SCR_BATU, SCR_ACPET, SCR_AGDEMO };   // PDFAPP_V1 | MC_APP_V1: peluncur Minecraft (permainannya memakai layar SCR_DOOM)
 enum Orientation { ORIENT_LANDSCAPE = 0, ORIENT_PORTRAIT = 1 };
 
 // Dipindah ke atas — alasan sama dengan AiLine & Vec3f: arduino-cli men-generate
@@ -9235,6 +9235,7 @@ bool mclActive(); void mcTouch2(int,int,bool,bool);   // MC_MP_V1
 void emuEnter(); void emuExit(); void drawEmu(LGFX_Sprite&); void emuTouch(int,int,bool,bool);   // EMU_LFX_V1
 void agpuEnter(); void agpuExit(); void drawAgpu(LGFX_Sprite&); void agpuTouch(int,int,bool,bool);   // AGPU_APP_V1
 void batuEnter(); void batuExit(); void drawBatu(LGFX_Sprite&); void batuTouch(int,int,bool,bool);   // BATU_APP_V1
+void demoEnter(); void demoExit(); void drawDemo(LGFX_Sprite&); void demoTouch(int,int,bool,bool);   // AGPU_DEMO_V1
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool);   // MC_APP_V1
 #else
 void mcEnter(); void mcExit(); void drawMc(LGFX_Sprite&); void mcTouch(int,int,bool,bool); void mcTouch2(int,int,bool,bool); bool mclActive();   // MC_LOCAL_V1: Minecraft lokal (mc_local_renphone.ino)
@@ -9440,6 +9441,7 @@ AppDef apps[] = {  // ukuran otomatis
 #if RP_LFX_LINK
   { "3D Viewer", '=', 0, agpuEnter, agpuExit, drawAgpu, agpuTouch, SCR_AGPU },   // AGPU_APP_V1
   { "Hindari Batu", 'a', 0, batuEnter, batuExit, drawBatu, batuTouch, SCR_BATU },   // BATU_APP_V1: paling akhir
+  { "Demo AGPU", 'a', 0, demoEnter, demoExit, drawDemo, demoTouch, SCR_AGDEMO },   // AGPU_DEMO_V1
 #endif
   { "Accretion Pet", '}', 0, acpEnter, acpExit, drawAcp, acpTouch, SCR_ACPET },   // ACPET_V1: paling akhir
 };

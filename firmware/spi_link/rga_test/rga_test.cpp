@@ -68,6 +68,37 @@ static void dmaSync(int fd, uint64_t flags) {
   if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &s) < 0) printf("GAGAL sync: %s\n", strerror(errno));
 }
 
+// RGA_BLEND_V1: tempel gambar RGBA (alpha premultiplied) di atas latar RGB565 memakai RGA.
+static void blendTest(uint16_t* ddst, int dfd, int W, int H) {
+  int ffd = -1;
+  uint8_t* fg = (uint8_t*)dmaAlloc(W * H * 4, &ffd);
+  if (!fg) { puts("BLEND: GAGAL memori"); return; }
+  dmaSync(ffd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {   // lingkaran cyan bertepi halus
+    const int dx = x - W / 2, dy = y - H / 2;
+    int a = (100 * 100 - dx * dx - dy * dy) * 255 / 200 + 128;
+    a = a < 0 ? 0 : a > 255 ? 255 : a;
+    uint8_t* p = fg + (y * W + x) * 4;
+    p[0] = 0; p[1] = (uint8_t)(235 * a / 255); p[2] = (uint8_t)a; p[3] = (uint8_t)a;
+  }
+  dmaSync(ffd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
+  dmaSync(dfd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
+  for (int i = 0; i < W * H; i++) ddst[i] = 0x8000;                 // latar merah tua
+  dmaSync(dfd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
+  rga_buffer_t f = wrapbuffer_fd(ffd, W, H, RK_FORMAT_RGBA_8888);
+  rga_buffer_t b = wrapbuffer_fd(dfd, W, H, RK_FORMAT_RGB_565);
+  const double t0 = ms();
+  for (int i = 0; i < 30; i++) {
+    IM_STATUS st = imblend(f, b);
+    if (st != IM_STATUS_SUCCESS) { printf("BLEND: GAGAL %s\n", imStrError(st)); return; }
+  }
+  const double t = (ms() - t0) / 30;
+  dmaSync(dfd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+  const uint16_t tengah = ddst[(H / 2) * W + W / 2], pojok = ddst[0];
+  dmaSync(dfd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+  printf("BLEND %dx%d: %.2f ms\nTengah %04X (harus ~075F)  Pojok %04X (harus 8000)\n", W, H, t, tengah, pojok);
+}
+
 int main() {
   struct sigaction sa;
   memset(&sa, 0, sizeof sa);
@@ -117,5 +148,6 @@ int main() {
   long diff = 0;
   for (int i = 0; i < DW * DH; i++) diff += labs((long)((dst[i] >> 5) & 63) - (long)((ref[i] >> 5) & 63));
   printf("RGA : %.2f ms\nCPU : %.2f ms\nSelisih rata-rata hijau (0-63): %.2f\n", tr, tc, (double)diff / (DW * DH));
+  blendTest(ddst, dfd, DW, DH);
   return 0;
 }
