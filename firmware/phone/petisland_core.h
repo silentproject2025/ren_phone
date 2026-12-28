@@ -146,3 +146,24 @@ static inline uint16_t piShade(const PiScene& s, float x, float y, uint16_t bg, 
   }
   return c;
 }
+
+// PET_FPS_V1: gambar langsung ke sprite, hanya piksel di sekitar tiap bentuk
+template <class S> static void piBlit(S& s, const PiScene& sc, int cx, int top, float k, int half, int ph, int dim) {
+  // PET_FPS_V1: hanya piksel di sekitar tiap bentuk yang dihitung, bukan seluruh kotak wajah
+  for (int i = 0; i < sc.n; i++) {
+    const PiPrim& m = sc.v[i];
+    float x0, x1, y0, y1;
+    if (m.type == PI_CAP) { x0 = fminf(m.x, m.p) - m.r; x1 = fmaxf(m.x, m.p) + m.r; y0 = fminf(m.y, m.q) - m.r; y1 = fmaxf(m.y, m.q) + m.r; }
+    else { const float ex = m.type == PI_HEART ? m.r : m.p, ey = m.type == PI_HEART ? m.r : m.q; x0 = m.x - ex; x1 = m.x + ex; y0 = m.y - ey; y1 = m.y + ey; }
+    const int ax = (int)fmaxf(-half, (int)floorf(x0 * k) - 1), bx = (int)fminf(half, (int)ceilf(x1 * k) + 1);
+    const int ay = (int)fmaxf(0, (int)floorf(y0 * k) - 1), by = (int)fminf(ph, (int)ceilf(y1 * k) + 1);
+    const uint16_t col = dim < 256 ? piBlend(0, m.col, dim) : m.col;
+    for (int py = ay; py < by; py++)
+      for (int px = ax; px < bx; px++) {
+        float cov = 0.5f - piDist(m, (px + 0.5f) / k, (py + 0.5f) / k) * k;
+        if (cov <= 0) continue;
+        if (cov > 1) cov = 1;
+        s.drawPixel(cx + px, top + py, piBlend(s.readPixel(cx + px, top + py), col, (int)(cov * m.a * 256.0f / 255.0f)));
+      }
+  }
+}

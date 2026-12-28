@@ -14302,7 +14302,7 @@ void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
   settBuildLayout();
   {   // PET_SETT_V1: preview bergerak ~15 fps selama terlihat
     static unsigned long petFrame=0;
-    if(millis()-petFrame>=66) for(int i=0;i<settRowN;i++) if(settRT[i]==SR_PETPREV && settRY[i]+settRH[i]>settScroll && settRY[i]<settScroll+settAreaBot()-settAreaTop()){ petFrame=millis(); needRedraw=true; }
+    if(millis()-petFrame>=50) for(int i=0;i<settRowN;i++) if(settRT[i]==SR_PETPREV && settRY[i]+settRH[i]>settScroll && settRY[i]<settScroll+settAreaBot()-settAreaTop()){ petFrame=millis(); needRedraw=true; }
   }
   if(settGlide && !touched){   // SETT_UX_V1: scroll meluncur setelah jari diangkat
     unsigned long nw=millis(), dt=nw-settGlideT;

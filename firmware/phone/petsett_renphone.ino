@@ -93,12 +93,7 @@ static void petDrawPreview(LGFX_Sprite& s, int x, int y, int w, int h) {
   piBuild(sc, petPrevAct, (millis() - petPrevT0) % total, total, piRgb888(petCfg.color), &petCfg);
   const float k = fminf(2.0f, (float)(w - 24) / PI_W) * PI_SIZE_K[petCfg.size];
   const int cx = x + w / 2, top = y + 10, half = (int)(sc.w * k / 2) + 2, ph = (int)(sc.h * k) + 1;
-  for (int py = 0; py < ph; py++)
-    for (int px = -half; px < half; px++) {
-      const uint16_t bg = s.readPixel(cx + px, top + py);
-      const uint16_t c = piShade(sc, (px + 0.5f) / k, (py + 0.5f) / k, bg, 256, k);
-      if (c != bg) s.drawPixel(cx + px, top + py, c);
-    }
+  piBlit(s, sc, cx, top, k, half, ph, 256);
   const char* hint = petCfg.on ? petTx("Ketuk untuk ganti tingkah", "Tap to change animation") : petTx("Pet sedang dimatikan", "Pet is turned off");
   s.setTextColor(0x9CF3); s.setCursor(cx - s.textWidth(hint) / 2, y + h - 17); s.print(hint);
 }
