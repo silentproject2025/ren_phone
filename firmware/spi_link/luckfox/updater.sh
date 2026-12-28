@@ -87,6 +87,28 @@ vers()    { palcap; vidcap; galcap; editcap; for n in updater lfxguard splfsd co
 start_d() { $BIN $(tr -d '\r' <"$CONF" | grep -v '^#' | head -n 1) -r "$ROOT" >>"$LOG" 2>&1 & PID=$!; }
 halt_d()  { [ -n "$PID" ] && kill $PID 2>/dev/null && wait $PID 2>/dev/null; PID=; }
 guardrun() { [ -x "$BASE/lfxguard" ] || return 0; pidof lfxguard >/dev/null 2>&1 || "$BASE/lfxguard"; }   # LFXGUARD_V1
+# LFX_TWEAK_V1: pengaturan sysfs dari Opsi Developer. Hanya perintah dalam daftar ini. Semua kembali normal setelah reboot.
+TZ0=${TZ0:-/sys/class/thermal/thermal_zone0}; CPUF=${CPUF:-/sys/devices/system/cpu/cpu0/cpufreq}
+sysw() { echo "$2" 2>/dev/null >"$1"; }
+tstat() {
+  echo "$(cat $TZ0/temp 2>/dev/null || echo 0) $(cat $TZ0/mode 2>/dev/null || echo -) $(cat $TZ0/trip_point_0_temp 2>/dev/null || echo 0) $(cat $CPUF/scaling_governor 2>/dev/null || echo -) $(cat $CPUF/scaling_cur_freq 2>/dev/null || echo 0)" >"$UP/tweakst.tmp" && mv -f "$UP/tweakst.tmp" "$UP/tweakst"
+}
+trips() { sysw $TZ0/trip_point_1_temp "$2"; sysw $TZ0/trip_point_0_temp "$1"; }   # titik kritis (trip 2) tidak disentuh
+tweak() {
+  c=; v=; read -r c v <"$UP/TWEAK"; rm -f "$UP/TWEAK"; v=$(printf %s "$v" | tr -d '\r')
+  case "$c $v" in
+    "thermal off") sysw $TZ0/mode disabled ;;
+    "thermal on")  sysw $TZ0/mode enabled ;;
+    "trip 75") trips 75000 85000 ;;
+    "trip 90") trips 90000 100000 ;;
+    "trip 100") trips 100000 110000 ;;
+    "gov ondemand"|"gov performance") sysw $CPUF/scaling_governor "$v" ;;
+    "freq 408000"|"freq 600000"|"freq 816000"|"freq 1104000") sysw $CPUF/scaling_governor userspace; sysw $CPUF/scaling_setspeed "$v" ;;
+    "reset 1") sysw $TZ0/mode enabled; trips 75000 85000; sysw $CPUF/scaling_governor ondemand ;;
+  esac
+  [ "$c" = stat ] || echo "tweak: $c $v" >>"$LOG"
+  tstat
+}
 alive()   { [ -n "$PID" ] && kill -0 $PID 2>/dev/null; }
 kdoom()   { [ -n "$DP" ] && kill $DP 2>/dev/null; }
 # DOOM_PLAY_V1: tanda untuk ESP32 bahwa "main DOOM dari HP" siap (updater ini + program doom terpasang).
@@ -540,7 +562,7 @@ if [ "$ROOT" = "$SDDIR/accretion" ] && mkdir -p "$ROOT/.bin"; then
 fi
 LD_LIBRARY_PATH=/oem/usr/lib:/usr/lib:/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}; export LD_LIBRARY_PATH   # REC_LIB_V1: rechw dinamis terhadap librockit.so (bukan statis); tanpa ini "can't load library librockit.so"
 mkdir -p "$UP"
-rm -f "$UP/wiki.run" "$UP/WIKIPREP" "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
+rm -f "$UP/wiki.run" "$UP/WIKIPREP" "$UP/wpp.run" "$UP/gal.run" "$UP/gedit.run" "$UP/GALEDIT" "$UP/GALZOOM" "$UP/TWEAK" "$UP/tweakst" # WPPREP_V1: sisa kunci bila listrik mati saat wpprep jalan
 [ -f "$CONF" ] || echo "-g 54 -a 55" >"$CONF"
 [ -f "$BIN.trial" ] && restore "$BIN"    # listrik mati di tengah uji coba
 [ -f "$CONF.trial" ] && restore "$CONF"
@@ -602,6 +624,7 @@ while true; do
   wikicap
   bg_cap; bg_take   # VIDBG_V2
   bg_req && bg_stop   # VIDBG_V1
+  [ -f "$UP/TWEAK" ] && tweak
   [ -f "$UP/PLAY" ] && play
   [ -f "$UP/EMU" ] && emurun
   [ -f "$UP/MP4" ] && mp4run
