@@ -173,6 +173,40 @@ static int     brwRecScroll = 0;
 static int brwCols() { int c = (SCR_W - 16) / (6 * brwZoom); return (brwReader && c > 62) ? 62 : c; }
 static int brwMX()   { int m = (SCR_W - brwCols() * 6 * brwZoom) / 2; return m < 8 ? 8 : m; }
 
+// ---- BRW_BERTAHAP_V1: teks tampil selagi HTML masih diunduh ----
+static SemaphoreHandle_t brwMtx = NULL;              // jaga buffer teks: task unduh vs layar
+static volatile bool brwPartial = false;             // sebagian halaman sudah tampil
+static void brwLock()   { if (brwMtx) xSemaphoreTake(brwMtx, portMAX_DELAY); }
+static void brwUnlock() { if (brwMtx) xSemaphoreGive(brwMtx); }
+static void brwRender(const char* body, size_t len, const char* url) {   // panggil dalam keadaan terkunci
+  brwImgOn = true;
+  brwConvert(body, len, url);
+  if (brwReader && brwTxtLen < 200) {                // mode baca membuang terlalu banyak
+    brwReader = false; brwConvert(body, len, url); brwReader = true;
+  }
+  brwWrap(brwCols());
+}
+struct BrwPageSink : public Stream {
+  uint8_t* b = nullptr; size_t n = 0, next = 8 * 1024; const char* url = nullptr;
+  size_t write(const uint8_t* d, size_t l) override {
+    if (brwStop) return 0;
+    const size_t m = min(l, (size_t)BRW_BODY_MAX - n);
+    memcpy(b + n, d, m); n += m; b[n] = 0;
+    if (n >= next && brwTxtCapLeft()) {              // titik periksa: 8, 16, 32, 64, 128 KB
+      next = n * 2;
+      brwLock();
+      brwRender((const char*)b, n, url);
+      if (brwTxtLen >= 200) { if (!brwPartial) { brwScroll = 0; brwPartial = true; } }
+      brwUnlock();
+      brwDone = true;
+    }
+    return m;
+  }
+  bool brwTxtCapLeft() { return !brwPartial || brwTxtLen + 64 < BRW_TXT_CAP; }   // teks sudah penuh: berhenti mengolah
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  int available() override { return 0; } int read() override { return -1; } int peek() override { return -1; }
+};
+
 static void brwTaskFunc(void* parameter) {
   if (brwImgOnly) { brwImgOnly = false; brwImgFetch(); brwTaskHandle = NULL; vTaskDelete(NULL); return; }
   bool ok = false;
@@ -205,17 +239,18 @@ static void brwTaskFunc(void* parameter) {
       }
       strlcpy(url, full, sizeof url);                          // alamat akhir dipakai untuk tautan relatif
       if (code == HTTP_CODE_OK) {
-        String body = rpHttpBody(http, BRW_BODY_MAX);
-        if (body.length() == 0) snprintf(brwErr, sizeof(brwErr), RPTR("Halaman kosong"));
-        else if (brwAllocBufs()) {
-          brwImgFree(); brwImgOn = true;
-          brwConvert(body.c_str(), body.length(), url);
-          if (brwReader && brwTxtLen < 200) {                 // mode baca membuang terlalu banyak
-            brwReader = false; brwConvert(body.c_str(), body.length(), url); brwReader = true;
+        BrwPageSink sink; sink.url = url;
+        sink.b = (uint8_t*)ps_malloc(BRW_BODY_MAX + 1);
+        if (sink.b && brwAllocBufs()) {
+          brwLock(); brwImgFree(); brwUnlock();
+          http.writeToStream(&sink);
+          if (sink.n == 0) snprintf(brwErr, sizeof(brwErr), RPTR("Halaman kosong"));
+          else {
+            brwLock(); brwRender((const char*)sink.b, sink.n, url); brwUnlock();
+            ok = true;
           }
-          brwWrap(brwCols());
-          ok = true;
         } else snprintf(brwErr, sizeof(brwErr), RPTR("Memori habis"));
+        free(sink.b);
       } else if (code > 0) snprintf(brwErr, sizeof(brwErr), "HTTP %d", code);
       else snprintf(brwErr, sizeof(brwErr), RPTR("Gagal tersambung"));
       http.end();
@@ -225,7 +260,8 @@ static void brwTaskFunc(void* parameter) {
   } else strlcpy(brwErr, RPTR("WiFi belum terhubung"), sizeof(brwErr));
   if (ok) {
     strlcpy(brwUrl, url, sizeof(brwUrl));
-    brwScroll = 0; brwLinkPage = 0;
+    if (!brwPartial) brwScroll = 0;                            // jangan lompat kalau sudah digulir
+    brwLinkPage = 0;
     if (brwHMode == BRW_H_PUSH) {
       brwHistN = brwPos + 1;                                   // buang riwayat "maju"
       if (brwHistN == BRW_HIST) { memmove(brwHist[0], brwHist[1], BRW_URL_LEN * (BRW_HIST - 1)); brwHistN--; }
@@ -235,6 +271,7 @@ static void brwTaskFunc(void* parameter) {
     brwRecDirty = true;
   }
   brwBusy = false;
+  brwPartial = false;
   brwDone = true;
   if (ok) brwImgFetch();
   brwTaskHandle = NULL;
@@ -309,7 +346,7 @@ static void brwLoad(const char* url, uint8_t hmode) {
   if (!nasaHeapReadyForTask()) { showToast(RPTR("Memori belum cukup")); vibWarn(); return; }
   if (!brwAllocBufs()) { showToast(RPTR("Memori habis")); vibWarn(); return; }
   strlcpy(brwReq, url, sizeof(brwReq));
-  brwStop = false; brwHMode = hmode; brwErr[0] = 0; brwProgV = 8; brwBusy = true; brwMode = 0; brwHome = false; brwZoomReq = brwZoom;
+  brwStop = false; brwHMode = hmode; brwErr[0] = 0; brwProgV = 8; brwPartial = false; brwBusy = true; brwMode = 0; brwHome = false; brwZoomReq = brwZoom;
   BaseType_t res = createTaskPsramStack(brwTaskFunc, "brwTask", 16384, NULL, &brwTaskStack, &brwTaskTCB, &brwTaskHandle, 1);
   if (res != pdPASS) { brwBusy = false; brwTaskHandle = NULL; strlcpy(brwErr, RPTR("Gagal memulai unduhan"), sizeof(brwErr)); }
   needRedraw = true;
@@ -542,7 +579,7 @@ static void brwDrawPage(LGFX_Sprite& s) {
   const uint16_t bg = brwTheme == 1 ? 0xF75A : brwTheme == 2 ? 0x1082 : T().bg;
   const uint16_t fg = brwTheme == 1 ? 0x41A4 : brwTheme == 2 ? 0xD69A : T().text;
   const uint16_t lk = brwTheme == 1 ? 0x9A20 : brwTheme == 2 ? 0x7D7F : T().accent;
-  if (brwBusy) {                                             // kerangka halaman, progres ada di atas
+  if (brwBusy && !brwPartial) {                              // kerangka halaman, progres ada di atas
     static const uint8_t wd[9] = { 60, 95, 90, 75, 0, 92, 85, 96, 50 };
     for (int i = 0; i < 9; i++) if (wd[i]) nyxAaRR(s, 8, top + 6 + i * 15, (SCR_W - 16) * wd[i] / 100, i ? 7 : 10, 3, blend565(T().bg, T().text, 26));
     return;
@@ -614,6 +651,7 @@ static void brwDrawLinks(LGFX_Sprite& s) {
 // Antarmuka app (dipanggil dari tabel apps[])
 // ---------------------------------------------------------------------
 void brwEnter() {
+  if (!brwMtx) brwMtx = xSemaphoreCreateMutex();
   brwBmIO(false); brwRecIO(false); brwFull = false;
   brwHome = !(brwLnN > 0 || brwBusy); brwMode = 0; brwMenu = false; brwDrag = false;
   needRedraw = true;
@@ -622,7 +660,7 @@ void brwEnter() {
 void brwExit() { if (!brwHome && brwUrl[0] && !strcmp(brwUrl, brwRecU[0])) { brwRecScroll = brwScroll; brwRecIO(true); }
   brwCloseKb(); brwMode = 0; brwMenu = false; brwDrag = false; }
 
-void drawBrowser(LGFX_Sprite& s) {
+static void brwDrawAll(LGFX_Sprite& s) {
   s.fillRect(0, 0, SCR_W, SCR_H, T().bg);
   drawStatusBar(s);
   s.unloadFont(); s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
@@ -634,6 +672,8 @@ void drawBrowser(LGFX_Sprite& s) {
   else if (brwChrome()) { brwDrawNav(s); if (brwMenu) brwDrawMenu(s); }
   drawToast(s);
 }
+
+void drawBrowser(LGFX_Sprite& s) { brwLock(); brwDrawAll(s); brwUnlock(); }
 
 #if RP_LFX_LINK
 extern bool uiReplay;   // swipe_renphone.ino
@@ -680,7 +720,7 @@ static int brwLinkAt(int x, int y) {
   return -1;
 }
 
-void browserTouch(int x, int y, bool held, bool isNew) {
+static void brwTouchAll(int x, int y, bool held, bool isNew) {
   if (!isNew) {                                               // jari ditahan = gulir halaman
     if (held && brwDrag && brwMode == 0) {
       if (abs(x - brwDownX) > 6 || abs(y - brwDownY) > 6) brwMoved = true;
@@ -765,3 +805,5 @@ void browserTouch(int x, int y, bool held, bool isNew) {
   }
   if (y >= brwTop() && y < brwBot()) { brwDrag = true; brwMoved = rpCatchDrag; brwAcc = 0; brwDownX = x; brwDownY = y; brwLastY = y; }
 }
+
+void browserTouch(int x, int y, bool held, bool isNew) { brwLock(); brwTouchAll(x, y, held, isNew); brwUnlock(); }
