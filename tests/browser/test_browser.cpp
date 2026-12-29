@@ -63,7 +63,7 @@ int main() {
   CHECK_STR(conv("<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>"), "A B\nC D");
 
   // ---- tautan ----
-  CHECK_STR(conv("Lihat <a href=\"/x.html\">halaman X</a> dan <a href='http://y.org'>Y</a>."), "Lihat halaman X[1] dan Y[2].");
+  CHECK_STR(conv("Lihat <a href=\"/x.html\">halaman X</a> dan <a href='http://y.org'>Y</a>."), "Lihat halaman X dan Y.");
   CHECK(brwLinkN == 2);
   CHECK_STR(brwLinkHref[0], "https://example.com/x.html");
   CHECK_STR(brwLinkHref[1], "http://y.org");
@@ -72,7 +72,7 @@ int main() {
   CHECK(brwLinkN == 1);                                       // gambar tanpa teks, #, javascript: tidak dihitung
   CHECK_STR(brwLinkHref[0], "https://example.com/z");
   CHECK_STR(brwLinkLbl[0], "Z");
-  { std::string h; for (int i = 0; i < 50; i++) h += "<a href=\"/p" + std::to_string(i) + "\">l" + std::to_string(i) + "</a> ";
+  { std::string h; for (int i = 0; i < BRW_MAX_LINKS + 20; i++) h += "<a href=\"/p" + std::to_string(i) + "\">l" + std::to_string(i) + "</a> ";
     conv(h.c_str()); CHECK(brwLinkN == BRW_MAX_LINKS); }
 
   // ---- tahan terhadap masukan jelek (tanpa crash / tanpa lewat batas) ----

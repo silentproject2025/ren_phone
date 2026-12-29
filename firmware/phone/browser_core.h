@@ -15,7 +15,7 @@
 #endif
 #define BRW_TXT_CAP    49152          // teks hasil konversi (byte)
 #define BRW_MAX_LINES  3000
-#define BRW_MAX_LINKS  30
+#define BRW_MAX_LINKS  96
 #define BRW_HREF_LEN   112
 #define BRW_LBL_LEN    30
 #define BRW_URL_LEN    160
@@ -29,6 +29,10 @@ static int      brwLnN = 0;
 static int      brwLinkN = 0;
 static char     brwLinkHref[BRW_MAX_LINKS][BRW_HREF_LEN] EXT_RAM_BSS_ATTR;
 static char     brwLinkLbl[BRW_MAX_LINKS][BRW_LBL_LEN] EXT_RAM_BSS_ATTR;
+
+static int32_t  brwLkA[BRW_MAX_LINKS] EXT_RAM_BSS_ATTR;   // BRW_BACA_V1: rentang teks tiap tautan
+static int32_t  brwLkB[BRW_MAX_LINKS] EXT_RAM_BSS_ATTR;
+static bool     brwReader = false;                        // mode baca: buang nav/footer/aside
 
 // ---------------------------------------------------------------------
 // Utilitas teks / URL
@@ -211,7 +215,8 @@ static void brwCloseLink(BrwCv& c) {
     }
     while (w > 0 && lb[w - 1] == ' ') w--;
     lb[w] = 0;
-    char t[8]; snprintf(t, sizeof t, "[%d]", c.curLink + 1); brwPutStr(c, t);
+    size_t a = c.linkStart; while (a < c.n && (c.out[a] == ' ' || c.out[a] == '\n')) a++;
+    brwLkA[c.curLink] = (int32_t)a; brwLkB[c.curLink] = (int32_t)c.n;
   } else brwLinkN = c.curLink;                                  // tautan tanpa teks (gambar/ikon): batalkan nomornya
   c.curLink = -1;
 }
@@ -267,6 +272,9 @@ static void brwConvert(const char* h, size_t n, const char* base) {
           p = he;
         } else p = brwSkipTo(p, end, nm);
         continue;
+      }
+      if (brwReader && !closing && (brwTagIs(nm, "nav") || brwTagIs(nm, "footer") || brwTagIs(nm, "aside"))) {
+        brwCloseLink(c); p = brwSkipTo(p, end, nm); brwNL(c, 1); continue;
       }
       if (brwTagIs(nm, "title")) {                            // title di luar <head> (html tanpa head)
         if (!closing) { inTitle = true; tl = 0; }
