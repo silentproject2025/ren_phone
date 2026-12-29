@@ -28283,6 +28283,7 @@ static bool homeBeningApply(){
 #endif
 }
 
+bool rpCatchDrag=false;   // BRW_FLING_V1: geseran yang menangkap luncuran bukan ketukan
 void loop(){
   rpUkurRam();   // UKUR_RAM_V1
   settCachePoll();   // SETT_PREBUILD_V2
@@ -28367,6 +28368,8 @@ void loop(){
   bool newT=touched&&!wasTouched;
   {   // LIST_FLING_V1: momentum daftar lewat jari bayangan
     static bool telan=false;
+    static int tkx=0, tky=0;                     // BRW_FLING_V1
+    rpCatchDrag = rpCatchDrag && touched;
     bool& on=rpFlingOn;
     static int x0=0, y0=0, lx=0, ly=0;
     static float v=0, fy=0;
@@ -28376,14 +28379,19 @@ void loop(){
     const Screen c=curScreen();
     bool list = c==SCR_WIKI || c==SCR_SAT || c==SCR_BACKUP || c==SCR_OWNER || c==SCR_GEMPA || c==SCR_FLIGHT || c==SCR_BROWSER || c==SCR_EBOOK || c==SCR_REMOTE || c==SCR_CHAT;
     if(telan){                       // sentuhan yang menghentikan luncuran tidak dianggap ketukan
-      if(!touched) telan=false;
-      touched=false; newT=false; tx=0; ty=0;
+      if(touched && c==SCR_BROWSER && c==sc && (abs(tx-tkx)>=4 || abs(ty-tky)>=4)){   // BRW_FLING_V1: jari bergeser = gulir baru
+        telan=false; rpCatchDrag=true; newT=true;
+        x0=lx=tx; y0=ly=ty;
+      } else {
+        if(!touched) telan=false;
+        touched=false; newT=false; tx=0; ty=0;
+      }
     } else if(on){
       uint32_t dt=now-last; if(dt>50) dt=50; last=now;
       v*=expf(-(float)dt/325.0f);
       fy-=v*(float)dt;
       if(touched || !list || c!=sc || locked || kbVisible || fabsf(v)<0.04f){
-        on=false; telan=touched;
+        on=false; telan=touched; tkx=tx; tky=ty;   // BRW_FLING_V1
         touched=false; newT=false; tx=0; ty=0;   // lepas jari bayangan
       } else { touched=true; newT=false; tx=lx; ty=(int)lroundf(fy); }
     } else if(touched){

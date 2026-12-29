@@ -139,6 +139,7 @@ static bool    brwFull = false, brwImgOnly = false;
 static uint8_t brwTheme = 0;                          // 0 = ikut sistem, 1 = sepia, 2 = gelap
 static int     brwDownX = 0, brwDownY = 0, brwAcc = 0, brwWantScroll = 0;
 static bool    brwMoved = false;
+extern bool    rpCatchDrag;                          // BRW_FLING_V1 (phone.ino)
 static volatile bool brwRecDirty = false;
 #define BRW_NREC 2
 static char    brwRecU[BRW_NREC][BRW_URL_LEN] EXT_RAM_BSS_ATTR;
@@ -866,5 +867,5 @@ void browserTouch(int x, int y, bool held, bool isNew) {
       }
     return;
   }
-  if (y >= brwTop() && y < brwBot()) { brwDrag = true; brwMoved = false; brwAcc = 0; brwDownX = x; brwDownY = y; brwLastY = y; }
+  if (y >= brwTop() && y < brwBot()) { brwDrag = true; brwMoved = rpCatchDrag; brwAcc = 0; brwDownX = x; brwDownY = y; brwLastY = y; }
 }
