@@ -3,6 +3,17 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
+#if __has_include(<sdkconfig.h>)
+#include <sdkconfig.h>
+#endif
+// PET_C6_V1: adegan tetap digambar 320x240; di layar 240x240 diperkecil 0,75x (240x180) di tengah, jadi animasinya sama.
+#if CONFIG_IDF_TARGET_ESP32C6
+constexpr int PW = 240, VY = 30, VH = 180;
+constexpr float VS = 0.75f;
+#else
+constexpr int PW = 320, VY = 0, VH = 240;
+constexpr float VS = 1.0f;
+#endif
 enum Mood { IDLE, HAPPY, TIRED, ASLEEP, SEARCH, UPDATING, MUSIC };
 struct Face { float w, h, top, smile, gx, gy, mouth, r, g, b, bob, wink, heart, star, oh, blush, shades, tongue, dizzy; int fx; float ph; };   // ACPET_ANIM2: ph = waktu tingkah 0..3 (tidak dihaluskan)
 constexpr int NV = 19;   // jumlah float yang dihaluskan
@@ -86,18 +97,19 @@ struct Scene {
     if (ns >= MAXS || nv + n > 3600 || n < 3) return;
     Shape& h = s[ns]; h.first = nv; h.n = n; h.color = color;
     float ax = 1e9f, bx = -1e9f, ay = 1e9f, by = -1e9f;
-    for (int i = 0; i < n; i++) { vx[nv + i] = (int32_t)(x[i] * 256); vy[nv + i] = (int32_t)(y[i] * 256);
-      ax = fminf(ax, x[i]); bx = fmaxf(bx, x[i]); ay = fminf(ay, y[i]); by = fmaxf(by, y[i]); }
+    for (int i = 0; i < n; i++) { const float sx = x[i] * VS, sy = y[i] * VS + VY; vx[nv + i] = (int32_t)(sx * 256); vy[nv + i] = (int32_t)(sy * 256);
+      ax = fminf(ax, sx); bx = fmaxf(bx, sx); ay = fminf(ay, sy); by = fmaxf(by, sy); }
     for (int i = 0; i < n; i++) { int j = (i + 1) % n; int32_t dy = vy[nv + j] - vy[nv + i];
       slope[nv + i] = dy ? (int32_t)(((int64_t)(vx[nv + j] - vx[nv + i]) << 16) / dy) : 0; }
-    if (by < 0 || ay > 240 || bx < 0 || ax > 320) return;
-    h.y0 = (int16_t)floorf(ay); h.y1 = (int16_t)ceilf(by); h.x0 = (int16_t)clampf(floorf(ax), 0, 319); h.x1 = (int16_t)clampf(ceilf(bx), 0, 319);
+    if (by < VY || ay > VY + VH || bx < 0 || ax > PW) return;
+    h.y0 = (int16_t)floorf(ay); h.y1 = (int16_t)ceilf(by); h.x0 = (int16_t)clampf(floorf(ax), 0, PW - 1); h.x1 = (int16_t)clampf(ceilf(bx), 0, PW - 1);
     nv += n; ns++;
   }
   // gambar satu baris (4 sub-baris untuk tepi halus)
   void row(int y, uint16_t* out) const {
     static uint16_t cov[321];
-    memset(out, 0, 320 * 2);
+    memset(out, 0, PW * 2);
+    if (y < VY || y >= VY + VH) return;
     for (int k = 0; k < ns; k++) {
       const Shape& h = s[k];
       if (y < h.y0 || y > h.y1) continue;
@@ -112,13 +124,13 @@ struct Scene {
           int j = m++; while (j > 0 && xs[j - 1] > x) { xs[j] = xs[j - 1]; j--; } xs[j] = x;
         }
         for (int i = 0; i + 1 < m; i += 2) {
-          int32_t a = xs[i] < 0 ? 0 : xs[i], b = xs[i + 1] > 320 * 256 ? 320 * 256 : xs[i + 1];
+          int32_t a = xs[i] < 0 ? 0 : xs[i], b = xs[i + 1] > PW * 256 ? PW * 256 : xs[i + 1];
           if (b <= a) continue;
           int pa = a >> 8, pb = b >> 8;
           if (pa == pb) { cov[pa] += (b - a) >> 2; continue; }
           cov[pa] += (256 - (a & 255)) >> 2;
           for (int p = pa + 1; p < pb; p++) cov[p] += 64;
-          if (pb < 320) cov[pb] += (b & 255) >> 2;
+          if (pb < PW) cov[pb] += (b & 255) >> 2;
         }
       }
       const int cr = h.color >> 11, cg = (h.color >> 5) & 63, cb = h.color & 31;

@@ -85,6 +85,8 @@ jobs:
                "title": "Accretion Pet (C3)", "sub": "ESP32-C3 &middot; ILI9341 &middot; teman meja Accretion &middot; setup: WiFi AccretionPet-Setup (sandi renpet123), buka 192.168.7.1", "short": "Accretion Pet C3"},
               {"key": "pet_s3", "prefix": "pet-", "asset": "accretion_pet_s3_merged.bin", "chip": "ESP32-S3", "esp": "esp32s3",
                "title": "Accretion Pet (S3)", "sub": "ESP32-S3 &middot; ILI9341 &middot; teman meja Accretion &middot; setup: WiFi AccretionPet-Setup (sandi renpet123), buka 192.168.7.1", "short": "Accretion Pet S3"},
+              {"key": "pet_c6", "prefix": "pet-", "asset": "accretion_pet_c6_merged.bin", "chip": "ESP32-C6", "esp": "esp32c6",
+               "title": "Accretion Pet (C6 LCD 1.3)", "sub": "Waveshare ESP32-C6-LCD-1.3 &middot; ST7789 240x240 &middot; setup: WiFi AccretionPet-Setup (sandi renpet123), buka 192.168.7.1", "short": "Accretion Pet C6"},
           ]
           FAMS = [
               ("v1", "Accretion v1", [("s3", "ILI9341"), ("s3_perf", "ILI9341 High Performance"), ("s3_hemat", "ILI9341 Hemat RAM"),
@@ -94,7 +96,7 @@ jobs:
               ("aether", "Aether Board", [("s3_aether", "Standar"), ("s3_aether_perf", "High Performance"), ("s3_aether_hemat", "Hemat RAM")]),
               ("es3c35p", "ES3C35P", [("s3_es3c35p", "Standar"), ("s3_es3c35p_perf", "High Performance"), ("s3_es3c35p_hemat", "Hemat RAM")]),
               ("cardputer", "Cardputer ADV", [("cardputer_adv", "Standar")]),
-              ("pet", "Accretion Pet", [("pet_c3", "ESP32-C3"), ("pet_s3", "ESP32-S3")]),
+              ("pet", "Accretion Pet", [("pet_c3", "ESP32-C3"), ("pet_s3", "ESP32-S3"), ("pet_c6", "C6 LCD 1.3")]),
               ("bt", "Co-prosesor BT", [("cam", "ESP32-CAM"), ("cam_wroom", "WROOM"), ("cam_wroom_aether", "WROOM (Aether)")]),
           ]
           FAM_OF = {k: fid for fid, _, ms in FAMS for k, _ in ms}

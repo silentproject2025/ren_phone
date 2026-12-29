@@ -2,14 +2,27 @@
 // Pin: SCLK=1 MOSI=7 CS=6 DC=3 RST=4, GPIO0 = lampu latar.
 #include <Arduino.h>
 #include <SPI.h>
+#if CONFIG_IDF_TARGET_ESP32C6
+#include <Adafruit_ST7789.h>   // PET_C6_V1: Waveshare ESP32-C6-LCD-1.3
+#else
 #include <Adafruit_ILI9341.h>
+#endif
 #include <driver/spi_master.h>
 #include <esp_heap_caps.h>
 #include "face.h"
 #include "net.h"
 
-constexpr int W = 320, H = 240, DC = 3, CS = 6, ROWS = 8, BYTES = W * ROWS * 2;
-Adafruit_ILI9341 tft(&SPI, DC, CS, 4);
+#if CONFIG_IDF_TARGET_ESP32C6
+constexpr int SCLK = 7, MOSI_PIN = 6, DC = 15, CS = 14, RST = 21, BL = 22;
+#else
+constexpr int SCLK = 1, MOSI_PIN = 7, DC = 3, CS = 6, RST = 4, BL = 0;
+#endif
+constexpr int W = PW, H = 240, ROWS = 8, BYTES = W * ROWS * 2;
+#if CONFIG_IDF_TARGET_ESP32C6
+Adafruit_ST7789 tft(&SPI, CS, DC, RST);
+#else
+Adafruit_ILI9341 tft(&SPI, DC, CS, RST);
+#endif
 static spi_device_handle_t lcd;
 static uint16_t* pixels;
 static Scene scene;
@@ -41,16 +54,20 @@ static void drawIp(Scene& s, uint32_t ip) {
 }
 
 void setup() {
-  pinMode(0, OUTPUT); digitalWrite(0, LOW);
+  pinMode(BL, OUTPUT); digitalWrite(BL, LOW);
   Serial.begin(115200);
 #if ARDUINO_USB_CDC_ON_BOOT
   Serial0.begin(115200);
 #endif
-  SPI.begin(1, -1, 7, -1);
+  SPI.begin(SCLK, -1, MOSI_PIN, -1);
+#if CONFIG_IDF_TARGET_ESP32C6
+  tft.init(240, 240); tft.setSPISpeed(20000000); tft.setRotation(2); tft.fillScreen(0);   // rotasi 2 = MADCTL 0, tanpa offset
+#else
   tft.begin(20000000); tft.setRotation(1); tft.fillScreen(0);
+#endif
   SPI.end();
   spi_bus_config_t bus{};
-  bus.mosi_io_num = 7; bus.miso_io_num = -1; bus.sclk_io_num = 1;
+  bus.mosi_io_num = MOSI_PIN; bus.miso_io_num = -1; bus.sclk_io_num = SCLK;
   bus.quadwp_io_num = -1; bus.quadhd_io_num = -1; bus.max_transfer_sz = BYTES;
   spi_device_interface_config_t dev{};
   dev.clock_speed_hz = 40000000; dev.spics_io_num = CS; dev.queue_size = 1;
@@ -58,7 +75,7 @@ void setup() {
   ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &dev, &lcd));
   pixels = (uint16_t*)heap_caps_malloc(BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
   if (!pixels) { Serial.println("Alokasi DMA gagal"); while (true) delay(1000); }
-  analogWrite(0, 255);
+  analogWrite(BL, 255);
   if (xTaskCreate(netTask, "renlink", 12288, nullptr, 1, nullptr) != pdPASS) Serial.println("Task jaringan gagal");
 }
 
@@ -80,7 +97,7 @@ void loop() {
   if (playing >= 0 && now - playAt > 3000) playing = -1;
   gMask = cfgMask.load(); gColor = cfgColor.load(); gMusColor = renMusColor.load(); gSec = cfgSec.load();
   gPlay = playing; gPlayK = (now - playAt) / 1000.0f;
-  if (bright != cfgBright.load()) { bright = cfgBright.load(); analogWrite(0, bright * 255 / 100); }
+  if (bright != cfgBright.load()) { bright = cfgBright.load(); analogWrite(BL, bright * 255 / 100); }
   Mood m = IDLE;
   const int prog = renProg.load();
   static float shown = 0;
@@ -118,7 +135,7 @@ void loop() {
     }
     if (h == stripHash[s]) continue;                          // strip tak berubah: tak usah dikirim
     stripHash[s] = h;
-    const uint8_t cols[] = {0, 0, 1, 63}, rows[] = {0, uint8_t(y), 0, uint8_t(y + ROWS - 1)};
+    const uint8_t cols[] = {0, 0, uint8_t((W - 1) >> 8), uint8_t((W - 1) & 255)}, rows[] = {0, uint8_t(y), 0, uint8_t(y + ROWS - 1)};
     command(0x2A); send(true, cols, 4); command(0x2B); send(true, rows, 4); command(0x2C); send(true, pixels, BYTES);
   }
 }

@@ -25,11 +25,11 @@ jobs:
             [ "$try" = 4 ] && exit 1
             sleep 20
           done
-          arduino-cli lib install "Adafruit ILI9341" "Adafruit GFX Library" "Adafruit BusIO"
-      - name: Compile C3 & S3
+          arduino-cli lib install "Adafruit ILI9341" "Adafruit GFX Library" "Adafruit BusIO" "Adafruit ST7735 and ST7789 Library"
+      - name: Compile C3, S3 & C6
         run: |
           echo "#define PET_BUILD ${{ github.run_number }}" > firmware/accretion_pet/version.h
-          for chip in c3 s3; do
+          for chip in c3 s3 c6; do
             arduino-cli compile --fqbn "esp32:esp32:esp32$chip:CDCOnBoot=cdc,PartitionScheme=min_spiffs" firmware/accretion_pet --output-dir "build_$chip"
             cp "build_$chip/accretion_pet.ino.merged.bin" "accretion_pet_${chip}_merged.bin"
             cp "build_$chip/accretion_pet.ino.bin" "accretion_pet_${chip}_ota.bin"

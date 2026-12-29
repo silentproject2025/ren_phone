@@ -14,6 +14,8 @@ extern const uint8_t caStart[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t caEnd[] asm("_binary_x509_crt_bundle_end");
 #if CONFIG_IDF_TARGET_ESP32S3
 #define PET_CHIP "s3"
+#elif CONFIG_IDF_TARGET_ESP32C6
+#define PET_CHIP "c6"
 #else
 #define PET_CHIP "c3"
 #endif
