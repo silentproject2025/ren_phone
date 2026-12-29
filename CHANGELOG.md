@@ -5,6 +5,7 @@ Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-ac
 ## Belum dirilis
 
 - BIGFS_V1: upload web mode "Otomatis" menaruh .mp3/.nes/.wad di FFat; bila penuh, ke SD folder `/ffat`. Musik, NES, dan DOOM membaca keduanya. Belum dikompilasi/dites di perangkat.
+- BRW_BIG_V1: batas 1 MB browser dihapus; skrip/gaya/SVG disaring saat unduh, buffer PSRAM tumbuh dengan sisa 1,5 MB. Teks maks 256 KB. Belum dites di perangkat.
 - TABLER_V1: ikon bawaan diganti Tabler Icons 3.56.0 (MIT). Belum dites di perangkat.
 
 ## Unreleased

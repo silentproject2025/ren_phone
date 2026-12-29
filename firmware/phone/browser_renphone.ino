@@ -18,7 +18,10 @@
 #include "browser_core.h"
 
 
-#define BRW_BODY_MAX   (1024 * 1024)   // BROWSER_V3 batas unduhan HTML mentah
+// BRW_BIG_V1: tidak ada batas tetap utk HTML tersimpan; buffer tumbuh selama PSRAM masih tersisa.
+#define BRW_BUF_AWAL   (256 * 1024)
+#define BRW_PSRAM_SISA (1536 * 1024)          // PSRAM yg selalu disisakan utk bagian lain
+#define BRW_RAW_MAX    (16 * 1024 * 1024)     // pengaman aliran tanpa akhir (byte dari jaringan)
 #define BRW_HIST       8
 #define BRW_LH         13             // tinggi baris teks (px)
 
@@ -187,20 +190,39 @@ static void brwRender(const char* body, size_t len, const char* url) {   // pang
   brwWrap(brwCols());
 }
 struct BrwPageSink : public Stream {
-  uint8_t* b = nullptr; size_t n = 0, next = 8 * 1024; const char* url = nullptr;
+  char* b = nullptr; size_t n = 0, cap = 0, raw = 0, next = 8 * 1024; const char* url = nullptr;
+  bool cut = false;                                  // true = halaman dipotong
+  BrwStrip strip;
+  bool grow() {
+    const size_t add = cap > BRW_BUF_AWAL * 2 ? cap / 2 : (cap ? cap : BRW_BUF_AWAL);
+    const size_t want = cap + add;
+    // realloc butuh blok baru selagi blok lama masih ada
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < want + 1) return false;
+    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < want + BRW_PSRAM_SISA) return false;
+    char* p = (char*)heap_caps_realloc(b, want + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!p) return false;
+    b = p; cap = want;
+    return true;
+  }
   size_t write(const uint8_t* d, size_t l) override {
-    if (brwStop) return 0;
-    const size_t m = min(l, (size_t)BRW_BODY_MAX - n);
-    memcpy(b + n, d, m); n += m; b[n] = 0;
+    if (brwStop || cut) return 0;
+    size_t i = 0;
+    for (; i < l; i++) {
+      if (n + 2 > cap && !grow()) { cut = true; break; }
+      if (++raw > BRW_RAW_MAX) { cut = true; break; }
+      n = strip.put(b, n, (char)d[i]);
+    }
+    if (!b) return 0;
+    b[n] = 0;
     if (n >= next && brwTxtCapLeft()) {              // titik periksa: 8, 16, 32, 64, 128 KB
       next = n * 2;
       brwLock();
-      brwRender((const char*)b, n, url);
+      brwRender(b, n, url);
       if (brwTxtLen >= 200) { if (!brwPartial) { brwScroll = 0; brwPartial = true; } }
       brwUnlock();
       brwDone = true;
     }
-    return m;
+    return i;
   }
   bool brwTxtCapLeft() { return !brwPartial || brwTxtLen + 64 < BRW_TXT_CAP; }   // teks sudah penuh: berhenti mengolah
   size_t write(uint8_t c) override { return write(&c, 1); }
@@ -240,13 +262,19 @@ static void brwTaskFunc(void* parameter) {
       strlcpy(url, full, sizeof url);                          // alamat akhir dipakai untuk tautan relatif
       if (code == HTTP_CODE_OK) {
         BrwPageSink sink; sink.url = url;
-        sink.b = (uint8_t*)ps_malloc(BRW_BODY_MAX + 1);
-        if (sink.b && brwAllocBufs()) {
+        if (brwAllocBufs() && sink.grow()) {
           brwLock(); brwImgFree(); brwUnlock();
           http.writeToStream(&sink);
           if (sink.n == 0) snprintf(brwErr, sizeof(brwErr), RPTR("Halaman kosong"));
           else {
-            brwLock(); brwRender((const char*)sink.b, sink.n, url); brwUnlock();
+            brwLock();
+            brwRender(sink.b, sink.n, url);
+            const char* info = RPTR("\n\n[Halaman dipotong: terlalu besar]");
+            if (sink.cut && brwTxtLen + strlen(info) + 1 < BRW_TXT_CAP) {
+              strcpy(brwTxt + brwTxtLen, info); brwTxtLen += strlen(info);
+              brwWrap(brwCols());
+            }
+            brwUnlock();
             ok = true;
           }
         } else snprintf(brwErr, sizeof(brwErr), RPTR("Memori habis"));

@@ -13,8 +13,8 @@
 #ifndef EXT_RAM_BSS_ATTR
 #define EXT_RAM_BSS_ATTR
 #endif
-#define BRW_TXT_CAP    131072          // teks hasil konversi (byte)
-#define BRW_MAX_LINES  8000
+#define BRW_TXT_CAP    262144          // teks hasil konversi (byte)
+#define BRW_MAX_LINES  16000
 #define BRW_MAX_LINKS  96
 #define BRW_HREF_LEN   112
 #define BRW_LBL_LEN    30
@@ -229,6 +229,59 @@ static int  brwImgN = 0;
 #define BRW_IMG_URL  384                                  // BRW_GAMBAR_V1
 static char brwImgSrc[BRW_IMGS][BRW_IMG_URL] EXT_RAM_BSS_ATTR;
 static const char* brwFormLabel = "[Isi pencarian]";   // BROWSER_V3
+// BRW_BIG_V1: saringan sambil mengunduh. <script>/<style>/<svg>/<noscript>/<template>, komentar, dan data: URI
+// dibuang SEBELUM masuk PSRAM (tidak pernah ditampilkan), jadi halaman besar tinggal sebagian kecil.
+struct BrwStrip {
+  enum { COPY, COMMENT, OPEN, SKIP, CLOSE, DATA };
+  int st = COPY, kind = 0, m = 0;
+  char quote = 0, prev = 0;
+  static const char* tag(int k) { static const char* t[] = { "script", "style", "svg", "noscript", "template" }; return t[k]; }
+  static bool tail(const char* o, size_t n, const char* pat) { const size_t l = strlen(pat); return n >= l && !strncasecmp(o + n - l, pat, l); }
+  // o harus muat n + 1 byte; mengembalikan panjang baru
+  size_t put(char* o, size_t n, char c) {
+    switch (st) {
+      case COPY:
+        if (c == ' ' || c == '>' || c == '/' || c == '\t' || c == '\r' || c == '\n') {
+          for (int k = 0; k < 5; k++) {
+            const size_t l = strlen(tag(k));
+            if (n > l && o[n - l - 1] == '<' && !strncasecmp(o + n - l, tag(k), l)) {
+              kind = k; quote = 0; prev = 0; st = OPEN;
+              return put(o, n - l - 1, c);
+            }
+          }
+        }
+        o[n++] = c;
+        if (c == '-' && tail(o, n, "<!--")) { st = COMMENT; m = 0; return n - 4; }
+        if (c == ':' && (tail(o, n, "=\"data:") || tail(o, n, "='data:"))) { quote = o[n - 6]; st = DATA; return n - 5; }
+        return n;
+      case COMMENT:
+        if (c == '-') m++;
+        else { if (c == '>' && m >= 2) st = COPY; m = 0; }
+        return n;
+      case OPEN:                                   // sisa tag pembuka, '>' di dalam kutip diabaikan
+        if (quote) { if (c == quote) quote = 0; }
+        else if (c == '"' || c == '\'') quote = c;
+        else if (c == '>') { st = (prev == '/') ? COPY : SKIP; m = 0; }
+        prev = c;
+        return n;
+      case SKIP: {
+        const char* t = tag(kind);
+        const int l = (int)strlen(t) + 2;
+        const char want = m == 0 ? '<' : m == 1 ? '/' : t[m - 2];
+        if (tolower((unsigned char)c) == want) { if (++m == l) st = CLOSE; }
+        else m = (c == '<') ? 1 : 0;
+        return n;
+      }
+      case CLOSE:
+        if (c == '>') st = COPY;
+        return n;
+      default:                                     // DATA
+        if (c == quote) { st = COPY; o[n++] = c; }
+        return n;
+    }
+  }
+};
+
 static void brwConvert(const char* h, size_t n, const char* base) {
   BrwCv c; c.out = brwTxt; c.cap = BRW_TXT_CAP; c.n = 0; c.nlCount = 2; c.pendSpace = false; c.inPre = false;
   c.curLink = -1; c.linkStart = 0; c.linkEmit = 0;

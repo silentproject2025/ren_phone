@@ -100,6 +100,21 @@ int main() {
     conv(big.c_str()); brwWrap(20); CHECK(brwLnN <= BRW_MAX_LINES); }
 
   free(brwTxt); free(brwLnS); free(brwLnE);
+  // ---- BRW_BIG_V1: saringan saat unduh ----
+  {
+    auto st = [](const std::string& in) {
+      BrwStrip f; std::string o(in.size() + 2, 0); size_t n = 0;
+      for (char c : in) n = f.put(&o[0], n, c);
+      o.resize(n); return o;
+    };
+    CHECK_STR(st("a<script>x='<p></scr'</script>b"), "ab");
+    CHECK_STR(st("a<STYLE type=\"a>b\">p{}</Style >b"), "ab");
+    CHECK_STR(st("a<!-- <b> - -- -->b"), "ab");
+    CHECK_STR(st("a<svg/>b<svg x=1><path/></svg>c"), "abc");
+    CHECK_STR(st("<img src=\"data:image/png;base64,AAAA\" alt=x>"), "<img src=\"\" alt=x>");
+    CHECK_STR(st("<scripts>tetap</scripts> data: biasa"), "<scripts>tetap</scripts> data: biasa");
+  }
+
   if (fails) { printf("%d GAGAL\n", fails); return 1; }
   printf("browser: semua tes lulus\n");
   return 0;
