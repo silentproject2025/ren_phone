@@ -155,17 +155,30 @@ static void brwTaskFunc(void* parameter) {
   char url[BRW_URL_LEN]; strlcpy(url, brwReq, sizeof(url));
   if (WiFi.status() == WL_CONNECTED) {
     nasaWaitForHeap();
-    WiFiClientSecure sc; WiFiClient pc;                       // dibuat SEBELUM http supaya hidup lebih lama dari HTTPClient (pola app Cuaca)
+    char full[384]; strlcpy(full, url, sizeof full);           // BRW_REDIR_V1
+    for (int hop = 0; ; hop++) {
+    WiFiClientSecure sc; WiFiClient pc;                       // dibuat SEBELUM http supaya hidup lebih lama dari HTTPClient
     HTTPClient http; http.setTimeout(15000); http.setConnectTimeout(12000);
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     http.setUserAgent("Mozilla/5.0 (RenPhone; ESP32-S3) TextBrowser/1.0");
     http.addHeader(RPTR("Accept"), "text/html,text/plain;q=0.9,*/*;q=0.5");
     http.addHeader("Accept-Language", "id,en;q=0.8");
+    const char* keys[] = { "Location" };
+    http.collectHeaders(keys, 1);
     bool began = false;
-    if (!strncasecmp(url, "https://", 8)) { sc.setInsecure(); sc.setTimeout(15000); began = http.begin(sc, url); }
-    else { pc.setTimeout(15000); began = http.begin(pc, url); }
+    if (!strncasecmp(full, "https://", 8)) { sc.setInsecure(); sc.setTimeout(15000); began = http.begin(sc, full); }
+    else { pc.setTimeout(15000); began = http.begin(pc, full); }
     if (began) {
       int code = http.GET();
+      if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+        String loc = http.header("Location");
+        char next[384];
+        const bool go = hop < 5 && loc.length() > 0 && brwResolve(full, loc.c_str(), next, sizeof next);
+        http.end();
+        if (go) { strlcpy(full, next, sizeof full); continue; }
+        snprintf(brwErr, sizeof(brwErr), "HTTP %d", code); break;
+      }
+      strlcpy(url, full, sizeof url);                          // alamat akhir dipakai untuk tautan relatif
       if (code == HTTP_CODE_OK) {
         String body = rpHttpBody(http, BRW_BODY_MAX);
         if (body.length() == 0) snprintf(brwErr, sizeof(brwErr), RPTR("Halaman kosong"));
@@ -182,6 +195,8 @@ static void brwTaskFunc(void* parameter) {
       else snprintf(brwErr, sizeof(brwErr), RPTR("Gagal tersambung"));
       http.end();
     } else snprintf(brwErr, sizeof(brwErr), RPTR("Alamat tidak valid"));
+    break;
+    }
   } else strlcpy(brwErr, RPTR("WiFi belum terhubung"), sizeof(brwErr));
   if (ok) {
     strlcpy(brwUrl, url, sizeof(brwUrl));
