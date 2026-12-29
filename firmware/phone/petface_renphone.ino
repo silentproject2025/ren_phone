@@ -79,7 +79,7 @@ static void petFaceBuild(PiScene& s, int st, float lvl, bool err, int mood, uint
 }
 
 void vaPetDraw(LGFX_Sprite& s, int x, int y, int w, int h, int st, float level, bool err, const char* reply) {
-  static PiScene sc;
+  static EXT_RAM_BSS_ATTR PiScene sc;
   static int lastSt = -1, mood = -1;
   static uint32_t since = 0, seen = 0;
   petCfgLoad();

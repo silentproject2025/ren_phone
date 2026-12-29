@@ -87,7 +87,7 @@ static int petChipAt(int x, int y, int rx, int ry, int w, int n, int cols) {   /
 }
 
 static void petDrawPreview(LGFX_Sprite& s, int x, int y, int w, int h) {
-  static PiScene sc;
+  static EXT_RAM_BSS_ATTR PiScene sc;
   nyxAaRR(s, x + 8, y + 6, w - 16, h - 12, 12, 0x2124);   // latar mirip layar
   const uint32_t total = PI_DUR_MS[petCfg.dur];
   piBuild(sc, petPrevAct, (millis() - petPrevT0) % total, total, piRgb888(petCfg.color), &petCfg);

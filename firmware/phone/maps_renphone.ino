@@ -22,7 +22,7 @@ bool mapsPending = false;                  // masih ada tile yg belum dimuat
 #define LV_SLOTS 112             // 480x320: 63 kotak terlihat + 36 cadangan
 #define LV_BUDGET_US 12000       // waktu maksimum menarik kotak per putaran loop
 static uint8_t* lvPix = nullptr;
-static struct { int32_t z, x, y; uint32_t used; bool ok, stale; } lvCell[LV_SLOTS];
+static struct { int32_t z, x, y; uint32_t used; bool ok, stale; } lvCell[LV_SLOTS] EXT_RAM_BSS_ATTR;
 static uint32_t lvTick = 0, lvRetryAt = 0;
 static int lvErr = FS_OK;
 static int lvDiv(int v, int d) { return v >= 0 ? v / d : -((-v + d - 1) / d); }
@@ -48,7 +48,7 @@ static bool lvFetch(int cx, int cy) {
     k = 0;
     for (int i = 0; i < LV_SLOTS; i++) { if (!lvCell[i].ok) { k = i; break; } if (lvCell[i].used < lvCell[k].used) k = i; }
   }
-  static uint8_t tmp[LV_CW * LV_CH * 2];
+  static uint8_t tmp[LV_CW * LV_CH * 2] EXT_RAM_BSS_ATTR;
   for (int half = 0; half < 2; half++) {
     lvErr = lfxSD.mapRect(mapZ, (int32_t)cx * LV_CW, (int32_t)cy * LV_CH + half * (LV_CH / 2), LV_CW, LV_CH / 2,
                           (uint16_t)T().surface2, tmp + half * (LV_CW * LV_CH));

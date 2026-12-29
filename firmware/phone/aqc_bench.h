@@ -7,7 +7,7 @@
 #define AQB_W 320
 #define AQB_H 200
 struct AqbBuf { uint8_t a[64000], b[64000], hp[64000], enc[200][640]; int16_t l[200], w[200], n[200]; };
-static char aqbLine[16][48];
+static EXT_RAM_BSS_ATTR char aqbLine[16][48];
 static int aqbLines = 0;
 static int aqbRleE(const uint8_t* s,int w,uint8_t* o){int n=0;for(int i=0;i<w;){int j=i+1;while(j<w&&j-i<255&&s[j]==s[i])j++;o[n++]=j-i;o[n++]=s[i];i=j;}return n;}
 static int aqbRleD(const uint8_t* p,int len,uint8_t* d,int w){int at=0;for(int k=0;k<w;){if(at+2>len||!p[at]||k+p[at]>w)return -1;memset(d+k,p[at+1],p[at]);k+=p[at];at+=2;}return at;}

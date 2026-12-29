@@ -19,7 +19,7 @@ static int piAct = 0, piLastAct = -1, piEvent = -1;
 static unsigned long piT0 = 0, piNext = PI_FIRST_MS, piTouchMs = 0, piFrameMs = 0, piEventAt = 0, piEndMs = 0;
 static unsigned long piCool[PIE_N] = {0}, piScreenMs = 0, piMusNext = 0;
 static uint32_t piTotal = PI_SHOW_MS;
-static uint16_t piBg[(PI_W + 4) * (PI_H + 2)];   // latar di bawah pil, supaya app tak perlu digambar ulang
+static uint16_t piBg[(PI_W + 4) * (PI_H + 2)] EXT_RAM_BSS_ATTR;   // latar di bawah pil, supaya app tak perlu digambar ulang
 
 static bool piAod() { return locked ? aodActive : (curScreen() == SCR_HOME && homeAodActive); }
 // layar yang aman: semua digambar lewat canvas. Game, video, kamera, dll sengaja tidak masuk.
@@ -53,7 +53,7 @@ static void piPatch(LGFX_Sprite& s, bool save) {
     }
 }
 static void piPaint(LGFX_Sprite& s) {
-  static PiScene sc;
+  static EXT_RAM_BSS_ATTR PiScene sc;
   const bool aod = piAod();
   piBuild(sc, piAct, millis() - piT0, piTotal, piRgb888(petCfg.color), &petCfg);
   const float k = PI_SIZE_K[petCfg.size];

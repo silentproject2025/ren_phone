@@ -27591,8 +27591,25 @@ static void rpSpiDriveBoost(){
   for(int i=0;i<4;i++) gpio_set_drive_capability((gpio_num_t)pins[i], GPIO_DRIVE_CAP_3);
   Serial.println("[spi] drive GPIO SCLK/MOSI/CS/DC = CAP_3 (80 MHz)");
 }
+// TLS_PSRAM_V1: buffer mbedTLS >= 512 byte ke PSRAM (cadangan: RAM internal), sisanya tetap internal.
+#include <mbedtls/platform.h>
+bool rpTlsPsram = false;
+#ifdef MBEDTLS_PLATFORM_MEMORY
+static void* rpTlsCalloc(size_t n, size_t sz) {
+  const bool big = (n * sz) >= 512;
+  void* p = heap_caps_calloc(n, sz, (big ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL) | MALLOC_CAP_8BIT);
+  if (!p) p = heap_caps_calloc(n, sz, (big ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM) | MALLOC_CAP_8BIT);
+  return p;
+}
+static void rpTlsFree(void* p) { heap_caps_free(p); }
+#endif
+
 void setup(){
   Serial.begin(115200);
+#ifdef MBEDTLS_PLATFORM_MEMORY
+  if (psramFound()) rpTlsPsram = (mbedtls_platform_set_calloc_free(rpTlsCalloc, rpTlsFree) == 0);   // TLS_PSRAM_V1
+#endif
+  Serial.printf("[tls] buffer di PSRAM: %s\n", rpTlsPsram ? "ya" : "TIDAK");
   devpinsBoot();
   SdPrefs::migrate();   // PREFS_FFAT_V2: pindahkan pengaturan lama dari NVS
   // DEVPINS_V1: PALING AWAL -- pin aktif dibaca dari NVS sebelum SdPrefs/SD/layar/sentuh dipakai

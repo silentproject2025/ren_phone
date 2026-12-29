@@ -266,7 +266,7 @@ static int  doomForceFs = -1;
 static bool doomPickActive = false, doomPickGo = false;
 // DOOM_WADCASE_V1: nama WAD tidak peka huruf besar/kecil (Doom1.WAD = doom1.wad).
 // Root dibaca sekali, hasilnya nama ASLI di kartu (0 = SD, 1 = FFat, 2 = Luckfox), urut sesuai prioritas kandidat.
-static char doomWadReal[3][7][24];
+static EXT_RAM_BSS_ATTR char doomWadReal[3][7][24];
 static void doomScanWads(fs::FS& fs, int where){
   memset(doomWadReal[where], 0, sizeof(doomWadReal[where]));
   File root = fs.open("/");

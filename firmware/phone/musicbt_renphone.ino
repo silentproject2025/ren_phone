@@ -1050,7 +1050,7 @@ static void musLyFetch() {
   int res = 0;
   char* resp = nullptr; char* raw = nullptr;
   if (WiFi.status() != WL_CONNECTED) { res = -1; goto done; }
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 24 * 1024) { res = -2; goto done; }
+  if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < (rpTlsPsram ? 6u : 24u) * 1024u) { res = -2; goto done; }   // TLS_PSRAM_V1
   resp = (char*)heap_caps_malloc(LY_RESP_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   raw  = (char*)heap_caps_malloc(LRC_TEXT_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!resp || !raw) { res = -2; goto done; }
@@ -1750,12 +1750,12 @@ static void musTask(void* arg) {
       musNetBtHalt(false);
       musLoaded = false; musStreaming = false;
       rpSend(Serial1, RP_STOP, nullptr, 0);
-      musToast(RPTR("Stream online gagal"));
+      { char em[64]; snprintf(em, sizeof(em), "%s (%d)", RPTR("Stream online gagal"), (int)musNetErr); musToast(em); }
     }
     if (musOutSpk && musLoaded && !musExt) {      // output speaker: waktu putar & habis/gagal datang dari spkTask
       musPlayedMs = spkPlayedMs();
       if (spkTakePreempt()) { musLoaded = false; musStreaming = false; musWavMode = false; musToast(RPTR("Musik dihentikan (telepon)")); }
-      else if (spkTakeFail()) { musLoaded = false; musStreaming = false; musWavMode = false; musToast(musNetMode ? RPTR("Stream online gagal") : RPTR("Speaker gagal dimulai")); }
+      else if (spkTakeFail()) { musLoaded = false; musStreaming = false; musWavMode = false; char em[64]; if (musNetMode) snprintf(em, sizeof(em), "%s (%d)", RPTR("Stream online gagal"), (int)musNetErr); musToast(musNetMode ? (const char*)em : RPTR("Speaker gagal dimulai")); }
       else if (spkTakeEnded()) musEnded = true;
     }
     if (musEnded && musWavMode) {                 // memo selesai: berhenti, JANGAN lanjut ke playlist
@@ -2213,6 +2213,7 @@ static void mbTaskFn(void* arg) {
         if (!mbUrlOk) continue;                     // URL sedang ditulis ulang -> tunggu perintah berikutnya
         mbIdle = false;
         bool ok = false;
+        musNetErr = 0;   // STREAM_ERR_V1
         if (WiFi.status() == WL_CONNECTED) {
           bool tls = (strncmp(url, "https", 5) == 0);
           http = new HTTPClient();
@@ -2221,7 +2222,9 @@ static void mbTaskFn(void* arg) {
           http->setConnectTimeout(10000); http->setTimeout(8000);
           http->setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
           http->setReuse(false);
-          if (http->begin(c, url)) ok = (http->GET() == 200);
+          if (http->begin(c, url)) { musNetErr = http->GET(); ok = (musNetErr == 200); }
+          Serial.printf("[stream] BT kode=%d heapInt=%u\n", (int)musNetErr,
+                        (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
           if (ok) { str = http->getStreamPtr(); len = http->getSize(); got = 0; }
         }
         if (seen != mbCmdSeq) { closeAll(); continue; }   // dibatalkan saat membuka koneksi

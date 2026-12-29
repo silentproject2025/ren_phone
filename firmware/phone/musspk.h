@@ -154,7 +154,17 @@ static bool spkOpenI2S(uint32_t rate) {
   if (micI2SReady || spkMicClaim) { Serial.println("[audio] speaker ditolak: mic memegang clock I2S"); return false; }
 #endif
   spkI2S.setPins(AUDIO_I2S_BCLK, AUDIO_I2S_LRC, AUDIO_I2S_DOUT, -1, RP_I2S_MCLK);
-  if (!spkI2S.begin(I2S_MODE_STD, rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) return false;
+  static uint32_t i2sFailMs = 0;                   // I2S_GUARD_V1
+  if (i2sFailMs && millis() - i2sFailMs < 3000) return false;
+  if (!spkI2S.begin(I2S_MODE_STD, rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) {
+    spkI2S.end();                                  // coba lepas channel yang setengah terbuka
+    i2sFailMs = millis(); spkFailF = true;
+    Serial.printf("[i2s] speaker gagal dibuka, err=%d heapInt=%u blok=%u\n", (int)spkI2S.lastError(),
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    return false;
+  }
+  i2sFailMs = 0;
   rpCodecClockUp(); rpCodecPa(true);               // ES3C35P_AUDIO_V1: init ES8311 + amplifier (kosong di board lain)
   spkI2S.setTimeout(1000);                         // tulisan musik boleh menunggu DMA (jadi pengatur tempo)
   spkI2SOpen = true; spkI2SRate = rate;
@@ -252,7 +262,9 @@ static WiFiClientSecure* spkNetCli = nullptr;
 static WiFiClient*     spkNetStr = nullptr;
 static int32_t         spkNetLen = -1;             // Content-Length (-1 = tidak diketahui)
 static uint32_t        spkNetGot = 0;              // byte yg sudah dibaca
+static volatile int    musNetErr = 0;              // STREAM_ERR_V1: kode HTTP (<0 = error koneksi/TLS)
 static bool spkNetOpen(const char* url) {
+  musNetErr = 0;
   if (WiFi.status() != WL_CONNECTED) return false;
   spkNetCli = new WiFiClientSecure(); spkNetCli->setInsecure();
   spkHttp   = new HTTPClient();
@@ -261,7 +273,10 @@ static bool spkNetOpen(const char* url) {
   spkHttp->setReuse(false);                          // server menutup koneksi setelah selesai
   spkNetLen = -1; spkNetGot = 0;
   bool ok = false;
-  if (spkHttp->begin(*spkNetCli, url)) ok = (spkHttp->GET() == 200);
+  if (spkHttp->begin(*spkNetCli, url)) { musNetErr = spkHttp->GET(); ok = (musNetErr == 200); }
+  Serial.printf("[stream] SPK kode=%d heapInt=%u blok=%u\n", (int)musNetErr,
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
   if (ok) { spkNetStr = spkHttp->getStreamPtr(); spkNetLen = spkHttp->getSize(); }   // MP3 dikirim apa adanya (bukan chunked)
   if (!ok || !spkNetStr) {
     spkHttp->end(); delete spkHttp; delete spkNetCli; spkHttp = nullptr; spkNetCli = nullptr; spkNetStr = nullptr;

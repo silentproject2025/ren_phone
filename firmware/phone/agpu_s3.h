@@ -12,10 +12,10 @@
 #define GPU_2D     384     // byte untuk kotak + teks
 #define GPU_TEXTS  8
 struct GpuMesh { const int16_t* v; const uint8_t* t; uint8_t nv, nt; };
-static GpuMesh gpuM[GPU_MESHES];
-static uint8_t gpuCol[11][3], gpuD[GPU_DRAWS * 12], gpuT[GPU_TEXTS * 7];
+static EXT_RAM_BSS_ATTR GpuMesh gpuM[GPU_MESHES];
+static EXT_RAM_BSS_ATTR uint8_t gpuCol[11][3], gpuD[GPU_DRAWS * 12], gpuT[GPU_TEXTS * 7];
 static int gpuND, gpuNT, gpuNext;
-static uint8_t gpu2[GPU_2D]; static int gpu2Len, gpu2N;
+static EXT_RAM_BSS_ATTR uint8_t gpu2[GPU_2D]; static int gpu2Len, gpu2N;
 enum { GPU_FLAT = 0, GPU_GLOW = 1, GPU_TOON = 2, GPU_SMOOTH = 3 };   // shader per objek
 #define GPU_WHITE 11
 #define GPU_BG    12
