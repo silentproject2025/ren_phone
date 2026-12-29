@@ -2,8 +2,8 @@
 // Ketik bebas terkunci sampai "Mode bebas" aktif (tersimpan) (peringatan + hitung mundur 5 dtk).
 #if RP_LFX_LINK
 struct TermCmd { uint8_t cat; const char* label; const char* cmd; uint8_t ask; };
-static const char* const TERM_CATN[] = { "Disk", "Sistem", "Jaringan", "Alat", "Log", "Aksi" };
-#define TERM_NCAT 6
+static const char* const TERM_CATN[] = { "Disk", "Sistem", "Jaringan", "Alat", "Log", "Aksi", "USB" };
+#define TERM_NCAT 7
 static const TermCmd TERM_CAT[] = {
   {0,"df -h","df -h",0}, {0,"folder data","cat /userdata/accretion.root",0},
   {0,"ls data","ls -la \"$(cat /userdata/accretion.root 2>/dev/null || echo /userdata/accretion)\"",0},
@@ -22,6 +22,13 @@ static const TermCmd TERM_CAT[] = {
   {4,"status update","cat \"$(cat /userdata/accretion.root)/.update/state\"",0},
   {5,"sync","sync && echo OK",0}, {5,"stop doom","killall doom && echo OK",1},
   {5,"reboot","sleep 1; reboot",1}, {5,"matikan","sleep 1; poweroff",1},
+  {6,"status","sh /userdata/usbmode.sh status",0},
+  {6,"flashdisk","sh /userdata/usbmode.sh msc",1},
+  {6,"keyboard","sh /userdata/usbmode.sh hid",1},
+  {6,"disk+kbd","sh /userdata/usbmode.sh msc hid",1},
+  {6,"disk+kbd+net","sh /userdata/usbmode.sh msc hid net",1},
+  {6,"test","sh /userdata/usbmode.sh test",1},
+  {6,"ADB only","sh /userdata/usbmode.sh off",0},
 };
 #define TERM_N ((int)(sizeof(TERM_CAT)/sizeof(TERM_CAT[0])))
 #define TERM_CAP 40000

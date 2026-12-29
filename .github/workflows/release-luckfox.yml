@@ -67,6 +67,7 @@ jobs:
           fi
           echo "NPUF=$NPUF" >> "$GITHUB_ENV"; echo "NPUL=$NPUL" >> "$GITHUB_ENV"
           cp firmware/spi_link/luckfox/splfsd firmware/spi_link/luckfox/updater.sh firmware/spi_link/luckfox/splfsd.conf out/
+          cp firmware/spi_link/luckfox/usbmode.sh out/   # USBMODE_V1
       - name: Build nyxww_bench (boleh gagal)   # NYXWW_BENCH_CI_V1
         continue-on-error: true
         run: |
@@ -282,7 +283,7 @@ jobs:
           [ -f out/wpprep ] && arm-rockchip830-linux-uclibcgnueabihf-strip out/wpprep
           if [ -f out/mapsrender ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/mapsrender || rm -f out/mapsrender; fi   # MAPS_CI_FIX_V1: binary rusak dibuang, tidak menahan rilis lain
           if [ -f out/lfxunzip ]; then arm-rockchip830-linux-uclibcgnueabihf-strip out/lfxunzip || rm -f out/lfxunzip; fi   # LFXUNZIP_V1
-          for p in updater:updater.sh lfxguard:lfxguard conf:splfsd.conf splfsd:splfsd doom:doom mc:mc agpu:agpu webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me emups1:emups1 vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw lfxunzip:lfxunzip mutool:mutool wikiprep:wikiprep; do
+          for p in updater:updater.sh usbmode:usbmode.sh lfxguard:lfxguard conf:splfsd.conf splfsd:splfsd doom:doom mc:mc agpu:agpu webview:webview rgatest:rga_test wpprep:wpprep mapsrender:mapsrender emugba:emugba emunes:emunes emuj2me:emuj2me emups1:emups1 vid:vid ffmpeg:ffmpeg recmux:recmux rechw:rechw lfxunzip:lfxunzip mutool:mutool wikiprep:wikiprep; do
             f=out/${p#*:}
             [ -f "$f" ] && echo "${p%%:*}=$(sha256sum "$f" | cut -d' ' -f1) $(stat -c%s "$f")"
           done > info.txt
