@@ -17441,6 +17441,7 @@ bool updInstallFromURLOnce(const String& url){
   updPhaseLabel = RPTR("Mengunduh & menulis ke flash");
   updDrawProgress("Update via WiFi...", 0, contentLen);
 
+  for(int resume = 0;;){   // OTA_RESUME_V1
   while(http.connected() && written < (size_t)contentLen){
     size_t avail = stream->available();
     if(avail){
@@ -17466,18 +17467,34 @@ bool updInstallFromURLOnce(const String& url){
         updDrawProgressFast(written, contentLen);
       }
     } else {
-      if(millis() - lastData > 15000){
-        Update.abort();
-        http.end();
-        showToast(RPTR("Timeout saat unduh firmware"));
-        updShowResult(false, RPTR("Timeout, tidak ada data > 15 detik"));
-        return false;
-      }
+      if(millis() - lastData > 15000) break;   // macet: sambung ulang
       delay(2);
     }
     yield();
   }
+  if(written >= (size_t)contentLen || ++resume > 8) break;
+  Serial.printf("[Update] putus di %u/%d, sambung ulang ke-%d\n", (unsigned)written, contentLen, resume);
+  updDrawPhase(RPTR("Menyambung ulang..."));
   http.end();
+  if(isHttps) secureClient.stop(); else plainClient.stop();
+  delay(2000);
+  if(WiFi.status() != WL_CONNECTED){   // OTA_WAIT_V1: tunggu WiFi kembali, maks 60 dtk
+    WiFi.reconnect();
+    for(int w = 0; w < 120 && WiFi.status() != WL_CONNECTED; w++) delay(500);
+  }
+  if(WiFi.status() == WL_CONNECTED && (isHttps ? http.begin(secureClient, url) : http.begin(plainClient, url))){
+    http.addHeader("Range", "bytes=" + String((unsigned)written) + "-");
+    if(http.GET() == 206 && http.getSize() == contentLen - (int)written) stream = http.getStreamPtr();
+    else http.end();   // server menolak Range: jangan campur data
+  }
+  lastData = millis();
+  }
+  http.end();
+  if(written < (size_t)contentLen){
+    Update.abort();
+    updShowResult(false, RPTR("Koneksi terputus saat mengunduh"));
+    return false;
+  }
   updDrawPhase(RPTR("Memverifikasi firmware..."));
   if(written == (size_t)contentLen){   // OTA_SIG_V1: SHA-256 seluruh unduhan vs info.txt (sebelum Update.end memasang)
     String shaWhy; if(!otaShaCheck(shaWhy)){ Update.abort(); updShowResult(false, shaWhy); return false; }
@@ -17486,7 +17503,7 @@ bool updInstallFromURLOnce(const String& url){
   if(!Update.end(true) || !Update.isFinished()){
     String why = Update.errorString();
     Serial.printf("[Update] end() gagal: %s\n", why.c_str());
-    updShowResult(false, "end(): " + why + " - file mungkin korup/tidak lengkap");
+    updShowResult(false, "end(): " + why + " - " + RPTR("file mungkin korup/tidak lengkap"));
     return false;
   }
   updShowResult(true, "");

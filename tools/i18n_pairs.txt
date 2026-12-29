@@ -2621,3 +2621,6 @@ Simpan offline ::: Save offline
 Halaman offline ::: Offline pages
 Ganti tab ::: Switch tab
 Lainnya ::: More
+Menyambung ulang... ::: Reconnecting...
+Koneksi terputus saat mengunduh ::: Connection lost during download
+file mungkin korup/tidak lengkap ::: file may be corrupted or incomplete
