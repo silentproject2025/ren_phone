@@ -28,7 +28,7 @@ MOUSE='\x05\x01\x09\x02\xa1\x01\x09\x01\xa1\x00\x05\x09\x19\x01\x29\x03\x15\x00\
 HIDG=${HIDG:-/dev/hidg1}
 probe() {
   [ -e "$HIDG" ] || return 0
-  ( for i in 1 2 3; do printf '\\0\\0\\0\\0' >"$HIDG" || exit 1; done ) >/dev/null 2>&1 & q=$!
+  ( for i in 1 2 3; do printf '\0\0\0\0' >"$HIDG" || exit 1; done ) >/dev/null 2>&1 & q=$!
   sleep 1
   if kill -0 $q 2>/dev/null; then kill -9 $q 2>/dev/null; wait $q 2>/dev/null; return 1; fi
   wait $q
