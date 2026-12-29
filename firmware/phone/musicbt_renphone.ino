@@ -5038,8 +5038,8 @@ bool musPetLyric(char* out, int cap, uint32_t* el, uint32_t* dur) {
   *el = t - d->ln[i].ms;
   uint32_t len = i + 1 < d->n ? d->ln[i + 1].ms - d->ln[i].ms : 4000;
   const uint32_t sing = (uint32_t)musLySyl(s) * musLyTempo();   // PETLYRIC_V2: sisa waktu dianggap jeda
-  const uint32_t cap = len * 19 / 20;
-  *dur = sing && sing < cap ? sing : cap;
+  const uint32_t maxSing = len * 19 / 20;
+  *dur = sing && sing < maxSing ? sing : maxSing;
   return true;
 }
 static void musLyLayout() {
