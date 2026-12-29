@@ -18807,6 +18807,9 @@ static void homeWpPrewarm(){
   if(now-since<300UL) return;
   since=0;
   homeCacheValid=homeCacheBuild();
+  // HOME_BENING_V1: sesudah animasi masuk, gambar ulang sekali supaya langsung bening
+  if(homeCacheValid && canvas.width()==SCR_W && canvas.getColorDepth()==16
+     && wallpaperImg.width()==SCR_W && wallpaperImg.height()==SCR_H) needRedraw=true;
   if(homeCacheValid) Serial.printf("[home] cache wallpaper siap (%lu ms)\n",(unsigned long)(millis()-now));
   else blockUntil=now+2000UL;
 }
@@ -28262,6 +28265,24 @@ static void rpUkurRam() {
 #endif
 }
 
+// HOME_BENING_V1: timpa area konten dengan cache scroll, supaya tampilan diam = tampilan scroll
+static bool homeBeningApply(){
+#if RP_HOME_CACHE
+  if(!wallpaperReady || currentOrient!=ORIENT_PORTRAIT || curScreen()!=SCR_HOME || hwsIsActive() || !homeCacheUsable()) return false;
+  if(canvas.width()!=SCR_W || canvas.getColorDepth()!=16 || !wallpaperImg.getBuffer()
+     || wallpaperImg.width()!=SCR_W || wallpaperImg.height()!=SCR_H) return false;
+  if(!homeCacheBuild()) return false;
+  homeCacheValid=true;
+  const int top=homeGridClipTop();
+  canvas.setClipRect(0,top,SCR_W,(homeDockY()-4)-top);
+  homeCacheBlit(homeScrollY);
+  canvas.clearClipRect();
+  return true;
+#else
+  return false;
+#endif
+}
+
 void loop(){
   rpUkurRam();   // UKUR_RAM_V1
   settCachePoll();   // SETT_PREBUILD_V2
@@ -28915,9 +28936,11 @@ void loop(){
         diSnapValid=false;   // DI_STRIP_V1: pita menimpa baris di bawah status bar -> snapshot strip basi
         renderHomeBandFrame();
       } else {
-        { unsigned long dbgT0=micros(); renderCurrentFrame(); push();   // DI_STRIP_DBG
+        { unsigned long dbgT0=micros(); renderCurrentFrame();
+          const bool bening = plainNow && homeBeningApply();   // HOME_BENING_V1
+          homeCacheValid = bening;
+          push();   // DI_STRIP_DBG
           if(diState!=DI_IDLE || diTargetState!=DI_IDLE){ dbgFN++; dbgFUs+=micros()-dbgT0; } }
-        homeCacheValid=false;   // HOME_CACHE_V1: frame penuh = ada yg berubah -> cache dibangun ulang saat scroll berikutnya
         homeBandReady = plainNow; // frame penuh Home polos barusan = dasar sah utk pita berikutnya
         diStripOk = !locked && !appSwitcherOpen && !controlCenterOpen && !notifShadeOpen && !homeAodActive && !diMenuOpen
                     && !kbVisible && !searching && !toastVisibleNow() && !vaOvActive() && !homeSearchBar.open && !homeSearchBar.animating
