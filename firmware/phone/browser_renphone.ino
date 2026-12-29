@@ -177,7 +177,7 @@ static void brwLoad(const char* url, uint8_t hmode) {
   if (!nasaHeapReadyForTask()) { showToast(RPTR("Memori belum cukup")); vibWarn(); return; }
   if (!brwAllocBufs()) { showToast(RPTR("Memori habis")); vibWarn(); return; }
   strlcpy(brwReq, url, sizeof(brwReq));
-  brwStop = false; brwHMode = hmode; brwErr[0] = 0; brwBusy = true; brwMode = 0; brwHome = false; brwZoomReq = brwZoom;
+  brwStop = false; brwHMode = hmode; brwErr[0] = 0; brwProgV = 8; brwBusy = true; brwMode = 0; brwHome = false; brwZoomReq = brwZoom;
   BaseType_t res = createTaskPsramStack(brwTaskFunc, "brwTask", 16384, NULL, &brwTaskStack, &brwTaskTCB, &brwTaskHandle, 1);
   if (res != pdPASS) { brwBusy = false; brwTaskHandle = NULL; strlcpy(brwErr, RPTR("Gagal memulai unduhan"), sizeof(brwErr)); }
   needRedraw = true;
@@ -194,8 +194,20 @@ static void brwGo(const char* typed) {
 static const char* brwShFilter() { return brwInput == brwUrl ? "" : brwInput.c_str(); }
 static void brwSubmit() { shRecord(SH_BRW, brwInput.c_str()); brwGo(brwInput.c_str()); }
 
+static float brwProgV = 0;
+static void brwProgStep() {       // merayap ke target tahap sekarang; selesai -> penuh lalu hilang
+  const float target = brwBusy ? 75 : (brwTaskHandle != NULL ? 95 : 0);
+  if (target > 0) brwProgV += (target - brwProgV) * 0.06f + 0.1f;
+  else if (brwProgV > 0) brwProgV = brwProgV >= 100 ? 0 : min(100.0f, brwProgV + 25);
+  else return;
+  if (target > 0 && brwProgV > target) brwProgV = target;
+  needRedraw = true;
+}
+
 // dipanggil tiap putaran loop dari featuresLoopPoll()
 void brwPoll() {
+  static uint32_t tick = 0;
+  if (millis() - tick >= 50) { tick = millis(); brwProgStep(); }
   if (brwDone) { brwDone = false; needRedraw = true; }
   if (brwPend[0] && brwTaskHandle == NULL) { char u[BRW_URL_LEN]; strlcpy(u, brwPend, sizeof u); brwPend[0] = 0; brwLoad(u, brwPendMode); }
 }
@@ -216,127 +228,6 @@ static int brwLinkPerPage() { int n = (brwBot() - BRW_TOP - 20) / brwLinkRowH();
 static int brwLinkPages()   { int per = brwLinkPerPage(); return brwLinkN > 0 ? (brwLinkN + per - 1) / per : 1; }
 static int brwMaxScroll()   { int vis = brwBot() - BRW_TOP, tot = brwLnN * brwLH() + 6; return tot > vis ? tot - vis : 0; }
 static void brwFit(LGFX_Sprite& s, char* buf, size_t cap, int maxW) { ccFitLabel(s, buf, cap, maxW); }
-static void brwText(LGFX_Sprite& s, int cx, int y, const char* t, uint16_t c) { s.setTextColor(c); s.setCursor(cx - (int)s.textWidth(t) / 2, y); s.print(t); }
-
-// ---- bookmark (disimpan permanen) ----
-static void brwBmIO(bool save) {
-  Preferences p; p.begin("brw", !save);
-  for (int i = 0; i < BRW_NBM; i++) {
-    char k[3] = { 'b', (char)('0' + i), 0 };
-    if (save) p.putString(k, brwBm[i]); else strlcpy(brwBm[i], p.getString(k, "").c_str(), BRW_URL_LEN);
-  }
-  p.end();
-}
-static int brwBmFind(const char* u) { for (int i = 0; i < BRW_NBM; i++) if (u[0] && !strcmp(brwBm[i], u)) return i; return -1; }
-static void brwBmToggle() {
-  if (!brwUrl[0] || brwHome) return;
-  int i = brwBmFind(brwUrl);
-  if (i >= 0) { brwBm[i][0] = 0; showToast(RPTR("Bookmark dihapus")); }
-  else {
-    for (i = 0; i < BRW_NBM && brwBm[i][0]; i++) {}
-    if (i == BRW_NBM) { showToast(RPTR("Bookmark penuh")); return; }
-    strlcpy(brwBm[i], brwUrl, BRW_URL_LEN); showToast(RPTR("Bookmark disimpan"));
-  }
-  brwBmIO(true);
-}
-
-// ---- navigasi ----
-static void brwBackNav() {
-  if (brwBusy) return;
-  if (brwHome) { if (brwLnN > 0) brwHome = false; else navBack(); }
-  else if (brwErr[0] && brwLnN > 0) brwErr[0] = 0;
-  else if (brwPos > 0) brwLoad(brwHist[brwPos - 1], BRW_H_BACK);
-  else brwHome = true;
-}
-static void brwFwdNav() { if (!brwBusy && !brwHome && brwPos + 1 < brwHistN) brwLoad(brwHist[brwPos + 1], BRW_H_FWD); }
-static void brwType() { brwInput = brwHome ? "" : brwUrl; brwMode = 1; brwMenu = false; kbTarget = &brwInput; kbVisible = true; kbMode = KB_LOWER; }
-
-// ---- halaman awal: pintasan + bookmark ----
-static const char* const BRW_SC_NAME[4] = { "Wikipedia", "Cari", "Berita", "Cuaca" };
-static const char* const BRW_SC_URL[4]  = { "https://id.m.wikipedia.org", "https://lite.duckduckgo.com/lite/", "https://lite.cnn.com", "https://wttr.in/?T" };
-static const char* brwTileUrl(int i) { return i < 4 ? BRW_SC_URL[i] : brwBm[i - 4]; }
-static void brwTileXY(int i, int& x, int& y) { int w = SCR_W / 4; x = (i % 4) * w + w / 2; y = BRW_TOP + 52 + (i / 4) * 44; }
-
-static void brwDrawHome(LGFX_Sprite& s) {
-  brwText(s, SCR_W / 2, BRW_TOP + 14, RPTR("Mau buka apa?"), T().text);
-  static const uint16_t col[4] = { 0x632C, 0xE2A4, 0xC986, 0x2D7F };
-  for (int i = 0; i < 4 + BRW_NBM; i++) {
-    const char* u = brwTileUrl(i); if (!u[0]) continue;
-    int x, y; brwTileXY(i, x, y);
-    char name[24];
-    if (i < 4) strlcpy(name, BRW_SC_NAME[i], sizeof name);
-    else { const char* h = strstr(u, "://"); h = h ? h + 3 : u; if (!strncmp(h, "www.", 4)) h += 4; strlcpy(name, h, sizeof name); name[strcspn(name, "/")] = 0; }
-    char ini[2] = { (char)toupper((unsigned char)name[0]), 0 };
-    s.fillCircle(x, y, 13, i < 4 ? col[i] : T().accent);
-    brwText(s, x, y - 3, ini, 0xFFFF);
-    brwFit(s, name, sizeof name, SCR_W / 4 - 4);
-    brwText(s, x, y + 17, name, T().text);
-  }
-}
-
-static void brwDrawBar(LGFX_Sprite& s) {
-  nyxAaRR(s, 6, 24, SCR_W - 12, 26, 13, blend565(T().bg, T().text, 28));
-  bool typing = brwMode == 1, page = !brwHome && brwUrl[0];
-  int tx = 18, right = SCR_W - 38;
-  if (page && !typing) {                                       // ikon situs: bola dunia; "!" merah untuk http
-    if (!strncasecmp(brwUrl, "http://", 7)) { s.setTextColor(T().danger); s.setCursor(17, 33); s.print("!"); }
-    else { s.drawCircle(19, 37, 5, T().subtext); s.drawFastHLine(14, 37, 11, T().subtext); s.drawFastVLine(19, 32, 11, T().subtext); }
-    tx = 31;
-  }
-  char q[BRW_URL_LEN];
-  if (typing) { strlcpy(q, brwInput.c_str(), sizeof q); int maxc = (right - tx - 4) / 6, L = strlen(q); if (L > maxc && maxc > 3) memmove(q, q + L - maxc, maxc + 1); }
-  else {
-    const char* u = page ? brwUrl : ""; const char* h = strstr(u, "://"); strlcpy(q, h ? h + 3 : u, sizeof q);
-    size_t L = strlen(q); if (L && q[L - 1] == '/') q[L - 1] = 0;
-    brwFit(s, q, sizeof q, right - tx);
-  }
-  s.setTextColor(q[0] ? T().text : T().subtext); s.setCursor(tx, 33); s.print(q[0] ? q : RPTR("Cari atau ketik alamat"));
-  if (typing) { int cx = tx + (q[0] ? (int)s.textWidth(q) + 1 : -3); s.fillRect(cx, 31, 1, 12, T().accent); }
-  int cx = SCR_W - 22, cy = 37;                                // tombol kanan: buka / muat ulang
-  if (typing) { nyxAaRR(s, cx - 10, cy - 10, 21, 21, 10, T().accent); s.drawLine(cx - 5, cy, cx + 5, cy, T().bg); s.drawLine(cx + 1, cy - 4, cx + 5, cy, T().bg); s.drawLine(cx + 1, cy + 4, cx + 5, cy, T().bg); }
-  else if (page) { s.drawCircle(cx, cy, 6, T().text); s.fillRect(cx + 2, cy - 7, 6, 6, blend565(T().bg, T().text, 28)); s.fillTriangle(cx + 2, cy - 7, cx + 7, cy - 6, cx + 4, cy - 2, T().text); }
-}
-
-static void brwDrawNav(LGFX_Sprite& s) {
-  int y = brwBarY(), cy = y + 16, w = SCR_W / 5;
-  s.fillRect(0, y, SCR_W, SCR_H - y, T().surface);
-  s.drawFastHLine(0, y, SCR_W, T().divider);
-  uint16_t dim = blend565(T().surface, T().text, 70);
-  bool cb = true, cf = !brwHome && brwPos + 1 < brwHistN;
-  for (int i = 0; i < 5; i++) {
-    int x = w * i + w / 2;
-    if (i < 2) {
-      uint16_t c = (i == 0 ? cb : cf) ? T().text : dim; int d = i == 0 ? 1 : -1;
-      for (int t = 0; t < 2; t++) { s.drawLine(x - 4 * d, cy + t, x + 3 * d, cy - 7 + t, c); s.drawLine(x - 4 * d, cy + t, x + 3 * d, cy + 7 + t, c); }
-    } else if (i == 2) {
-      uint16_t c = brwHome ? T().accent : T().text;
-      s.drawLine(x - 8, cy - 1, x, cy - 8, c); s.drawLine(x, cy - 8, x + 8, cy - 1, c); s.drawRect(x - 6, cy - 1, 13, 9, c);
-    } else if (i == 3) {                                       // jumlah tautan (seperti penghitung tab)
-      uint16_t c = brwMode == 2 ? T().accent : (brwLinkN && !brwHome ? T().text : dim);
-      s.drawRoundRect(x - 10, cy - 8, 21, 17, 4, c);
-      char n[6]; snprintf(n, sizeof n, "%d", brwHome ? 0 : (brwLinkN > 99 ? 99 : brwLinkN)); brwText(s, x, cy - 3, n, c);
-    } else for (int k = -1; k <= 1; k++) s.fillCircle(x, cy + k * 6, 2, brwMenu ? T().accent : T().text);
-  }
-  nyxAaRR(s, SCR_W / 2 - 48, SCR_H - 6, 96, 4, 2, blend565(T().bg, T().text, 170));
-}
-
-// ---- menu lembar bawah (2 kolom x 3 baris) ----
-static int brwSheetY() { return brwBarY() - 118; }
-static void brwDrawMenu(LGFX_Sprite& s) {
-  int top = brwSheetY(), cw = (SCR_W - 24) / 2;
-  nyxAaRR(s, 4, top, SCR_W - 8, 114, 14, T().divider);
-  nyxAaRR(s, 5, top + 1, SCR_W - 10, 112, 13, T().surface);
-  const char* lab[6] = { brwBmFind(brwUrl) >= 0 && !brwHome ? "Hapus bookmark" : "Simpan bookmark",
-    brwZoom == 1 ? "Perbesar teks" : "Perkecil teks", "Ke atas", "Muat ulang",
-    "Halaman awal",
-    "Keluar" };
-  for (int i = 0; i < 6; i++) {
-    int x = 9 + (i % 2) * (cw + 6), y = top + 7 + (i / 2) * 35;
-    nyxAaRR(s, x, y, cw, 30, 9, blend565(T().bg, T().text, 30));
-    brwText(s, x + cw / 2, y + 11, RPTR(lab[i]), i == 5 ? T().danger : T().text);
-  }
-}
-
 // Font halus 6x10, 4 tingkat alpha, dirender dari DejaVu Sans Mono (lisensi bebas DejaVu). WEB_AA_V1
 static const uint8_t brwAA[95][60] = {
 {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
@@ -453,12 +344,149 @@ static void brwSmooth(LGFX_Sprite& s, int x, int y, const char* t, uint16_t fg, 
   }
 }
 
+// teks UI: ASCII pakai font halus, teks non-ASCII (terjemahan) tetap font sistem
+static void brwStr(LGFX_Sprite& s, int x, int y, const char* t, uint16_t fg, uint16_t bg) {
+  for (const char* p = t; *p; p++) if ((unsigned char)*p > 126) { s.setTextColor(fg); s.setCursor(x, y); s.print(t); return; }
+  brwSmooth(s, x, y, t, fg, bg, 1);
+}
+static void brwRing(LGFX_Sprite& s, int x, int y, int r, uint16_t col, uint16_t bg) { s.fillSmoothCircle(x, y, r, col); s.fillSmoothCircle(x, y, r - 1, bg); }
+
+static void brwText(LGFX_Sprite& s, int cx, int y, const char* t, uint16_t c, uint16_t bg) { brwStr(s, cx - (int)s.textWidth(t) / 2, y, t, c, bg); }
+
+// ---- bookmark (disimpan permanen) ----
+static void brwBmIO(bool save) {
+  Preferences p; p.begin("brw", !save);
+  for (int i = 0; i < BRW_NBM; i++) {
+    char k[3] = { 'b', (char)('0' + i), 0 };
+    if (save) p.putString(k, brwBm[i]); else strlcpy(brwBm[i], p.getString(k, "").c_str(), BRW_URL_LEN);
+  }
+  p.end();
+}
+static int brwBmFind(const char* u) { for (int i = 0; i < BRW_NBM; i++) if (u[0] && !strcmp(brwBm[i], u)) return i; return -1; }
+static void brwBmToggle() {
+  if (!brwUrl[0] || brwHome) return;
+  int i = brwBmFind(brwUrl);
+  if (i >= 0) { brwBm[i][0] = 0; showToast(RPTR("Bookmark dihapus")); }
+  else {
+    for (i = 0; i < BRW_NBM && brwBm[i][0]; i++) {}
+    if (i == BRW_NBM) { showToast(RPTR("Bookmark penuh")); return; }
+    strlcpy(brwBm[i], brwUrl, BRW_URL_LEN); showToast(RPTR("Bookmark disimpan"));
+  }
+  brwBmIO(true);
+}
+
+// ---- navigasi ----
+static void brwBackNav() {
+  if (brwBusy) return;
+  if (brwHome) { if (brwLnN > 0) brwHome = false; else navBack(); }
+  else if (brwErr[0] && brwLnN > 0) brwErr[0] = 0;
+  else if (brwPos > 0) brwLoad(brwHist[brwPos - 1], BRW_H_BACK);
+  else brwHome = true;
+}
+static void brwFwdNav() { if (!brwBusy && !brwHome && brwPos + 1 < brwHistN) brwLoad(brwHist[brwPos + 1], BRW_H_FWD); }
+static void brwType() { brwInput = brwHome ? "" : brwUrl; brwMode = 1; brwMenu = false; kbTarget = &brwInput; kbVisible = true; kbMode = KB_LOWER; }
+
+// ---- halaman awal: pintasan + bookmark ----
+static const char* const BRW_SC_NAME[4] = { "Wikipedia", "Cari", "Berita", "Cuaca" };
+static const char* const BRW_SC_URL[4]  = { "https://id.m.wikipedia.org", "https://lite.duckduckgo.com/lite/", "https://lite.cnn.com", "https://wttr.in/?T" };
+static const char* brwTileUrl(int i) { return i < 4 ? BRW_SC_URL[i] : brwBm[i - 4]; }
+static void brwTileXY(int i, int& x, int& y) { int w = SCR_W / 4; x = (i % 4) * w + w / 2; y = BRW_TOP + 52 + (i / 4) * 44; }
+
+static void brwDrawHome(LGFX_Sprite& s) {
+  brwText(s, SCR_W / 2, BRW_TOP + 14, RPTR("Mau buka apa?"), T().text, T().bg);
+  static const uint16_t col[4] = { 0x632C, 0xE2A4, 0xC986, 0x2D7F };
+  for (int i = 0; i < 4 + BRW_NBM; i++) {
+    const char* u = brwTileUrl(i); if (!u[0]) continue;
+    int x, y; brwTileXY(i, x, y);
+    char name[24];
+    if (i < 4) strlcpy(name, BRW_SC_NAME[i], sizeof name);
+    else { const char* h = strstr(u, "://"); h = h ? h + 3 : u; if (!strncmp(h, "www.", 4)) h += 4; strlcpy(name, h, sizeof name); name[strcspn(name, "/")] = 0; }
+    char ini[2] = { (char)toupper((unsigned char)name[0]), 0 };
+    s.fillSmoothCircle(x, y, 13, i < 4 ? col[i] : T().accent);
+    brwText(s, x, y - 4, ini, 0xFFFF, i < 4 ? col[i] : T().accent);
+    brwFit(s, name, sizeof name, SCR_W / 4 - 4);
+    brwText(s, x, y + 17, name, T().text, T().bg);
+  }
+}
+
+static void brwDrawBar(LGFX_Sprite& s) {
+  nyxAaRR(s, 6, 24, SCR_W - 12, 26, 13, blend565(T().bg, T().text, 28));
+  const uint16_t pill = blend565(T().bg, T().text, 28);
+  bool typing = brwMode == 1, page = !brwHome && brwUrl[0];
+  int tx = 18, right = SCR_W - 38;
+  if (page && !typing) {                                       // ikon situs: bola dunia; "!" merah untuk http
+    if (!strncasecmp(brwUrl, "http://", 7)) brwStr(s, 17, 32, "!", T().danger, pill);
+    else { brwRing(s, 19, 37, 5, T().subtext, pill); s.drawFastHLine(14, 37, 11, T().subtext); s.drawFastVLine(19, 32, 11, T().subtext); }
+    tx = 31;
+  }
+  char q[BRW_URL_LEN];
+  if (typing) { strlcpy(q, brwInput.c_str(), sizeof q); int maxc = (right - tx - 4) / 6, L = strlen(q); if (L > maxc && maxc > 3) memmove(q, q + L - maxc, maxc + 1); }
+  else {
+    const char* u = brwBusy ? brwReq : (page ? brwUrl : ""); const char* h = strstr(u, "://"); strlcpy(q, h ? h + 3 : u, sizeof q);
+    size_t L = strlen(q); if (L && q[L - 1] == '/') q[L - 1] = 0;
+    brwFit(s, q, sizeof q, right - tx);
+  }
+  brwStr(s, tx, 32, q[0] ? q : RPTR("Cari atau ketik alamat"), q[0] ? T().text : T().subtext, pill);
+  if (typing) { int cx = tx + (q[0] ? (int)s.textWidth(q) + 1 : -3); s.fillRect(cx, 31, 1, 12, T().accent); }
+  int cx = SCR_W - 22, cy = 37;                                // tombol kanan: buka / muat ulang
+  if (typing) { s.fillSmoothCircle(cx, cy, 10, T().accent); s.drawWideLine(cx - 5, cy, cx + 5, cy, 0.8f, T().bg); s.drawWideLine(cx + 1, cy - 4, cx + 5, cy, 0.8f, T().bg); s.drawWideLine(cx + 1, cy + 4, cx + 5, cy, 0.8f, T().bg); }
+  else if (page) { brwRing(s, cx, cy, 7, T().text, pill); s.fillRect(cx + 2, cy - 7, 6, 6, blend565(T().bg, T().text, 28)); s.fillTriangle(cx + 2, cy - 7, cx + 7, cy - 6, cx + 4, cy - 2, T().text); }
+}
+
+static void brwDrawProgress(LGFX_Sprite& s) {
+  if (brwProgV > 0) nyxAaRR(s, 0, 52, max(4, (int)(SCR_W * brwProgV / 100)), 3, 1, T().accent);
+}
+
+static void brwDrawNav(LGFX_Sprite& s) {
+  int y = brwBarY(), cy = y + 16, w = SCR_W / 5;
+  s.fillRect(0, y, SCR_W, SCR_H - y, T().surface);
+  s.drawFastHLine(0, y, SCR_W, T().divider);
+  uint16_t dim = blend565(T().surface, T().text, 70);
+  bool cb = true, cf = !brwHome && brwPos + 1 < brwHistN;
+  for (int i = 0; i < 5; i++) {
+    int x = w * i + w / 2;
+    if (i < 2) {
+      uint16_t c = (i == 0 ? cb : cf) ? T().text : dim; int d = i == 0 ? 1 : -1;
+      s.drawWideLine(x - 4 * d, cy, x + 3 * d, cy - 7, 1.0f, c); s.drawWideLine(x - 4 * d, cy, x + 3 * d, cy + 7, 1.0f, c);
+    } else if (i == 2) {
+      uint16_t c = brwHome ? T().accent : T().text;
+      s.drawWideLine(x - 8, cy - 1, x, cy - 8, 0.8f, c); s.drawWideLine(x, cy - 8, x + 8, cy - 1, 0.8f, c); nyxAaRRRing(s, x - 6, cy - 1, 13, 10, 2, c);
+    } else if (i == 3) {                                       // jumlah tautan (seperti penghitung tab)
+      uint16_t c = brwMode == 2 ? T().accent : (brwLinkN && !brwHome ? T().text : dim);
+      nyxAaRR(s, x - 10, cy - 8, 21, 17, 5, c); nyxAaRR(s, x - 9, cy - 7, 19, 15, 4, T().surface);
+      char n[6]; snprintf(n, sizeof n, "%d", brwHome ? 0 : (brwLinkN > 99 ? 99 : brwLinkN)); brwText(s, x, cy - 4, n, c, T().surface);
+    } else for (int k = -1; k <= 1; k++) s.fillSmoothCircle(x, cy + k * 6, 2, brwMenu ? T().accent : T().text);
+  }
+  nyxAaRR(s, SCR_W / 2 - 48, SCR_H - 6, 96, 4, 2, blend565(T().bg, T().text, 170));
+}
+
+// ---- menu lembar bawah (2 kolom x 3 baris) ----
+static int brwSheetY() { return brwBarY() - 118; }
+static void brwDrawMenu(LGFX_Sprite& s) {
+  int top = brwSheetY(), cw = (SCR_W - 24) / 2;
+  nyxAaRR(s, 4, top, SCR_W - 8, 114, 14, T().divider);
+  nyxAaRR(s, 5, top + 1, SCR_W - 10, 112, 13, T().surface);
+  const char* lab[6] = { brwBmFind(brwUrl) >= 0 && !brwHome ? "Hapus bookmark" : "Simpan bookmark",
+    brwZoom == 1 ? "Perbesar teks" : "Perkecil teks", "Ke atas", "Muat ulang",
+    "Halaman awal",
+    "Keluar" };
+  for (int i = 0; i < 6; i++) {
+    int x = 9 + (i % 2) * (cw + 6), y = top + 7 + (i / 2) * 35;
+    nyxAaRR(s, x, y, cw, 30, 9, blend565(T().bg, T().text, 30));
+    brwText(s, x + cw / 2, y + 10, RPTR(lab[i]), i == 5 ? T().danger : T().text, blend565(T().bg, T().text, 30));
+  }
+}
+
 static void brwDrawPage(LGFX_Sprite& s) {
   const int top = BRW_TOP, bot = brwBot(), lh = brwLH();
-  if (brwBusy) { blLoad(s, SCR_W / 2, (top + bot) / 2 - 8, RPTR("Memuat halaman..."), T().subtext); return; }
+  if (brwBusy) {                                             // kerangka halaman, progres ada di atas
+    static const uint8_t wd[9] = { 60, 95, 90, 75, 0, 92, 85, 96, 50 };
+    for (int i = 0; i < 9; i++) if (wd[i]) nyxAaRR(s, 8, top + 6 + i * 15, (SCR_W - 16) * wd[i] / 100, i ? 7 : 10, 3, blend565(T().bg, T().text, 26));
+    return;
+  }
   if (brwErr[0]) {
-    brwText(s, SCR_W / 2, top + 30, brwErr, T().danger);
-    brwText(s, SCR_W / 2, top + 48, RPTR("Ketuk tombol kembali"), T().subtext);
+    brwText(s, SCR_W / 2, top + 30, brwErr, T().danger, T().bg);
+    brwText(s, SCR_W / 2, top + 48, RPTR("Ketuk tombol kembali"), T().subtext, T().bg);
     return;
   }
   s.setClipRect(0, top, SCR_W, bot - top);
@@ -474,15 +502,13 @@ static void brwDrawPage(LGFX_Sprite& s) {
       if (k >= 0 && k < BRW_IMGS && (r == 0 || i == first)) {   // gambar sekali per blok
         const int iy = y - r * lh, bh = BRW_IMG_ROWS * lh;
         if (brwImgSt[k] == 1) brwSpr[k]->pushSprite(&s, (SCR_W - brwSpr[k]->width()) / 2, iy + (bh - brwSpr[k]->height()) / 2);
-        else { nyxAaRR(s, 8, iy + 2, SCR_W - 16, bh - 4, 8, blend565(T().bg, T().text, 22)); s.setTextSize(1); brwText(s, SCR_W / 2, iy + bh / 2 - 4, RPTR(brwImgSt[k] ? "Gambar tidak didukung" : "Memuat gambar..."), T().subtext); s.setTextSize(brwZoom); s.setTextColor(T().text); }
+        else { nyxAaRR(s, 8, iy + 2, SCR_W - 16, bh - 4, 8, blend565(T().bg, T().text, 22)); s.setTextSize(1); brwText(s, SCR_W / 2, iy + bh / 2 - 4, RPTR(brwImgSt[k] ? "Gambar tidak didukung" : "Memuat gambar..."), T().subtext, blend565(T().bg, T().text, 22)); s.setTextSize(brwZoom); s.setTextColor(T().text); }
       }
       continue;
     }
     brwSmooth(s, 8, y, line, T().text, T().bg, brwZoom);
   }
   s.setTextSize(1); s.clearClipRect();
-  int mx = brwMaxScroll();
-  if (mx > 0) s.fillRect(0, 52, (int)((int64_t)SCR_W * brwScroll / mx), 2, T().accent);   // progres baca
 }
 
 static void brwDrawLinks(LGFX_Sprite& s) {
@@ -490,16 +516,16 @@ static void brwDrawLinks(LGFX_Sprite& s) {
   if (brwLinkPage >= pages) brwLinkPage = pages - 1;
   if (brwLinkPage < 0) brwLinkPage = 0;
   char hd[48]; snprintf(hd, sizeof hd, "%s  %d/%d", RPTR("Tautan halaman"), brwLinkPage + 1, pages);
-  s.setTextColor(T().subtext); s.setCursor(12, top + 5); s.print(hd);
-  brwText(s, SCR_W - 44, top + 5, "<", T().accent); brwText(s, SCR_W - 16, top + 5, ">", T().accent);
+  brwStr(s, 12, top + 5, hd, T().subtext, T().bg);
+  brwText(s, SCR_W - 44, top + 5, "<", T().accent, T().bg); brwText(s, SCR_W - 16, top + 5, ">", T().accent, T().bg);
   for (int k = 0; k < per; k++) {
     int i = brwLinkPage * per + k; if (i >= brwLinkN) break;
     int ry = top + 20 + k * rh;
     char a[BRW_LBL_LEN + 8], b[BRW_HREF_LEN];
     snprintf(a, sizeof a, "%d. %s", i + 1, brwLinkLbl[i]); strlcpy(b, brwLinkHref[i], sizeof b);
     brwFit(s, a, sizeof a, SCR_W - 24); brwFit(s, b, sizeof b, SCR_W - 24);
-    s.setTextColor(T().text);    s.setCursor(12, ry + 3);  s.print(a);
-    s.setTextColor(T().subtext); s.setCursor(12, ry + 13); s.print(b);
+    brwStr(s, 12, ry + 2, a, T().text, T().bg);
+    brwStr(s, 12, ry + 13, b, T().subtext, T().bg);
     s.drawFastHLine(12, ry + rh - 2, SCR_W - 24, T().divider);
   }
 }
@@ -520,6 +546,7 @@ void drawBrowser(LGFX_Sprite& s) {
   drawStatusBar(s);
   s.unloadFont(); s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
   brwDrawBar(s);
+  brwDrawProgress(s);
   if (brwMode == 2) brwDrawLinks(s);
   else if (brwHome) brwDrawHome(s);
   else brwDrawPage(s);
