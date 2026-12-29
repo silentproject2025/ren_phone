@@ -115,6 +115,8 @@ static void pollPhone() {
     }
     http.end();
   }
+  // PET_WIFI_V1: siaran telat sebentar jangan langsung dianggap putus
+  if (!(state & 2) && beaconAt && millis() - beaconAt < 20000) return;
   renStatus.store(state);
 }
 static bool otaOk = false;
@@ -158,6 +160,7 @@ static void netTask(void*) {
   cfgMask.store(prefs.isKey("mask2") ? prefs.getUInt("mask2") : prefs.getUInt("mask", 0x3FFFE) | 0x0FFC0000); cfgColor.store(prefs.getUInt("color", 0x3CEBFF));
   cfgBright.store(prefs.getInt("bright", 100)); cfgSec.store(prefs.getInt("sec", 3));
   WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);   // PET_WIFI_V1: modem sleep bikin siaran UDP sering hilang
   if (ssid.length()) WiFi.begin(ssid.c_str(), pass.c_str());
   portal.on("/", sendPage);
   portal.on("/save", HTTP_POST, []() {
