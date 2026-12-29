@@ -398,17 +398,38 @@ static void musScanDirOn(fs::FS& fsx, std::vector<String>& tmp) {
 }
 static void musScanFfFn(void* p) { musScanDirOn(FFat, *(std::vector<String>*)p); }
 
+// BIGFS_V1: lagu yg berasal dari FFat (daftar gabungan SD + FFat)
+static std::vector<String> musFfList;
+static bool musIsFfat(const String& p) { return std::find(musFfList.begin(), musFfList.end(), p) != musFfList.end(); }
+static void musScanSdCopy(const char* dir, std::vector<String>& out) {
+  File r = SD_MMC.open(dir);
+  if (!r) return;
+  for (File f = r.openNextFile(); f && (int)out.size() < MUS_MAX_TRACKS; f = r.openNextFile()) {
+    if (f.isDirectory()) continue;
+    String nm = f.name(); nm = nm.substring(nm.lastIndexOf('/') + 1);
+    String low = nm; low.toLowerCase();
+    if (low.endsWith(".mp3") && !nm.startsWith(".")) out.push_back(String(dir) + "/" + nm);
+  }
+  r.close();
+}
+
 static void musScanPlaylist() {
   std::vector<String> tmp;
   tmp.reserve(MUS_MAX_TRACKS);                       // FRAG_V1: kapasitas sekali, tanpa regrow bertahap
-  bool ff = false;
-  musScanDirOn(SD_MMC, tmp);                         // SD diutamakan
-  if (tmp.empty() && ffatReady) {                    // SD tak ada / tak ada MP3 -> coba flash internal
+  musScanDirOn(SD_MMC, tmp);
+  musScanSdCopy("/ffat", tmp);                       // BIGFS_V1: luapan FFat
+  musScanSdCopy("/ffat/music", tmp);
+  std::vector<String> ffl;
+  if (ffatReady) {
     std::vector<String> t2;
     t2.reserve(MUS_MAX_TRACKS);
-    if (mffRun(musScanFfFn, &t2) && !t2.empty()) { tmp.swap(t2); ff = true; }
+    if (mffRun(musScanFfFn, &t2)) for (const String& p : t2) {
+      if ((int)tmp.size() >= MUS_MAX_TRACKS) break;
+      if (std::find(tmp.begin(), tmp.end(), p) != tmp.end()) continue;   // nama sama persis: SD menang
+      tmp.push_back(p); ffl.push_back(p);
+    }
   }
-  musUseFfat = ff;
+  musFfList.swap(ffl);
   std::sort(tmp.begin(), tmp.end(), [](const String& a, const String& b) { return a.compareTo(b) < 0; });
   std::vector<uint32_t> keys(MUS_MAX_TRACKS);       // MUS_BIGLIST_V1: di heap (1000 x 4 B terlalu besar utk stack task musik)
   int nk = (int)tmp.size(); if (nk > MUS_MAX_TRACKS) nk = MUS_MAX_TRACKS;
@@ -1241,6 +1262,7 @@ static bool musStartTrack(int idx, int prevHow) {
 
   musCloseFile();
   uint32_t sr = 0, kbps = 0, off = 0, fsz = 0;
+  musUseFfat = musIsFfat(musList[idx]);         // BIGFS_V1: sumber ditentukan per lagu
   if (musUseFfat) {                             // SPK_FFAT_V1: lagu di flash internal
     MusFfInfo inf; inf.path = musList[idx].c_str(); inf.sr = inf.kbps = inf.off = inf.size = 0; inf.ok = -1;
     if (!mffRun(musFfInfoFn, &inf)) { musToast(RPTR("FFat tidak merespons")); return false; }

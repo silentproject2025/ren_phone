@@ -280,6 +280,18 @@ static void doomScanWads(fs::FS& fs, int where){
       if(!strcasecmp(nm, DOOM_WAD_CANDIDATES[i] + 1)) snprintf(doomWadReal[where][i], sizeof(doomWadReal[where][i]), "/%s", nm);
   }
   root.close();
+  if(where != 0) return;
+  File ov = fs.open("/ffat");   // BIGFS_V1: WAD luapan FFat
+  if(!ov) return;
+  for(File f = ov.openNextFile(); f; f = ov.openNextFile()){
+    if(f.isDirectory()) continue;
+    const char* nm = f.name();
+    const char* slash = strrchr(nm, '/');
+    if(slash) nm = slash + 1;
+    for(size_t i = 0; i < 7; i++)
+      if(!doomWadReal[where][i][0] && !strcasecmp(nm, DOOM_WAD_CANDIDATES[i] + 1)) snprintf(doomWadReal[where][i], sizeof(doomWadReal[where][i]), "/ffat/%s", nm);
+  }
+  ov.close();
 }
 static const char* doomFindWad(){
   const size_t n = sizeof(DOOM_WAD_CANDIDATES)/sizeof(DOOM_WAD_CANDIDATES[0]);

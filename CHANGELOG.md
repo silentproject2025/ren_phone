@@ -2,6 +2,11 @@
 
 Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-accretion-v3.md).
 
+## Belum dirilis
+
+- BIGFS_V1: upload web mode "Otomatis" menaruh .mp3/.nes/.wad di FFat; bila penuh, ke SD folder `/ffat`. Musik, NES, dan DOOM membaca keduanya. Belum dikompilasi/dites di perangkat.
+- TABLER_V1: ikon bawaan diganti Tabler Icons 3.56.0 (MIT). Belum dites di perangkat.
+
 ## Unreleased
 - Improved: online speaker streaming releases the SysMem reserve when the largest internal block is small, and background lyric downloads wait until playback is settled and internal RAM allows (RAMGUARD_MUS_V1). Not yet run on a device.
 - Improved: Accretion Pet lyric timing follows syllables and the song tempo, with an adjustable sync offset (PETLYRIC_V2). Still an estimate. Not yet compiled or run on a device.

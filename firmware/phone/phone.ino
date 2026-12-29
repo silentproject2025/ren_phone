@@ -2595,6 +2595,7 @@ void acpEnter(); void acpExit(); void drawAcp(LGFX_Sprite& s); void acpTouch(int
 void rcLoopPoll(); void rcRegisterRoutes(); bool rcApIsUp(); bool rcInputPoll(int*,int*); void rcFrameMark();
 bool webServerRunning = false;
 File uploadFile;
+#define BIG_SD_DIR    "/ffat"
 
 // v44: FIX halaman web editor nampilin karakter "aneh"/acak & gak user
 // friendly. Ada 3 akar masalah yg dibenahi sekaligus:
@@ -2879,8 +2880,9 @@ void handleWebRoot() {
   
   html += String("<div class='card'><h3>") + String(uiLang==LANG_ID?"Upload File ke ESP32":"Upload Files to ESP32") + String("</h3>");   // FFAT_UPLOAD_V1 / WEBFM_UPLOAD_UX_V1
   html += "<select id='fsT' style='margin-bottom:10px;padding:8px;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;'>";
-  if (sdReady) html += String("<option value='sd'") + (" selected") + ">SD Card</option>";
-  if (ffatReady) html += String("<option value='ffat'") + ((!sdReady ? " selected" : "")) + ">" + String(RPTR("Flash internal (FFat) &mdash; sisa ")) + String((unsigned long)(FFat.totalBytes()-FFat.usedBytes())/1024) + " KB</option>";
+  if (ffatReady) html += String("<option value='auto' selected>") + (uiLang==LANG_ID ? "Otomatis: MP3/NES/WAD ke FFat, penuh ke SD" : "Auto: MP3/NES/WAD to FFat, then SD") + "</option>";   // BIGFS_V1
+  if (sdReady) html += String("<option value='sd'") + (ffatReady ? "" : " selected") + ">SD Card</option>";
+  if (ffatReady) html += String("<option value='ffat'>") + String(RPTR("Flash internal (FFat) &mdash; sisa ")) + String((unsigned long)(FFat.totalBytes()-FFat.usedBytes())/1024) + " KB</option>";
   html += "</select><br>";
   html += "<input id='dirT' type='text' value='" + String("") + String("' placeholder='") + String(uiLang==LANG_ID?"Folder tujuan (opsional), mis. /apps/hello":"Destination folder (optional), e.g. /apps/hello") + String("' style='margin-bottom:10px;padding:8px;width:90%;background:#2a2a2a;color:#fff;border:1px solid #444;border-radius:6px;'>");   // NYXFS_DUAL_V1
   html += String("<div id='dz'>") + String(uiLang==LANG_ID?"<b>Tarik &amp; lepas</b> file atau folder ke sini<br>":"<b>Drag &amp; drop</b> files or folders here<br>") + String("<span style='font-size:12px'>") + String(uiLang==LANG_ID?"atau ketuk area ini untuk memilih file":"or tap this area to choose files") + String("</span></div>");
@@ -2955,6 +2957,24 @@ void handleWebRoot() {
     html += String("<tr><td colspan='3'>") + String(uiLang==LANG_ID?"SD Card Tidak Terdeteksi":"SD card not detected") + String("</td></tr>");
   }
   html += "</table></div>";
+
+  // BIGFS_V1: salinan FFat di SD
+  if (sdReady && SD_MMC.exists(BIG_SD_DIR)) {
+    html += String("<div class='card'><h3>") + (uiLang==LANG_ID ? "Salinan FFat di SD (/ffat)" : "FFat overflow on SD (/ffat)") + "</h3><table>";
+    const char* dirs[2] = { BIG_SD_DIR, BIG_SD_DIR "/music" };
+    for (int d = 0; d < 2; d++) {
+      File r = SD_MMC.open(dirs[d]);
+      if (!r) continue;
+      for (File f = r.openNextFile(); f; f = r.openNextFile()) {
+        if (f.isDirectory()) continue;
+        String nm = f.name(); nm = nm.substring(nm.lastIndexOf('/') + 1);
+        String p = escapeHtml(String(dirs[d]) + "/" + nm);
+        html += "<tr><td>" + p + "</td><td>" + String((unsigned long)f.size()) + " B</td><td><a href='/download?file=" + p + "'>Download</a> | <a href='/delete?file=" + p + "' style='color:#ff5252' onclick=\"return confirm('" + String(RPTR("Hapus file ")) + p + "?')\">" + RPTR("Hapus") + "</a></td></tr>";
+      }
+      r.close();
+    }
+    html += "</table></div>";
+  }
 
   // FFAT_UPLOAD_V1: daftar file di flash internal (FFat)
   if (ffatReady) {
@@ -3152,6 +3172,36 @@ static bool   webUpOk      = false;   // WEBFM_UPLOAD_UX_V1: hasil upload terakh
 static bool   ffatUpToFfat = false;   // FFAT_UPLOAD_V1
 static bool   ffatUpFail   = false;
 static String ffatUpName;
+// BIGFS_V1: berkas besar (.mp3/.nes/.wad) ke FFat dulu; FFat penuh -> salinannya di SD, folder /ffat.
+#define BIG_FF_SISA   (512UL * 1024UL)   // ruang FFat yg disisakan utk pengaturan/cache
+static bool   bigUp = false;             // upload ini memakai mode otomatis
+static size_t bigBudget = 0, bigWritten = 0;
+static bool bigIsType(String n) { n.toLowerCase(); return n.endsWith(".mp3") || n.endsWith(".nes") || n.endsWith(".wad"); }
+static void bigMkParent(fs::FS& f, const String& path) {
+  for (int i = 1; i < (int)path.length(); i++) if (path[i] == '/') f.mkdir(path.substring(0, i));
+}
+// pindahkan bagian yg sudah tertulis di FFat ke SD, lalu lanjutkan upload di sana
+static bool bigSpillToSd() {
+  uploadFile.close();
+  if (!sdReady) return false;
+  String dst = String(BIG_SD_DIR) + ffatUpName;
+  bigMkParent(SD_MMC, dst);
+  File in = FFat.open(ffatUpName, FILE_READ);
+  uploadFile = SD_MMC.open(dst, FILE_WRITE);
+  uint8_t* b = (uint8_t*)malloc(4096);
+  size_t left = bigWritten;
+  while (b && in && uploadFile && left) {
+    int n = in.read(b, left < 4096 ? left : 4096);
+    if (n <= 0 || uploadFile.write(b, n) != (size_t)n) break;
+    left -= n;
+    delay(0);
+  }
+  free(b);
+  if (in) in.close();
+  FFat.remove(ffatUpName);
+  ffatUpToFfat = false;
+  return uploadFile && left == 0;
+}
 void handleUploadStream() {
   HTTPUpload& upload = webServer.upload();
   if (upload.status == UPLOAD_FILE_START) webUpOk = false;   // WEBFM_UPLOAD_UX_V1
@@ -3174,6 +3224,16 @@ void handleUploadStream() {
     ffatUpFail = false;
     ffatUpName = filename;
     ffatUpToFfat = ffatReady && (webServer.arg("fs") == "ffat" || filename.endsWith(".depth.png") || ((!sdReady || RP_SD_REMOTE) && isWallpaperPath(filename)));   // FFAT_UPLOAD_V1
+    // BIGFS_V1
+    bigUp = webServer.arg("fs") == "auto" && bigIsType(filename) && (!dirOk || upDir == "/music");
+    bigWritten = 0; bigBudget = 0;
+    if (bigUp) {
+      size_t fr = ffatReady ? (size_t)(FFat.totalBytes() - FFat.usedBytes()) : 0;
+      ffatUpToFfat = fr > BIG_FF_SISA;
+      if (ffatUpToFfat) bigBudget = fr - BIG_FF_SISA;
+      else if (sdReady) filename = String(BIG_SD_DIR) + filename;
+      if (!ffatUpToFfat) bigMkParent(SD_MMC, filename);
+    }
     if (filename.lastIndexOf('/') > 0) {   // NYXFS_DUAL_V1: buat folder induk (mkdir -p)
       String dp = filename.substring(0, filename.lastIndexOf('/'));
       for (int i = 1; i <= (int)dp.length(); i++) {
@@ -3188,13 +3248,24 @@ void handleUploadStream() {
     webUpOk = (bool)uploadFile;   // WEBFM_UPLOAD_UX_V1
   } else if (upload.status == UPLOAD_FILE_WRITE) {
     if (uploadFile && !ffatUpFail) {
+      if (bigUp && ffatUpToFfat && bigWritten + upload.currentSize > bigBudget && !bigSpillToSd()) {   // BIGFS_V1
+        webUpOk = false; ffatUpFail = true; ffatUpToFfat = true;
+        if (sdReady) SD_MMC.remove(String(BIG_SD_DIR) + ffatUpName);   // buang potongan di SD
+        return;
+      }
       size_t w = uploadFile.write(upload.buf, upload.currentSize);
+      bigWritten += w;
       if (ffatUpToFfat && w != upload.currentSize) ffatUpFail = true;   // FFat penuh -> file dibuang di akhir
       if (w != upload.currentSize) webUpOk = false;   // WEBFM_UPLOAD_UX_V1 (SD/FFat penuh)
     }
   } else if (upload.status == UPLOAD_FILE_END) {
     if (uploadFile) uploadFile.close();
     if (ffatUpToFfat && ffatUpFail) { FFat.remove(ffatUpName); ffatUpFail = false; webUpOk = false; needRedrawNow(); return; }
+    if (bigUp && webUpOk) {   // BIGFS_V1: buang salinan lama di sisi lain supaya tidak dobel
+      String copy = String(BIG_SD_DIR) + ffatUpName;
+      if (ffatUpToFfat) { if (sdReady && SD_MMC.exists(copy)) SD_MMC.remove(copy); }
+      else if (ffatReady && FFat.exists(ffatUpName)) FFat.remove(ffatUpName);
+    }
     // v47: kalau yg baru selesai diupload PERSIS wallpaper.jpg, langsung
     // reload wallpaper skrg jg (live, gak perlu restart ESP32)
     String fn = upload.filename; if (!fn.startsWith("/")) fn = "/" + fn;

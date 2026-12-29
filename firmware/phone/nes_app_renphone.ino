@@ -41,12 +41,12 @@ static const int NES_ITEMS_PER_PAGE = 5;
 // nesUseFfat dipakai juga oleh osd_getromdata() di nes_osd_renphone.ino
 // (satu translation unit, jadi gak perlu extern).
 bool nesUseFfat = false;
+static uint8_t nesRomSrc[NES_MAX_ROMS];   // BIGFS_V1: 0 = SD, 1 = FFat
 
 // Pilih storage aktif. Return false kalau dua-duanya gak tersedia.
 static bool nesPickStorage(){
-  if (sdReady)   { nesUseFfat = false; return true; }
-  if (ffatReady) { nesUseFfat = true;  return true; }
-  return false;
+  nesUseFfat = !sdReady && ffatReady;
+  return sdReady || ffatReady;
 }
 
 // Referensi ke filesystem aktif (SD_MMC atau FFat -- dua2nya turunan fs::FS).
@@ -70,25 +70,32 @@ volatile int nesExitRequested = 0;
 // konsisten cara SD_MMC.open()-nya (pakai "/" + nama file, BUKAN
 // "/sdcard/..." -- SD_MMC di ESP32 udah otomatis anggap "/" = root SD,
 // gak perlu prefix mountpoint lagi).
-static void nesScanRoms(){
-  nesRomCount = 0;
-  if(!nesPickStorage()) return;
-  File root = nesFS().open("/");
+static void nesScanDir(fs::FS& fsx, const char* dir, const char* prefix, uint8_t src){
+  File root = fsx.open(dir);
   if(!root || !root.isDirectory()){ if(root) root.close(); return; }
   File f = root.openNextFile();
   while(f && nesRomCount < NES_MAX_ROMS){
     if(!f.isDirectory()){
       String name = String(f.name());
-      int slashIdx = name.lastIndexOf('/');
-      if(slashIdx >= 0) name = name.substring(slashIdx+1);
+      name = String(prefix) + name.substring(name.lastIndexOf('/') + 1);
       String lower = name; lower.toLowerCase();
-      if(lower.endsWith(".nes")){
+      bool dup = false;
+      for(int i = 0; i < nesRomCount; i++) if(nesRomList[i] == name) dup = true;
+      if(lower.endsWith(".nes") && !dup){
+        nesRomSrc[nesRomCount] = src;
         nesRomList[nesRomCount++] = name;
       }
     }
     f = root.openNextFile();
   }
   root.close();
+}
+
+static void nesScanRoms(){
+  nesRomCount = 0;
+  if(!nesPickStorage()) return;
+  if(sdReady){ nesScanDir(SD_MMC, "/", "", 0); nesScanDir(SD_MMC, "/ffat", "ffat/", 0); }   // BIGFS_V1
+  if(ffatReady) nesScanDir(FFat, "/", "", 1);
 }
 
 // Task terpisah -- WAJIB, karena nofrendo_main() itu BLOCKING (baru
@@ -268,7 +275,6 @@ void drawNes(LGFX_Sprite& s) {
   if (nesShowingPicker) {
     s.setTextColor(T().accent); s.setTextSize(1);
     s.setCursor(8, 26); s.print(RPTR("Pilih ROM NES"));
-    if (nesUseFfat) { s.setTextColor(TFT_YELLOW); s.setCursor(SCR_W - 70, 26); s.print("[FFat]"); s.setTextColor(T().accent); }
 
     int listY = 44, itemH = 26;
     int startIdx = nesListPage * NES_ITEMS_PER_PAGE;
@@ -328,6 +334,7 @@ void nesTouch(int tx, int ty, bool held, bool newT) {
         String fn = nesRomList[idx];
         if (!fn.startsWith("/")) fn = "/" + fn;
         fn.toCharArray(nesRomPath, sizeof(nesRomPath));
+        nesUseFfat = nesRomSrc[idx] == 1;   // BIGFS_V1
         nesShowingPicker = false;
         needRedraw = true;
         nesStartGame();

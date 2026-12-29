@@ -89,6 +89,33 @@ MAP = {
  '%': ("fill", ["leaf"]),                          # PROFILE_SWITCH_V1: ikon boot profil hemat-ram
 }
 
+# TABLER_V1: ikon bawaan = Tabler (MIT). Nama Phosphor di MAP hanya dipakai utk bobot "fill".
+TABLER_VER = "3.56.0"
+TABLER = dict((l[0], l[2:]) for l in (
+ "~=map-2 ^=compass ?=books &=shovel ==cube-3d-sphere ;=file-type-pdf J=clock +=calculator 3=cube @=settings N=notes C=brush "
+ "A=message-dots F=folder M=movie U=download B=battery-4 S=bug V=feather 2=number-2 X=hash K=wall Q=question-mark O=planet "
+ "E=world G=photo Z=ghost P=bulb R=flame #=layout-grid H=cpu *=star D=device-gamepad-2 y=device-tv T=trophy w=wave-sine "
+ "m=music t=stopwatch v=microphone g=photo k=camera h=sparkles u=wifi s=satellite e=activity a=plane x=cloud b=book p=phone "
+ "q=chess c=message-circle r=antenna-bars-5 z=cloud-upload n=package d=code i=info-circle o=user j=skull f=mountain "
+ "l=hourglass $=terminal-2 %=leaf").split())
+
+def fetch_tabler(sym, w, offline):
+    os.makedirs(CACHE, exist_ok=True)
+    name = TABLER.get(sym)
+    if not name: return None, None
+    for kind in (["filled", "outline"] if w == "fill" else ["outline"]):
+        cp = os.path.join(CACHE, "tabler-%s-%s.svg" % (name, kind))
+        if not os.path.exists(cp):
+            if offline: continue
+            try:
+                url = "https://cdn.jsdelivr.net/npm/@tabler/icons@%s/icons/%s/%s.svg" % (TABLER_VER, kind, name)
+                with urllib.request.urlopen(url, timeout=20) as r: b = r.read()
+                open(cp, "wb").write(b)
+            except Exception:
+                continue
+        return open(cp, "rb").read().replace(b'stroke-width="2"', b'stroke-width="2.25"'), name
+    return None, None
+
 def svg_url(name, w):
     fn = name if w == "regular" else "%s-%s" % (name, w)
     return BASE % (VER, w, fn)
@@ -149,14 +176,11 @@ def main():
     rows, ok, miss = [], [], []
     for sym, (wt, names) in MAP.items():
         w = wt or a.weight
-        svg = used = None
-        for nm in names:
-            svg = fetch(nm, w, a.offline)
-            if svg: used = nm; break
+        svg, used = fetch_tabler(sym, w, a.offline)
         if not svg:
             miss.append("%s (%s)" % (sym, "/".join(names))); continue
         rows.append((sym, mask4(svg, n))); ok.append("%s=%s" % (sym, used))
-    L = ["// icons_data.h -- DIHASILKAN oleh tools/gen_icons.py (Phosphor Icons %s, MIT (c) Phosphor Icons). Jangan diedit tangan." % VER,
+    L = ["// icons_data.h -- DIHASILKAN oleh tools/gen_icons.py (Tabler Icons %s, MIT (c) Pawel Kuna). Jangan diedit tangan." % TABLER_VER,
          "// NYX_ICONS_V1: mask alpha 4-bit %dx%d, 2 piksel per byte (nibble tinggi dulu)." % (n, n),
          "#pragma once", "#include <Arduino.h>",
          "#define NYX_IC_N %d" % n,
