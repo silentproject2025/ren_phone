@@ -24,6 +24,15 @@ hidfn() {   # $1=nama $2=protocol $3=panjang report $4=descriptor
 }
 KBD='\x05\x01\x09\x06\xa1\x01\x05\x07\x19\xe0\x29\xe7\x15\x00\x25\x01\x75\x01\x95\x08\x81\x02\x95\x01\x75\x08\x81\x03\x95\x05\x75\x01\x05\x08\x19\x01\x29\x05\x91\x02\x95\x01\x75\x03\x91\x03\x95\x06\x75\x08\x15\x00\x25\x65\x05\x07\x19\x00\x29\x65\x81\x00\xc0'
 MOUSE='\x05\x01\x09\x02\xa1\x01\x09\x01\xa1\x00\x05\x09\x19\x01\x29\x03\x15\x00\x25\x01\x95\x03\x75\x01\x81\x02\x95\x01\x75\x05\x81\x03\x05\x01\x09\x30\x09\x31\x09\x38\x15\x81\x25\x7f\x75\x08\x95\x03\x81\x06\xc0\xc0'
+# USBAUTO_V1: tanpa VBUS, state tetap "configured" walau dicabut. Tanpa komputer, kiriman HID macet; itu penandanya.
+HIDG=${HIDG:-/dev/hidg1}
+probe() {
+  [ -e "$HIDG" ] || return 0
+  ( for i in 1 2 3; do printf '\\0\\0\\0\\0' >"$HIDG" || exit 1; done ) >/dev/null 2>&1 & q=$!
+  sleep 1
+  if kill -0 $q 2>/dev/null; then kill -9 $q 2>/dev/null; wait $q 2>/dev/null; return 1; fi
+  wait $q
+}
 mkimg() {
   [ -f "$IMG" ] && return 0
   [ -d "$SD" ] && { [ -n "$NOMOUNTCHK" ] || grep -q " $SD " /proc/mounts; } || { say "no SD card"; return 1; }
@@ -48,13 +57,14 @@ work()  {   # $@ = msc hid net
       net) add rndis.gs0 || fail net ;;
     esac
   done
+  case " $* " in *" hid "*|*" net "*) ;; *) hidfn hid.usb1 2 4 "$MOUSE" || say "no auto-off probe" ;; esac
   bind || fail "bind (too many functions?)"
   echo "$*" >"$RUN/mode"; say "active: adb $*"
   case " $* " in *" net "*) sleep 1; ifconfig usb0 192.168.77.1 netmask 255.255.255.0 up 2>/dev/null ;; esac
   n=0
   while [ "$(cat "$RUN/pid" 2>/dev/null)" = $$ ]; do
     sleep 2
-    if [ "$(ustate)" = configured ]; then n=0; else n=$((n+2)); fi
+    if [ "$(ustate)" = configured ] && probe; then n=0; else n=$((n+3)); fi
     [ $n -ge "$IDLE" ] && { say "no computer for ${IDLE}s"; off; rm -f "$RUN/pid"; break; }
   done
 }
