@@ -496,6 +496,36 @@ static const char* brwTileUrl(int i) { return i < 4 ? BRW_SC_URL[i] : brwBm[i - 
 static void brwTileXY(int i, int& x, int& y) { int w = SCR_W / 4; x = (i % 4) * w + w / 2; y = BRW_TOP + 40 + (i / 4) * 44; }
 static int brwRecY(int i) { return BRW_TOP + 172 + i * 22; }
 
+// BRW_IKON_V1: ikon garis (ujung bulat, anti-alias) pada kisi -8..8
+enum { BI_BACK, BI_FWD, BI_HOME, BI_LINK, BI_GO, BI_RELOAD, BI_LOCK, BI_WARN, BI_MARK, BI_TEXT, BI_UP, BI_BOOK, BI_THEME, BI_EXIT, BI_SEARCH, BI_NEWS, BI_CLOUD };
+static const int8_t bi_BACK[] = {12,-28,-16,0,12,28};
+static const int8_t bi_FWD[] = {-12,-28,16,0,-12,28};
+static const int8_t bi_HOME[] = {-32,-4,0,-32,32,-4,127,0,-24,-8,-24,28,24,28,24,-8,127,0,-8,28,-8,8,8,8,8,28};
+static const int8_t bi_LINK[] = {-4,-12,12,-28,28,-12,12,4,4,4,127,0,4,12,-12,28,-28,12,-12,-4,-4,-4};
+static const int8_t bi_GO[] = {-24,0,24,0,127,0,4,-20,24,0,4,20};
+static const int8_t bi_RELOAD[] = {26,0,25,8,21,16,16,21,8,25,0,26,-8,25,-16,21,-21,16,-25,8,-26,0,-25,-8,-21,-16,-16,-21,-8,-25,0,-26,8,-25,16,-21,127,0,4,-21,16,-21,16,-33};
+static const int8_t bi_LOCK[] = {-20,-4,20,-4,20,28,-20,28,-20,-4,127,0,-12,-4,-12,-20,-4,-28,4,-28,12,-20,12,-4};
+static const int8_t bi_WARN[] = {0,-28,32,28,-32,28,0,-28,127,0,0,-8,0,8,127,0,0,20,0,20};
+static const int8_t bi_MARK[] = {-20,-28,20,-28,20,32,0,16,-20,32,-20,-28};
+static const int8_t bi_TEXT[] = {-32,24,-16,-24,0,24,127,0,-24,8,-8,8,127,0,12,24,24,-4,32,24,127,0,16,16,28,16};
+static const int8_t bi_UP[] = {0,28,0,-12,127,0,-20,4,0,-16,20,4,127,0,-24,-28,24,-28};
+static const int8_t bi_BOOK[] = {0,-20,-12,-28,-32,-24,-32,24,-12,20,0,28,12,20,32,24,32,-24,12,-28,0,-20,0,28};
+static const int8_t bi_THEME[] = {29,0,27,9,23,17,17,23,9,27,0,29,-9,27,-17,23,-23,17,-27,9,-29,0,-27,-9,-23,-17,-17,-23,-9,-27,0,-29,9,-27,17,-23,23,-17,27,-9,29,0,127,0,0,-29,0,29,127,0,12,-16,12,16};
+static const int8_t bi_EXIT[] = {4,-28,-28,-28,-28,28,4,28,127,0,-8,0,28,0,127,0,12,-16,28,0,12,16};
+static const int8_t bi_SEARCH[] = {14,-8,13,-1,10,5,5,10,-1,13,-8,14,-15,13,-21,10,-26,5,-29,-1,-30,-8,-29,-15,-26,-21,-21,-26,-15,-29,-8,-30,-1,-29,5,-26,10,-21,13,-15,14,-8,127,0,8,8,30,30};
+static const int8_t bi_NEWS[] = {-28,-28,28,-28,28,28,-28,28,-28,-28,127,0,-16,-12,16,-12,127,0,-16,4,16,4,127,0,-16,16,4,16};
+static const int8_t bi_CLOUD[] = {-16,24,-21,23,-25,21,-29,17,-31,13,-32,8,-31,3,-29,-1,-25,-5,-21,-7,-16,-8,-19,-10,-16,-16,-12,-20,-6,-23,0,-24,6,-23,12,-20,16,-16,19,-10,18,-4,22,-3,26,-1,29,2,31,6,32,10,31,14,29,18,26,21,22,23,18,24,-16,24};
+static const int8_t* const BI_PTS[] = {bi_BACK,bi_FWD,bi_HOME,bi_LINK,bi_GO,bi_RELOAD,bi_LOCK,bi_WARN,bi_MARK,bi_TEXT,bi_UP,bi_BOOK,bi_THEME,bi_EXIT,bi_SEARCH,bi_NEWS,bi_CLOUD};
+static const uint8_t BI_LEN[] = {sizeof(bi_BACK),sizeof(bi_FWD),sizeof(bi_HOME),sizeof(bi_LINK),sizeof(bi_GO),sizeof(bi_RELOAD),sizeof(bi_LOCK),sizeof(bi_WARN),sizeof(bi_MARK),sizeof(bi_TEXT),sizeof(bi_UP),sizeof(bi_BOOK),sizeof(bi_THEME),sizeof(bi_EXIT),sizeof(bi_SEARCH),sizeof(bi_NEWS),sizeof(bi_CLOUD)};
+static void brwIcon(LGFX_Sprite& s, int id, int cx, int cy, float sc, uint16_t col, float r = 0.9f) {
+  const int8_t* p = BI_PTS[id];
+  sc *= 0.25f;
+  for (int i = 0; i + 3 < BI_LEN[id]; i += 2) {
+    if (p[i] == 127 || p[i + 2] == 127) continue;
+    s.drawWideLine(cx + p[i] * sc, cy + p[i + 1] * sc, cx + p[i + 2] * sc, cy + p[i + 3] * sc, r, col);
+  }
+}
+
 static void brwDrawHome(LGFX_Sprite& s) {
   brwText(s, SCR_W / 2, BRW_TOP + 8, RPTR("Mau buka apa?"), T().text, T().bg);
   const uint16_t tile = blend565(T().bg, T().text, 40);
@@ -507,7 +537,10 @@ static void brwDrawHome(LGFX_Sprite& s) {
     else { const char* h = strstr(u, "://"); h = h ? h + 3 : u; if (!strncmp(h, "www.", 4)) h += 4; strlcpy(name, h, sizeof name); name[strcspn(name, "/")] = 0; }
     char ini[2] = { (char)toupper((unsigned char)name[0]), 0 };
     s.fillSmoothCircle(x, y, 13, tile);
-    brwText(s, x, y - 4, ini, T().text, tile);
+    if (i == 1) brwIcon(s, BI_SEARCH, x, y, 0.8f, T().text);
+    else if (i == 2) brwIcon(s, BI_NEWS, x, y, 0.8f, T().text);
+    else if (i == 3) brwIcon(s, BI_CLOUD, x, y, 0.85f, T().text);
+    else brwText(s, x, y - 4, ini, T().text, tile);
     brwFit(s, name, sizeof name, SCR_W / 4 - 4);
     brwText(s, x, y + 17, name, T().text, T().bg);
   }
@@ -526,11 +559,11 @@ static void brwDrawBar(LGFX_Sprite& s) {
   const uint16_t pill = blend565(T().bg, T().text, 28);
   bool typing = brwMode == 1, page = !brwHome && brwUrl[0];
   int tx = 18, right = SCR_W - 38;
-  if (page && !typing) {                                       // ikon situs: bola dunia; "!" merah untuk http
-    if (!strncasecmp(brwUrl, "http://", 7)) brwStr(s, 17, 32, "!", T().danger, pill);
-    else { brwRing(s, 19, 37, 5, T().subtext, pill); s.drawFastHLine(14, 37, 11, T().subtext); s.drawFastVLine(19, 32, 11, T().subtext); }
+  if (page && !typing) {                                       // gembok = https, segitiga merah = http
+    const bool plain = !strncasecmp(brwUrl, "http://", 7);
+    brwIcon(s, plain ? BI_WARN : BI_LOCK, 20, 37, 0.65f, plain ? T().danger : T().subtext, 0.7f);
     tx = 31;
-  }
+  } else { brwIcon(s, BI_SEARCH, 20, 37, 0.65f, T().subtext, 0.7f); tx = 31; }
   char q[BRW_URL_LEN];
   if (typing) { strlcpy(q, brwInput.c_str(), sizeof q); int maxc = (right - tx - 4) / 6, L = strlen(q); if (L > maxc && maxc > 3) memmove(q, q + L - maxc, maxc + 1); }
   else {
@@ -541,8 +574,8 @@ static void brwDrawBar(LGFX_Sprite& s) {
   brwStr(s, tx, 32, q[0] ? q : RPTR("Cari atau ketik alamat"), q[0] ? T().text : T().subtext, pill);
   if (typing) { int cx = tx + (q[0] ? (int)s.textWidth(q) + 1 : -3); s.fillRect(cx, 31, 1, 12, T().accent); }
   int cx = SCR_W - 22, cy = 37;                                // tombol kanan: buka / muat ulang
-  if (typing) { s.fillSmoothCircle(cx, cy, 10, T().accent); s.drawWideLine(cx - 5, cy, cx + 5, cy, 0.8f, T().bg); s.drawWideLine(cx + 1, cy - 4, cx + 5, cy, 0.8f, T().bg); s.drawWideLine(cx + 1, cy + 4, cx + 5, cy, 0.8f, T().bg); }
-  else if (page) { brwRing(s, cx, cy, 7, T().text, pill); s.fillRect(cx + 2, cy - 7, 6, 6, blend565(T().bg, T().text, 28)); s.fillTriangle(cx + 2, cy - 7, cx + 7, cy - 6, cx + 4, cy - 2, T().text); }
+  if (typing) { s.fillSmoothCircle(cx, cy, 11, T().accent); brwIcon(s, BI_GO, cx, cy, 0.8f, T().bg); }
+  else if (page) brwIcon(s, BI_RELOAD, cx, cy, 0.85f, T().text);
 }
 
 static void brwDrawProgress(LGFX_Sprite& s) {
@@ -557,17 +590,15 @@ static void brwDrawNav(LGFX_Sprite& s) {
   bool cb = true, cf = !brwHome && brwPos + 1 < brwHistN;
   for (int i = 0; i < 5; i++) {
     int x = w * i + w / 2;
-    if (i < 2) {
-      uint16_t c = (i == 0 ? cb : cf) ? T().text : dim; int d = i == 0 ? 1 : -1;
-      s.drawWideLine(x - 4 * d, cy, x + 3 * d, cy - 7, 1.0f, c); s.drawWideLine(x - 4 * d, cy, x + 3 * d, cy + 7, 1.0f, c);
-    } else if (i == 2) {
-      uint16_t c = brwHome ? T().accent : T().text;
-      s.drawWideLine(x - 8, cy - 1, x, cy - 8, 0.8f, c); s.drawWideLine(x, cy - 8, x + 8, cy - 1, 0.8f, c); nyxAaRRRing(s, x - 6, cy - 1, 13, 10, 2, c);
-    } else if (i == 3) {                                       // jumlah tautan (seperti penghitung tab)
-      uint16_t c = brwMode == 2 ? T().accent : (brwLinkN && !brwHome ? T().text : dim);
-      nyxAaRR(s, x - 10, cy - 8, 21, 17, 5, c); nyxAaRR(s, x - 9, cy - 7, 19, 15, 4, T().surface);
-      char n[6]; snprintf(n, sizeof n, "%d", brwHome ? 0 : (brwLinkN > 99 ? 99 : brwLinkN)); brwText(s, x, cy - 4, n, c, T().surface);
-    } else for (int k = -1; k <= 1; k++) s.fillSmoothCircle(x, cy + k * 6, 2, brwMenu ? T().accent : T().text);
+    if (i < 2) brwIcon(s, i == 0 ? BI_BACK : BI_FWD, x, cy, 1.0f, (i == 0 ? cb : cf) ? T().text : dim, 1.1f);
+    else if (i == 2) {
+      if (brwHome) nyxAaRR(s, x - 17, cy - 13, 34, 26, 13, blend565(T().surface, T().accent, 60));
+      brwIcon(s, BI_HOME, x, cy, 1.0f, brwHome ? T().accent : T().text);
+    } else if (i == 3) {                                       // tautan + jumlahnya
+      const uint16_t c = brwMode == 2 ? T().accent : (brwLinkN && !brwHome ? T().text : dim);
+      brwIcon(s, BI_LINK, x - 4, cy, 1.0f, c);
+      if (brwLinkN && !brwHome) { char n[6]; snprintf(n, sizeof n, "%d", brwLinkN > 99 ? 99 : brwLinkN); brwStr(s, x + 6, cy + 1, n, c, T().surface); }
+    } else for (int k = -1; k <= 1; k++) s.fillSmoothCircle(x + k * 7, cy, 2, brwMenu ? T().accent : T().text);
   }
   nyxAaRR(s, SCR_W / 2 - 48, SCR_H - 6, 96, 4, 2, blend565(T().bg, T().text, 170));
 }
@@ -587,7 +618,10 @@ static void brwDrawMenu(LGFX_Sprite& s) {
   for (int i = 0; i < 8; i++) {
     int x = 9 + (i % 2) * (cw + 6), y = top + 7 + (i / 2) * 35;
     nyxAaRR(s, x, y, cw, 30, 9, blend565(T().bg, T().text, 30));
-    brwText(s, x + cw / 2, y + 10, RPTR(lab[i]), i == 7 ? T().danger : T().text, blend565(T().bg, T().text, 30));
+    static const uint8_t ic[8] = { BI_MARK, BI_TEXT, BI_UP, BI_RELOAD, BI_HOME, BI_BOOK, BI_THEME, BI_EXIT };
+    const uint16_t c = i == 7 ? T().danger : T().text;
+    brwIcon(s, ic[i], x + 17, y + 15, 0.75f, c, 0.8f);
+    brwStr(s, x + 32, y + 10, RPTR(lab[i]), c, blend565(T().bg, T().text, 30));
   }
 }
 
