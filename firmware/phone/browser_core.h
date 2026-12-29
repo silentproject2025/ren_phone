@@ -13,8 +13,8 @@
 #ifndef EXT_RAM_BSS_ATTR
 #define EXT_RAM_BSS_ATTR
 #endif
-#define BRW_TXT_CAP    49152          // teks hasil konversi (byte)
-#define BRW_MAX_LINES  3000
+#define BRW_TXT_CAP    131072          // teks hasil konversi (byte)
+#define BRW_MAX_LINES  8000
 #define BRW_MAX_LINKS  96
 #define BRW_HREF_LEN   112
 #define BRW_LBL_LEN    30
@@ -222,17 +222,19 @@ static void brwCloseLink(BrwCv& c) {
 }
 
 // BRW_IMG_V1: gambar. Tiap gambar memesan BRW_IMG_ROWS baris penanda "\x01<nomor><baris>" di posisi aslinya.
-#define BRW_IMGS     8
+#define BRW_IMGS     16
 #define BRW_IMG_ROWS 8
 static bool brwImgOn = false;
 static int  brwImgN = 0;
 #define BRW_IMG_URL  384                                  // BRW_GAMBAR_V1
 static char brwImgSrc[BRW_IMGS][BRW_IMG_URL] EXT_RAM_BSS_ATTR;
+static const char* brwFormLabel = "[Isi pencarian]";   // BROWSER_V3
 static void brwConvert(const char* h, size_t n, const char* base) {
   BrwCv c; c.out = brwTxt; c.cap = BRW_TXT_CAP; c.n = 0; c.nlCount = 2; c.pendSpace = false; c.inPre = false;
   c.curLink = -1; c.linkStart = 0; c.linkEmit = 0;
   brwLinkN = 0; brwTitle[0] = 0; brwImgN = 0;
   bool inTitle = false; size_t tl = 0;
+  char fAct[BRW_HREF_LEN] = "", fHid[64] = ""; bool fGet = false;
   const char* p = h; const char* end = h + n;
   while (p < end && c.n + 8 < c.cap) {
     unsigned char ch = (unsigned char)*p;
@@ -297,6 +299,30 @@ static void brwConvert(const char* h, size_t n, const char* base) {
         } else brwCloseLink(c);
         continue;
       }
+      if (brwTagIs(nm, "form")) {                              // BROWSER_V3: hanya form GET
+        fGet = false; fHid[0] = 0;
+        char v[BRW_HREF_LEN];
+        if (!closing && !(brwAttr(body, blen, "method", v, sizeof v) && !strcasecmp(v, "post"))) {
+          if (brwAttr(body, blen, "action", v, sizeof v) && v[0]) fGet = brwResolve(base, v, fAct, sizeof fAct);
+          else { strlcpy(fAct, base, sizeof fAct); fGet = strlen(base) < sizeof fAct; }
+          if (fGet) { char* q = strchr(fAct, '?'); if (q) *q = 0; }
+        }
+      }
+      if (fGet && !closing && brwTagIs(nm, "input")) {
+        char ty[12] = "", name[24] = "", val[40] = "", ev[64];
+        brwAttr(body, blen, "type", ty, sizeof ty); brwAttr(body, blen, "name", name, sizeof name); brwAttr(body, blen, "value", val, sizeof val);
+        if (name[0] && !strcasecmp(ty, "hidden")) {
+          brwEnc(val, ev, sizeof ev); const size_t u = strlen(fHid);
+          if (u + strlen(name) + strlen(ev) + 3 < sizeof fHid) snprintf(fHid + u, sizeof fHid - u, "%s=%s&", name, ev);
+        } else if (name[0] && (!ty[0] || !strcasecmp(ty, "text") || !strcasecmp(ty, "search")) && brwLinkN < BRW_MAX_LINKS
+                   && strlen(fAct) + strlen(fHid) + strlen(name) + 6 < BRW_HREF_LEN) {
+          brwCloseLink(c); brwNL(c, 1);
+          snprintf(brwLinkHref[brwLinkN], BRW_HREF_LEN, "%s?%s%s={q}", fAct, fHid, name);
+          brwLinkLbl[brwLinkN][0] = 0; c.curLink = brwLinkN++; c.linkEmit = 0; c.linkStart = c.n;
+          brwPutStr(c, brwFormLabel); brwCloseLink(c); brwNL(c, 1); fGet = false;
+        }
+        continue;
+      }
       if (brwImgOn && !closing && brwTagIs(nm, "img") && brwImgN < BRW_IMGS) {
         char src[BRW_IMG_URL], num[8];
         const bool has = (brwAttr(body, blen, "data-src", src, sizeof src) && src[0]) || (brwAttr(body, blen, "src", src, sizeof src) && src[0]);
@@ -350,6 +376,20 @@ static void brwConvert(const char* h, size_t n, const char* base) {
   c.out[c.n] = 0; brwTxtLen = c.n;
   brwTrim(brwTitle);
   for (int i = 0; i < brwLinkN; i++) if (!brwLinkLbl[i][0]) strlcpy(brwLinkLbl[i], brwLinkHref[i], BRW_LBL_LEN);
+}
+
+// BROWSER_V3: baris berikutnya (mulai `from`, memutar) yang memuat q; -1 = tidak ada
+static bool brwHas(const char* s, int n, const char* q) {
+  const int m = (int)strlen(q);
+  for (int i = 0; m && i + m <= n; i++) if (!strncasecmp(s + i, q, m)) return true;
+  return false;
+}
+static int brwFindLine(const char* q, int from) {
+  for (int k = 0; k < brwLnN; k++) {
+    const int i = (from + k) % brwLnN;
+    if (brwHas(brwTxt + brwLnS[i], brwLnE[i] - brwLnS[i], q)) return i;
+  }
+  return -1;
 }
 
 // Bungkus per baris (kolom = lebar layar / 6 px).

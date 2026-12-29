@@ -2546,5 +2546,16 @@ static const I18nPair I18N_DICT[] = {
   { "Putar ke lanskap dulu", "Rotate to landscape first" },
   { "Menyiapkan gambar...", "Preparing image..." },
   { "Gagal menyiapkan gambar", "Failed to prepare image" },
+  { "Isi pencarian", "Enter search" },
+  { "[Isi pencarian]", "[Enter search]" },
+  { "Tidak ditemukan", "Not found" },
+  { "Tidak bisa disimpan", "Could not save" },
+  { "Disimpan offline", "Saved offline" },
+  { "Cari di halaman", "Find in page" },
+  { "Cari berikutnya", "Find next" },
+  { "Simpan offline", "Save offline" },
+  { "Halaman offline", "Offline pages" },
+  { "Ganti tab", "Switch tab" },
+  { "Lainnya", "More" },
 };
 static const int I18N_DICT_N = (int)(sizeof(I18N_DICT)/sizeof(I18N_DICT[0]));

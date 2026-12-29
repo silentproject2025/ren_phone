@@ -18,7 +18,7 @@
 #include "browser_core.h"
 
 
-#define BRW_BODY_MAX   (160 * 1024)   // batas unduhan HTML mentah
+#define BRW_BODY_MAX   (384 * 1024)   // BROWSER_V3 batas unduhan HTML mentah
 #define BRW_HIST       8
 #define BRW_LH         13             // tinggi baris teks (px)
 
@@ -279,7 +279,7 @@ static void brwTaskFunc(void* parameter) {
 }
 
 // ---- cache halaman di PSRAM: kembali/maju tanpa unduh ulang ----
-#define BRW_CACHE 4
+#define BRW_CACHE 6
 struct BrwPg {
   char url[BRW_URL_LEN], title[44]; char* txt; size_t len; int scroll, linkN, imgN; uint32_t age; bool reader;
   int32_t a[BRW_MAX_LINKS], b[BRW_MAX_LINKS];
@@ -327,12 +327,77 @@ static bool brwPgRestore(const char* u) {
   return true;
 }
 
+// ---- BROWSER_V3 ----
+static char brwFindQ[40] = "", brwFormUrl[BRW_HREF_LEN] = "";
+static int  brwFindAt = -1, brwMenuPg = 0;
+static bool brwTyping() { return brwMode == 1 || brwMode >= 3; }
+static void brwAsk(uint8_t mode) { brwInput = ""; brwMode = mode; brwMenu = false; kbTarget = &brwInput; kbVisible = true; kbMode = KB_LOWER; needRedraw = true; }
+static void brwFindNext() {
+  const int i = brwFindLine(brwFindQ, brwFindAt + 1);
+  if (i < 0) { showToast(RPTR("Tidak ditemukan")); return; }
+  brwFindAt = i; brwScroll = min(i * BRW_LH * brwZoom, brwMaxScroll()); needRedraw = true;
+}
+#define BRW_OFF 8
+static void brwOffPath(char* p, size_t cap, int i) { snprintf(p, cap, "/.web_offline/%d.bin", i); }
+static void brwOffSave() {
+  if (!sdReady || brwHome || !brwUrl[0] || brwBusy) { showToast(RPTR("Tidak bisa disimpan")); return; }
+  brwPgSave();
+  const int c = brwPgFind(brwUrl);
+  if (c < 0) { showToast(RPTR("Memori habis")); return; }
+  SD_MMC.mkdir("/.web_offline");
+  Preferences p; p.begin("brw", false);
+  const int slot = p.getInt("off", 0) % BRW_OFF;          // penuh: timpa yang paling lama
+  char path[32]; brwOffPath(path, sizeof path, slot);
+  File f = SD_MMC.open(path, FILE_WRITE);
+  bool ok = f && f.write((const uint8_t*)brwPg[c], sizeof(BrwPg)) == sizeof(BrwPg)
+              && f.write((const uint8_t*)brwPg[c]->txt, brwPg[c]->len) == brwPg[c]->len;
+  if (f) f.close();
+  if (ok) p.putInt("off", slot + 1);
+  p.end();
+  showToast(ok ? RPTR("Disimpan offline") : RPTR("Tidak bisa disimpan"));
+}
+static bool brwOffRead(int i, void* dst, bool withText) {
+  BrwPg& g = *(BrwPg*)dst;
+  char path[32]; brwOffPath(path, sizeof path, i);
+  if (!sdReady || !SD_MMC.exists(path)) return false;
+  File f = SD_MMC.open(path, FILE_READ);
+  bool ok = f && f.read((uint8_t*)&g, sizeof(BrwPg)) == sizeof(BrwPg) && g.len < BRW_TXT_CAP && g.linkN >= 0 && g.linkN <= BRW_MAX_LINKS;
+  if (ok && withText) ok = f.read((uint8_t*)brwTxt, g.len) == g.len;
+  if (f) f.close();
+  return ok;
+}
+static void brwOffOpen(int i) {                            // i < 0 = daftar halaman tersimpan
+  if (!brwAllocBufs()) return;
+  BrwPg* g = (BrwPg*)ps_malloc(sizeof(BrwPg));
+  if (!g) return;
+  brwPgSave(); brwImgFree();
+  if (i < 0) {
+    String h = "<h1>Offline</h1>";
+    for (int k = 0; k < BRW_OFF; k++) if (brwOffRead(k, g, false)) {
+      g->title[sizeof g->title - 1] = 0; g->url[BRW_URL_LEN - 1] = 0;
+      h += "<p><a href=\"http://offline.local/" + String(k) + "\">" + String(g->title[0] ? g->title : g->url) + "</a></p>";
+    }
+    brwImgOn = false; brwConvert(h.c_str(), h.length(), "http://offline.local/"); brwUrl[0] = 0;
+  } else if (brwOffRead(i, g, true)) {
+    brwTxtLen = g->len; brwTxt[brwTxtLen] = 0;
+    strlcpy(brwUrl, g->url, sizeof brwUrl); strlcpy(brwTitle, g->title, sizeof brwTitle);
+    brwLinkN = g->linkN; brwImgN = 0;
+    memcpy(brwLkA, g->a, sizeof g->a); memcpy(brwLkB, g->b, sizeof g->b);
+    memcpy(brwLinkHref, g->href, sizeof g->href); memcpy(brwLinkLbl, g->lbl, sizeof g->lbl);
+    for (int k = 0; k < BRW_IMGS; k++) brwImgSt[k] = 2;      // gambar tidak ikut disimpan
+  } else showToast(RPTR("Tidak ditemukan"));
+  free(g);
+  brwWrap(brwCols()); brwScroll = 0; brwHome = false; brwMode = 0; brwErr[0] = 0; brwFindAt = -1; needRedraw = true;
+}
 static void brwLoad(const char* url, uint8_t hmode) {
   if (!brwBusy && brwTaskHandle != NULL && url && url[0]) {   // masih memuat gambar: hentikan, lalu buka
     brwStop = true; strlcpy(brwPend, url, sizeof(brwPend)); brwPendMode = hmode; return;
   }
   if (brwBusy || brwTaskHandle != NULL) { showToast(RPTR("Tunggu, masih memuat")); return; }
   if (!url || !url[0]) return;
+  if (strstr(url, "{q}")) { strlcpy(brwFormUrl, url, sizeof brwFormUrl); brwAsk(4); return; }
+  if (!strncmp(url, "http://offline.local/", 21)) { brwOffOpen(url[21] ? atoi(url + 21) : -1); return; }
+  brwFindAt = -1;
   brwPgSave();
   if (hmode == BRW_H_BACK || hmode == BRW_H_FWD) {
     if (brwPgRestore(url)) {
@@ -361,7 +426,6 @@ static void brwGo(const char* typed) {
 // SEARCH_HIST_V1
 #define BRW_SH_TOP 54
 static const char* brwShFilter() { return brwInput == brwUrl ? "" : brwInput.c_str(); }
-static void brwSubmit() { shRecord(SH_BRW, brwInput.c_str()); brwGo(brwInput.c_str()); }
 
 static void brwProgStep() {       // merayap ke target tahap sekarang; selesai -> penuh lalu hilang
   const float target = brwBusy ? 75 : (brwTaskHandle != NULL ? 95 : 0);
@@ -468,6 +532,40 @@ static void brwBackNav() {
 static void brwFwdNav() { if (!brwBusy && !brwHome && brwPos + 1 < brwHistN) brwLoad(brwHist[brwPos + 1], BRW_H_FWD); }
 static void brwType() { brwInput = brwHome ? "" : brwUrl; brwMode = 1; brwMenu = false; kbTarget = &brwInput; kbVisible = true; kbMode = KB_LOWER; }
 
+// ---- BROWSER_V3: kirim ketikan & tab ----
+static void brwSubmit() {
+  const uint8_t m = brwMode; brwMode = 0;
+  if (m == 3) { strlcpy(brwFindQ, brwInput.c_str(), sizeof brwFindQ); brwFindAt = -1; if (brwFindQ[0]) brwFindNext(); }
+  else if (m == 4) {
+    char enc[BRW_URL_LEN], u[BRW_URL_LEN];
+    brwEnc(brwInput.c_str(), enc, sizeof enc);
+    const char* q = strstr(brwFormUrl, "{q}");
+    if (!q || snprintf(u, sizeof u, "%.*s%s%s", (int)(q - brwFormUrl), brwFormUrl, enc, q + 3) >= (int)sizeof u) { showToast(RPTR("Alamat tidak valid")); return; }
+    brwLoad(u, BRW_H_PUSH);
+  } else { shRecord(SH_BRW, brwInput.c_str()); brwGo(brwInput.c_str()); }
+}
+#define BRW_TABS 3
+struct BrwTab { int n, pos, scroll; char hist[BRW_HIST][BRW_URL_LEN]; };
+static BrwTab* brwTabs = nullptr;
+static int brwTab = 0;
+static void brwTabNext() {
+  if (brwBusy || brwTaskHandle != NULL) { showToast(RPTR("Tunggu, masih memuat")); return; }
+  if (!brwTabs) { brwTabs = (BrwTab*)ps_calloc(BRW_TABS, sizeof(BrwTab)); if (!brwTabs) return; for (int i = 0; i < BRW_TABS; i++) brwTabs[i].pos = -1; }
+  BrwTab& o = brwTabs[brwTab];
+  o.n = brwHistN; o.pos = brwPos; o.scroll = brwHome ? 0 : brwScroll; memcpy(o.hist, brwHist, sizeof o.hist);
+  brwPgSave();
+  brwTab = (brwTab + 1) % BRW_TABS;
+  BrwTab& t = brwTabs[brwTab];
+  brwHistN = t.n; brwPos = t.pos; memcpy(brwHist, t.hist, sizeof t.hist);
+  brwImgFree(); brwUrl[0] = 0; brwTitle[0] = 0; brwLnN = 0; brwLinkN = 0; brwImgN = 0; brwTxtLen = 0; brwScroll = 0; brwErr[0] = 0; brwFindAt = -1; brwMode = 0;
+  brwHome = brwPos < 0;
+  if (!brwHome) {
+    if (brwPgRestore(brwHist[brwPos])) brwScroll = t.scroll;
+    else { brwLoad(brwHist[brwPos], BRW_H_KEEP); brwWantScroll = t.scroll; }
+  }
+  char m[16]; snprintf(m, sizeof m, "Tab %d/%d", brwTab + 1, BRW_TABS); showToast(m);
+}
+
 // ---- halaman awal: pintasan + bookmark ----
 static const char* const BRW_SC_NAME[4] = { "Wikipedia", "Cari", "Berita", "Cuaca" };
 static const char* const BRW_SC_URL[4]  = { "https://id.m.wikipedia.org", "https://lite.duckduckgo.com/lite/", "https://lite.cnn.com", "https://wttr.in/?T" };
@@ -506,7 +604,7 @@ static void brwDrawHome(LGFX_Sprite& s) {
 static void brwDrawBar(LGFX_Sprite& s) {
   nyxAaRR(s, 6, 24, SCR_W - 12, 26, 13, blend565(T().bg, T().text, 28));
   const uint16_t pill = blend565(T().bg, T().text, 28);
-  bool typing = brwMode == 1, page = !brwHome && brwUrl[0];
+  bool typing = brwTyping(), page = !brwHome && brwUrl[0];
   int tx = 18, right = SCR_W - 38;
   if (page && !typing) {                                       // gembok = https, segitiga merah = http
     const bool plain = !strncasecmp(brwUrl, "http://", 7);
@@ -520,7 +618,7 @@ static void brwDrawBar(LGFX_Sprite& s) {
     size_t L = strlen(q); if (L && q[L - 1] == '/') q[L - 1] = 0;
     brwFit(s, q, sizeof q, right - tx);
   }
-  brwStr(s, tx, 32, q[0] ? q : RPTR("Cari atau ketik alamat"), q[0] ? T().text : T().subtext, pill);
+  brwStr(s, tx, 32, q[0] ? q : brwMode == 3 ? RPTR("Cari di halaman") : brwMode == 4 ? RPTR("Isi pencarian") : RPTR("Cari atau ketik alamat"), q[0] ? T().text : T().subtext, pill);
   if (typing) { int cx = tx + (q[0] ? (int)s.textWidth(q) + 1 : -3); s.fillRect(cx, 31, 1, 12, T().accent); }
   int cx = SCR_W - 22, cy = 37;                                // tombol kanan: buka / muat ulang
   if (typing) { s.fillSmoothCircle(cx, cy, 11, T().accent); brwIcon(s, BI_GO, cx, cy, 0.8f, T().bg); }
@@ -563,14 +661,16 @@ static void brwDrawMenu(LGFX_Sprite& s) {
     "Halaman awal",
     brwReader ? "Mode baca: aktif" : "Mode baca: mati",
     brwTheme == 0 ? "Tema: sistem" : brwTheme == 1 ? "Tema: sepia" : "Tema: gelap",
-    "Keluar" };
+    "Lainnya" };
+  const char* lab2[8] = { "Cari di halaman", "Cari berikutnya", "Simpan offline", "Halaman offline", "Ganti tab", "Halaman awal", "Kembali", "Keluar" };
   for (int i = 0; i < 8; i++) {
     int x = 9 + (i % 2) * (cw + 6), y = top + 7 + (i / 2) * 35;
     nyxAaRR(s, x, y, cw, 30, 9, blend565(T().bg, T().text, 30));
     static const uint8_t ic[8] = { BI_MARK, BI_TEXT, BI_UP, BI_RELOAD, BI_HOME, BI_BOOK, BI_THEME, BI_EXIT };
-    const uint16_t c = i == 7 ? T().danger : T().text;
-    brwIcon(s, ic[i], x + 17, y + 15, 0.75f, c, 0.8f);
-    brwStr(s, x + 32, y + 10, RPTR(lab[i]), c, blend565(T().bg, T().text, 30));
+    const uint16_t c = brwMenuPg && i == 7 ? T().danger : T().text;
+    static const uint8_t ic2[8] = { BI_SEARCH, BI_FWD, BI_MARK, BI_BOOK, BI_LINK, BI_HOME, BI_BACK, BI_EXIT };
+    brwIcon(s, brwMenuPg ? ic2[i] : ic[i], x + 17, y + 15, 0.75f, c, 0.8f);
+    brwStr(s, x + 32, y + 10, RPTR(brwMenuPg ? lab2[i] : lab[i]), c, blend565(T().bg, T().text, 30));
   }
 }
 
@@ -608,6 +708,7 @@ static void brwDrawPage(LGFX_Sprite& s) {
       continue;
     }
     const int cw = 6 * brwZoom, mx = brwMX();
+    if (brwFindAt >= 0 && brwHas(line, L, brwFindQ)) s.drawRect(mx - 2, y - 2, L * cw + 4, lh, lk);
     for (int k = 0; k < L;) {                                  // potong per ruas: teks biasa / tautan
       const int off = a + k; int stop = a + L; bool isLink = false;
       for (int j = 0; j < brwLinkN; j++) {
@@ -652,7 +753,7 @@ static void brwDrawLinks(LGFX_Sprite& s) {
 // ---------------------------------------------------------------------
 void brwEnter() {
   if (!brwMtx) brwMtx = xSemaphoreCreateMutex();
-  brwBmIO(false); brwRecIO(false); brwFull = false;
+  brwFormLabel = RPTR("[Isi pencarian]"); brwBmIO(false); brwRecIO(false); brwFull = false;
   brwHome = !(brwLnN > 0 || brwBusy); brwMode = 0; brwMenu = false; brwDrag = false;
   needRedraw = true;
 }
@@ -668,7 +769,7 @@ static void brwDrawAll(LGFX_Sprite& s) {
   if (brwMode == 2) brwDrawLinks(s);
   else if (brwHome) brwDrawHome(s);
   else brwDrawPage(s);
-  if (brwMode == 1 && kbVisible && kbTarget == &brwInput) { shDraw(s, SH_BRW, brwShFilter(), BRW_SH_TOP); drawKb(s); }
+  if (brwTyping() && kbVisible && kbTarget == &brwInput) { if (brwMode == 1) shDraw(s, SH_BRW, brwShFilter(), BRW_SH_TOP); drawKb(s); }
   else if (brwChrome()) { brwDrawNav(s); if (brwMenu) brwDrawMenu(s); }
   drawToast(s);
 }
@@ -695,6 +796,17 @@ static void brwMenuTap(int x, int y) {
   int top = brwSheetY(), row = (y - top - 4) / 35;
   if (y < top + 4 || y >= brwBarY() || row > 3) return;       // ketuk di luar = tutup
   int i = row * 2 + (x >= SCR_W / 2 ? 1 : 0);
+  if (brwMenuPg) {
+    if (i == 0) { if (!brwHome) brwAsk(3); }
+    else if (i == 1) { if (!brwHome && brwFindQ[0]) brwFindNext(); }
+    else if (i == 2) brwOffSave();
+    else if (i == 3) brwLoad("http://offline.local/", BRW_H_KEEP);
+    else if (i == 4) brwTabNext();
+    else if (i == 5) { brwHome = true; brwMode = 0; }
+    else if (i == 6) { brwMenuPg = 0; brwMenu = true; }
+    else navBack();
+    return;
+  }
   if (i == 0) brwBmToggle();
   else if (i == 1) { if (!brwBusy) { brwZoom = 3 - brwZoom; brwScroll = 0; if (brwLnN > 0) brwWrap(brwCols()); } }
   else if (i == 2) brwScroll = 0;
@@ -702,7 +814,7 @@ static void brwMenuTap(int x, int y) {
   else if (i == 4) { brwHome = true; brwMode = 0; }
   else if (i == 5) { brwReader = !brwReader; brwBmIO(true); if (!brwHome && brwUrl[0]) brwLoad(brwUrl, BRW_H_KEEP); }
   else if (i == 6) { brwTheme = (brwTheme + 1) % 3; brwBmIO(true); brwMenu = true; }
-  else navBack();
+  else { brwMenuPg = 1; brwMenu = true; }
 }
 
 // ketukan di halaman -> tautan terdekat (toleransi 1 baris)
@@ -751,8 +863,8 @@ static void brwTouchAll(int x, int y, bool held, bool isNew) {
   bool kbOn = kbVisible && kbTarget == &brwInput;
   if (kbOn && y >= kbY() - 2) { kbTouch(x, y); needRedraw = true; return; }
   if (kbOn) {                                                 // SEARCH_HIST_V1
-    int r = shTouch(SH_BRW, brwShFilter(), brwInput, x, y, BRW_SH_TOP);
-    if (r == 2) { brwCloseKb(); brwMode = 0; brwSubmit(); }
+    int r = brwMode != 1 ? 0 : shTouch(SH_BRW, brwShFilter(), brwInput, x, y, BRW_SH_TOP);
+    if (r == 2) { brwCloseKb(); brwSubmit(); }
     if (r) { needRedraw = true; return; }
   }
   needRedraw = true;
@@ -760,12 +872,12 @@ static void brwTouchAll(int x, int y, bool held, bool isNew) {
   if (brwChrome() && y >= 22 && y < BRW_TOP) {                // kotak alamat
     vibTap();
     if (x >= SCR_W - 38) {
-      if (brwMode == 1) { brwCloseKb(); brwMode = 0; brwSubmit(); }
+      if (brwTyping()) { brwCloseKb(); brwSubmit(); }
       else if (!brwHome && brwUrl[0]) brwLoad(brwUrl, BRW_H_KEEP);
-    } else brwType();
+    } else if (!brwTyping()) brwType();
     return;
   }
-  if (brwMode == 1) { brwCloseKb(); brwMode = 0; return; }
+  if (brwTyping()) { brwCloseKb(); brwMode = 0; return; }
   if (brwChrome() && y >= SCR_H - 9 && abs(x - SCR_W / 2) <= 80) { navBack(); return; }   // home indicator
   if (brwChrome() && y >= brwBarY()) {                        // toolbar bawah
     vibTap();
@@ -774,7 +886,7 @@ static void brwTouchAll(int x, int y, bool held, bool isNew) {
     else if (i == 1) { brwMode = 0; brwFwdNav(); }
     else if (i == 2) { brwHome = true; brwMode = 0; }
     else if (i == 3) { if (!brwHome && brwLinkN > 0) { brwMode = brwMode == 2 ? 0 : 2; brwLinkPage = 0; } }
-    else brwMenu = true;
+    else { brwMenu = true; brwMenuPg = 0; }
     return;
   }
   if (brwMode == 2) {
