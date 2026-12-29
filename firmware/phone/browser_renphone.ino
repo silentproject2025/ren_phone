@@ -113,18 +113,43 @@ static size_t brwImgGet(const char* url, uint8_t* buf) {        // 0 = gagal / l
   }
   return n;
 }
+// BRW_CEPAT_V1: unduh lewat proxy memakai SATU koneksi HTTPS untuk semua gambar
+static size_t brwImgGetR(HTTPClient& http, WiFiClientSecure& sc, const char* url, uint8_t* buf, int& code) {
+  code = 0;
+  if (brwStop || WiFi.status() != WL_CONNECTED) return 0;
+  nasaWaitForHeap();
+  if (!http.begin(sc, url)) return 0;
+  size_t n = 0; bool ok = false;
+  code = http.GET();
+  if (code == HTTP_CODE_OK) {
+    BrwSink sink; sink.b = buf;
+    if (http.writeToStream(&sink) > 0) { n = sink.n; ok = true; }
+  }
+  http.end();                       // koneksi tetap hidup untuk gambar berikutnya
+  if (!ok) sc.stop();               // jangan sisakan data setengah jalan di koneksi
+  return n;
+}
 static void brwImgFetch() {                                     // BRW_GAMBAR_V1
   uint8_t* buf = (uint8_t*)ps_malloc(BRW_IMG_MAX);
+  WiFiClientSecure sc; sc.setInsecure();                        // dibuat SEBELUM http (umur lebih panjang)
+  HTTPClient http; http.setReuse(true); http.setTimeout(10000); http.setConnectTimeout(8000);
+  http.setUserAgent("Mozilla/5.0 (RenPhone; ESP32-S3) TextBrowser/1.0");
+  int netFail = 0;                                              // proxy tak terjangkau 2x -> langsung saja
   for (int i = 0; i < brwImgN && !brwStop; i++) {
     if (buf) {
-      size_t n = brwImgGet(brwImgSrc[i], buf);
-      if (n) brwImgDecode(i, buf, n);
-      if (brwImgSt[i] != 1) {                                   // format lain / terlalu besar -> jadi JPEG baseline
+      if (netFail < 2) {                                        // 1) proxy: sudah diperkecil, JPEG baseline
         char enc[BRW_IMG_URL * 3], px[BRW_IMG_URL * 3 + 96];
         brwEnc(brwImgSrc[i], enc, sizeof enc);
-        snprintf(px, sizeof px, "https://wsrv.nl/?url=%s&w=%d&h=%d&fit=inside&we&output=jpg&q=75&bg=white",
+        snprintf(px, sizeof px, "https://wsrv.nl/?url=%s&w=%d&h=%d&fit=inside&we&output=jpg&q=70&bg=white",
                  enc, SCR_W - 16, BRW_IMG_ROWS * BRW_LH - 4);
-        n = brwImgGet(px, buf);
+        int code;
+        size_t n = brwImgGetR(http, sc, px, buf, code);
+        netFail = code < 0 ? netFail + 1 : 0;
+        if (n) brwImgDecode(i, buf, n);
+      }
+      if (brwImgSt[i] != 1 && !brwStop) {                       // 2) cadangan: sumber asli (mis. jaringan lokal)
+        sc.stop();                                              // hanya satu sesi TLS pada satu waktu (hemat RAM)
+        size_t n = brwImgGet(brwImgSrc[i], buf);
         if (n) brwImgDecode(i, buf, n);
       }
     }
