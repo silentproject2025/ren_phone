@@ -332,6 +332,7 @@ static char brwFindQ[40] = "", brwFormUrl[BRW_HREF_LEN] = "";
 static int  brwFindAt = -1, brwMenuPg = 0;
 static bool brwTyping() { return brwMode == 1 || brwMode >= 3; }
 static void brwAsk(uint8_t mode) { brwInput = ""; brwMode = mode; brwMenu = false; kbTarget = &brwInput; kbVisible = true; kbMode = KB_LOWER; needRedraw = true; }
+static int brwMaxScroll();
 static void brwFindNext() {
   const int i = brwFindLine(brwFindQ, brwFindAt + 1);
   if (i < 0) { showToast(RPTR("Tidak ditemukan")); return; }
