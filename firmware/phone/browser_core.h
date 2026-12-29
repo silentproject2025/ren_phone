@@ -216,10 +216,16 @@ static void brwCloseLink(BrwCv& c) {
   c.curLink = -1;
 }
 
+// BRW_IMG_V1: gambar. Tiap gambar memesan BRW_IMG_ROWS baris penanda "\x01<nomor><baris>" di posisi aslinya.
+#define BRW_IMGS     8
+#define BRW_IMG_ROWS 8
+static bool brwImgOn = false;
+static int  brwImgN = 0;
+static char brwImgSrc[BRW_IMGS][BRW_HREF_LEN];
 static void brwConvert(const char* h, size_t n, const char* base) {
   BrwCv c; c.out = brwTxt; c.cap = BRW_TXT_CAP; c.n = 0; c.nlCount = 2; c.pendSpace = false; c.inPre = false;
   c.curLink = -1; c.linkStart = 0; c.linkEmit = 0;
-  brwLinkN = 0; brwTitle[0] = 0;
+  brwLinkN = 0; brwTitle[0] = 0; brwImgN = 0;
   bool inTitle = false; size_t tl = 0;
   const char* p = h; const char* end = h + n;
   while (p < end && c.n + 8 < c.cap) {
@@ -280,6 +286,17 @@ static void brwConvert(const char* h, size_t n, const char* base) {
             }
           }
         } else brwCloseLink(c);
+        continue;
+      }
+      if (brwImgOn && !closing && brwTagIs(nm, "img") && brwImgN < BRW_IMGS) {
+        char src[BRW_HREF_LEN], num[8];
+        const bool has = (brwAttr(body, blen, "data-src", src, sizeof src) && src[0]) || (brwAttr(body, blen, "src", src, sizeof src) && src[0]);
+        const bool tiny = (brwAttr(body, blen, "width", num, sizeof num) && atoi(num) > 0 && atoi(num) < 24) || (brwAttr(body, blen, "height", num, sizeof num) && atoi(num) > 0 && atoi(num) < 24);
+        if (has && !tiny && !strstr(src, ".svg") && brwResolve(base, src, brwImgSrc[brwImgN], BRW_HREF_LEN)) {
+          brwNL(c, 1);
+          for (int r = 0; r < BRW_IMG_ROWS; r++) { brwPutRaw(c, '\x01'); brwPutRaw(c, (char)('A' + brwImgN)); brwPutRaw(c, (char)('a' + r)); brwPutRaw(c, '\n'); }
+          c.nlCount = 1; c.pendSpace = false; brwImgN++;
+        }
         continue;
       }
       if (brwTagIs(nm, "br")) { brwPutRaw(c, '\n'); c.nlCount++; c.pendSpace = false; continue; }
