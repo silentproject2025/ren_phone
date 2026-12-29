@@ -15,7 +15,7 @@ static struct {
 } pdf;
 
 #define PDFL_MAX 48
-static struct { String path[PDFL_MAX]; std::atomic<int> n; int top, sy, ly, acc; bool down, drag, partial; } pdfl;
+static EXT_RAM_BSS_ATTR struct { String path[PDFL_MAX]; std::atomic<int> n; int top, sy, ly, acc; bool down, drag, partial; } pdfl;
 
 // PDFNB_V1: satu pekerjaan pada satu waktu. pdfJob hanya diubah UI saat pdfIoBusy = false.
 #define PDFJ_OPEN 1

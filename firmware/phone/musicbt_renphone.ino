@@ -2019,7 +2019,7 @@ static int16_t* dpcmRing = nullptr;
 static volatile uint32_t dpcmHead = 0, dpcmTail = 0;
 static volatile bool dpcmRun = false, dpcmDone = true;
 static void dpcmTask(void*) {
-  static int16_t tmp[512];
+  static EXT_RAM_BSS_ATTR int16_t tmp[512];
   int idle = 0;
   while (dpcmRun) {
     const uint32_t h = dpcmHead, t = dpcmTail, avail = h - t;

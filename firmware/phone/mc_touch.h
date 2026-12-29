@@ -293,7 +293,7 @@ static void mcViewReset(){ mcViewFresh = true; sgHdOn = false; }
 // Satu frame: mask = blok yang baru diterima (blok terakhir selalu ikut, jadi fungsi ini jalan tiap frame).
 // AGPU_DIRTY_V1: bandingkan dengan isi layar (sgPrev), kirim hanya kolom yang berubah per blok.
 static uint8_t* sgPrev = nullptr;
-static uint16_t sgPal[256];
+static EXT_RAM_BSS_ATTR uint16_t sgPal[256];
 static bool sgValid = false;
 static bool agpuDrawDirty(const uint8_t* fb, const uint16_t* palx, uint16_t** dmab, int &c){
   if(!sgPrev) sgPrev = (uint8_t*)ps_malloc(VF_W * VF_H);

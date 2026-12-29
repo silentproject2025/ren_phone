@@ -17,6 +17,12 @@
 // Sandi salah ATAU file diubah -> HMAC tidak cocok -> ditolak sebelum ada yang didekripsi/diterapkan.
 // =====================================================================
 #pragma once
+#ifdef ARDUINO
+#include <esp_attr.h>
+#endif
+#ifndef EXT_RAM_BSS_ATTR
+#define EXT_RAM_BSS_ATTR
+#endif
 #include <stdint.h>
 #include <string.h>
 #include <stddef.h>
@@ -117,7 +123,7 @@ static inline void bkPbkdf2(const uint8_t* pw, size_t pl, const uint8_t* salt, s
 struct BkAes { uint8_t rk[240]; };
 static inline uint8_t bkXt(uint8_t x) { return (uint8_t)((x << 1) ^ ((x & 0x80) ? 0x1b : 0)); }
 static inline const uint8_t* bkSbox() {                   // dibangkitkan sekali (inversi GF(2^8) + afin), tanpa tabel 256 byte yg rawan salah ketik
-  static uint8_t sb[256]; static bool ok = false;
+  static EXT_RAM_BSS_ATTR uint8_t sb[256]; static bool ok = false;
   if (!ok) {
     uint8_t p = 1, q = 1;
     do {

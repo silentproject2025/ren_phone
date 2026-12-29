@@ -11544,7 +11544,7 @@ uint16_t zoomIconCol(int ai){   // ICONZOOM_V1: sama dgn aturan di drawAppIcon()
 }
 // NAV_SPLASH_V1: kotak + ikon disusun di sprite dulu lalu dikirim sekali (tanpa kedip)
 void navZoomSplash(int ai,int x,int y,int w,int h,int rr,uint16_t col){
-  static LGFX_Sprite sp(&display);
+  static EXT_RAM_BSS_ATTR LGFX_Sprite sp(&display);
   int r=min(w,h)/2; if(r>20) r=20+(r-20)/3; if(r>44) r=44;   // ikon ikut membesar bersama kotak
   if(ai>=0 && r>=6){
     sp.setPsram(true); sp.setColorDepth(16);
@@ -14060,7 +14060,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
 #define RP_SETT_CACHE 1          // 0 = matikan (buat membandingkan)
 #endif
 #define SETT_CACHE_MAXH 3000
-static LGFX_Sprite settCache;
+static EXT_RAM_BSS_ATTR LGFX_Sprite settCache;
 static bool settCacheOk=false;
 static int  settCacheKey[4];
 static bool settCacheDirty=false;          // SETT_PREBUILD_V2
@@ -17009,7 +17009,7 @@ static void updFmtDur(char* out, size_t n, unsigned long sec){
 // UPD_RING_V1: cincin akresi (progres) + 3 komet (menunggu).
 #include "boot_loader_core.h"
 #define UPR_E 64
-static LGFX_Sprite updRing(&display);
+static EXT_RAM_BSS_ATTR LGFX_Sprite updRing(&display);
 static uint32_t updRingAt = 0;
 static bool updRingReady(){
   if(updRing.getBuffer()) return true;

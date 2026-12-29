@@ -51,7 +51,7 @@ static void agAssets(){
   static const int16_t lineV[] = { AG_U(-0.06),0,AG_U(0.6), AG_U(0.06),0,AG_U(0.6), AG_U(0.06),0,AG_U(-0.6), AG_U(-0.06),0,AG_U(-0.6) };
   static const uint8_t lineT[] = { 0,1,2,2, 0,2,3,2 };
   gpuMesh(0, shipV, 5, shipT, 6); gpuMesh(1, rockV, 6, rockT, 8); gpuMesh(2, lineV, 4, lineT, 2);
-  static uint8_t rockTx[1024];
+  static EXT_RAM_BSS_ATTR uint8_t rockTx[1024];
   for(int i = 0; i < 1024; i++){ uint32_t h = (uint32_t)(i/32/2*16 + i%32/2 + 1) * 2654435761u; h ^= h >> 15; h *= 2246822519u; rockTx[i] = (h >> 28) < 5 ? 4 : (h >> 28) < 11 ? 1 : 5; }
   gpuTexture(0, rockTx); gpuColor(4, 100,82,70); gpuColor(5, 205,190,170);
   gpuColor(0, 255,165,38); gpuColor(1, 158,140,128); gpuColor(2, 64,153,255); gpuColor(3, 128,255,255);
