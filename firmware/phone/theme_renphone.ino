@@ -496,7 +496,7 @@ static void icpFinish(){
       int rc = icpInstall(icpList[i].id, thBuf, thLen, icpList[i].sha);
       if(rc == 0){ icpMsg[0] = 0; icpRefreshStates(); showToast("Pack downloaded"); }
       else {
-        snprintf(icpMsg, sizeof(icpMsg), "%s", rc == 1 ? "Checksum mismatch" : (rc == 2 ? "Bad pack file" : "Flash write failed"));
+        snprintf(icpMsg, sizeof(icpMsg), "%s", rc == 1 ? "Checksum mismatch" : (rc == 2 ? "Bad pack file" : "SD card write failed"));
         vibError();
       }
     }

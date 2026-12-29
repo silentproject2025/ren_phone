@@ -1,3 +1,4 @@
+// ICON_SD_V1: pack & pilihan aktif sekarang di SD card
 // iconpack_renphone.ino -- penyimpan + pemuat Icon Pack (ICONPACK_V1)
 //
 // Pack ikon yg diunduh dari tab "Icons" app Theme (theme_renphone.ino). Logika murni: iconpack_core.h.
@@ -31,13 +32,13 @@ static bool icpPathOf(const char* id, char* out, size_t cap){
   return true;
 }
 static bool icpInstalled(const char* id){
-  char p[56]; if(!ffatReady || !icpPathOf(id, p, sizeof(p))) return false;
-  return FFat.exists(p);
+  char p[56]; if(!sdReady || !icpPathOf(id, p, sizeof(p))) return false;
+  return SD_MMC.exists(p);
 }
 // baca berkas utuh ke PSRAM (maks ICP_MAX_FILE). Pemanggil membebaskan dgn heap_caps_free.
 static uint8_t* icpReadAll(const char* path, size_t* outLen){
-  if(!ffatReady) return nullptr;
-  File f = FFat.open(path, FILE_READ);
+  if(!sdReady) return nullptr;
+  File f = SD_MMC.open(path, FILE_READ);
   if(!f) return nullptr;
   size_t sz = (size_t)f.size();
   if(sz < ICP_HDR || sz > ICP_MAX_FILE){ f.close(); return nullptr; }
@@ -58,10 +59,10 @@ static uint8_t* icpReadAll(const char* path, size_t* outLen){
 }
 // tulis lewat berkas sementara + potongan 4 KB + rename (listrik putus tidak meninggalkan berkas setengah jadi)
 static bool icpWriteAll(const char* dst, const uint8_t* data, size_t len){
-  if(!ffatReady) return false;
-  if(!FFat.exists(ICP_DIR)) FFat.mkdir(ICP_DIR);
+  if(!sdReady) return false;
+  if(!SD_MMC.exists(ICP_DIR)) SD_MMC.mkdir(ICP_DIR);
   const char* tmp = "/iconpack.tmp";
-  File f = FFat.open(tmp, FILE_WRITE);
+  File f = SD_MMC.open(tmp, FILE_WRITE);
   if(!f) return false;
   size_t off = 0; bool ok = true;
   while(off < len){
@@ -71,9 +72,9 @@ static bool icpWriteAll(const char* dst, const uint8_t* data, size_t len){
     vTaskDelay(1);
   }
   f.close();
-  if(!ok){ FFat.remove(tmp); return false; }
-  if(FFat.exists(dst)) FFat.remove(dst);
-  if(!FFat.rename(tmp, dst)){ FFat.remove(tmp); return false; }
+  if(!ok){ SD_MMC.remove(tmp); return false; }
+  if(SD_MMC.exists(dst)) SD_MMC.remove(dst);
+  if(!SD_MMC.rename(tmp, dst)){ SD_MMC.remove(tmp); return false; }
   return true;
 }
 static void icpDropCaches(){
@@ -100,10 +101,10 @@ static void icpClearActive(){
 }
 // dipanggil sekali setelah FFat siap (dari icpLookup)
 static void icpBoot(){
-  if(!ffatReady) return;                       // coba lagi nanti
+  if(!sdReady) return;                       // coba lagi nanti
   icpBootDone = true;
-  if(!FFat.exists(ICP_CFG)) return;
-  File f = FFat.open(ICP_CFG, FILE_READ);
+  if(!SD_MMC.exists(ICP_CFG)) return;
+  File f = SD_MMC.open(ICP_CFG, FILE_READ);
   if(!f) return;
   char id[24]; int n = 0;
   while(f.available() && n < (int)sizeof(id) - 1){
@@ -125,13 +126,13 @@ const uint8_t* icpLookup(char sym){
 bool icpIsActive(const char* id){ return id[0] ? !strcmp(icpActive, id) : icpActive[0] == 0; }
 bool icpHasPack(const char* id){ return icpInstalled(id); }
 
-// pilih pack ("" = Phosphor bawaan) dan simpan pilihan di FFat. false = gagal, pilihan lama tetap.
+// pilih pack ("" = Phosphor bawaan) dan simpan pilihan di SD_MMC. false = gagal, pilihan lama tetap.
 bool icpUse(const char* id){
-  if(!ffatReady) return false;
+  if(!sdReady) return false;
   icpBootDone = true;
   if(!id[0]){
     icpClearActive();
-    if(FFat.exists(ICP_CFG)) FFat.remove(ICP_CFG);
+    if(SD_MMC.exists(ICP_CFG)) SD_MMC.remove(ICP_CFG);
     icpDropCaches();
     return true;
   }
@@ -145,13 +146,13 @@ bool icpUse(const char* id){
 }
 // hapus berkas pack; bila sedang aktif kembali ke Phosphor
 bool icpRemovePack(const char* id){
-  char p[56]; if(!ffatReady || !icpPathOf(id, p, sizeof(p))) return false;
+  char p[56]; if(!sdReady || !icpPathOf(id, p, sizeof(p))) return false;
   bool wasActive = !strcmp(icpActive, id);
   if(wasActive) icpUse("");
-  if(FFat.exists(p)) FFat.remove(p);
+  if(SD_MMC.exists(p)) SD_MMC.remove(p);
   return true;
 }
-// pasang pack dari buffer unduhan: cek SHA-256 + format, lalu tulis ke FFat.
+// pasang pack dari buffer unduhan: cek SHA-256 + format, lalu tulis ke SD_MMC.
 // 0 = ok, 1 = SHA salah, 2 = format salah, 3 = gagal menulis FFat
 int icpInstall(const char* id, const uint8_t* data, size_t len, const char* shaHex){
   unsigned char dg[32]; mbedtls_sha256(data, len, dg, 0);
