@@ -25,10 +25,31 @@ static void lyLayout(LyricView& v, const char* text, int maxW) {
     v.st[v.n] = i; v.len[v.n] = end - i; v.n++; i = end;
   }
 }
-// posisi huruf yang sedang dinyanyikan (perkiraan: merata sepanjang 85% durasi baris)
+// PETLYRIC_V2: bobot kata = jumlah suku kata (kelompok vokal), koma/titik menambah jeda
+static int lyWeight(const char* s, int n) {
+  int w = 0, extra = 0; bool vow = false;
+  for (int i = 0; i < n; i++) {
+    const bool v = s[i] && strchr("aiueoyAIUEOY", s[i]);
+    if (v && !vow) w++;
+    vow = v;
+    if (strchr(",.;:!?", s[i]) && s[i]) extra = 1;
+  }
+  return (w ? w : 1) * 2 + extra;
+}
+// posisi (indeks huruf) kata yang sedang dinyanyikan; dur = lama bernyanyi baris ini (dihitung HP)
 static float lyPos(const LyricView& v, uint32_t el, uint32_t dur) {
-  const float k = dur ? (float)el / (dur * 0.85f) : 1.0f;
-  return (k > 1 ? 1 : k) * strlen(v.text);
+  const char* t = v.text; const int L = (int)strlen(t);
+  int total = 0;
+  for (int i = 0, j; i < L; i = j + 1) { for (j = i; j < L && t[j] != ' '; j++) {} if (j > i) total += lyWeight(t + i, j - i); }
+  const float at = dur ? (float)el / dur * total : (float)total;
+  int sum = 0, last = 0;
+  for (int i = 0, j; i < L; i = j + 1) {
+    for (j = i; j < L && t[j] != ' '; j++) {}
+    if (j == i) continue;
+    last = i; sum += lyWeight(t + i, j - i);
+    if (at < sum) break;
+  }
+  return last + 0.5f;
 }
 static inline uint16_t lyBlend(uint16_t bg, uint16_t fg, int a) {   // a = 0..15
   const int r = (bg >> 11) + ((int)(fg >> 11) - (bg >> 11)) * a / 15;

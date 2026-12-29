@@ -5003,18 +5003,43 @@ static uint32_t musLyNow(uint32_t now) {
   if (musLoaded && !musPaused && pm > 0) { uint32_t d = now - lyPrevAt; if (d > 350) d = 350; t += d; }
   return t;
 }
+// PETLYRIC_V2: perkiraan suku kata & tempo lagu (ms per suku kata)
+static int musLySyl(const char* s) {
+  int n = 0; bool vow = false;
+  for (; *s; s++) { const bool v = strchr("aiueoyAIUEOY", *s) != nullptr; if (v && !vow) n++; vow = v; }
+  return n;
+}
+static uint32_t musLyTempo() {
+  static uint32_t ver = 0xFFFFFFFFu, val = 350;
+  if (ver == lyDocVer) return val;
+  ver = lyDocVer; val = 350;
+  const LyDoc* d = lyCur;
+  uint16_t hist[60] = {0}; int cnt = 0;                   // kotak 20 ms, sampai 1200 ms
+  for (int i = 0; i + 1 < d->n; i++) {
+    const int syl = musLySyl(d->text + d->ln[i].off);
+    const uint32_t gap = d->ln[i + 1].ms - d->ln[i].ms;
+    if (syl < 3 || gap > 8000) continue;
+    uint32_t b = gap / syl / 20; if (b > 59) b = 59;
+    hist[b]++; cnt++;
+  }
+  for (int i = 0, acc = 0; cnt && i < 60; i++) { acc += hist[i]; if (acc * 5 >= cnt * 2) { val = i * 20 + 10; break; } }   // persentil 40
+  return val;
+}
 // PETLYRIC_V1: baris lirik aktif untuk Accretion Pet (false = tidak ada lirik tersinkron)
 bool musPetLyric(char* out, int cap, uint32_t* el, uint32_t* dur) {
   const LyDoc* d = lyCur;
   if (lyState != LY_OK || !d->synced || d->n <= 0) return false;
-  const uint32_t t = musLyNow(millis());
+  int32_t tt = (int32_t)musLyNow(millis()) + acpLyricShift;   // PETLYRIC_V2: geser sinkron (minus = lirik lebih lambat)
+  const uint32_t t = tt < 0 ? 0 : (uint32_t)tt;
   const int i = lrcFindLine(d->ln, d->n, t);
   if (i < 0) return false;
   const char* s = d->text + d->ln[i].off;
   lrcFoldAscii(s, strlen(s), out, cap);                   // font pet hanya ASCII
   *el = t - d->ln[i].ms;
   uint32_t len = i + 1 < d->n ? d->ln[i + 1].ms - d->ln[i].ms : 4000;
-  *dur = len > 8000 ? 8000 : len;                         // jeda instrumen panjang: jangan menyala terlalu lambat
+  const uint32_t sing = (uint32_t)musLySyl(s) * musLyTempo();   // PETLYRIC_V2: sisa waktu dianggap jeda
+  const uint32_t cap = len * 19 / 20;
+  *dur = sing && sing < cap ? sing : cap;
   return true;
 }
 static void musLyLayout() {

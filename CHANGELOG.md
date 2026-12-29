@@ -3,6 +3,7 @@
 Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-accretion-v3.md).
 
 ## Unreleased
+- Improved: Accretion Pet lyric timing follows syllables and the song tempo, with an adjustable sync offset (PETLYRIC_V2). Still an estimate. Not yet compiled or run on a device.
 - New: song lyrics on Accretion Pet with smooth text and per-word highlight (PETLYRIC_V1). Turn on the *Lyrics* chip in the Accretion Pet app. Needs synced (LRC) lyrics; word timing is estimated. Update both phone and pet. Not yet compiled or run on a device.
 - Improved: list cards are drawn flat while your finger is moving, on every screen except Home (CARD_MOVE_V1; off when *Blur while scrolling* is on). NOT yet run on a device.
 - Improved: Settings scrolling draws the cards from a PSRAM cache while the list moves (SETT_CACHE_V1; cards are opaque while moving). NOT yet run on a device.
