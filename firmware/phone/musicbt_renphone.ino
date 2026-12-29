@@ -2433,7 +2433,9 @@ void musicLoopPoll() {
   bool onScr = (curScreen() == SCR_MUSIC);
   {   // progres kartu musik di Home/Lock tetap jalan: redraw 1x/detik selagi lagu main
     static uint32_t lastWidgetMs = 0;
-    if ((curScreen() == SCR_HOME || locked) && musLoaded && !musPaused && now - lastWidgetMs >= 1000) {
+    if ((curScreen() == SCR_HOME || locked) && musLoaded && !musPaused && now - lastWidgetMs >= 1000
+        // MUS_SCROLL_V1: frame penuh di tengah scroll membuang cache Home -> tersendat
+        && !(curScreen() == SCR_HOME && !locked && (wasTouched || homeScrollSpringing || fabsf(homeScrollVel) >= 0.04f))) {
       lastWidgetMs = now; needRedraw = true;
     }
   }
