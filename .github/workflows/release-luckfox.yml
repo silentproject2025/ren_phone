@@ -108,6 +108,10 @@ jobs:
         run: |
           make -C firmware/spi_link/webview clean
           make -C firmware/spi_link/webview CC=arm-rockchip830-linux-uclibcgnueabihf-gcc LDFLAGS=-static
+          # WEB_IMG_V1: pakai RGA bila librga tersedia; gagal -> biner CPU di atas tetap dipakai
+          [ -d /tmp/librga-wiki ] || { git clone https://github.com/airockchip/librga.git /tmp/librga-wiki && git -C /tmp/librga-wiki checkout 562b2cd11b2e639b27a2a7f26f3798f77d17299f; } || true
+          cp firmware/spi_link/webview/webview /tmp/webview.cpu
+          make -C firmware/spi_link/webview rga CC=arm-rockchip830-linux-uclibcgnueabihf-gcc CXX=arm-rockchip830-linux-uclibcgnueabihf-g++ RGA=/tmp/librga-wiki || cp /tmp/webview.cpu firmware/spi_link/webview/webview
           cp firmware/spi_link/webview/webview out/
       - name: Build lfxunzip (ekstrak ZIP; boleh gagal, tidak menahan rilis lain)   # LFXUNZIP_V1
         continue-on-error: true

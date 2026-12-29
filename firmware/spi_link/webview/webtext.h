@@ -23,16 +23,20 @@ enum { WA_NORM = 0, WA_HEAD = 1, WA_LINK = 2, WA_DIM = 3, WA_BOLD = 4 };
 
 typedef struct { uint8_t ch[WT_COLS]; uint8_t at[WT_COLS]; uint16_t lk[WT_COLS]; uint8_t len; } wt_line_t;
 
+#define WT_IMGS 12
+typedef struct { int line, rows, bw, w, h; uint8_t* px; uint16_t* rgb; char src[512]; } wt_img_t;   // WEB_IMG_V1
 typedef struct {
   wt_line_t* lines; int nlines, cap;
   char* href[WT_MAXLINKS + 1]; int nlinks;      // 1..nlinks (mentah, belum di-resolve)
   char title[96];
   int truncated;                                // 1 = halaman dipotong (terlalu panjang)
+  wt_img_t img[WT_IMGS]; int nimg;
 } wt_t;
 
 static void wt_init(wt_t* t) { memset(t, 0, sizeof *t); }
 static void wt_free(wt_t* t) {
   for (int i = 1; i <= t->nlinks; i++) free(t->href[i]);
+  for (int i = 0; i < t->nimg; i++) { free(t->img[i].px); free(t->img[i].rgb); }
   free(t->lines); memset(t, 0, sizeof *t);
 }
 
@@ -273,6 +277,20 @@ static void wt_tag(wt_ctx* c, const char* tag, size_t n, const char** cursor, co
       lit[o++] = ']'; lit[o] = 0;
       wt_literal(c, lit, WA_DIM);
     }
+    char src[512], num[12];
+    if (!closing && c->t->nimg < WT_IMGS && ((wt_attr(tag, n, "data-src", src, sizeof src) && src[0]) || (wt_attr(tag, n, "src", src, sizeof src) && src[0])) && strncmp(src, "data:", 5) && !strstr(src, ".svg")) {
+      const int aw = wt_attr(tag, n, "width", num, sizeof num) ? atoi(num) : 0, ah = wt_attr(tag, n, "height", num, sizeof num) ? atoi(num) : 0;
+      if ((aw && aw < 24) || (ah && ah < 24)) return;   // ikon/pelacak kecil dilewati
+      const int bw = aw > 0 && aw < 304 ? aw : 304;
+      int h = aw > 0 && ah > 0 ? (int)((long)ah * bw / aw) : 90; if (h > 170) h = 170;
+      wt_break(c, 1);
+      wt_img_t* im = &c->t->img[c->t->nimg];
+      wt_decode_into(src, strlen(src), im->src, sizeof im->src);
+      im->bw = bw; im->rows = (h + 9) / 10; im->line = c->t->nlines ? c->t->nlines - 1 : 0;
+      if (!c->t->nlines) wt_new_line(c);
+      for (int k = 0; k < im->rows; k++) wt_new_line(c);          // ruang gambar di posisi aslinya
+      c->t->nimg++;
+    }
     return;
   }
 }
@@ -305,7 +323,7 @@ static void wt_parse(wt_t* t, const char* html, size_t n) {
   }
   wt_flush_word(c);
   free(c);
-  while (t->nlines > 0 && t->lines[t->nlines - 1].len == 0) t->nlines--;   // buang baris kosong di akhir
+  while (t->nlines > 0 && t->lines[t->nlines - 1].len == 0 && !(t->nimg && t->nlines <= t->img[t->nimg - 1].line + t->img[t->nimg - 1].rows)) t->nlines--;   // buang baris kosong di akhir
 }
 
 // ---------------- URL ----------------

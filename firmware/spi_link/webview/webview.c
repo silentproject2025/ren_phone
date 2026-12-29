@@ -17,6 +17,7 @@ static void web_hook(const uint8_t* p, uint16_t len);
 #define VTX_RX_HOOK(p, l) web_hook((p), (l))
 #include "vtx.h"
 #include "webdraw.h"
+#include "webimg.h"
 
 static const char* opt_dev = "/dev/spidev0.0";
 static uint32_t opt_hz = 40000000;
@@ -122,7 +123,10 @@ static void move_link(int dir) {
   if (l >= 0 && (l < top || l >= top + WD_ROWS)) { top = l - 3; clamp_top(); }
 }
 
+static uint16_t img_pal[256];   // palet UI + palet adaptif gambar
+static int img_next, img_busy;   // WEB_IMG_V1: gambar diunduh satu per satu sesudah teks tampil
 static void navigate(const char* url, int push) {
+  img_busy = 0; img_next = WT_IMGS;
   pthread_mutex_lock(&mu);
   snprintf(g_url, sizeof g_url, "%s", url); g_id++; if (g_id == 0) g_id++;
   pthread_mutex_unlock(&mu);
@@ -149,7 +153,7 @@ static void load_page(void) {                            // dipanggil saat state
     snprintf(hist[nhist++], sizeof hist[0], "%s", from_url);
   }
   pthread_mutex_lock(&mu); snprintf(cur_url, sizeof cur_url, "%s", g_url); pthread_mutex_unlock(&mu);
-  top = 0; sel = 0; loading = 0;
+  top = 0; sel = 0; loading = 0; img_next = 0;
   set_msg(PG.truncated ? "halaman dipotong (terlalu panjang)" : "", PG.truncated);
 }
 static void load_error(void) {
@@ -157,6 +161,30 @@ static void load_error(void) {
   const int s = g_rx.status < 5 ? g_rx.status : 0;
   loading = 0;
   set_msg(why[s], 1);
+}
+static void img_request(const char* url) {
+  pthread_mutex_lock(&mu); snprintf(g_url, sizeof g_url, "%s", url); g_id++; if (g_id == 0) g_id++; pthread_mutex_unlock(&mu);
+  g_final_acks = 0; t_req = now_s(); img_busy = 1;
+  __atomic_store_n(&g_rx.state, WRX_IDLE, __ATOMIC_SEQ_CST);
+  web_rx_begin(&g_rx, pagebuf, pagecap, g_id);
+  if (opt_nospi) {
+    const char* b = strrchr(url, '/'); char path[600]; snprintf(path, sizeof path, "%.200s/%.300s", opt_pages ? opt_pages : ".", b ? b + 1 : url);
+    FILE* f = fopen(path, "rb");
+    if (!f) { g_rx.state = WRX_ERR; return; }
+    g_rx.got = (uint32_t)fread(pagebuf, 1, pagecap, f); fclose(f); g_rx.state = WRX_DONE; g_final_acks = 3;
+  }
+}
+static void img_poll(double t0) {
+  const int st = __atomic_load_n(&g_rx.state, __ATOMIC_ACQUIRE);
+  if (img_busy) {
+    if (st != WRX_DONE && st != WRX_ERR && t0 - t_req < 30.0) return;
+    if (st == WRX_DONE) wi_decode(&PG.img[img_next], pagebuf, (int)g_rx.got);
+    if (st == WRX_DONE) wi_quantize(&PG, img_pal);
+    img_busy = 0; img_next++; fin_wait = 1; t_fin = t0;
+  } else if (have_page && !loading && !fin_wait && img_next < PG.nimg) {
+    char out[WT_URLMAX];
+    if (wt_resolve(cur_url, PG.img[img_next].src, out, sizeof out)) img_request(out); else img_next++;
+  }
 }
 static void follow(void) {
   if (!have_page || sel < 1 || sel > PG.nlinks) { set_msg("pilih tautan dulu: < >", 0); return; }
@@ -217,6 +245,7 @@ int main(int argc, char** argv) {
   if (!pagebuf) { fprintf(stderr, "RAM kurang untuk penyangga halaman\n"); return 1; }
   wt_init(&PG);
   for (int s = 0; s < 2; s++) wd_palette(slot_pal[s]);
+  wd_palette(img_pal);
 
   if (opt_file) {
     size_t n = 0; uint8_t* b = read_all(opt_file, &n);
@@ -239,7 +268,7 @@ int main(int argc, char** argv) {
       b = 0;
       if (opt_keys) {
         const char k = opt_keys[ki++];
-        if (!k) { if (opt_dump) dump_ppm(opt_dump, fb, slot_pal[0]); return 0; }
+        if (!k) { if (opt_dump) dump_ppm(opt_dump, fb, img_pal); return 0; }
         switch (k) { case 'd': b = BTN_DOWN; break; case 'u': b = BTN_UP; break; case 'n': b = BTN_SRIGHT; break; case 'p': b = BTN_SLEFT; break;
                      case 'o': b = BTN_OK; break; case 'b': b = BTN_USE; break; case 'f': b = BTN_FIRE; break; case 'g': b = BTN_MENU; break; case 'q': b = BTN_QUIT; break; default: break; }
       } else return 0;
@@ -260,6 +289,8 @@ int main(int argc, char** argv) {
        loading = 0; __atomic_store_n(&g_rx.state, WRX_IDLE, __ATOMIC_SEQ_CST); set_msg("S3 tidak menjawab (firmware belum mendukung web?)", 1); }
 
     if (fin_wait && (g_final_acks >= 3 || t0 - t_fin > 1.0)) { fin_wait = 0; __atomic_store_n(&g_rx.state, WRX_IDLE, __ATOMIC_SEQ_CST); }   // S3 sudah tahu halaman selesai
+
+    img_poll(t0);
 
     if (!loading) {
       const int step = (b & BTN_RUN) ? 6 : 1;
@@ -294,7 +325,7 @@ int main(int argc, char** argv) {
     }
     pthread_mutex_lock(&mu);
     const int w = sending == 0 ? 1 : (sending == 1 ? 0 : (last_slot == 0 ? 1 : 0));   // jangan menimpa slot yang sedang dikirim
-    memcpy(slot_pix[w], fb, sizeof fb); ready = w; last_slot = w;
+    memcpy(slot_pix[w], fb, sizeof fb); memcpy(slot_pal[w], img_pal, sizeof img_pal); ready = w; last_slot = w;
     pthread_cond_signal(&cv); pthread_mutex_unlock(&mu);
     usleep((useconds_t)(1000000 / opt_fps));
   }
