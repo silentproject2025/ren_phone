@@ -28379,7 +28379,7 @@ void loop(){
     const Screen c=curScreen();
     bool list = c==SCR_WIKI || c==SCR_SAT || c==SCR_BACKUP || c==SCR_OWNER || c==SCR_GEMPA || c==SCR_FLIGHT || c==SCR_BROWSER || c==SCR_EBOOK || c==SCR_REMOTE || c==SCR_CHAT;
     if(telan){                       // sentuhan yang menghentikan luncuran tidak dianggap ketukan
-      if(touched && c==SCR_BROWSER && c==sc && (abs(tx-tkx)>=4 || abs(ty-tky)>=4)){   // BRW_FLING_V1: jari bergeser = gulir baru
+      if(touched && (c==SCR_BROWSER || c==SCR_WIKI) && c==sc && (abs(tx-tkx)>=4 || abs(ty-tky)>=4)){   // BRW_FLING_V1: jari bergeser = gulir baru
         telan=false; rpCatchDrag=true; newT=true;
         x0=lx=tx; y0=ly=ty;
       } else {

@@ -39,6 +39,20 @@ static uint32_t* wkOff = nullptr;
 static uint8_t*  wkLen = nullptr;
 static int      wkLines = 0, wkCols = 0;
 static float    wkScroll = 0;
+#include "ui_kit.h"                                    // UIKIT_V1
+extern bool     rpCatchDrag;
+static bool     wkFull = false;
+static uint8_t  wkTheme = 0, wkLastLang = 0;
+static int      wkAcc = 0;
+static char     wkLast[128] EXT_RAM_BSS_ATTR;
+static int wkCW()    { int c = (SCR_W - 16) / 6; return c > 62 ? 62 : c; }
+static int wkListY() { return wkLast[0] ? 104 : 74; }
+static void wkPrefs(bool save) {
+  Preferences p; p.begin("wkui", !save);
+  if (save) { p.putString("last", wkLast); p.putUChar("lang", wkLastLang); p.putUChar("th", wkTheme); }
+  else { strlcpy(wkLast, p.getString("last", "").c_str(), sizeof wkLast); wkLastLang = p.getUChar("lang", 0); wkTheme = p.getUChar("th", 0); }
+  p.end();
+}
 static bool     wkDown = false, wkMoved = false;
 static int      wkPx0 = 0, wkPy0 = 0, wkLy = 0;
 static char     wkMsg[48] EXT_RAM_BSS_ATTR;
@@ -274,6 +288,7 @@ static bool wkLoadRaw(int i) {
 // Artikel
 // ---------------------------------------------------------------------
 static void wkFreeArticle() {
+  wkFull = false;
   wkGen++;                                   // hasil task lama diabaikan
   if (!wkJBusy && wkJBin) { free(wkJBin); wkJBin = nullptr; }
   if (wkText) { free(wkText); wkText = nullptr; }
@@ -287,6 +302,7 @@ static void wkOpen(const char* title) {
   strlcpy(wkTitle, t, sizeof(wkTitle));
   wkHashCur = wkHash(wkLang ? "en" : "id", wkTitle);
   wkMode = WKM_ARTICLE; wkMsg[0] = 0;
+  strlcpy(wkLast, wkTitle, sizeof wkLast); wkLastLang = wkLang; wkPrefs(true);
   needRedraw = true;
 }
 
@@ -423,11 +439,11 @@ void wikiPoll() {
 // ---------------------------------------------------------------------
 // Gambar layar
 // ---------------------------------------------------------------------
-static int wkTop()    { return 58; }
-static int wkBot()    { return SCR_H - 18; }
+static int wkTop()    { return wkFull && wkMode == WKM_ARTICLE ? 22 : 58; }
+static int wkBot()    { return wkFull && wkMode == WKM_ARTICLE ? SCR_H - 2 : SCR_H - 18; }
 static int wkHeroH()  { return wkImgN ? min(150, (wkBot() - wkTop()) / 2) : 0; }
 static int wkScrollMax() {
-  int total = (wkHeroH() ? wkHeroH() + 8 : 0) + wkLines * 11;
+  int total = (wkHeroH() ? wkHeroH() + 8 : 0) + wkLines * 13;
   return max(0, total - (wkBot() - wkTop()));
 }
 
@@ -466,7 +482,11 @@ static void wkDrawArticle(LGFX_Sprite& s) {
     s.print(wkMsg[0] ? wkMsg : RPTR("Memuat artikel..."));
     return;
   }
-  int cols = (SCR_W - 16) / 6;
+  const uint16_t bg = wkTheme == 1 ? 0xF75A : wkTheme == 2 ? 0x1082 : T().bg;
+  const uint16_t fg = wkTheme == 1 ? 0x41A4 : wkTheme == 2 ? 0xD69A : T().text;
+  const uint16_t hd = wkTheme == 1 ? 0x9A20 : wkTheme == 2 ? 0x7D7F : T().accent;
+  const int cols = wkCW(), mx = (SCR_W - cols * 6) / 2;
+  s.fillRect(0, wkTop(), SCR_W, SCR_H - wkTop(), bg);
   if (cols != wkCols) {
     if (!wkOff) wkOff = (uint32_t*)wkAlloc(WKA_MAXLINES * sizeof(uint32_t));
     if (!wkLen) wkLen = (uint8_t*)wkAlloc(WKA_MAXLINES);
@@ -481,16 +501,21 @@ static void wkDrawArticle(LGFX_Sprite& s) {
     y += wkHeroH() + 8;
   }
   char b[256];
-  for (int i = 0; i < wkLines; i++, y += 11) {
-    if (y + 8 < top) continue;
+  for (int i = 0; i < wkLines; i++, y += 13) {
+    if (y + 10 < top) continue;
     if (y > wkBot()) break;
     memcpy(b, wkText + wkOff[i], wkLen[i]); b[wkLen[i]] = 0;
     bool head = b[0] == '=' && b[1] == '=';
     char* t = b;
     if (head) { while (*t == '=' || *t == ' ') t++; int l = strlen(t); while (l && (t[l - 1] == '=' || t[l - 1] == ' ')) t[--l] = 0; }
-    s.setTextColor(head ? T().accent : T().text); s.setCursor(8, y); s.print(t);
+    brwSmooth(s, mx, y, t, head ? hd : fg, bg, 1);
   }
   s.clearClipRect();
+  const int mxs = wkScrollMax();
+  if (mxs > 0) {
+    const int view = wkBot() - top, th = max(18, view * view / (view + mxs));
+    s.fillRect(SCR_W - 3, top + (int)((view - th) * wkScroll / mxs), 2, th, blend565(bg, fg, 110));
+  }
 }
 
 void drawWiki(LGFX_Sprite& s) {
@@ -506,7 +531,8 @@ void drawWiki(LGFX_Sprite& s) {
   if (!drawBlurBackdrop(s, 150)) iosBackdrop(s);   // latar buram, tanpa wallpaper tajam
   drawStatusBar(s);
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
-  drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
+  const bool full = wkFull && wkMode == WKM_ARTICLE;
+  if (!full) drawGlassPanel(s, 4, 22, SCR_W - 8, 34, 12, T().surface, 200);
   if (wkMode == WKM_HOME) {
     int bx = 46, bw = SCR_W - 10 - WKA_GO_W - 4 - bx;
     nyxAaRR(s, 10, 29, 30, 20, 10, blend565(T().bg, T().text, 28));
@@ -519,24 +545,34 @@ void drawWiki(LGFX_Sprite& s) {
     bool kbOn = kbVisible && kbTarget == &wkQuery;
     if (kbOn) { shDraw(s, SH_WIKI, wkQuery.c_str(), 58); drawKb(s); }
     else {
-      s.setTextColor(T().subtext); s.setCursor(12, 62);
+      if (wkLast[0]) {
+        brwIcon(s, BI_BOOK, 20, 73, 0.75f, T().accent, 0.8f);
+        s.setTextColor(T().subtext); s.setCursor(34, 60); s.print(RPTR("Lanjutkan membaca"));
+        char l[128]; wkJsonStr(wkLast, strlen(wkLast), 0, l, sizeof(l), true, false); ccFitLabel(s, l, sizeof(l), SCR_W - 46);
+        s.setTextColor(T().text); s.setCursor(34, 74); s.print(l);
+      }
+      s.setTextColor(T().subtext); s.setCursor(12, wkListY() - 12);
       s.print(wkSvN ? RPTR("Tersimpan (bisa dibaca offline)") : RPTR("Belum ada artikel tersimpan"));
-      int y = 74 - (int)wkScroll;
-      s.setClipRect(0, 72, SCR_W, wkBot() - 72);
-      for (int i = 0; i < wkSvN; i++, y += 30) if (y + 26 > 72 && y < wkBot()) wkRow(s, y, wkSvT[i]);
+      int y = wkListY() - (int)wkScroll;
+      s.setClipRect(0, wkListY() - 2, SCR_W, wkBot() - wkListY() + 2);
+      for (int i = 0; i < wkSvN; i++, y += 30) if (y + 26 > wkListY() - 2 && y < wkBot()) wkRow(s, y, wkSvT[i]);
       s.clearClipRect();
     }
   } else {
     const char* src = wkMode == WKM_RESULTS ? wkQuery.c_str() : wkTitle;
     char t[128]; wkJsonStr(src, strlen(src), 0, t, sizeof(t), true, false);
-    ccFitLabel(s, t, sizeof(t), SCR_W - 28);
-    iosTitle(s, 10, 26, t);
+    ccFitLabel(s, t, sizeof(t), SCR_W - 56);
+    if (!full) {
+      iosTitle(s, 10, 26, t);
+      if (wkMode == WKM_ARTICLE) brwIcon(s, BI_THEME, SCR_W - 22, 39, 0.9f, T().text);
+    }
     if (wkMode == WKM_RESULTS) {
       if (wkMsg[0]) { s.setTextColor(T().subtext); s.setCursor(16, 70); s.print(wkMsg); }
       for (int i = 0; i < wkResN; i++) wkRow(s, wkTop() + 4 + i * 30 - (int)wkScroll, wkRes[i]);
     } else wkDrawArticle(s);
   }
-  drawBack(s); drawToast(s);
+  if (!full) drawBack(s);
+  drawToast(s);
 }
 
 // ---------------------------------------------------------------------
@@ -544,7 +580,7 @@ void drawWiki(LGFX_Sprite& s) {
 // ---------------------------------------------------------------------
 void wikiEnter() {
   wkMode = WKM_HOME; wkScroll = 0; wkDown = false; wkMsg[0] = 0;
-  wkLoadSaved();
+  wkLoadSaved(); wkPrefs(false); wkFull = false;
   needRedraw = true;
 }
 
@@ -564,13 +600,17 @@ static void wkTap(int x, int y) {
       if (x < 44) { wkLang ^= 1; vibTap(); }
       else if (x >= SCR_W - 12 - WKA_GO_W) { if (kbVisible) { kbVisible = false; kbTarget = nullptr; } wkSearch(); }
       else { kbTarget = &wkQuery; kbVisible = true; kbMode = KB_LOWER; }
-    } else if (y >= 72 && y < wkBot()) {
-      int i = (y - 74 + (int)wkScroll) / 30;
+    } else if (wkLast[0] && y >= 58 && y < 90) {
+      vibTap(); wkLang = wkLastLang; wkScroll = 0; char l[128]; strlcpy(l, wkLast, sizeof l); wkOpen(l);
+    } else if (y >= wkListY() - 2 && y < wkBot()) {
+      int i = (y - wkListY() + (int)wkScroll) / 30;
       if (i >= 0 && i < wkSvN) { vibTap(); wkScroll = 0; wkOpenSaved(i); }
     }
   } else if (wkMode == WKM_RESULTS) {
     int i = (y - wkTop() - 4 + (int)wkScroll) / 30;
     if (y >= wkTop() && i >= 0 && i < wkResN) { vibTap(); wkOpen(wkRes[i]); }
+  } else if (wkMode == WKM_ARTICLE && !wkFull && y >= 24 && y < 56 && x >= SCR_W - 40) {
+    wkTheme = (wkTheme + 1) % 3; wkPrefs(true); vibTap();
   } else if (wkText && wkImgN && y >= wkTop() && y < wkTop() + wkHeroH() - (int)wkScroll) {
     wkView = 0; wkMode = WKM_IMAGE; vibTap();
   }
@@ -587,7 +627,7 @@ void wikiTouch(int x, int y, bool held, bool isNew) {
       if (r == 2) { kbVisible = false; kbTarget = nullptr; wkSearch(); }
       if (r) { needRedraw = true; return; }
     }
-    if (isBack(x, y)) {
+    if (!(wkFull && wkMode == WKM_ARTICLE) && isBack(x, y)) {
       if (wkMode == WKM_IMAGE) wkMode = WKM_ARTICLE;
       else if (wkMode == WKM_ARTICLE) { wkFreeArticle(); wkMode = wkResN ? WKM_RESULTS : WKM_HOME; wkMsg[0] = 0; if (wkMode == WKM_HOME) wkLoadSaved(); }
       else if (wkMode == WKM_RESULTS) { wkGen++; wkResN = 0; wkScroll = 0; wkMode = WKM_HOME; wkLoadSaved(); }
@@ -596,7 +636,7 @@ void wikiTouch(int x, int y, bool held, bool isNew) {
       needRedraw = true;
       return;
     }
-    wkDown = true; wkMoved = false; wkPx0 = x; wkPy0 = y; wkLy = y;
+    wkDown = true; wkMoved = rpCatchDrag; wkAcc = 0; wkPx0 = x; wkPy0 = y; wkLy = y;
     return;
   }
   if (held) {
@@ -605,9 +645,18 @@ void wikiTouch(int x, int y, bool held, bool isNew) {
     if (wkMoved && wkMode != WKM_IMAGE) {
       wkScroll += (float)(wkLy - y);
       int mx = wkMode == WKM_ARTICLE ? wkScrollMax()
-             : max(0, (wkMode == WKM_HOME ? wkSvN : wkResN) * 30 - (wkBot() - (wkMode == WKM_HOME ? 74 : wkTop() + 4)));
+             : max(0, (wkMode == WKM_HOME ? wkSvN : wkResN) * 30 - (wkBot() - (wkMode == WKM_HOME ? wkListY() : wkTop() + 4)));
       if (wkScroll > mx) wkScroll = mx;
       if (wkScroll < 0) wkScroll = 0;
+      if (wkMode == WKM_ARTICLE) {
+        const int dy = wkLy - y;
+        if ((dy > 0) != (wkAcc > 0)) wkAcc = 0;
+        wkAcc += dy;
+        const bool was = wkFull;
+        if (wkAcc > 24 && wkScroll > 40 && wkScrollMax() > 60) wkFull = true;
+        else if (wkAcc < -24 || wkScroll <= 0) wkFull = false;
+        if (was != wkFull) wkScroll = constrain(wkScroll + (wkFull ? -36.0f : 36.0f), 0.0f, (float)wkScrollMax());
+      }
       needRedraw = true;
     }
     wkLy = y;
