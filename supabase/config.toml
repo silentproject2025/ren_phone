@@ -1,0 +1,4 @@
+project_id = "ren_phone"
+
+[functions.gempa]
+verify_jwt = false
