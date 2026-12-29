@@ -95,26 +95,41 @@ static void brwImgDecode(int i, const uint8_t* b, size_t n) {
   else delete sp;
 }
 static void brwImgFree() { for (int i = 0; i < BRW_IMGS; i++) { if (brwSpr[i]) delete brwSpr[i]; brwSpr[i] = nullptr; brwImgSt[i] = 0; } }
-static void brwImgFetch() {
+static size_t brwImgGet(const char* url, uint8_t* buf) {        // 0 = gagal / lebih besar dari batas
+  if (brwStop || WiFi.status() != WL_CONNECTED) return 0;
+  nasaWaitForHeap();
+  WiFiClientSecure sc; WiFiClient pc;
+  HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(8000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setUserAgent("Mozilla/5.0 (RenPhone; ESP32-S3) TextBrowser/1.0");
+  http.addHeader("Accept", "image/jpeg,image/png");
+  bool began;
+  if (!strncasecmp(url, "https://", 8)) { sc.setInsecure(); began = http.begin(sc, url); }
+  else began = http.begin(pc, url);
+  size_t n = 0;
+  if (began) {
+    if (http.GET() == HTTP_CODE_OK) { BrwSink sink; sink.b = buf; if (http.writeToStream(&sink) > 0) n = sink.n; }
+    http.end();
+  }
+  return n;
+}
+static void brwImgFetch() {                                     // BRW_GAMBAR_V1
   uint8_t* buf = (uint8_t*)ps_malloc(BRW_IMG_MAX);
   for (int i = 0; i < brwImgN && !brwStop; i++) {
-    if (buf && WiFi.status() == WL_CONNECTED) {
-      nasaWaitForHeap();
-      WiFiClientSecure sc; WiFiClient pc;
-      HTTPClient http; http.setTimeout(10000); http.setConnectTimeout(8000);
-      http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-      http.setUserAgent("Mozilla/5.0 (RenPhone; ESP32-S3) TextBrowser/1.0");
-      http.addHeader("Accept", "image/jpeg,image/png");
-      bool began;
-      if (!strncasecmp(brwImgSrc[i], "https://", 8)) { sc.setInsecure(); began = http.begin(sc, brwImgSrc[i]); }
-      else began = http.begin(pc, brwImgSrc[i]);
-      if (began) {
-        if (http.GET() == HTTP_CODE_OK) { BrwSink sink; sink.b = buf; if (http.writeToStream(&sink) > 0) brwImgDecode(i, buf, sink.n); }
-        http.end();
+    if (buf) {
+      size_t n = brwImgGet(brwImgSrc[i], buf);
+      if (n) brwImgDecode(i, buf, n);
+      if (brwImgSt[i] != 1) {                                   // format lain / terlalu besar -> jadi JPEG baseline
+        char enc[BRW_IMG_URL * 3], px[BRW_IMG_URL * 3 + 96];
+        brwEnc(brwImgSrc[i], enc, sizeof enc);
+        snprintf(px, sizeof px, "https://wsrv.nl/?url=%s&w=%d&h=%d&fit=inside&we&output=jpg&q=75&bg=white",
+                 enc, SCR_W - 16, BRW_IMG_ROWS * BRW_LH - 4);
+        n = brwImgGet(px, buf);
+        if (n) brwImgDecode(i, buf, n);
       }
     }
-    if (!brwImgSt[i]) brwImgSt[i] = 2;
-    brwDone = true;                                  // gambar ulang layar
+    if (brwImgSt[i] != 1) brwImgSt[i] = 2;
+    brwDone = true;                                             // gambar ulang layar
   }
   free(buf);
 }
@@ -190,7 +205,7 @@ static void brwTaskFunc(void* parameter) {
 struct BrwPg {
   char url[BRW_URL_LEN], title[44]; char* txt; size_t len; int scroll, linkN, imgN; uint32_t age; bool reader;
   int32_t a[BRW_MAX_LINKS], b[BRW_MAX_LINKS];
-  char href[BRW_MAX_LINKS][BRW_HREF_LEN], lbl[BRW_MAX_LINKS][BRW_LBL_LEN], img[BRW_IMGS][BRW_HREF_LEN];
+  char href[BRW_MAX_LINKS][BRW_HREF_LEN], lbl[BRW_MAX_LINKS][BRW_LBL_LEN], img[BRW_IMGS][BRW_IMG_URL];
 };
 static BrwPg* brwPg[BRW_CACHE];
 static float brwProgV = 0;
@@ -654,7 +669,7 @@ static void brwDrawPage(LGFX_Sprite& s) {
       if (k >= 0 && k < BRW_IMGS && (r == 0 || i == first)) {   // gambar sekali per blok
         const int iy = y - r * lh, bh = BRW_IMG_ROWS * lh;
         if (brwImgSt[k] == 1) brwSpr[k]->pushSprite(&s, (SCR_W - brwSpr[k]->width()) / 2, iy + (bh - brwSpr[k]->height()) / 2);
-        else { nyxAaRR(s, 8, iy + 2, SCR_W - 16, bh - 4, 8, blend565(T().bg, T().text, 22)); s.setTextSize(1); brwText(s, SCR_W / 2, iy + bh / 2 - 4, RPTR(brwImgSt[k] ? "Gambar tidak didukung" : "Memuat gambar..."), T().subtext, blend565(T().bg, T().text, 22)); s.setTextSize(brwZoom); s.setTextColor(T().text); }
+        else { nyxAaRR(s, 8, iy + 2, SCR_W - 16, bh - 4, 8, blend565(T().bg, T().text, 22)); s.setTextSize(1); brwText(s, SCR_W / 2, iy + bh / 2 - 4, RPTR(brwImgSt[k] ? "Gambar gagal dimuat" : "Memuat gambar..."), T().subtext, blend565(T().bg, T().text, 22)); s.setTextSize(brwZoom); s.setTextColor(T().text); }
       }
       continue;
     }
