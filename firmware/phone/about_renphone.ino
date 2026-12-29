@@ -232,8 +232,8 @@ static bool          nscTapCand = false;
 static int           nscDownY   = 0;
 static bool          nscHave    = false;
 static bool          nscNewBest = false;
-static uint32_t      nscRaw[5];
-static uint32_t      nscSc[5];
+static EXT_RAM_BSS_ATTR uint32_t      nscRaw[5];
+static EXT_RAM_BSS_ATTR uint32_t      nscSc[5];
 static uint32_t      nscTotal = 0, nscBest = 0;
 static uint16_t      nscMHz = 0;
 
@@ -385,7 +385,7 @@ static const char* const nlfName[NLF_PHASES] = { "Link SPI", "Ping link", "CPU L
 
 static bool     nlfHave = false, nlfDead = false;
 static uint8_t  nlfNote[NLF_PHASES];     // 0 = ok, 1 = gagal, 2 = daemon lama, 3 = storage penuh, 4 = rga_test tak ada
-static uint32_t nlfRaw[NLF_PHASES], nlfAux[NLF_PHASES], nlfSc[NLF_PHASES];
+static EXT_RAM_BSS_ATTR uint32_t nlfRaw[NLF_PHASES], nlfAux[NLF_PHASES], nlfSc[NLF_PHASES];
 static uint32_t nlfTotal = 0, nlfRetry = 0;
 static uint8_t  nlfRgaSt = 0;
 static unsigned long nlfRgaT0 = 0;

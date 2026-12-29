@@ -21,7 +21,7 @@ static struct { char id[17]; float x, y, z, yaw; uint32_t seen; bool fresh;
 static float mpMe[4];
 static volatile bool mpSaveDirty = false;        // MC_MP_SAVE_V2: simpan hanya bila log berubah
 static volatile bool mpOn = false, mpLinked = false, mpResend = false, mpHaveMe = false;
-static char mpHost[96], mpUser[48], mpPass[64], mpRoom[5] = "0001";
+static char mpHost[96] EXT_RAM_BSS_ATTR, mpUser[48] EXT_RAM_BSS_ATTR, mpPass[64] EXT_RAM_BSS_ATTR, mpRoom[5] = "0001";
 static TaskHandle_t mpTask = nullptr;
 static StaticTask_t* mpTCB = nullptr;
 static StackType_t* mpStack = nullptr;

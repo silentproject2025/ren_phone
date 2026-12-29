@@ -812,13 +812,13 @@ static TaskHandle_t wxTaskHandle = NULL;
 static StackType_t* wxTaskStack = nullptr;
 static StaticTask_t* wxTaskTCB = nullptr;
 // WEATHER_APP_V1: prakiraan 5 hari + kota pilihan
-static float wxDMax[5], wxDMin[5];
-static int   wxDCode[5], wxDRain[5];
+static EXT_RAM_BSS_ATTR float wxDMax[5], wxDMin[5];
+static EXT_RAM_BSS_ATTR int   wxDCode[5], wxDRain[5];
 static bool  wxDValid = false;
 // WX_HOURLY_V1: prakiraan per jam (24 jam ke depan, mulai jam sekarang)
 #define WX_HOURS 24
-static int8_t  wxHT[WX_HOURS];                                     // suhu (C, dibulatkan)
-static uint8_t wxHC[WX_HOURS], wxHR[WX_HOURS], wxHD[WX_HOURS], wxHHr[WX_HOURS];   // kode cuaca, peluang hujan %, siang?, jam (0-23)
+static EXT_RAM_BSS_ATTR int8_t  wxHT[WX_HOURS];                                     // suhu (C, dibulatkan)
+static EXT_RAM_BSS_ATTR uint8_t wxHC[WX_HOURS], wxHR[WX_HOURS], wxHD[WX_HOURS], wxHHr[WX_HOURS];   // kode cuaca, peluang hujan %, siang?, jam (0-23)
 static int     wxHN = 0;
 static bool    wxHValid = false;
 static char  wxLat[16] = WX_LAT_DEF, wxLon[16] = WX_LON_DEF, wxCity[32] = "";

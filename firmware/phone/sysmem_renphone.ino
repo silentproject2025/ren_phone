@@ -19,7 +19,7 @@
 
 #include "sysmem_fw.h"
 
-static sysmem::Mgr smM;
+static EXT_RAM_BSS_ATTR sysmem::Mgr smM;
 static bool smInited = false;
 static SemaphoreHandle_t smMx = nullptr;
 static uint32_t smLastDumpMs = 0;

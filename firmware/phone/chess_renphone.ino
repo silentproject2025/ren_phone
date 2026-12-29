@@ -3365,7 +3365,7 @@ static uint16_t chsRemoteGen = 0, chsRemotePly = 0;
 static char   chsRemoteRes[3] = "";
 static int    chsEnd = 0;                      // 0 lanjut, 1 mat, 2 pat, 3 50 lgk, 4 material, 5 batas, 6 menyerah, 7 ulangan 3 posisi
 static int    chsSel = -1, chsLast = -1;       // petak terpilih; langkah terakhir (dari | ke<<6)
-static bool   chsHL[64];
+static EXT_RAM_BSS_ATTR bool   chsHL[64];
 static bool   chsPromoOn = false;
 static int    chsPromoFrom = 0, chsPromoTo = 0;
 static bool   chsConfirm = false;

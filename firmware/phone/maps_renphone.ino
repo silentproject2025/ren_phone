@@ -114,15 +114,15 @@ static StackType_t* mapStack = nullptr;
 static StaticTask_t* mapTCB = nullptr;
 static int mjZ, mjX, mjY;
 static uint8_t* mjPx = nullptr;                 // hasil decode, 256x256 byte tertukar (format .565)
-static uint64_t mapKnown[MAP_KNOWN] EXT_RAM_BSS_ATTR, mapBad[8];
-static uint32_t mapBadAt[8];
+static uint64_t mapKnown[MAP_KNOWN] EXT_RAM_BSS_ATTR, mapBad[8] EXT_RAM_BSS_ATTR;
+static EXT_RAM_BSS_ATTR uint32_t mapBadAt[8];
 static int mapKnownN = 0, mapBadN = 0;
 static bool mapStale = false;                   // Luckfox perlu merender ulang
 
 static String mapQuery;
 static bool mapFindMode = false, mapFound = false, mapPin = false;
-static char mapQ[64], mapRName[MAP_NRES][40] EXT_RAM_BSS_ATTR, mapRReg[MAP_NRES][64] EXT_RAM_BSS_ATTR, mapErr[32];
-static double mapRLat[MAP_NRES], mapRLon[MAP_NRES], mapPinLat, mapPinLon;
+static char mapQ[64] EXT_RAM_BSS_ATTR, mapRName[MAP_NRES][40] EXT_RAM_BSS_ATTR, mapRReg[MAP_NRES][64] EXT_RAM_BSS_ATTR, mapErr[32] EXT_RAM_BSS_ATTR;
+static EXT_RAM_BSS_ATTR double mapRLat[MAP_NRES], mapRLon[MAP_NRES], mapPinLat, mapPinLon;
 static int mapRN = 0;
 
 #if RP_LFX_LINK

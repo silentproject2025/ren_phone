@@ -23,7 +23,7 @@ static uint16_t* geOut = nullptr;            // preview hasil edit
 static uint16_t* geThumb = nullptr;          // thumbnail filter (GE_FILTERS x GE_TH x GE_TH)
 static uint32_t  geId = 0;
 static unsigned long geT0 = 0, gePoll = 0;
-static char      geDst[GAL_PATH_MAX];
+static EXT_RAM_BSS_ATTR char      geDst[GAL_PATH_MAX];
 #define GE_SC_DIR   "/Smart Crop"             // SMARTCROP_EDIT_V1: hasil Smart Crop dikumpulkan di satu album
 #define GE_SC_TITLE "Smart Crop"
 static bool      geSmart = false;             // Smart Crop dipakai di sesi edit ini

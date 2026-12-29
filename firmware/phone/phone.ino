@@ -11015,7 +11015,7 @@ bool accentModeSet(int v){
   if(ok) accModeV=v;
   return ok;
 }
-static uint16_t accBase[THEME_COUNT][2];
+static EXT_RAM_BSS_ATTR uint16_t accBase[THEME_COUNT][2];
 static uint16_t accBaseSurf[THEME_COUNT][2];   // WPPAL_V1: surface/surface2 asli (tema ditimpa tint palet)
 static bool accBaseOk=false;
 static bool accActive=false;   // true selama themes[] sedang ditimpa aksen wallpaper
@@ -27095,7 +27095,7 @@ static unsigned long hwmonUpdMs = 0;
 static bool       hwmonLfxOk = false;
 static uint32_t   hwmonLfxMs = 0;
 static int        hwmonLfxUsage = 0, hwmonLfxMin = 100, hwmonLfxMax = 0;
-static uint8_t    hwmonLfxHist[HWMON_HIST_LEN];
+static EXT_RAM_BSS_ATTR uint8_t    hwmonLfxHist[HWMON_HIST_LEN];
 void lfxUpdateTap();                              // LFX_UPDATE_V1 (ota_check_renphone.ino)
 #endif
 
