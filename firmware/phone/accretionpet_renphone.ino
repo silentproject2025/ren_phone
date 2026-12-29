@@ -17,12 +17,29 @@ static void acpBroadcast(const char* msg) {
   for (int i = 0; i < n; i++)
     if (udp.beginPacket(to[i], 4210)) { udp.write((const uint8_t*)msg, strlen(msg)); udp.endPacket(); }
 }
+// PETLYRIC_V1: chip "Lirik" di app ini (NVS "acpet"/"ly", bawaan mati)
+bool acpLyricOn = false;
+bool musPetLyric(char* out, int cap, uint32_t* el, uint32_t* dur);   // musicbt_renphone.ino
+static void acpLyricSend(bool mus) {
+  static bool loaded = false;
+  if (!loaded) { loaded = true; Preferences p; if (p.begin("acpet", true)) { acpLyricOn = p.getBool("ly", false); p.end(); } }
+  static char prev[150] = ""; static uint32_t last = 0;
+  if (!acpLyricOn || !mus) return;                        // pet menyembunyikan sendiri
+  char t[150]; uint32_t el = 0, dur = 0;
+  if (!musPetLyric(t, sizeof(t), &el, &dur)) t[0] = 0;
+  if (!strcmp(t, prev) && millis() - last < 1000) return;
+  strcpy(prev, t); last = millis();
+  char b[200];
+  snprintf(b, sizeof(b), "ACPET1L %u %u %s", (unsigned)el, (unsigned)dur, t);
+  acpBroadcast(b);
+}
 bool homeMusPlaying(); uint16_t homeMusAccent(uint16_t fallback);
 // kabar status tiap 2 detik, langsung kalau musik mulai/berhenti/ganti warna (dipanggil dari rcLoopPoll)
 void acPetBeacon() {   // ACPET_MUS_V1
   static uint32_t last = 0;
   static bool lastMus = false; static uint16_t lastCol = 0;
   const bool mus = homeMusPlaying();
+  acpLyricSend(mus);   // PETLYRIC_V1
   const uint16_t c = mus ? homeMusAccent(0) : 0;          // 0 = tidak ada sampul
   if (mus == lastMus && c == lastCol && millis() - last < 2000) return;
   if (millis() - last < 250) return;
@@ -59,6 +76,7 @@ void drawAcp(LGFX_Sprite& s) {
   s.unloadFont(); s.setFont(&lgfx::fonts::Font0); s.setTextSize(1);
   const bool id = uiLang == LANG_ID;
   s.setTextColor((uint16_t)T().text); s.setCursor((SCR_W - s.textWidth("Accretion Pet")) / 2, 30); s.print("Accretion Pet");
+  acpButton(s, SCR_W - 66, 23, 58, 18, id ? "Lirik" : "Lyrics", acpLyricOn ? (uint16_t)T().accent : (uint16_t)T().surface2, (uint16_t)T().text);   // PETLYRIC_V1
   const int cw = (SCR_W - 16) / 6;
   for (int i = 0; i < 6; i++) {
     const int cx = 8 + cw * i + cw / 2;
@@ -79,7 +97,11 @@ void acpTouch(int x, int y, bool held, bool isNew) {
   (void)held;
   if (!isNew) return;
   if (isBack(x, y)) { navBack(); return; }
-  if (y >= 44 && y < 74) {
+  if (y >= 20 && y < 44 && x >= SCR_W - 70) {             // PETLYRIC_V1
+    vibTap(); acpLyricOn = !acpLyricOn;
+    Preferences p; if (p.begin("acpet", false)) { p.putBool("ly", acpLyricOn); p.end(); }
+    needRedraw = true;
+  } else if (y >= 44 && y < 74) {
     const int i = (x - 8) / ((SCR_W - 16) / 6);
     if (i >= 0 && i < 6) { vibTap(); acpColor = ACP_RGB[i]; acpSave(); acpCmd('c', ACP_RGB[i]); needRedraw = true; }
   } else if (y >= 74 && y < 104) {

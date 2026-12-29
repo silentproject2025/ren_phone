@@ -11,6 +11,7 @@
 #include <esp_heap_caps.h>
 #include "face.h"
 #include "net.h"
+#include "lyric.h"   // PETLYRIC_V1
 
 #if CONFIG_IDF_TARGET_ESP32C6
 constexpr int SCLK = 7, MOSI_PIN = 6, DC = 15, CS = 14, RST = 21, BL = 22;
@@ -126,11 +127,24 @@ void loop() {
   }
 
   if (st & 32) updateBadge(scene, t);
+  // PETLYRIC_V1: lirik hanya saat joget; disembunyikan kalau IP / progress update sedang tampil
+  static LyricView ly; static uint32_t lySeen = 0, lyEl = 0, lyDur = 0, lyAt = 0;
+  char lyNew[sizeof(lyRx)]; bool lyChanged = false;
+  portENTER_CRITICAL(&lyMux);
+  if (lyRxSeq != lySeen) { lySeen = lyRxSeq; memcpy(lyNew, lyRx, sizeof(lyNew)); lyChanged = true; }
+  lyEl = lyRxEl; lyDur = lyRxDur; lyAt = lyRxAt;
+  portEXIT_CRITICAL(&lyMux);
+  if (lyChanged) lyLayout(ly, lyNew, W - 16);
+  const uint32_t lyAge = millis() - lyAt;
+  const bool lyOn = m == MUSIC && lyAt && lyAge < 3000 && prog < 0 && !(ip && now - ipAt < 15000);
+  const float lyAtPos = lyOn ? lyPos(ly, lyEl + lyAge, lyDur) : 0;
+  const uint16_t lyLit = rgb(face.r, face.g, face.b), lyDim = rgb(125, 130, 150);
   for (int y = 0, s = 0; y < H; y += ROWS, s++) {
     uint32_t h = 2166136261u;
     for (int j = 0; j < ROWS; j++) {
       uint16_t* r = pixels + j * W;
       scene.row(y + j, r);
+      if (lyOn) lyRow(ly, y + j, r, W, H, lyAtPos, lyLit, lyDim);   // PETLYRIC_V1
       for (int x = 0; x < W; x++) { h = (h ^ r[x]) * 16777619u; r[x] = __builtin_bswap16(r[x]); }
     }
     if (h == stripHash[s]) continue;                          // strip tak berubah: tak usah dikirim

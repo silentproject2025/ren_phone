@@ -25,6 +25,18 @@ static std::atomic<int> renProg{-1};              // -1 = tidak sedang update, 0
 static std::atomic<unsigned> renStatus{0};
 static std::atomic<uint32_t> renMusColor{0};      // warna sampul lagu (RRGGBB), 0 = pakai warna mata biasa
 static std::atomic<uint32_t> renIp{0};            // IP di WiFi Remote (ditampilkan di layar)
+// PETLYRIC_V1: baris lirik dari HP (ditulis task jaringan, dibaca loop)
+static portMUX_TYPE lyMux = portMUX_INITIALIZER_UNLOCKED;
+static char lyRx[160] = "";
+static uint32_t lyRxEl = 0, lyRxDur = 0, lyRxAt = 0, lyRxSeq = 0;
+static void petLyric(const char* p) {                  // "<ms berjalan> <ms durasi> <teks>"
+  char* e; const uint32_t el = strtoul(p, &e, 10); const uint32_t dur = strtoul(e, &e, 10);
+  if (*e == ' ') e++;
+  portENTER_CRITICAL(&lyMux);
+  if (strncmp(lyRx, e, sizeof(lyRx) - 1)) { strncpy(lyRx, e, sizeof(lyRx) - 1); lyRxSeq++; }
+  lyRxEl = el; lyRxDur = dur; lyRxAt = millis();
+  portEXIT_CRITICAL(&lyMux);
+}
 #define PET_PASS "renpet123"                       // sandi WiFi setup dan halaman update (user: ren)
 static Preferences prefs;
 static std::atomic<uint32_t> cfgMask{0x0FFFFFFE}, cfgColor{0x3CEBFF};
@@ -75,8 +87,9 @@ static WiFiUDP beacon;
 static uint32_t beaconAt = 0;
 static void pollBeacon() {                          // kabar siaran dari Accretion (satu hotspot / router)
   for (int i = 0; i < 4 && beacon.parsePacket() > 0; i++) {
-    char b[128]; int n = beacon.read(b, sizeof(b) - 1); if (n <= 0) continue; b[n] = 0;
+    char b[208]; int n = beacon.read(b, sizeof(b) - 1); if (n <= 0) continue; b[n] = 0;
     if (!strncmp(b, "ACPET1C ", 8)) { petCommand(b + 8); continue; }        // perintah dari app di HP
+    if (!strncmp(b, "ACPET1L ", 8)) { petLyric(b + 8); continue; }          // PETLYRIC_V1
     if (strncmp(b, "ACPET1 ", 7)) continue;
     beaconAt = millis(); renStatus.store(stateFrom(String(b + 7)));
   }

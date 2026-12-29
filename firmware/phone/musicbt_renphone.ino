@@ -1209,7 +1209,7 @@ static void musLyPoll(uint32_t now) {
   if (st == LY_FS && lyFsDoneSeq == lySeq) {
     if (lyFsRes) musLySwapIn(false); else lyState = LY_WAIT;
     needRedraw = true;
-  } else if (st == LY_WAIT && musPage == 6) {
+  } else if (st == LY_WAIT && (musPage == 6 || acpLyricOn)) {
     musLyKickNet(); needRedraw = true;
   } else if (st == LY_NET && lyNetDoneSeq == lySeq) {
     int r = lyNetRes;
@@ -2441,7 +2441,7 @@ void musicLoopPoll() {
   }
 
   if (onScr) musLsGlideTick(now);                // MUS_UX_V1: daftar meluncur setelah jari diangkat
-  if (onScr) musLyPoll(now);                     // LYRICS_V1
+  if (onScr || (acpLyricOn && musLoaded && !musPaused)) musLyPoll(now);   // LYRICS_V1 + PETLYRIC_V1
   if (jamTakeDone()) {                           // JAM_UI_V1: pencarian online selesai
     int jr = jamLastResult();
     if (onScr && jr < 0) {                       // AUDIUS_V1: nama sumber ikut pesan
@@ -5002,6 +5002,20 @@ static uint32_t musLyNow(uint32_t now) {
   uint32_t t = pm;
   if (musLoaded && !musPaused && pm > 0) { uint32_t d = now - lyPrevAt; if (d > 350) d = 350; t += d; }
   return t;
+}
+// PETLYRIC_V1: baris lirik aktif untuk Accretion Pet (false = tidak ada lirik tersinkron)
+bool musPetLyric(char* out, int cap, uint32_t* el, uint32_t* dur) {
+  const LyDoc* d = lyCur;
+  if (lyState != LY_OK || !d->synced || d->n <= 0) return false;
+  const uint32_t t = musLyNow(millis());
+  const int i = lrcFindLine(d->ln, d->n, t);
+  if (i < 0) return false;
+  const char* s = d->text + d->ln[i].off;
+  lrcFoldAscii(s, strlen(s), out, cap);                   // font pet hanya ASCII
+  *el = t - d->ln[i].ms;
+  uint32_t len = i + 1 < d->n ? d->ln[i + 1].ms - d->ln[i].ms : 4000;
+  *dur = len > 8000 ? 8000 : len;                         // jeda instrumen panjang: jangan menyala terlalu lambat
+  return true;
 }
 static void musLyLayout() {
   int cpl = (SCR_W - 32) / LY_CW;
