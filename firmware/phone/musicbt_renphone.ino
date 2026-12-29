@@ -1195,6 +1195,13 @@ static void musLySwapIn(bool instr) {
   lyState = instr ? LY_INSTR : LY_OK;
 }
 static void musLyRetry() { if (lyState == LY_MISS || lyState == LY_ERR) { lyErr = 0; lyState = LY_WAIT; needRedraw = true; } }
+// RAMGUARD_MUS_V1: unduhan lirik latar (utk pet) hanya kalau lagu sudah mapan & RAM internal masih lega,
+// supaya tidak menumpuk dengan koneksi audio. Kalau belum, dicoba lagi di putaran berikutnya.
+static bool musRamAman() {
+  return musPlayedMs > 4000 &&
+         heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= 24u * 1024u &&
+         heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= 8u * 1024u;
+}
 // dipanggil dari musicLoopPoll() selama layar Musik terbuka
 static void musLyPoll(uint32_t now) {
   static uint32_t lastChk = 0;
@@ -1209,7 +1216,7 @@ static void musLyPoll(uint32_t now) {
   if (st == LY_FS && lyFsDoneSeq == lySeq) {
     if (lyFsRes) musLySwapIn(false); else lyState = LY_WAIT;
     needRedraw = true;
-  } else if (st == LY_WAIT && (musPage == 6 || acpLyricOn)) {
+  } else if (st == LY_WAIT && (musPage == 6 || (acpLyricOn && musRamAman()))) {
     musLyKickNet(); needRedraw = true;
   } else if (st == LY_NET && lyNetDoneSeq == lySeq) {
     int r = lyNetRes;

@@ -266,6 +266,7 @@ static volatile int    musNetErr = 0;              // STREAM_ERR_V1: kode HTTP (
 static bool spkNetOpen(const char* url) {
   musNetErr = 0;
   if (WiFi.status() != WL_CONNECTED) return false;
+  smEnsureContig(16u * 1024u);                        // RAMGUARD_MUS_V1: lepas cadangan SysMem kalau blok sempit
   spkNetCli = new WiFiClientSecure(); spkNetCli->setInsecure();
   spkHttp   = new HTTPClient();
   spkHttp->setConnectTimeout(10000); spkHttp->setTimeout(8000);
