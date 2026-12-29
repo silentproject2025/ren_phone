@@ -26,14 +26,12 @@ static const TermCmd TERM_CAT[] = {
   {6,"flashdisk","sh /userdata/usbmode.sh msc",1},
   {6,"keyboard","sh /userdata/usbmode.sh hid",1},
   {6,"disk+kbd","sh /userdata/usbmode.sh msc hid",1},
-  {6,"disk+kbd+net","sh /userdata/usbmode.sh msc hid net",1},
-  {6,"test","sh /userdata/usbmode.sh test",1},
   {6,"ADB only","sh /userdata/usbmode.sh off",0},
 };
 #define TERM_N ((int)(sizeof(TERM_CAT)/sizeof(TERM_CAT[0])))
 #define TERM_CAP 40000
 #define TERM_TOP (STATUS_H + 28)
-enum { TV_MAIN, TV_SET, TV_WARN, TV_TYPE, TV_CAT };
+enum { TV_MAIN, TV_SET, TV_WARN, TV_TYPE, TV_CAT, TV_USB };
 enum { TB_CAT = 100, TB_SET = 200, TB_TYPE, TB_STOP, TB_CLEAR, TB_NO, TB_YES, TB_FREE, TB_RUN, TB_CLOSE, TB_MENU };
 static int  termView = TV_MAIN, termSel = 0, termAsk = -1, termScroll = 0, termMax = 0, termX0 = 0, termY0 = 0, termLy = 0, termLeft = 0;
 static bool termFree = false, termRun = false, termMoved = false, termDown = false;   // termFree tersimpan (ui/termfree)
@@ -70,7 +68,193 @@ static void termExec(const char* c) {
   else termPrint(RPTR("[gagal: masih ada perintah jalan?]\n"));
 }
 
+// ---- USBPANEL_V1: panel USB (flashdisk, touchpad & keyboard, presentasi, makro) ----
+// USB-HID-KEYS-BEGIN (logika murni, bisa dites di PC)
+static bool usbKeyOf(char c, uint8_t& mod, uint8_t& key) {
+  static const char PLAIN[] = " -=[]\\;'`,./", SHIFT[] = "_+{}|:\"~<>?", NUMS[] = "!@#$%^&*()";
+  static const uint8_t PK[] = { 0x2C,0x2D,0x2E,0x2F,0x30,0x31,0x33,0x34,0x35,0x36,0x37,0x38 };
+  static const uint8_t SK[] = { 0x2D,0x2E,0x2F,0x30,0x31,0x33,0x34,0x35,0x36,0x37,0x38 };
+  mod = 0;
+  if (c >= 'a' && c <= 'z') { key = 4 + c - 'a'; return true; }
+  if (c >= 'A' && c <= 'Z') { key = 4 + c - 'A'; mod = 2; return true; }
+  if (c >= '1' && c <= '9') { key = 30 + c - '1'; return true; }
+  if (c == '0') { key = 39; return true; }
+  if (c == '\n') { key = 0x28; return true; }
+  if (!c) return false;
+  const char* p;
+  if ((p = strchr(PLAIN, c))) { key = PK[p - PLAIN]; return true; }
+  if ((p = strchr(SHIFT, c))) { key = SK[p - SHIFT]; mod = 2; return true; }
+  if ((p = strchr(NUMS, c))) { key = 30 + (p - NUMS); mod = 2; return true; }
+  return false;
+}
+// satu perintah shell (< 200 huruf) utk maks. 10 tombol; mengembalikan jumlah karakter yg terpakai
+static int usbKeyCmd(char* out, size_t cap, const char* text) {
+  size_t n = snprintf(out, cap, "[ -c /dev/hidg0 ]&&{ k(){ printf \"\\\\$1\\0\\\\$2\\0\\0\\0\\0\\0\">/dev/hidg0;printf '\\0\\0\\0\\0\\0\\0\\0\\0'>/dev/hidg0;};");
+  int used = 0, keys = 0;
+  for (; text[used] && keys < 10; used++) {
+    uint8_t m, k;
+    if (!usbKeyOf(text[used], m, k)) continue;
+    n += snprintf(out + n, cap - n, "k %o %o;", m, k); keys++;
+  }
+  snprintf(out + n, cap - n, "}");
+  return used;
+}
+static void usbComboCmd(char* out, size_t cap, uint8_t mod, uint8_t key) {
+  snprintf(out, cap, "[ -c /dev/hidg0 ]&&{ printf '\\%o\\0\\%o\\0\\0\\0\\0\\0'>/dev/hidg0;printf '\\0\\0\\0\\0\\0\\0\\0\\0'>/dev/hidg0;}", mod, key);
+}
+static void usbMouseCmd(char* out, size_t cap, int btn, int dx, int dy) {
+  size_t n = snprintf(out, cap, "[ -c /dev/hidg1 ]&&{ printf '\\%o\\%o\\%o\\0'>/dev/hidg1;", btn, dx & 255, dy & 255);
+  if (btn) n += snprintf(out + n, cap - n, "printf '\\0\\0\\0\\0'>/dev/hidg1;");
+  snprintf(out + n, cap - n, "}");
+}
+// USB-HID-KEYS-END
+
+enum { UP_SHEET, UP_DISK, UP_PAD, UP_SLIDE, UP_MACRO, UP_TYPE };
+enum { UB_OPEN = 300, UB_DISK, UB_PAD, UB_SLIDE, UB_MACRO, UB_CLOSE, UB_BACK, UB_LCLICK, UB_RCLICK, UB_TYPE, UB_SEND,
+       UB_PREV, UB_NEXT, UB_F5, UB_ESC, UB_KEY = 320 };
+struct UsbMacro { const char* label; uint8_t mod, key; };
+static const UsbMacro USB_MACRO[] = { {"Kunci PC",8,0x0F}, {"Desktop",8,0x07}, {"Alt+Tab",4,0x2B}, {"Screenshot",10,0x16},
+                                      {"Salin",1,0x06}, {"Tempel",1,0x19}, {"Undo",1,0x1D}, {"Enter",0,0x28} };
+static int usbPage = UP_SHEET, usbDx = 0, usbDy = 0, usbClick = 0, usbLx = 0, usbLy = 0;
+static bool usbPadDown = false, usbPadMoved = false, usbBusy = false;
+static uint32_t usbAnimMs = 0, usbSlideMs = 0, usbDownMs = 0;
+static String usbCmd, usbText;      // antrean: satu perintah + teks yg belum terketik
+static char usbInfo[48] = "";
+static int usbHx[12], usbHy[12], usbHw[12], usbHh[12], usbHid[12], usbHn = 0;
+
+static void usbQueue(const char* c) { usbCmd = c; }
+static void usbMode(const char* arg) { char c[64]; snprintf(c, sizeof c, "sh /userdata/usbmode.sh %s", arg); usbQueue(c); snprintf(usbInfo, sizeof usbInfo, "%s", RPTR("Menyiapkan USB...")); }
+static void usbPoll() {
+  if (termView != TV_USB) return;
+  if (millis() - usbAnimMs < 260) needRedraw = true;
+  if (usbPage == UP_SLIDE) { static uint32_t sec = 0; if (millis() / 1000 != sec) { sec = millis() / 1000; needRedraw = true; } }
+  static uint32_t last = 0;
+  if (millis() - last < 60) return;
+  last = millis();
+  if (usbBusy) {
+    static uint8_t* b = nullptr;
+    if (!b) b = (uint8_t*)ps_malloc(FS_CHUNK);
+    if (!b) return;
+    uint16_t n = 0; uint32_t running = 0, code = 0;
+    int st = lfxSD.termRead(termOff, b, FS_CHUNK, &n, &running, &code);
+    if (st != FS_OK) { if (st != FS_ELINK) usbBusy = false; return; }
+    if (n) {                                                  // baris terakhir jadi keterangan
+      termOff += n;
+      int e = n; while (e && b[e - 1] == '\n') e--;
+      int a = e; while (a && b[a - 1] != '\n') a--;
+      snprintf(usbInfo, sizeof usbInfo, "%.*s", e - a, (const char*)b + a); needRedraw = true;
+    } else if (!running) usbBusy = false;
+    return;
+  }
+  char c[220];
+  if (usbCmd.length()) { snprintf(c, sizeof c, "%s", usbCmd.c_str()); usbCmd = ""; }
+  else if (usbClick || usbDx || usbDy) {
+    const int dx = constrain(usbDx, -127, 127), dy = constrain(usbDy, -127, 127);
+    usbMouseCmd(c, sizeof c, usbClick, dx, dy); usbDx -= dx; usbDy -= dy; usbClick = 0;
+  } else if (usbText.length()) usbText.remove(0, usbKeyCmd(c, sizeof c, usbText.c_str()));
+  else return;
+  if (lfxSD.termStart(c) == FS_OK) { usbBusy = true; termOff = 0; }
+  else { snprintf(usbInfo, sizeof usbInfo, "%s", RPTR("Luckfox tidak menjawab")); needRedraw = true; }
+}
+static void usbBtn(LGFX_Sprite& s, int x, int y, int w, int h, const char* t, uint16_t bg, int id) {
+  nyxAaRR(s, x, y, w, h, 10, bg);
+  s.setTextColor(0xFFFF); s.setCursor(x + (w - (int)strlen(t) * 6) / 2, y + h / 2 - 4); s.print(t);
+  if (usbHn < 12) { usbHx[usbHn] = x; usbHy[usbHn] = y; usbHw[usbHn] = w; usbHh[usbHn] = h; usbHid[usbHn++] = id; }
+}
+static void usbDraw(LGFX_Sprite& s) {
+  const uint16_t gray = 0x2945, blue = 0x2B5F, dim = 0x52AA;
+  const int W = SCR_W, half = (W - 18) / 2, bot = backHidden() ? SCR_H - 6 : backY() - 4;
+  usbHn = 0;
+  const float t = min(1.0f, (millis() - usbAnimMs) / 240.0f);
+  const int h = usbPage == UP_SHEET ? 148 : bot - STATUS_H - 4;
+  const int top = bot - h + (usbPage == UP_SHEET ? (int)(h * (1 - t) * (1 - t)) : 0);
+  nyxAaRR(s, 0, top, W, SCR_H - top + 14, 14, 0x10A2);
+  s.setTextColor(0xFFFF); s.setCursor(10, top + 8);
+  if (usbPage == UP_SHEET) {
+    s.print("USB");
+    const int bh = 34;
+    usbBtn(s, 6, top + 22, half, bh, "Flashdisk", blue, UB_DISK);
+    usbBtn(s, 12 + half, top + 22, half, bh, "Touchpad", blue, UB_PAD);
+    usbBtn(s, 6, top + 62, half, bh, RPTR("Presentasi"), blue, UB_SLIDE);
+    usbBtn(s, 12 + half, top + 62, half, bh, RPTR("Makro"), blue, UB_MACRO);
+    usbBtn(s, 6, top + 106, W - 12, 32, RPTR("Tutup"), gray, UB_CLOSE);
+    return;
+  }
+  s.print(usbInfo);
+  const int by = bot - 32, y0 = top + 22;
+  if (usbPage == UP_DISK) {
+    s.setCursor(10, y0 + 16); s.print(RPTR("Kartu muncul sbg drive di laptop."));
+    s.setCursor(10, y0 + 32); s.print(RPTR("Eject dulu sebelum menekan Selesai."));
+    usbBtn(s, 6, by, W - 12, 30, RPTR("Selesai"), gray, UB_BACK);
+    return;
+  }
+  if (usbPage == UP_PAD) {
+    const int ph = by - 36 - y0;
+    nyxAaRR(s, 6, y0, W - 12, ph, 10, gray);                  // area geser (ketuk = klik kiri)
+    const int q = (W - 24) / 3;
+    usbBtn(s, 6, by - 32, q, 28, RPTR("Kiri"), dim, UB_LCLICK);
+    usbBtn(s, 12 + q, by - 32, q, 28, RPTR("Kanan"), dim, UB_RCLICK);
+    usbBtn(s, 18 + 2 * q, by - 32, q, 28, RPTR("Ketik"), blue, UB_TYPE);
+  } else if (usbPage == UP_SLIDE) {
+    char tm[12]; const uint32_t d = (millis() - usbSlideMs) / 1000;
+    snprintf(tm, sizeof tm, "%02u:%02u", (unsigned)(d / 60), (unsigned)(d % 60));
+    s.setTextSize(3); s.setCursor(W / 2 - 45, y0 + 4); s.print(tm); s.setTextSize(1);
+    const int bh = by - y0 - 72;
+    usbBtn(s, 6, y0 + 34, half, bh, "<", gray, UB_PREV);
+    usbBtn(s, 12 + half, y0 + 34, half, bh, ">", blue, UB_NEXT);
+    usbBtn(s, 6, by - 34, half, 30, RPTR("Mulai (F5)"), dim, UB_F5);
+    usbBtn(s, 12 + half, by - 34, half, 30, "Esc", dim, UB_ESC);
+  } else if (usbPage == UP_MACRO) {
+    const int bh = (by - y0 - 4) / 4;
+    for (int i = 0; i < 8; i++) usbBtn(s, 6 + (i % 2) * (half + 6), y0 + (i / 2) * bh, half, bh - 4, RPTR(USB_MACRO[i].label), blue, UB_KEY + i);
+  }
+  usbBtn(s, 6, by, W - 12, 30, RPTR("Kembali"), gray, UB_BACK);
+}
+static void usbHit(int id) {
+  char c[220];
+  needRedraw = true;
+  if (id == UB_OPEN) { if (termRun) { showToast(RPTR("Tunggu atau tekan Stop dulu")); return; } termView = TV_USB; usbPage = UP_SHEET; usbAnimMs = millis(); usbInfo[0] = 0; return; }
+  if (id == UB_CLOSE) {
+    if (usbCmd.length()) { if (usbBusy) lfxSD.termStop(); lfxSD.termStart(usbCmd.c_str()); usbCmd = ""; }   // jangan hilangkan "off" yg antre
+    usbBusy = false; termView = TV_MAIN;
+  }
+  else if (id == UB_PAD && usbPage == UP_TYPE) { usbPage = UP_PAD; return; }
+  else if (id == UB_DISK) { usbPage = UP_DISK; usbMode("msc"); }
+  else if (id == UB_PAD || id == UB_SLIDE || id == UB_MACRO) {
+    usbPage = id == UB_PAD ? UP_PAD : id == UB_SLIDE ? UP_SLIDE : UP_MACRO; usbSlideMs = millis(); usbMode("hid");
+  }
+  else if (id == UB_BACK) { usbPage = UP_SHEET; usbDx = usbDy = usbClick = 0; usbText = ""; usbMode("off"); }
+  else if (id == UB_LCLICK) usbClick = 1;
+  else if (id == UB_RCLICK) usbClick = 2;
+  else if (id == UB_TYPE) { usbPage = UP_TYPE; termInput = ""; kbTarget = &termInput; kbVisible = true; kbMode = KB_LOWER; }
+  else if (id == UB_SEND) { usbText += termInput; termInput = ""; }
+  else if (id == UB_PREV || id == UB_NEXT || id == UB_F5 || id == UB_ESC) {
+    usbComboCmd(c, sizeof c, 0, id == UB_PREV ? 0x50 : id == UB_NEXT ? 0x4F : id == UB_F5 ? 0x3E : 0x29); usbQueue(c);
+  }
+  else if (id >= UB_KEY && id < UB_KEY + 8) { usbComboCmd(c, sizeof c, USB_MACRO[id - UB_KEY].mod, USB_MACRO[id - UB_KEY].key); usbQueue(c); }
+}
+static bool usbFind(int x, int y) {
+  for (int i = 0; i < usbHn; i++)
+    if (x >= usbHx[i] && x < usbHx[i] + usbHw[i] && y >= usbHy[i] && y < usbHy[i] + usbHh[i]) { usbHit(usbHid[i]); return true; }
+  return false;
+}
+static void usbTouch(int x, int y, bool held, bool isNew) {
+  if (isNew) {
+    usbPadDown = false;
+    if (usbFind(x, y)) return;
+    const int bot = backHidden() ? SCR_H - 6 : backY() - 4;
+    if (usbPage == UP_PAD && y > STATUS_H + 26 && y < bot - 68) { usbPadDown = true; usbPadMoved = false; usbLx = x; usbLy = y; usbDownMs = millis(); }
+    return;
+  }
+  if (!usbPadDown) return;
+  if (held) {
+    const int dx = x - usbLx, dy = y - usbLy;
+    if (abs(dx) + abs(dy) > 2) { usbPadMoved = true; usbDx += dx * 2; usbDy += dy * 2; usbLx = x; usbLy = y; }
+  } else { usbPadDown = false; if (!usbPadMoved && millis() - usbDownMs < 300) usbClick = 1; }
+}
+
 void termPoll() {
+  if (termView == TV_USB) { usbPoll(); return; }   // USBPANEL_V1
   if (termView == TV_WARN) {
     int left = 5 - (int)((millis() - termWarnMs) / 1000); if (left < 0) left = 0;
     if (left != termLeft) { termLeft = left; needRedraw = true; }
@@ -98,11 +282,16 @@ static void termSetFree(bool on) {                            // TERM_FREE_SAVE_
 void termEnter() {
   { Preferences p; if (p.begin("ui", true)) { termFree = p.getBool("termfree", false); p.end(); } }
   if (!termBuf) termBuf = (char*)ps_malloc(TERM_CAP);
-  termView = TV_MAIN; termScroll = 0; termDown = false; termAsk = -1;
+  termView = TV_MAIN; termScroll = 0; termDown = false; termAsk = -1; usbBusy = false;
   if (!termLen) termPrint(RPTR("Terminal Luckfox. Tekan Menu untuk pilih perintah.\n"));
 }
 void termExit() {
   if (termRun) { lfxSD.termStop(); termPrint(RPTR("\n[dihentikan]\n")); }
+  if (termView == TV_USB) {                                   // USBPANEL_V1: kembalikan ke ADB
+    if (usbBusy) lfxSD.termStop();
+    lfxSD.termStart("sh /userdata/usbmode.sh off");
+    usbBusy = false; usbCmd = ""; usbText = ""; usbDx = usbDy = usbClick = 0; termView = TV_MAIN;
+  }
   termRun = false; kbVisible = false; kbTarget = nullptr;
 }
 
@@ -152,14 +341,21 @@ void drawTerm(LGFX_Sprite& s) {
   drawStatusBar(s);
   s.setTextColor(0x47E9); s.setCursor(6, STATUS_H + 9);
   if (termView == TV_MAIN && termAsk < 0) {          // semua tombol di baris atas
-    s.print("luckfox");
+    termChip(s, 4, STATUS_H + 1, 34, "USB", blue, UB_OPEN);   // USBPANEL_V1
     termChip(s, W - 200, STATUS_H + 1, 46, "Menu", blue, TB_MENU);
     termChip(s, W - 150, STATUS_H + 1, 46, RPTR("Ketik"), termFree ? gray : dim, TB_TYPE);
     if (termRun) termChip(s, W - 100, STATUS_H + 1, 48, RPTR("Stop"), red, TB_STOP);
     else         termChip(s, W - 100, STATUS_H + 1, 48, "Bersih", gray, TB_CLEAR);
     termChip(s, W - 48, STATUS_H + 1, 42, RPTR("Atur"), gray, TB_SET);
   } else s.printf("%s@luckfox", termUser());
-  if (termView == TV_SET) {
+  if (termView == TV_USB) {                                   // USBPANEL_V1
+    if (usbPage == UP_TYPE) {
+      s.setTextColor(0x47E9); s.setCursor(5, kbY() - 42); s.printf("> %s_", termInput.c_str());
+      usbHn = 0;
+      usbBtn(s, W - 156, kbY() - 30, 60, 26, RPTR("Tutup"), gray, UB_PAD);
+      usbBtn(s, W - 90, kbY() - 30, 84, 26, RPTR("Kirim"), blue, UB_SEND);
+    } else { if (usbPage == UP_SHEET) termText(s, bot); usbDraw(s); }
+  } else if (termView == TV_SET) {
     s.setTextColor(0xFFFF); s.setCursor(10, TERM_TOP + 20); s.print(RPTR("Mode bebas (ketik perintah)"));
     termChip(s, 10, TERM_TOP + 38, 70, termFree ? "ON" : "OFF", termFree ? red : dim, TB_FREE);
     termChip(s, 6, by, W - 12, RPTR("Kembali"), gray, TB_CLOSE);
@@ -204,6 +400,7 @@ void drawTerm(LGFX_Sprite& s) {
 
 static void termHit(int id) {
   needRedraw = true;
+  if (id >= UB_OPEN) { usbHit(id); return; }   // USBPANEL_V1
   if (id < TERM_N) { termView = TV_MAIN; if (TERM_CAT[id].ask) termAsk = id; else termExec(TERM_CAT[id].cmd); }
   else if (id >= TB_CAT && id < TB_CAT + TERM_NCAT) termSel = id - TB_CAT;
   else if (id == TB_MENU) termView = TV_CAT;
@@ -229,6 +426,16 @@ static bool termFind(int x, int y) {
   return false;
 }
 void termTouch(int x, int y, bool held, bool isNew) {
+  if (termView == TV_USB) {                                   // USBPANEL_V1
+    if (usbPage == UP_TYPE) {
+      if (!isNew) return;
+      if (y >= kbY() - 2) kbTouch(x, y); else usbFind(x, y);
+      if (usbPage != UP_TYPE) { kbVisible = false; kbTarget = nullptr; }
+      needRedraw = true; return;
+    }
+    if (isNew && isBack(x, y)) { if (usbPage == UP_SHEET) usbHit(UB_CLOSE); else usbHit(UB_BACK); return; }
+    usbTouch(x, y, held, isNew); return;
+  }
   if (kbVisible) {
     if (!isNew) return;
     if (y >= kbY() - 2) kbTouch(x, y); else termFind(x, y);
