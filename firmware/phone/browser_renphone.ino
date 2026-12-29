@@ -18,7 +18,7 @@
 #include "browser_core.h"
 
 
-#define BRW_BODY_MAX   (384 * 1024)   // BROWSER_V3 batas unduhan HTML mentah
+#define BRW_BODY_MAX   (1024 * 1024)   // BROWSER_V3 batas unduhan HTML mentah
 #define BRW_HIST       8
 #define BRW_LH         13             // tinggi baris teks (px)
 
