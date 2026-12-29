@@ -17,14 +17,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.0.0
       - name: Potret database
         run: |
           test -n "$OWNER_EMAIL" || { echo "Secret OWNER_EMAIL belum diisi"; exit 1; }
-          test -f supabase/config.toml || supabase init
+          test -f supabase/config.toml || echo 'project_id = "ren_phone"' > supabase/config.toml
           grep -q '^\[functions.gempa\]' supabase/config.toml || printf '\n[functions.gempa]\nverify_jwt = false\n' >> supabase/config.toml
           supabase link --project-ref "$PROJECT_REF"
-          yes | supabase db pull
+          supabase db pull --remote --yes
       - name: Sembunyikan email
         run: |
           esc=$(printf '%s' "$OWNER_EMAIL" | sed 's/[.[\*^$]/\\&/g')
