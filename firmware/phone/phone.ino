@@ -9390,6 +9390,9 @@ void brwEnter(); void brwExit(); void drawBrowser(LGFX_Sprite&); void browserTou
 void shRecord(int,const char*); bool shShown(int,const char*,int); void shDraw(LGFX_Sprite&,int,const char*,int); int shTouch(int,const char*,String&,int,int,int);   // SEARCH_HIST_V1
 void lngEnter(); void lngExit(); void drawLng(LGFX_Sprite&); void lngTouch(int,int,bool,bool); void lngTouch2(int,int,bool,bool); void lngPoll();   // LANGIT_V1
 void pdfAppEnter(); void pdfAppExit(); void drawPdfApp(LGFX_Sprite&); void pdfAppTouch(int,int,bool,bool);   // PDFAPP_V1
+#if RP_LFX_LINK
+bool usbSheetActive(); void usbSheetTouch(bool,bool,int,int); void drawUsbSheet(LGFX_Sprite&);   // USBSHEET_V1
+#endif
 void usbAutoPoll(); void termEnter(); void termExit(); void drawTerm(LGFX_Sprite&); void termTouch(int,int,bool,bool); void termPoll();   // LFX_TERM_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
 void wcsiEnter(); void wcsiExit(); void drawWcsi(LGFX_Sprite&); void wcsiTouch(int,int,bool,bool); void wcsiPoll();   // WCSI_V1
@@ -18695,11 +18698,17 @@ void renderCurrentFrame(){
   }
   if(!locked){ if(nyxShotThumbActive()) drawShotThumb(canvas); if(callBannerActive()) drawCallBanner(canvas); } // NYX-EXTRAS-V1
   if(!locked && vaOvActive()) drawVaOverlay(canvas);   // WW_LIVE_OVERLAY_V1: panel Gemini Live di atas layar mana pun
+#if RP_LFX_LINK
+  drawUsbSheet(canvas);   // USBSHEET_V1
+#endif
   if(powerMenuOpen && !callOverlayActive()) drawPowerMenu(canvas); // menu Daya: modal di atas semuanya
   if(lcOpen && !callOverlayActive()) drawLockCred(canvas);          // LOCKCRED_V1: papan PIN/pola / menu Kunci Layar
   // v133: canvas sekarang = layar app polos? (syarat capture preview App Switcher)
   swLastFrameApp = !locked && !appSwitcherOpen && !callOverlayActive() && !powerMenuOpen && !lcOpen && !controlCenterOpen &&
                    !notifShadeOpen && !homeAodActive && !diMenuOpen && curScreen()!=SCR_HOME;
+#if RP_LFX_LINK
+  if(usbSheetActive()) swLastFrameApp=false;   // USBSHEET_V1
+#endif
   if(tapFxMs && !locked && curScreen()!=SCR_DOOM && curScreen()!=SCR_NES){   // TAP_FX_V1: cincin di titik sentuh
     const uint32_t d=millis()-tapFxMs;
     if(d<TAP_FX_LEN){ const int r=8+(int)(d*16/TAP_FX_LEN); canvas.drawCircle(tapFxX,tapFxY,r,T().accent); canvas.drawCircle(tapFxX,tapFxY,r-1,T().accent); }
@@ -28520,6 +28529,13 @@ void loop(){
   }
   if(tapFxMs){ static uint32_t last=0; if(millis()-last>=30){ last=millis(); needRedraw=true; if(millis()-tapFxMs>=TAP_FX_LEN) tapFxMs=0; } }
   kbHoldTick(touched,tx,ty);                 // KB_UX_V1: tahan HAPUS = hapus berulang
+#if RP_LFX_LINK
+  if(usbSheetActive()){   // USBSHEET_V1: modal
+    usbSheetTouch(touched,newT,tx,ty);
+    if(needRedraw){ needRedraw=false; renderCurrentFrame(); push(); }
+    wasTouched=touched; delay(1); return;
+  }
+#endif
   if(petIslandTick(touched,newT,tx,ty)){   // PET_ISLAND_V1: ketukan di pet
     if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
     else if(diStripReq){ diStripReq=false; if(diStripPossible()) diStripRender(); }
