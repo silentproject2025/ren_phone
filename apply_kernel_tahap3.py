@@ -27,13 +27,14 @@ with open(K / dts, "a") as f:
 print("ok led")
 
 with open(K / dts, "a") as f:
-    f.write('\n/* KTAHAP3: LED USER di GPIO1_A2 jadi /sys/class/leds/user (bawaan mati, diatur manual) */\n'
-            '&leds {\n\tuser {\n\t\tgpios = <&gpio1 RK_PA2 GPIO_ACTIVE_HIGH>;\n'
-            '\t\tdefault-state = "off";\n\t};\n};\n')
+    f.write('\n/* KTAHAP3: LED USER = PWM0 (GPIO1_A2), kecerahan 0-255, bisa bernapas lewat trigger pattern */\n'
+            '&pwm0 {\n\tpinctrl-0 = <&pwm0m0_pins>;\n\tstatus = "okay";\n};\n'
+            '/ {\n\tpwmleds {\n\t\tcompatible = "pwm-leds";\n\t\tuser {\n\t\t\tlabel = "user";\n'
+            '\t\t\tpwms = <&pwm0 0 1000000 0>;\n\t\t\tmax-brightness = <255>;\n\t\t};\n\t};\n};\n')
 print("ok led user")
 
 with open(K / "arch/arm/configs/luckfox_rv1106_linux_defconfig", "a") as f:
     f.write("\nCONFIG_ZSMALLOC=y\nCONFIG_ZRAM=y\n"
             "# CONFIG_CC_OPTIMIZE_FOR_SIZE is not set\nCONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y\n"
-            "CONFIG_LEDS_TRIGGER_HEARTBEAT=y\n")
+            "CONFIG_LEDS_TRIGGER_HEARTBEAT=y\nCONFIG_LEDS_PWM=y\nCONFIG_LEDS_TRIGGER_PATTERN=y\n")
 print("ok defconfig")
