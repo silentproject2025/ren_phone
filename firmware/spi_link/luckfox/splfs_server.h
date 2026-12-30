@@ -312,6 +312,22 @@ static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t in
     fs_bench(root, &q, &r, out);
     return fs_pack(out, &r);
   }
+  if (q.op == FS_HID) {                      // USBHID_V1: tulis laporan HID langsung, tanpa shell
+    const int sz = q.arg ? 4 : 8;
+    if (q.arg > 1 || !q.dlen || q.dlen % sz) r.status = FS_EBADOP;
+    else {
+      const int fd = open(q.arg ? "/dev/hidg1" : "/dev/hidg0", O_WRONLY | O_NONBLOCK);   // tanpa O_CREAT
+      if (fd < 0) r.status = FS_ENOENT;
+      else {
+        for (int i = 0; i < q.dlen && r.status == FS_OK; i += sz) {
+          if (i) usleep(4000);                // beri waktu komputer mengambil laporan sebelumnya
+          if (write(fd, q.data + i, sz) != sz) r.status = FS_EIO;
+        }
+        close(fd);
+      }
+    }
+    return fs_pack(out, &r);
+  }
   if (q.op == FS_SYSINFO) {
     fs_sysinfo(root, out + FS_HDR);
     r.dlen = FS_SYSINFO_LEN; r.data = out + FS_HDR;

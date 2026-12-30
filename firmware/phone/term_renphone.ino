@@ -113,8 +113,8 @@ enum { UP_SHEET, UP_DISK, UP_PAD, UP_SLIDE, UP_MACRO, UP_TYPE };
 enum { UB_OPEN = 300, UB_DISK, UB_PAD, UB_SLIDE, UB_MACRO, UB_CLOSE, UB_BACK, UB_LCLICK, UB_RCLICK, UB_TYPE, UB_SEND,
        UB_PREV, UB_NEXT, UB_F5, UB_ESC, UB_KEY = 320 };
 struct UsbMacro { const char* label; uint8_t mod, key; };
-static const UsbMacro USB_MACRO[] = { {"Kunci PC",8,0x0F}, {"Desktop",8,0x07}, {"Alt+Tab",4,0x2B}, {"Screenshot",10,0x16},
-                                      {"Salin",1,0x06}, {"Tempel",1,0x19}, {"Undo",1,0x1D}, {"Enter",0,0x28} };
+static const UsbMacro USB_MACRO[] = { {"Lock PC",8,0x0F}, {"Desktop",8,0x07}, {"Alt+Tab",4,0x2B}, {"Screenshot",10,0x16},
+                                      {"Copy",1,0x06}, {"Paste",1,0x19}, {"Undo",1,0x1D}, {"Enter",0,0x28} };
 static int usbPage = UP_SHEET, usbDx = 0, usbDy = 0, usbClick = 0, usbLx = 0, usbLy = 0;
 static bool usbPadDown = false, usbPadMoved = false, usbBusy = false;
 static uint32_t usbAnimMs = 0, usbSlideMs = 0, usbDownMs = 0;
@@ -122,10 +122,24 @@ static String usbCmd, usbText;      // antrean: satu perintah + teks yg belum te
 static char usbInfo[48] = "";
 static int usbHx[12], usbHy[12], usbHw[12], usbHh[12], usbHid[12], usbHn = 0;
 
+static const char* usbT(const char* id, const char* en) { return uiLang == LANG_ID ? id : en; }
 static void usbQueue(const char* c) { usbCmd = c; }
-static void usbMode(const char* arg) { char c[64]; snprintf(c, sizeof c, "sh /userdata/usbmode.sh %s", arg); usbQueue(c); snprintf(usbInfo, sizeof usbInfo, "%s", RPTR("Menyiapkan USB...")); }
+static void usbMode(const char* arg) { char c[64]; snprintf(c, sizeof c, "sh /userdata/usbmode.sh %s", arg); usbQueue(c); snprintf(usbInfo, sizeof usbInfo, "%s", usbT("Menyiapkan USB...", "Preparing USB...")); }
+// USBHID_V1: gerak mouse dikirim langsung lewat link (tidak menunggu shell). false = daemon lama.
+static bool usbHidOk = true;
+static void usbMouseDirect() {
+  static uint32_t last = 0;
+  if (!(usbClick || usbDx || usbDy) || millis() - last < 8) return;
+  last = millis();
+  const int dx = constrain(usbDx, -127, 127), dy = constrain(usbDy, -127, 127);
+  uint8_t d[8] = { (uint8_t)usbClick, (uint8_t)dx, (uint8_t)dy, 0, 0, 0, 0, 0 };
+  const int st = lfxSD.hid(1, d, usbClick ? 8 : 4);
+  if (st == FS_EBADOP) { usbHidOk = false; snprintf(usbInfo, sizeof usbInfo, "%s", usbT("Update Luckfox agar kursor halus", "Update Luckfox for a smooth cursor")); needRedraw = true; return; }
+  usbDx -= dx; usbDy -= dy; usbClick = 0;     // gagal (mode belum siap) = dibuang, jangan menumpuk
+}
 static void usbPoll() {
   if (termView != TV_USB) return;
+  if (usbHidOk) usbMouseDirect();
   if (millis() - usbAnimMs < 260) needRedraw = true;
   if (usbPage == UP_SLIDE) { static uint32_t sec = 0; if (millis() / 1000 != sec) { sec = millis() / 1000; needRedraw = true; } }
   static uint32_t last = 0;
@@ -148,13 +162,13 @@ static void usbPoll() {
   }
   char c[220];
   if (usbCmd.length()) { snprintf(c, sizeof c, "%s", usbCmd.c_str()); usbCmd = ""; }
-  else if (usbClick || usbDx || usbDy) {
+  else if (!usbHidOk && (usbClick || usbDx || usbDy)) {   // daemon lama: lewat shell (patah)
     const int dx = constrain(usbDx, -127, 127), dy = constrain(usbDy, -127, 127);
     usbMouseCmd(c, sizeof c, usbClick, dx, dy); usbDx -= dx; usbDy -= dy; usbClick = 0;
   } else if (usbText.length()) usbText.remove(0, usbKeyCmd(c, sizeof c, usbText.c_str()));
   else return;
   if (lfxSD.termStart(c) == FS_OK) { usbBusy = true; termOff = 0; }
-  else { snprintf(usbInfo, sizeof usbInfo, "%s", RPTR("Luckfox tidak menjawab")); needRedraw = true; }
+  else { snprintf(usbInfo, sizeof usbInfo, "%s", usbT("Luckfox tidak menjawab", "Luckfox not responding")); needRedraw = true; }
 }
 static void usbBtn(LGFX_Sprite& s, int x, int y, int w, int h, const char* t, uint16_t bg, int id) {
   nyxAaRR(s, x, y, w, h, 10, bg);
@@ -175,26 +189,26 @@ static void usbDraw(LGFX_Sprite& s) {
     const int bh = 34;
     usbBtn(s, 6, top + 22, half, bh, "Flashdisk", blue, UB_DISK);
     usbBtn(s, 12 + half, top + 22, half, bh, "Touchpad", blue, UB_PAD);
-    usbBtn(s, 6, top + 62, half, bh, RPTR("Presentasi"), blue, UB_SLIDE);
-    usbBtn(s, 12 + half, top + 62, half, bh, RPTR("Makro"), blue, UB_MACRO);
+    usbBtn(s, 6, top + 62, half, bh, usbT("Presentasi", "Presentation"), blue, UB_SLIDE);
+    usbBtn(s, 12 + half, top + 62, half, bh, usbT("Makro", "Macros"), blue, UB_MACRO);
     usbBtn(s, 6, top + 106, W - 12, 32, RPTR("Tutup"), gray, UB_CLOSE);
     return;
   }
   s.print(usbInfo);
   const int by = bot - 32, y0 = top + 22;
   if (usbPage == UP_DISK) {
-    s.setCursor(10, y0 + 16); s.print(RPTR("Kartu muncul sbg drive di laptop."));
-    s.setCursor(10, y0 + 32); s.print(RPTR("Eject dulu sebelum menekan Selesai."));
-    usbBtn(s, 6, by, W - 12, 30, RPTR("Selesai"), gray, UB_BACK);
+    s.setCursor(10, y0 + 16); s.print(usbT("Kartu muncul sbg drive di laptop.", "The card shows up as a drive."));
+    s.setCursor(10, y0 + 32); s.print(usbT("Eject dulu sebelum menekan Selesai.", "Eject it before tapping Done."));
+    usbBtn(s, 6, by, W - 12, 30, usbT("Selesai", "Done"), gray, UB_BACK);
     return;
   }
   if (usbPage == UP_PAD) {
     const int ph = by - 36 - y0;
     nyxAaRR(s, 6, y0, W - 12, ph, 10, gray);                  // area geser (ketuk = klik kiri)
     const int q = (W - 24) / 3;
-    usbBtn(s, 6, by - 32, q, 28, RPTR("Kiri"), dim, UB_LCLICK);
-    usbBtn(s, 12 + q, by - 32, q, 28, RPTR("Kanan"), dim, UB_RCLICK);
-    usbBtn(s, 18 + 2 * q, by - 32, q, 28, RPTR("Ketik"), blue, UB_TYPE);
+    usbBtn(s, 6, by - 32, q, 28, usbT("Kiri", "Left"), dim, UB_LCLICK);
+    usbBtn(s, 12 + q, by - 32, q, 28, usbT("Kanan", "Right"), dim, UB_RCLICK);
+    usbBtn(s, 18 + 2 * q, by - 32, q, 28, usbT("Ketik", "Type"), blue, UB_TYPE);
   } else if (usbPage == UP_SLIDE) {
     char tm[12]; const uint32_t d = (millis() - usbSlideMs) / 1000;
     snprintf(tm, sizeof tm, "%02u:%02u", (unsigned)(d / 60), (unsigned)(d % 60));
@@ -202,18 +216,18 @@ static void usbDraw(LGFX_Sprite& s) {
     const int bh = by - y0 - 72;
     usbBtn(s, 6, y0 + 34, half, bh, "<", gray, UB_PREV);
     usbBtn(s, 12 + half, y0 + 34, half, bh, ">", blue, UB_NEXT);
-    usbBtn(s, 6, by - 34, half, 30, RPTR("Mulai (F5)"), dim, UB_F5);
+    usbBtn(s, 6, by - 34, half, 30, usbT("Mulai (F5)", "Start (F5)"), dim, UB_F5);
     usbBtn(s, 12 + half, by - 34, half, 30, "Esc", dim, UB_ESC);
   } else if (usbPage == UP_MACRO) {
     const int bh = (by - y0 - 4) / 4;
-    for (int i = 0; i < 8; i++) usbBtn(s, 6 + (i % 2) * (half + 6), y0 + (i / 2) * bh, half, bh - 4, RPTR(USB_MACRO[i].label), blue, UB_KEY + i);
+    for (int i = 0; i < 8; i++) usbBtn(s, 6 + (i % 2) * (half + 6), y0 + (i / 2) * bh, half, bh - 4, USB_MACRO[i].label, blue, UB_KEY + i);
   }
-  usbBtn(s, 6, by, W - 12, 30, RPTR("Kembali"), gray, UB_BACK);
+  usbBtn(s, 6, by, W - 12, 30, usbT("Kembali", "Back"), gray, UB_BACK);
 }
 static void usbHit(int id) {
   char c[220];
   needRedraw = true;
-  if (id == UB_OPEN) { if (termRun) { showToast(RPTR("Tunggu atau tekan Stop dulu")); return; } termView = TV_USB; usbPage = UP_SHEET; usbAnimMs = millis(); usbInfo[0] = 0; return; }
+  if (id == UB_OPEN) { if (termRun) { showToast(RPTR("Tunggu atau tekan Stop dulu")); return; } termView = TV_USB; usbPage = UP_SHEET; usbAnimMs = millis(); usbInfo[0] = 0; usbHidOk = true; return; }
   if (id == UB_CLOSE) {
     if (usbCmd.length()) { if (usbBusy) lfxSD.termStop(); lfxSD.termStart(usbCmd.c_str()); usbCmd = ""; }   // jangan hilangkan "off" yg antre
     usbBusy = false; termView = TV_MAIN;
@@ -353,7 +367,7 @@ void drawTerm(LGFX_Sprite& s) {
       s.setTextColor(0x47E9); s.setCursor(5, kbY() - 42); s.printf("> %s_", termInput.c_str());
       usbHn = 0;
       usbBtn(s, W - 156, kbY() - 30, 60, 26, RPTR("Tutup"), gray, UB_PAD);
-      usbBtn(s, W - 90, kbY() - 30, 84, 26, RPTR("Kirim"), blue, UB_SEND);
+      usbBtn(s, W - 90, kbY() - 30, 84, 26, usbT("Kirim", "Send"), blue, UB_SEND);
     } else { if (usbPage == UP_SHEET) termText(s, bot); usbDraw(s); }
   } else if (termView == TV_SET) {
     s.setTextColor(0xFFFF); s.setCursor(10, TERM_TOP + 20); s.print(RPTR("Mode bebas (ketik perintah)"));

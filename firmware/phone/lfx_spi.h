@@ -134,6 +134,8 @@ public:
   int termRead(uint32_t off, uint8_t* out, size_t cap, uint16_t* n, uint32_t* running, uint32_t* code) {
     *n = 0; return lfxCli.xfer ? lfxOp(FS_EXEC, nullptr, off, 0, nullptr, 0, running, code, out, cap, n) : (int)FS_ELINK;
   }
+  // USBHID_V1: FS_EBADOP = daemon lama
+  int hid(int mouse, const uint8_t* d, uint16_t len) { return lfxCli.xfer ? lfxOp(FS_HID, nullptr, 0, mouse, d, len) : (int)FS_ELINK; }
   void termStop() { if (lfxCli.xfer) lfxOp(FS_EXEC, nullptr, 0, 2, nullptr, 0); }
   // LFX_BENCH_V1: satu uji FS_BENCH (mode = FB_*, param = parameter uji). Hasil = status FS_* (FS_EBADOP bila daemon lama).
   // ra/rb = off/arg balasan; out/n = data balasan (FB_RD). data/dlen = isi yang dikirim (FB_WR).

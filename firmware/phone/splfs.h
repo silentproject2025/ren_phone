@@ -23,8 +23,9 @@ enum { FS_PING = 1, FS_LIST, FS_STAT, FS_READ, FS_WRITE, FS_REMOVE, FS_MKDIR, FS
                          //   arg bit0 = reset penyangga. Balasan LANGSUNG (hitungan jalan di utas lain): off = skor langkah selesai terakhir
                          //   x1e6 (FS_SI_NONE = belum ada), arg = jumlah langkah selesai. FS_ENOENT = nyxww.bin tidak ada di folder layanan,
                          //   FS_EBADOP = daemon lama / dibangun tanpa -DLFX_WW_V1.
-       FS_MAPRECT };     // MAPS_STREAM_V1: path = folder tile, arg = zoom, off = warna kosong, data = i32 x, i32 y, u16 w, u16 h
+       FS_MAPRECT,       // MAPS_STREAM_V1: path = folder tile, arg = zoom, off = warna kosong, data = i32 x, i32 y, u16 w, u16 h
                          //   (piksel dunia). Balasan: w*h*2 byte RGB565 urutan kabel (maks FS_CHUNK), arg = jumlah tile ketemu.
+       FS_HID };         // USBHID_V1: arg = 0 keyboard (/dev/hidg0, 8 byte), 1 mouse (/dev/hidg1, 4 byte); data = laporan berurutan.
 
 
 // FS_BENCH (LFX_BENCH_V1). Tiap uji paling lama sekitar 0,4 detik (link S3 menunggu balasan maksimal 1 detik).
