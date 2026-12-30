@@ -9,12 +9,16 @@ C=$(ls -d "$G"/configs/* 2>/dev/null | head -n 1)
 udc()   { ls "$UDCDIR" 2>/dev/null | head -n 1; }
 ustate(){ cat "$UDCDIR/$(udc)/state" 2>/dev/null; }
 say()   { echo "$*" >>"$LOG"; }
-unbind(){ echo "" >"$G/UDC" 2>/dev/null; sleep 1; }
-bind()  { udc >"$G/UDC" 2>/dev/null; }
+jejak() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >>"${TRACE:-/userdata/usb.trace}"; sync; }   # USBJEJAK_V1
+unbind(){ jejak unbind; echo "" >"$G/UDC" 2>/dev/null; sleep 1; jejak unbind-ok; }
+bind()  { jejak bind; udc >"$G/UDC" 2>/dev/null; r=$?; jejak "bind-ok $r"; return $r; }
 drop()  {   # lepas hanya link yang kita buat
+  jejak unlink
   [ -f "$RUN/added" ] && while read -r l; do rm -f "$C/$l"; done <"$RUN/added"
   rm -f "$RUN/added"
+  jejak kosongkan-lun
   [ -e "$G/functions/mass_storage.0/lun.0/file" ] && echo "" >"$G/functions/mass_storage.0/lun.0/file" 2>/dev/null
+  jejak drop-ok
 }
 add()   { ln -s "$G/functions/$1" "$C/$1" && echo "$1" >>"$RUN/added"; }
 hidfn() {   # $1=nama $2=protocol $3=panjang report $4=descriptor
@@ -48,6 +52,7 @@ fail()  { say "FAILED: $*"; off; rm -f "$RUN/pid"; exit 1; }
 work()  {   # $@ = msc hid net
   echo $$ >"$RUN/pid"
   case " $* " in *" msc "*) mkimg || fail "disk image" ;; esac
+  jejak "mulai $*"
   unbind; drop
   for m in "$@"; do
     case $m in
