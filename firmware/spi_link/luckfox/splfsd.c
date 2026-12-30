@@ -12,6 +12,7 @@
 #include <sys/ioctl.h>
 #include <linux/spi/spidev.h>
 #include <sys/reboot.h>
+#include <dirent.h>
 #include "splfs_server.h"
 
 typedef struct { int fd; } gpio_t;
@@ -48,6 +49,27 @@ static int gpio_wait_high(gpio_t* g, int ms) {
   return pread(g->fd, &c, 1, 0) == 1 && c == '1';
 }
 
+// LEDOFF_V1: halt tidak memutus daya, jadi GPIO LED tetap di kondisi terakhir. Matikan semua LED dulu.
+static void leds_off(void) {
+  DIR* d = opendir("/sys/class/leds");
+  if (!d) return;
+  struct dirent* e;
+  while ((e = readdir(d)) != NULL) {
+    if (e->d_name[0] == '.') continue;
+    const char* item[2] = { "trigger", "brightness" };   // trigger dulu, supaya tidak menyalakan lagi
+    const char* val[2]  = { "none", "0" };
+    for (int i = 0; i < 2; i++) {
+      char f[400];
+      snprintf(f, sizeof f, "/sys/class/leds/%s/%s", e->d_name, item[i]);
+      int fd = open(f, O_WRONLY);
+      if (fd < 0) continue;
+      if (write(fd, val[i], strlen(val[i])) < 0) perror(f);
+      close(fd);
+    }
+  }
+  closedir(d);
+}
+
 // LFX_POWER_V1: dipanggil setelah balasan FS_POWEROFF terkirim. Tidak kembali.
 static void do_poweroff(void) {
   printf("splfsd: S3 minta shutdown -> sync + halt\n");
@@ -74,6 +96,7 @@ static void do_poweroff(void) {
     unlink(f);                           // SD tidak terlepas rapi -> biarkan boot berikutnya memeriksa
   }
   sync();
+  leds_off();                            // LEDOFF_V1
   reboot(RB_HALT_SYSTEM);
   for (;;) sleep(60);                    // jangan keluar: pembungkus S99splfsd akan menjalankan daemon lagi
 }

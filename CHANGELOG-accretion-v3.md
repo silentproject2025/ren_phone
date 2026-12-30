@@ -3,6 +3,7 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
+- Fixed: the Luckfox user LED stayed on after shutdown (LEDOFF_V1; `splfsd.c`). All Linux LEDs are now turned off right before halt. Needs *Update > Luckfox*. NOT yet run on a device.
 - Removed: the two Luckfox UI render tests (AGPU_LAPP_V1, AGPU_GULIR_V1); the UI stays on the ESP32-S3.
 - Improved: Minecraft triangle renderer does fewer divisions per frame (MC_OPT_V1; `mc_tri.h`), used by both Built-in and AGPU modes. Needs *Update > Luckfox*. NOT yet measured on a device.
 - Changed: Minecraft AGPU mode renders at 400x264 and scales to 480x320 (MC_GPU_V2; `mc3_core.h`, `mc.c`). Create `/tmp/mc_full` on the Luckfox for native 480x320. The log now shows `mode=`. Needs *Update > Luckfox* only. NOT yet run on a device.
