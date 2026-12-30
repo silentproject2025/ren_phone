@@ -378,29 +378,27 @@ static void lvhSet(bool v){
   lvh::on=v?1:0; lvh::failed=false; lvh::sig=0; lvh::lastFrame=0; lvhPanelDirty=true; needRedraw=true;
   rpPushForceFull();
 }
-static void lvhCompose(LGFX_Sprite& s){
-  using namespace lvh;
+namespace lvh {
+static void compose(LGFX_Sprite& s){
   if(curScreen()==SCR_HOME){ if(!ensure()) return; resync(); lv_refr_now(disp); }
   if(!shadow){ s.fillSprite(T().bg); return; }
   s.pushImage(0,0,W,H,(lgfx::swap565_t*)shadow);
   if(base) s.pushImage(0,0,W,STATUS_H,(lgfx::rgb565_t*)base);
   drawStatusBar(s);
 }
-static bool lvhIconGeom(int idx,int& ox,int& oy,int& ow,int& oh,int& orad){
-  using namespace lvh;
+static bool iconGeom(int idx,int& ox,int& oy,int& ow,int& oh,int& orad){
   if(idx<0||idx>=APP_COUNT||!cellOf[idx]||tileOf[idx]!=page||search) return false;
   lv_area_t a; lv_obj_get_coords(cellOf[idx],&a);
   ox=a.x1+(lv_area_get_width(&a)-48)/2; oy=a.y1+5; ow=48; oh=48; orad=26;
   return true;
 }
-static void lvhOpen(Screen sc,int idx){
+static void openApp(Screen sc,int idx){
   int x,y,w,h,r;
-  if(idx>=0 && lvhIconGeom(idx,x,y,w,h,r)) navZoomArm(x,y,w,h,r,zoomIconCol(idx));
+  if(idx>=0 && iconGeom(idx,x,y,w,h,r)) navZoomArm(x,y,w,h,r,zoomIconCol(idx));
   renderCurrentFrame();   // canvas = Home terkini utk animasi & App Switcher
   navPush(sc);
 }
-static void lvhIdle(Screen cur){   // dipanggil tiap loop
-  using namespace lvh;
+static void idle(Screen cur){   // dipanggil tiap loop
   if(!inited) return;
   if(cur!=SCR_HOME || locked){
     if(search){ lv_obj_delete(search); search=results=ta=nullptr; }
@@ -408,8 +406,7 @@ static void lvhIdle(Screen cur){   // dipanggil tiap loop
     if(cur==SCR_THEME||cur==SCR_SETTINGS||cur==SCR_HOMEEDIT){ sig=0; icKey=0; bgKey=0; }
   }
 }
-static void lvhFrame(bool touched,int tx,int ty,bool plain){
-  using namespace lvh;
+static void frame(bool touched,int tx,int ty,bool plain){
   if(!ensure()){ needRedraw=true; lvhPanelDirty=true; return; }
   uint32_t now=millis();
   if(!tryCleared && now-t0>4000){ Preferences p; if(p.begin("lvhome",false)){ p.putUChar("try",0); p.end(); } tryCleared=true; }
@@ -428,20 +425,25 @@ static void lvhFrame(bool touched,int tx,int ty,bool plain){
 
   Act a=act; act=A_NONE;
   switch(a){
-    case A_APP: vibTap(); lvhOpen(apps[actArg].screen,actArg); break;
-    case A_EDIT: vibTap(); lv_indev_wait_release(indev); lvhOpen(SCR_HOMEEDIT,-1); break;
+    case A_APP: vibTap(); openApp(apps[actArg].screen,actArg); break;
+    case A_EDIT: vibTap(); lv_indev_wait_release(indev); openApp(SCR_HOMEEDIT,-1); break;
     case A_WIDGET: {
       if(actPt.y>=homeWidgetsEnd()) break;
       Screen nx=homeCheck(actPt.x,actPt.y,0.0f);
-      if(nx!=SCR_HOME){ vibTap(); lvhOpen(nx,-1); } else { lastImg=0; needRedraw=true; }
+      if(nx!=SCR_HOME){ vibTap(); openApp(nx,-1); } else { lastImg=0; needRedraw=true; }
     } break;
     case A_CAT: homeCatSelect(actArg); homeScrollY=0; page=1; sig=0; needRedraw=true; break;
     case A_SEARCH: openSearch(); break;
     case A_CLOSE: if(search){ lv_obj_delete(search); search=results=ta=nullptr; } break;
-    case A_OLD: homeScrollY=0; lvhSet(false); showToast("Home lama. Ketuk tulisan Accretion utk kembali",2500); break;
+    case A_OLD: homeScrollY=0; ::lvhSet(false); showToast("Home lama. Ketuk tulisan Accretion utk kembali",2500); break;
     default: break;
   }
 }
+}  // namespace lvh
+static void lvhCompose(LGFX_Sprite& s){ lvh::compose(s); }
+static bool lvhIconGeom(int i,int& x,int& y,int& w,int& h,int& r){ return lvh::iconGeom(i,x,y,w,h,r); }
+static void lvhIdle(Screen c){ lvh::idle(c); }
+static void lvhFrame(bool t,int x,int y,bool p){ lvh::frame(t,x,y,p); }
 #else
 bool lvhOn(){ return false; }
 static void lvhSet(bool){}

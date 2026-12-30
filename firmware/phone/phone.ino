@@ -456,10 +456,10 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 // arduino-cli sudah jelas: tipe custom yg dipakai sbg parameter fungsi
 // HARUS dikenal SEBELUM fungsi-ber-body paling awal di file.
 // =================================================================
-#include <LovyanGFX.hpp>
 #if defined(RP_BOARD_ACCRETION_V3)
 #include <lvgl.h>   // LVHOME_V1
 #endif
+#include <LovyanGFX.hpp>
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WebServer.h>
