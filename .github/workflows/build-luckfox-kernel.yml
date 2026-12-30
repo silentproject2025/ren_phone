@@ -3,7 +3,7 @@ name: build-luckfox-kernel
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/build-luckfox-kernel.yml', 'apply_kernel_usb_hang.py', 'apply_kernel_tahap2.py']
+    paths: ['.github/workflows/build-luckfox-kernel.yml', 'apply_kernel_usb_hang.py', 'apply_kernel_tahap2.py', 'apply_kernel_tahap3.py']
 jobs:
   kernel:
     runs-on: ubuntu-22.04
@@ -24,6 +24,7 @@ jobs:
         run: |
           python3 apply_kernel_usb_hang.py sdk
           python3 apply_kernel_tahap2.py sdk
+          python3 apply_kernel_tahap3.py sdk
       - name: Build kernel
         working-directory: sdk
         run: |
@@ -36,6 +37,10 @@ jobs:
           find sdk/sysdrv/source/objs_kernel sdk/sysdrv/source/kernel -maxdepth 1 -name .config -exec cp {} out/kernel.config \; -quit
           grep -q '^CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y' out/kernel.config
           for x in ROCKCHIP_RKNPU ROCKCHIP_MULTI_RGA ROCKCHIP_RVE ROCKCHIP_DVBM SPI_SPIDEV; do grep -E "^CONFIG_$x=[ym]" out/kernel.config; done
+          for x in ZRAM CC_OPTIMIZE_FOR_PERFORMANCE LEDS_TRIGGER_HEARTBEAT; do grep "^CONFIG_$x=y" out/kernel.config; done
+          # KTAHAP3: partisi boot cuma 4 MB
+          SZ=$(stat -c%s out/boot.img); echo "boot.img = $SZ byte"
+          [ "$SZ" -le 4194304 ] || { echo "::error::boot.img $SZ byte > partisi boot 4 MB"; exit 1; }
           (cd out && sha256sum * > SHA256SUMS && ls -l)
       - uses: actions/upload-artifact@v4
         with:
