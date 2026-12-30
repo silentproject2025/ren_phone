@@ -160,7 +160,7 @@ bool usbSheetActive() { return usOpen && !locked && !callOverlayActive(); }
 static void usbSheetShow() {
   hwsLeave("usbsheet", 1);
   homeAodWake();
-  usOpen = true; usPress = -1; usCloseMs = 0; usAnimMs = millis();
+  usOpen = true; usBgOk = false; usPress = -1; usCloseMs = 0; usAnimMs = millis();
   usWait = true; usPrev = false;                   // sentuhan yang sedang berjalan diabaikan
   needRedraw = true;
 }
@@ -220,21 +220,42 @@ static void usDim(LGFX_Sprite& s, int level) {     // 0..8, gelapkan latar langs
 }
 static void usText(LGFX_Sprite& s, int x, int y, const char* t, uint16_t c) { s.setTextColor(c); s.setCursor(x, y); s.print(t); }
 
+// USBSMOOTH_V1: latar (sudah diredupkan) disimpan sekali di PSRAM, saat animasi tinggal disalin
+static uint8_t* usBg = nullptr; static size_t usBgLen = 0; static bool usBgOk = false;
+static void usBgFree() { free(usBg); usBg = nullptr; usBgLen = 0; usBgOk = false; }
+bool usbSheetFastFrame(LGFX_Sprite& s) {
+  if (!usbSheetActive() || !usBgOk || powerMenuOpen || lcOpen) return false;
+  if (!usCloseMs && millis() - usAnimMs >= 1500) return false;
+  if (!s.getBuffer() || s.getColorDepth() != 16 || (size_t)s.width() * s.height() * 2 != usBgLen) return false;
+  memcpy(s.getBuffer(), usBg, usBgLen);
+  drawUsbSheet(s);
+  return true;
+}
+
 void drawUsbSheet(LGFX_Sprite& s) {
   if (!usbSheetActive()) return;
-  float t = min(1.0f, (millis() - usAnimMs) / 300.0f);
+  bool dimmed = usBgOk;                                   // USBSMOOTH_V1
+  if (!usBgOk && !usCloseMs && millis() - usAnimMs < 1500 && s.getBuffer() && s.getColorDepth() == 16) {
+    const size_t n = (size_t)s.width() * s.height() * 2;
+    if (usBgLen != n) { usBgFree(); usBg = (uint8_t*)ps_malloc(n); if (usBg) usBgLen = n; }
+    if (usBg) {
+      usDim(s, 8); memcpy(usBg, s.getBuffer(), n); usBgOk = dimmed = true;
+      usAnimMs = millis();                               // animasi mulai SETELAH frame berat pertama
+    }
+  }
+  float t = min(1.0f, (millis() - usAnimMs) / 340.0f);
   if (usCloseMs) {
     const float o = min(1.0f, (millis() - usCloseMs) / 180.0f);
-    if (o >= 1.0f) { usOpen = false; usCloseMs = 0; rpPushForceFull(); needRedraw = true; return; }
+    if (o >= 1.0f) { usOpen = false; usCloseMs = 0; usBgFree(); rpPushForceFull(); needRedraw = true; return; }
     t = 1.0f - o * o;
   }
-  const float e = usCloseMs ? t : easeOutBackSoft(t);
+  const float e = usCloseMs ? t : navSpringEase(t, 6.0f);
   usTop = SCR_H - (int)(US_H * e);
   if (t < 1.0f || usCloseMs || millis() - usAnimMs < 1500) needRedraw = true;
 
   const uint16_t bg = T().surface, card = T().surface2, tx = T().text, sub = T().subtext, ac = T().accent;
   const int X = usX(), W = usW();
-  usDim(s, (int)(8 * min(1.0f, t)));
+  if (!dimmed) usDim(s, (int)(8 * min(1.0f, t)));
   s.unloadFont(); s.setTextSize(1);
   nyxAaRR(s, X, usTop, W, US_H + 40, 22, bg);
   nyxAaRR(s, X + W / 2 - 18, usTop + 7, 36, 4, 2, blend565(bg, sub, 120));

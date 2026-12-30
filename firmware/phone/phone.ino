@@ -9392,6 +9392,7 @@ void lngEnter(); void lngExit(); void drawLng(LGFX_Sprite&); void lngTouch(int,i
 void pdfAppEnter(); void pdfAppExit(); void drawPdfApp(LGFX_Sprite&); void pdfAppTouch(int,int,bool,bool);   // PDFAPP_V1
 #if RP_LFX_LINK
 bool usbSheetActive(); void usbSheetTouch(bool,bool,int,int); void drawUsbSheet(LGFX_Sprite&);   // USBSHEET_V1
+bool usbSheetFastFrame(LGFX_Sprite&);   // USBSMOOTH_V1
 #endif
 void usbAutoPoll(); void termEnter(); void termExit(); void drawTerm(LGFX_Sprite&); void termTouch(int,int,bool,bool); void termPoll();   // LFX_TERM_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
@@ -18657,6 +18658,9 @@ void renderCurrentFrame(){
   bool screenAllowsCustomFont = (curScreen()==SCR_NOTEPAD || curScreen()==SCR_AICHAT);
   canvas.setFont(emjF(screenAllowsCustomFont ? uiFontList[uiFontIdx] : &lgfx::fonts::Font0));
   canvas.setTextWrap(false); // reset state teks tiap frame: app yg lupa/bocorin wrap gak bikin layar lain numpuk
+#if RP_LFX_LINK
+  if(usbSheetFastFrame(canvas)){ swLastFrameApp=false; return; }   // USBSMOOTH_V1
+#endif
   if(ccBgRestore()){
     // CC_CACHE_V1: latar dari snapshot
   } else if(callOverlayActive()){
