@@ -160,7 +160,7 @@ bool usbSheetActive() { return usOpen && !locked && !callOverlayActive(); }
 static void usbSheetShow() {
   hwsLeave("usbsheet", 1);
   homeAodWake();
-  usOpen = true; usDisk = false; usPress = -1; usCloseMs = 0; usAnimMs = millis();
+  usOpen = true; usPress = -1; usCloseMs = 0; usAnimMs = millis();
   usWait = true; usPrev = false;                   // sentuhan yang sedang berjalan diabaikan
   needRedraw = true;
 }
@@ -294,7 +294,7 @@ static void usbSheetPick(int id) {
     usbSend(usbAuto ? "hid keep" : "off"); return;
   }
   if (termRun) { showToast(RPTR("Tunggu atau tekan Stop dulu")); return; }
-  if (id == US_DRIVE) { usDisk = true; usbSend("msc"); return; }
+  if (id == US_DRIVE) { usDisk = true; showToast(usbT("Mode flashdisk aktif", "Drive mode on")); usbSend("msc"); usbSheetClose(); return; }   // USBSHEET_V4
   usOpen = false; rpPushForceFull();               // pindah ke halaman kontrol
   if (curScreen() != SCR_TERM) navPush(SCR_TERM);
   usbOpen(); usFromSheet = true;
@@ -328,12 +328,17 @@ void usbAutoPoll() {
   if (usPending && usbSheetCanShow()) { usPending = false; usbSheetShow(); return; }
   if (millis() - last < 250) return;
   last = millis();
-  if (!usbAutoOn() || !lfxAlive() || termRun || usDisk) return;
+  if (!usbAutoOn() || !lfxAlive() || termRun) return;
   const Screen sc = curScreen();
   if (usbScreenBusy() || (sc == SCR_TERM && termView == TV_USB)) return;
   if (usbGraceMs && millis() - usbGraceMs < 8000) return;
   static const uint8_t zero[4] = { 0, 0, 0, 0 };
   const int st = lfxSD.hid(1, zero, 4);
+  if (usDisk) {                                    // USBSHEET_V4: di mode flashdisk hanya pantau cabut
+    if (st == FS_OK) miss = 0;
+    else if (st == FS_EIO && ++miss >= 8) { miss = 0; ok = 0; usDisk = false; usbSeen = 0; usbSheetClose(); usbSend("hid keep"); }
+    return;
+  }
   if (st == FS_ENOENT) {                           // belum mode hid (mis. baru boot)
     if (!asked || millis() - asked > 60000) { asked = millis(); usbCur = 1; usbGraceMs = millis(); lfxSD.termStart("sh /userdata/usbmode.sh hid keep"); }
     return;
