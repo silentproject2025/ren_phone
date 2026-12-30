@@ -1,0 +1,61 @@
+name: Build Accretion v3 LVGL
+
+on:
+  push:
+    paths: [ "firmware/accretion_lvgl/**", ".github/workflows/build-accretion-lvgl.yml" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Pasang core & library
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config set board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          for try in 1 2 3 4; do
+            arduino-cli core install esp32:esp32@3.3.6 && break
+            [ "$try" = 4 ] && exit 1
+            sleep 20
+          done
+          arduino-cli lib install "LovyanGFX" "lvgl@9.2.2"
+      - name: Compile (high performance)
+        run: |
+          LIBDIR="$(arduino-cli config get directories.user)/libraries"
+          cp firmware/accretion_lvgl/lv_conf.h "$LIBDIR/lv_conf.h"
+          cp firmware/phone/partitions_v3.csv firmware/accretion_lvgl/partitions.csv
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 \
+            --board-options "CPUFreq=240,FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB" \
+            --build-property "upload.maximum_size=5242880" \
+            --build-property "compiler.c.extra_flags=-O3" \
+            --build-property "compiler.cpp.extra_flags=-O3" \
+            firmware/accretion_lvgl --output-dir build
+          cp build/accretion_lvgl.ino.bin firmware-accretion3-lvgl.bin
+          BOOT=$(find "$HOME/.arduino15/packages/esp32/hardware" -name boot_app0.bin | head -n1)
+          cp "$BOOT" boot_app0.bin
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: accretion3-lvgl
+          path: |
+            firmware-accretion3-lvgl.bin
+            boot_app0.bin
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="accretion3-lvgl-${{ github.run_number }}"
+          FILES="firmware-accretion3-lvgl.bin boot_app0.bin"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+          else
+            gh release create "$TAG" $FILES --prerelease --target "${{ github.sha }}" \
+              --title "Accretion v3 LVGL (build ${{ github.run_number }})" \
+              --notes "Uji LVGL. Flash: boot_app0.bin @0xE000, firmware @0x10000."
+          fi
