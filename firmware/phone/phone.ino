@@ -28631,6 +28631,9 @@ void loop(){
   if(!locked && curScreen()==SCR_HOME && !controlCenterOpen && !notifShadeOpen && !diMenuOpen){
     homeIdleTick(touched);
     if(homeAodActive){
+#if RP_LFX_LINK
+      usbAutoPoll();   // USBSHEET_V3: popup juga muncul saat AOD
+#endif
       if(newT) homeAodWakeSmooth(); // AOD_FX_V1 (dulu homeAodWake instan); sentuhan pertama cuma bangunin ke Home normal, gak langsung ngetrigger tap ikon di baliknya
       if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
       wasTouched=touched; delay(1); return;
