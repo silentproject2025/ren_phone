@@ -57,7 +57,8 @@ work()  {   # $@ = msc hid net
   for m in "$@"; do
     case $m in
       keep) ;;                                    # USBPOP_V1: tanpa mati otomatis
-      msc) echo 1 >"$G/functions/mass_storage.0/lun.0/removable"
+      msc) echo 0 >"$G/functions/mass_storage.0/stall"   # USBSTALL_V1
+      echo 1 >"$G/functions/mass_storage.0/lun.0/removable"
            echo "$IMG" >"$G/functions/mass_storage.0/lun.0/file" && add mass_storage.0 || fail msc ;;
       hid) hidfn hid.usb0 1 8 "$KBD" && hidfn hid.usb1 2 4 "$MOUSE" || fail hid ;;
       net) add rndis.gs0 || fail net ;;
@@ -94,7 +95,8 @@ hids() { hidfn hid.usb0 1 8 "$KBD" && hidfn hid.usb1 2 4 "$MOUSE"; }
 kombo() {
   jejak "mulai kombo"
   unbind; drop
-  echo 1 >"$LUN/removable"
+  echo 0 >"$G/functions/mass_storage.0/stall"   # USBSTALL_V1
+      echo 1 >"$LUN/removable"
   if add mass_storage.0 && hids && bind; then setdisk "$(cat "$RUN/want" 2>/dev/null)"
   else say "combo failed, keyboard/mouse only"; unbind; drop; hids && bind || fail "hid"; echo "hid keep" >"$RUN/mode"; fi
   rm -f "$KP"
