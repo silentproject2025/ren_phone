@@ -20,8 +20,8 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 | | |
 |---|---|
 | **Microcontroller** | ESP32-S3, 16 MB flash, 8 MB OPI PSRAM |
-| **Built-in apps** | 54 entries in the app table, 55 on Accretion v3 (adds *Terminal*); 3 more when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0` (the count is checked at compile time by a `static_assert` on `apps[]` in `phone.ino`). Home Layout and Developer options are hidden from the Home grid and opened from Settings, so the default Home grid shows 52 icons (53 on Accretion v3) |
-| **Code size** | 101,543 lines of main firmware (`firmware/phone/*.ino`, `*.h` and `extras/*.cpp`) + 1,720 lines of coprocessor firmware. The whole repository holds **187,441 lines of hand-written code** (134,320 without the historical patch scripts); the [Code size](#code-size) table gives the breakdown. Counted with `wc -l`, reproducible with `bash tools/count_loc.sh`; third-party code (`stb_image.h`, `MjpegClass.h`, `third_party/`, the vendored DOOM core copy in the Luckfox sources) and generated data tables (`emoji_data.h`, `kamus_data.h`, `i18n_dict.h`, `icons_data.h`, `boot_logo.h`) are excluded |
+| **Built-in apps** | 61 entries in the app table on Accretion v3, 57 on the other boards; 3 more when the optional NASA apps are switched on with `-DRP_NO_NASAAPPS=0` (checked at compile time by a `static_assert` on `apps[]` in `phone.ino`). Some entries, such as *Home Layout* and *Developer options*, are hidden from the Home grid and opened from Settings |
+| **Code size** | 113,309 lines of main firmware and 1,720 lines of coprocessor firmware; **212,558 lines of hand-written code** in the whole repository (154,979 without the patch scripts). See [Code size](#code-size) |
 | **UI language** | English (default) and Indonesian, switchable in *Settings → Language* |
 | **Version** | 1.0.7 (see [`VERSION`](./VERSION)) |
 | **License** | AGPL-3.0 |
@@ -64,6 +64,7 @@ NyxOS is neither Android nor Linux. The launcher, notification center, network s
 - [Hardware](#hardware)
 - [Accretion v3 (Luckfox) at a glance](#accretion-v3-luckfox-at-a-glance)
 - [Accretion v3 PCB (rev B)](#accretion-v3-pcb-rev-b)
+- [Custom Luckfox kernel](#custom-luckfox-kernel)
 - [Wake word on the NPU: from 100% CPU to 5%](#wake-word-on-the-npu-from-100-cpu-to-5)
 - [Quick start](#quick-start)
 - [Repository layout](#repository-layout)
@@ -138,6 +139,14 @@ Status markers used throughout the documentation:
 | | Maps (*Peta*): offline tiles from `/maps/<z>/<x>/<y>.565` (made with `tools/make_tiles.py`), missing tiles downloaded from OpenStreetMap, place search through Nominatim, zoom 3-18. On Accretion v3 one full map screen is rendered by the Luckfox (`mapsrender`); if that program is missing or fails, the app reads tiles one by one as before | `BETA` |
 | | **Theme** app (the old Wallpaper app): *Wallpaper* tab (Picsum, Unsplash) and *Icons* tab with downloadable icon packs (Tabler, Lucide, Feather, Bootstrap, Heroicons, Phosphor Fill/Thin); *Icon style* in Settings (Color, Black, White) | `OK` |
 | | More icon packs in the *Icons* tab: Phosphor Light and Regular, Ionicons, Material Design Icons, Remix Icon, Eva Icons and Iconoir (up to 24 packs; an icon whose name is not found falls back to the built-in Phosphor icon) | `BETA` |
+| **Apps and tools** | **Wikipedia**: search in Indonesian or English, full articles, up to 8 images, saved on SD for offline reading. On Accretion v3 images are prepared by `wikiprep` on the Luckfox | `BETA` |
+| | **3D Viewer**: STL / OBJ models. Rendered through the Luckfox on Accretion v3, on the ESP32-S3 itself on the other boards | `BETA` |
+| | **PDF reader** (Accretion v3): pages are rendered and cached by the Luckfox (`mutool`); open a `.pdf` from File Explorer | `BETA` |
+| | **Accretion Pet**: a desk companion on a separate ESP32 board with its own screen (`firmware/accretion_pet/`), controlled over the local network, with optional synced lyrics | `BETA` |
+| | **Hindari Batu** and **Demo AGPU** (Accretion v3): a small game and a demo for the Luckfox graphics link | `EXP` |
+| | **USB panel** (Accretion v3): when a computer is detected, choose Flashdisk, Touchpad and keyboard, Slides or Macros | `BETA` |
+| | **Blur while scrolling** switch in Settings (off by default) and cached, flat cards while lists move | `BETA` |
+| | Web upload *Automatic* mode: `.mp3`, `.nes` and `.wad` go to the internal flash, or to the SD card when it is full | `BETA` |
 | **Voice and AI** | [Wake word "Hei Nyx" (DTW matcher on the phone), Gemini AI Chat, *Suara AI* (Gemini Live voice conversation), voice memo](./docs/features/voice-and-ai.md) | `OK` |
 | | **Wake word overlay + Gemini Live** (`WW_LIVE_OVERLAY_V1`): the keyword opens a panel over whatever screen is open instead of the AI Chat app. A standing Gemini Live connection (renewed every 8 minutes) avoids the TLS handshake, and the function `phone_action` lets Gemini run phone actions (open app, timer, music, volume, brightness, Wi-Fi, ...) before its spoken answer ends. Without an API key or Wi-Fi the old AI Chat path is used. `-DWW_LIVE_OVERLAY=0` restores the old behaviour, `-DVA_LIVE_TOOLS=0` removes phone control | `BETA` (written, not yet compiled or run on a board) |
 | | **Wake word on the Luckfox NPU** (Accretion v3): an openWakeWord model (mel spectrogram, embedding, trained head, one `nyxww.bin`) runs on the Luckfox with the embedding on the RV1103 NPU: about 4 ms per 80 ms step and about 5% of the Luckfox core (about 100% on the CPU alone). Falls back to the CPU, then to the DTW wake word — [details](#wake-word-on-the-npu-from-100-cpu-to-5) | `OK` |
@@ -321,6 +330,16 @@ python3 hardware/accretion-v3-pcb/firmware/apply_v3_pcb.py
 ```
 
 Gerber, BOM, placement file, a 1:1 print sheet, the pin tables and ordering notes are in [hardware/accretion-v3-pcb](./hardware/accretion-v3-pcb/README.md) (in Indonesian).
+
+## Custom Luckfox kernel
+
+The **Build Luckfox kernel** workflow (`build-luckfox-kernel.yml`) builds `boot.img` for the Luckfox Pico Mini B (SPI NAND) from a pinned Luckfox SDK commit, with these changes on top:
+
+- fix for a hang when USB is unplugged and plugged in again, and an automatic reboot after a soft lockup (`apply_kernel_usb_hang.py`);
+- `/dev/spidev0.0` available from boot and unused drivers removed (`apply_kernel_tahap2.py`);
+- zram support, `-O2`, a 32 KB `spidev` buffer, 1200 MHz by default and LED control (`apply_kernel_tahap3.py`).
+
+The ESP32-S3 does **not** run Linux; NyxOS runs on FreeRTOS. Keep a copy of your old `boot.img` before flashing a new one.
 
 ## Wake word on the NPU: from 100% CPU to 5%
 
@@ -544,6 +563,7 @@ Without an SD card, upload `manifest.txt` and `app.elf` through the phone's Web 
 │   │   └── extras/           Sources the CI copies into the sketch's src/ folder
 │   ├── cam_bt_coprocessor/   ESP32-CAM coprocessor sketch (Bluetooth audio + camera)
 │   ├── spi_link/             Accretion v3 Luckfox side (file daemon `splfsd` with the wake word `nyxww`, updater, DOOM, Minecraft `mc`, GBA/NES emulators `emu`, video player `vid`, `webview`, `wpprep`, `mapsrender`, `galai` (photo-label NPU model), RGA test) and the standalone SPI link tests
+│   ├── accretion_pet/        Sketch for the Accretion Pet desk companion
 │   └── cardputer_adv/        Separate lite firmware for the M5Stack Cardputer ADV
 ├── supabase/                 SQL for the optional device registry (setup.sql, register page, dashboard), cloud backup (backup.sql), profile photos (avatar.sql), the creator badge list (creator.sql), Nyx Score uploads (nyx_scores.sql) the Chat/Chess broker login (broker_config.sql) and Minecraft cloud saves (mc_saves.sql, run after setup.sql), plus the `gempa` Edge Function (functions/gempa/index.ts, the BMKG proxy for the Earthquake app)
 ├── third_party/              Vendored third-party code (Nofrendo NES core, ESP-DOOM core)
@@ -576,16 +596,16 @@ Counted with `bash tools/count_loc.sh` (`wc -l`, so blank lines and comments are
 
 | Part | Lines |
 |---|---|
-| Main firmware (`firmware/phone/`; third-party files and generated data tables excluded) | 101,543 |
+| Main firmware (`firmware/phone/`; third-party files and generated data tables excluded) | 113,309 |
 | ESP32-CAM coprocessor (`firmware/cam_bt_coprocessor/`) | 1,720 |
-| Luckfox programs and the SPI link (`firmware/spi_link/`, without the vendored DOOM core copy) | 10,465 |
+| Luckfox programs and the SPI link (`firmware/spi_link/`, without the vendored DOOM core copy) | 17,181 |
 | Cardputer ADV lite firmware | 1,610 |
-| Host tests (`tests/`) | 9,453 |
-| Tools (`tools/`, without patch scripts) | 3,583 |
-| Patch scripts (`tools/patches/` and `tools/legacy-patches/`) | 53,121 |
-| CI workflows (`.github/`) | 2,759 |
-| Supabase, `yt_server/`, examples, experimental | 3,187 |
-| **Total hand-written code** | **187,441** (134,320 without the patch scripts) |
+| Host tests (`tests/`) | 9,869 |
+| Tools (`tools/`, without patch scripts) | 3,889 |
+| Patch scripts (`tools/patches/`, `tools/legacy-patches/`, `apply_*.py` in the root) | 57,579 |
+| CI workflows (`.github/`) | 3,044 |
+| Supabase, `yt_server/`, examples, experimental | 4,357 |
+| **Total hand-written code** | **212,558** (154,979 without the patch scripts) |
 | Not counted: third-party code (`third_party/` and the vendored DOOM core copy in the Luckfox sources) | 164,496 |
 
 Documentation and data files are not code and are not counted; neither is the Colab notebook (JSON that also stores its outputs).
@@ -605,6 +625,9 @@ Documentation and data files are not code and are not counted; neither is the Co
 | **Build model NPU wake word** (`build-nyxww-npu.yml`) | Manual (and when `tools/nyxww/convert_emb_rknn.py` changes): converts openWakeWord's `embedding_model.onnx` to INT8 RKNN for the RV1103 NPU, writes `nyxww_emb_h24c.rknn` (the model used on the device) plus variants and a simulator check, and uploads them to `luckfox-latest` and as an artifact. |
 | **Build model NPU Galeri** (`build-npu-model.yml`) | Manual (and when its converter changes): converts the MobileNetV2 photo classifier to `gal_cls.rknn` for the photo labels. |
 | **Build Cardputer ADV Test** (`build-cardputer-adv.yml`) | When `firmware/cardputer_adv/**` changes (or manually): compiles the lite firmware and publishes a `cardputer-N` pre-release. |
+| **Build Luckfox kernel** (`build-luckfox-kernel.yml`) | Manual, or when the kernel patch scripts change: builds `boot.img`. |
+| **Build Pet** (`build-pet.yml`) | Builds the Accretion Pet firmware. |
+| **Build mutool** (`build-mutool.yml`) | Builds the PDF renderer used on the Luckfox. |
 | **es8311-tests** (`es8311-tests.yml`) | Runs the PC tests of the ES8311 audio codec code when it changes. |
 | **nyxapp-tests**, **sysmem-tests**, **security-tests** | Run the PC test suites when the related files change. `security-tests` also checks the OTA signing flow (key generation, signing, device-style verification). |
 
