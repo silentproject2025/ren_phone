@@ -65,7 +65,16 @@ static void do_poweroff(void) {
     if (system(c)) {}
   }
   // Urutan: halt (ada di semua busybox), lalu poweroff, lalu panggilan sistem langsung (tanpa unmount rapi).
-  if (system("halt") != 0 && system("poweroff") != 0) { sync(); reboot(RB_HALT_SYSTEM); }
+  // USBHALT_V1: script shutdown nyangkut di board ini; halt langsung ke kernel setelah SD aman.
+  sync();
+  if (system("grep -q ' /mnt/sdcard ' /proc/mounts") == 0 &&
+      system("umount /mnt/sdcard 2>/dev/null || mount -o remount,ro /mnt/sdcard 2>/dev/null") != 0) {
+    const char* m = getenv("BASE"); char f[300];
+    snprintf(f, sizeof f, "%s/clean", m ? m : "/userdata");
+    unlink(f);                           // SD tidak terlepas rapi -> biarkan boot berikutnya memeriksa
+  }
+  sync();
+  reboot(RB_HALT_SYSTEM);
   for (;;) sleep(60);                    // jangan keluar: pembungkus S99splfsd akan menjalankan daemon lagi
 }
 
