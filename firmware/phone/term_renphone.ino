@@ -326,7 +326,7 @@ void usbAutoPoll() {
   static uint32_t last = 0, asked = 0;
   static uint8_t miss = 0, ok = 0;   // USBSHEET_V2
   if (usPending && usbSheetCanShow()) { usPending = false; usbSheetShow(); return; }
-  if (millis() - last < 500) return;
+  if (millis() - last < 250) return;
   last = millis();
   if (!usbAutoOn() || !lfxAlive() || termRun || usDisk) return;
   const Screen sc = curScreen();
@@ -342,7 +342,7 @@ void usbAutoPoll() {
     miss = 0; usbCur = 1;
     if (ok < 2) ok++;                              // dua kali berturut = benar-benar ada komputer
     if (ok >= 2 && usbSeen != 1) { usPending = true; usbSeen = 1; }
-  } else if (st == FS_EIO && (ok = 0, ++miss >= 4)) { miss = 4; usbSeen = 0; usPending = false; usbSheetClose(); }
+  } else if (st == FS_EIO && (ok = 0, ++miss >= 2)) { miss = 2; usbSeen = 0; usPending = false; usbSheetClose(); }
 }
 static void usbPoll() {
   if (termView != TV_USB) return;
