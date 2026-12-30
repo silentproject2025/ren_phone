@@ -28614,6 +28614,9 @@ void loop(){
   }
 
   if(locked){
+#if RP_LFX_LINK
+    usbAutoPoll();   // USBSHEET_V2: tetap pantau, popup muncul sesudah dibuka kunci
+#endif
     lockScreenInput(touched,newT,tx,ty);
     lockIdleTick(touched); // v96: urus transisi ke AOD + jaga jam tetap update berkala selagi idle
     if(unlockFollowActive) needRedraw=false; // v125: selagi Home tumbuh mengikuti jari, jangan timpa panel dgn frame lock screen

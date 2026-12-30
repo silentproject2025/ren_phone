@@ -324,11 +324,11 @@ void usbSheetTouch(bool touched, bool newT, int tx, int ty) {
 static void usbOpen() { usFromSheet = false; termView = TV_USB; usbPage = UP_SHEET; usbAnimMs = millis(); usbInfo[0] = 0; usbHidOk = true; needRedraw = true; }
 void usbAutoPoll() {
   static uint32_t last = 0, asked = 0;
-  static uint8_t miss = 0;
+  static uint8_t miss = 0, ok = 0;   // USBSHEET_V2
   if (usPending && usbSheetCanShow()) { usPending = false; usbSheetShow(); return; }
   if (millis() - last < 1500) return;
   last = millis();
-  if (!usbAutoOn() || locked || !lfxAlive() || termRun || usDisk) return;
+  if (!usbAutoOn() || !lfxAlive() || termRun || usDisk) return;
   const Screen sc = curScreen();
   if (usbScreenBusy() || (sc == SCR_TERM && termView == TV_USB)) return;
   if (usbGraceMs && millis() - usbGraceMs < 8000) return;
@@ -340,9 +340,9 @@ void usbAutoPoll() {
   }
   if (st == FS_OK) {
     miss = 0; usbCur = 1;
-    if (usbSeen == 0) usPending = true;
-    usbSeen = 1;
-  } else if (st == FS_EIO && ++miss >= 2) { miss = 2; usbSeen = 0; usPending = false; usbSheetClose(); }
+    if (ok < 2) ok++;                              // dua kali berturut = benar-benar ada komputer
+    if (ok >= 2 && usbSeen != 1) { usPending = true; usbSeen = 1; }
+  } else if (st == FS_EIO && (ok = 0, ++miss >= 2)) { miss = 2; usbSeen = 0; usPending = false; usbSheetClose(); }
 }
 static void usbPoll() {
   if (termView != TV_USB) return;
