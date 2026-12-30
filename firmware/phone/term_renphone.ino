@@ -331,23 +331,23 @@ void usbAutoPoll() {
   if (!usbAutoOn() || !lfxAlive() || termRun) return;
   const Screen sc = curScreen();
   if (usbScreenBusy() || (sc == SCR_TERM && termView == TV_USB)) return;
-  if (usbGraceMs && millis() - usbGraceMs < 8000) return;
+  const bool grace = usbGraceMs && millis() - usbGraceMs < 8000;   // USBDETECT_V1
   static const uint8_t zero[4] = { 0, 0, 0, 0 };
   const int st = lfxSD.hid(1, zero, 4);
   if (usDisk) {                                    // USBSHEET_V4: di mode flashdisk hanya pantau cabut
     if (st == FS_OK) miss = 0;
-    else if (st == FS_EIO && ++miss >= 8) { miss = 0; ok = 0; usDisk = false; usbSeen = 0; usbSheetClose(); usbSend("hid keep"); }
+    else if (!grace && st == FS_EIO && ++miss >= 8) { miss = 0; ok = 0; usDisk = false; usbSeen = 0; usbSheetClose(); usbSend("hid keep"); }
     return;
   }
   if (st == FS_ENOENT) {                           // belum mode hid (mis. baru boot)
-    if (!asked || millis() - asked > 60000) { asked = millis(); usbCur = 1; usbGraceMs = millis(); lfxSD.termStart("sh /userdata/usbmode.sh hid keep"); }
+    if (!grace && (!asked || millis() - asked > 10000)) { asked = millis(); usbCur = 1; usbGraceMs = millis(); lfxSD.termStart("sh /userdata/usbmode.sh hid keep"); }
     return;
   }
   if (st == FS_OK) {
     miss = 0; usbCur = 1;
     if (ok < 2) ok++;                              // dua kali berturut = benar-benar ada komputer
     if (ok >= 2 && usbSeen != 1) { usPending = true; usbSeen = 1; }
-  } else if (st == FS_EIO && (ok = 0, ++miss >= 2)) { miss = 2; usbSeen = 0; usPending = false; usbSheetClose(); }
+  } else if (!grace && st == FS_EIO && (ok = 0, ++miss >= 2)) { miss = 2; usbSeen = 0; usPending = false; usbSheetClose(); }
 }
 static void usbPoll() {
   if (termView != TV_USB) return;
