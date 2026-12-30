@@ -111,7 +111,7 @@ static void usbMouseCmd(char* out, size_t cap, int btn, int dx, int dy) {
 
 enum { UP_SHEET, UP_DISK, UP_PAD, UP_SLIDE, UP_MACRO, UP_TYPE };
 enum { UB_OPEN = 300, UB_DISK, UB_PAD, UB_SLIDE, UB_MACRO, UB_CLOSE, UB_BACK, UB_LCLICK, UB_RCLICK, UB_TYPE, UB_SEND,
-       UB_PREV, UB_NEXT, UB_F5, UB_ESC, UB_KEY = 320 };
+       UB_AUTO, UB_PREV, UB_NEXT, UB_F5, UB_ESC, UB_KEY = 320 };
 struct UsbMacro { const char* label; uint8_t mod, key; };
 static const UsbMacro USB_MACRO[] = { {"Lock PC",8,0x0F}, {"Desktop",8,0x07}, {"Alt+Tab",4,0x2B}, {"Screenshot",10,0x16},
                                       {"Copy",1,0x06}, {"Paste",1,0x19}, {"Undo",1,0x1D}, {"Enter",0,0x28} };
@@ -123,8 +123,16 @@ static char usbInfo[48] = "";
 static int usbHx[12], usbHy[12], usbHw[12], usbHh[12], usbHid[12], usbHn = 0;
 
 static const char* usbT(const char* id, const char* en) { return uiLang == LANG_ID ? id : en; }
+// USBPOP_V1: panel naik sendiri saat komputer dicolok. Penanda: laporan mouse nol hanya "terkirim" bila ada komputer.
+static int8_t usbAuto = -1, usbSeen = -1;          // usbSeen: -1 belum tahu, 0 tidak ada komputer, 1 ada
+static uint8_t usbCur = 0;                         // 0 = ADB/tak diketahui, 1 = hid, 2 = msc
+static uint32_t usbGraceMs = 0;                    // jeda setelah ganti mode (USB tersambung ulang)
+static bool usbAutoOn() {
+  if (usbAuto < 0) { Preferences p; usbAuto = 1; if (p.begin("ui", true)) { usbAuto = p.getBool("usbauto", true); p.end(); } }
+  return usbAuto == 1;
+}
 static void usbQueue(const char* c) { usbCmd = c; }
-static void usbMode(const char* arg) { char c[64]; snprintf(c, sizeof c, "sh /userdata/usbmode.sh %s", arg); usbQueue(c); snprintf(usbInfo, sizeof usbInfo, "%s", usbT("Menyiapkan USB...", "Preparing USB...")); }
+static void usbMode(const char* arg) { usbCur = !strncmp(arg, "hid", 3) ? 1 : !strcmp(arg, "msc") ? 2 : 0; usbGraceMs = millis(); char c[64]; snprintf(c, sizeof c, "sh /userdata/usbmode.sh %s", arg); usbQueue(c); snprintf(usbInfo, sizeof usbInfo, "%s", usbT("Menyiapkan USB...", "Preparing USB...")); }
 // USBHID_V1: gerak mouse dikirim langsung lewat link (tidak menunggu shell). false = daemon lama.
 static bool usbHidOk = true;
 static void usbMouseDirect() {
@@ -136,6 +144,31 @@ static void usbMouseDirect() {
   const int st = lfxSD.hid(1, d, usbClick ? 8 : 4);
   if (st == FS_EBADOP) { usbHidOk = false; snprintf(usbInfo, sizeof usbInfo, "%s", usbT("Update Luckfox agar kursor halus", "Update Luckfox for a smooth cursor")); needRedraw = true; return; }
   usbDx -= dx; usbDy -= dy; usbClick = 0;     // gagal (mode belum siap) = dibuang, jangan menumpuk
+}
+static void usbBase() {                            // mode saat panel ditinggalkan
+  if (!usbAutoOn()) usbMode("off");
+  else if (usbCur != 1) usbMode("hid keep");
+}
+static void usbOpen() { termView = TV_USB; usbPage = UP_SHEET; usbAnimMs = millis(); usbInfo[0] = 0; usbHidOk = true; needRedraw = true; }
+void usbAutoPoll() {
+  static uint32_t last = 0, asked = 0;
+  static uint8_t miss = 0;
+  if (millis() - last < 1500) return;
+  last = millis();
+  if (!usbAutoOn() || locked || curScreen() != SCR_HOME || !lfxAlive() || termRun) return;
+  if (usbGraceMs && millis() - usbGraceMs < 8000) return;
+  static const uint8_t zero[4] = { 0, 0, 0, 0 };
+  const int st = lfxSD.hid(1, zero, 4);
+  if (st == FS_ENOENT) {                           // belum mode hid (mis. baru boot)
+    if (!asked || millis() - asked > 60000) { asked = millis(); usbCur = 1; usbGraceMs = millis(); lfxSD.termStart("sh /userdata/usbmode.sh hid keep"); }
+    return;
+  }
+  if (st == FS_OK) {
+    miss = 0; usbCur = 1;
+    const bool baru = usbSeen == 0;
+    usbSeen = 1;
+    if (baru) { navPush(SCR_TERM); usbOpen(); }
+  } else if (st == FS_EIO && ++miss >= 2) { miss = 2; usbSeen = 0; }
 }
 static void usbPoll() {
   if (termView != TV_USB) return;
@@ -186,6 +219,7 @@ static void usbDraw(LGFX_Sprite& s) {
   s.setTextColor(0xFFFF); s.setCursor(10, top + 8);
   if (usbPage == UP_SHEET) {
     s.print("USB");
+    usbBtn(s, W - 90, top + 3, 84, 17, usbAutoOn() ? "Auto: ON" : "Auto: OFF", usbAutoOn() ? 0x0400 : dim, UB_AUTO);
     const int bh = 34;
     usbBtn(s, 6, top + 22, half, bh, "Flashdisk", blue, UB_DISK);
     usbBtn(s, 12 + half, top + 22, half, bh, "Touchpad", blue, UB_PAD);
@@ -227,17 +261,22 @@ static void usbDraw(LGFX_Sprite& s) {
 static void usbHit(int id) {
   char c[220];
   needRedraw = true;
-  if (id == UB_OPEN) { if (termRun) { showToast(RPTR("Tunggu atau tekan Stop dulu")); return; } termView = TV_USB; usbPage = UP_SHEET; usbAnimMs = millis(); usbInfo[0] = 0; usbHidOk = true; return; }
+  if (id == UB_OPEN) { if (termRun) { showToast(RPTR("Tunggu atau tekan Stop dulu")); return; } usbOpen(); return; }
   if (id == UB_CLOSE) {
     if (usbCmd.length()) { if (usbBusy) lfxSD.termStop(); lfxSD.termStart(usbCmd.c_str()); usbCmd = ""; }   // jangan hilangkan "off" yg antre
     usbBusy = false; termView = TV_MAIN;
   }
   else if (id == UB_PAD && usbPage == UP_TYPE) { usbPage = UP_PAD; return; }
+  else if (id == UB_AUTO) {
+    usbAuto = usbAutoOn() ? 0 : 1; usbSeen = -1;
+    Preferences p; if (p.begin("ui", false)) { p.putBool("usbauto", usbAuto == 1); p.end(); }
+    usbMode(usbAuto ? "hid keep" : "off");
+  }
   else if (id == UB_DISK) { usbPage = UP_DISK; usbMode("msc"); }
   else if (id == UB_PAD || id == UB_SLIDE || id == UB_MACRO) {
-    usbPage = id == UB_PAD ? UP_PAD : id == UB_SLIDE ? UP_SLIDE : UP_MACRO; usbSlideMs = millis(); usbMode("hid");
+    usbPage = id == UB_PAD ? UP_PAD : id == UB_SLIDE ? UP_SLIDE : UP_MACRO; usbSlideMs = millis(); if (!(usbAutoOn() && usbCur == 1)) usbMode(usbAutoOn() ? "hid keep" : "hid");
   }
-  else if (id == UB_BACK) { usbPage = UP_SHEET; usbDx = usbDy = usbClick = 0; usbText = ""; usbMode("off"); }
+  else if (id == UB_BACK) { usbPage = UP_SHEET; usbDx = usbDy = usbClick = 0; usbText = ""; usbBase(); }
   else if (id == UB_LCLICK) usbClick = 1;
   else if (id == UB_RCLICK) usbClick = 2;
   else if (id == UB_TYPE) { usbPage = UP_TYPE; termInput = ""; kbTarget = &termInput; kbVisible = true; kbMode = KB_LOWER; }
@@ -303,7 +342,8 @@ void termExit() {
   if (termRun) { lfxSD.termStop(); termPrint(RPTR("\n[dihentikan]\n")); }
   if (termView == TV_USB) {                                   // USBPANEL_V1: kembalikan ke ADB
     if (usbBusy) lfxSD.termStop();
-    lfxSD.termStart("sh /userdata/usbmode.sh off");
+    if (!usbAutoOn()) lfxSD.termStart("sh /userdata/usbmode.sh off");
+    else if (usbCur != 1) { lfxSD.termStart("sh /userdata/usbmode.sh hid keep"); usbCur = 1; usbGraceMs = millis(); }
     usbBusy = false; usbCmd = ""; usbText = ""; usbDx = usbDy = usbClick = 0; termView = TV_MAIN;
   }
   termRun = false; kbVisible = false; kbTarget = nullptr;

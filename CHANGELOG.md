@@ -10,6 +10,7 @@ Accretion v3 (Luckfox) changes are in [CHANGELOG-accretion-v3.md](./CHANGELOG-ac
 - USB: probe mouse di usbmode.sh salah escape sehingga kursor bergerak dan tombol tengah tertekan; kini mengirim laporan nol.
 - USBPANEL_V1: chip "USB" di Terminal membuka panel dari bawah (Flashdisk, Touchpad & Keyboard, Presentasi, Makro). Belum dikompilasi/dites di perangkat.
 - USBHID_V1: gerak touchpad dikirim lewat FS_HID (perlu update Luckfox), label panel ikut bahasa. Belum dites di perangkat.
+- USBPOP_V1: panel USB muncul otomatis saat komputer dicolok (dicek dari Home, bisa dimatikan); usbmode.sh menerima "keep". Belum dites di perangkat.
 - TABLER_V1: ikon bawaan diganti Tabler Icons 3.56.0 (MIT). Belum dites di perangkat.
 
 ## Unreleased

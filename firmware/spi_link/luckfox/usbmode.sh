@@ -51,6 +51,7 @@ work()  {   # $@ = msc hid net
   unbind; drop
   for m in "$@"; do
     case $m in
+      keep) ;;                                    # USBPOP_V1: tanpa mati otomatis
       msc) echo 1 >"$G/functions/mass_storage.0/lun.0/removable"
            echo "$IMG" >"$G/functions/mass_storage.0/lun.0/file" && add mass_storage.0 || fail msc ;;
       hid) hidfn hid.usb0 1 8 "$KBD" && hidfn hid.usb1 2 4 "$MOUSE" || fail hid ;;
@@ -64,6 +65,7 @@ work()  {   # $@ = msc hid net
   n=0
   while [ "$(cat "$RUN/pid" 2>/dev/null)" = $$ ]; do
     sleep 2
+    case " $* " in *" keep "*) continue ;; esac
     if [ "$(ustate)" = configured ] && probe; then n=0; else n=$((n+3)); fi
     [ $n -ge "$IDLE" ] && { say "no computer for ${IDLE}s"; off; rm -f "$RUN/pid"; break; }
   done
@@ -79,7 +81,7 @@ case "$1" in
     echo "sent: letter a + mouse move" ;;
   run) shift; work "$@" ;;
   msc|hid|net)
-    for m in "$@"; do case $m in msc|hid|net) ;; *) echo "unknown: $m"; exit 1 ;; esac; done
+    for m in "$@"; do case $m in msc|hid|net|keep) ;; *) echo "unknown: $m"; exit 1 ;; esac; done
     stopw; : >"$LOG"
     S=; command -v setsid >/dev/null 2>&1 && S=setsid
     $S sh "$0" run "$@" </dev/null >/dev/null 2>&1 &

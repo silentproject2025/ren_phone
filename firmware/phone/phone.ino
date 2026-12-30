@@ -9390,7 +9390,7 @@ void brwEnter(); void brwExit(); void drawBrowser(LGFX_Sprite&); void browserTou
 void shRecord(int,const char*); bool shShown(int,const char*,int); void shDraw(LGFX_Sprite&,int,const char*,int); int shTouch(int,const char*,String&,int,int,int);   // SEARCH_HIST_V1
 void lngEnter(); void lngExit(); void drawLng(LGFX_Sprite&); void lngTouch(int,int,bool,bool); void lngTouch2(int,int,bool,bool); void lngPoll();   // LANGIT_V1
 void pdfAppEnter(); void pdfAppExit(); void drawPdfApp(LGFX_Sprite&); void pdfAppTouch(int,int,bool,bool);   // PDFAPP_V1
-void termEnter(); void termExit(); void drawTerm(LGFX_Sprite&); void termTouch(int,int,bool,bool); void termPoll();   // LFX_TERM_V1
+void usbAutoPoll(); void termEnter(); void termExit(); void drawTerm(LGFX_Sprite&); void termTouch(int,int,bool,bool); void termPoll();   // LFX_TERM_V1
 void satEnter(); void satExit(); void drawSat(LGFX_Sprite&); void satTouch(int,int,bool,bool); void satPoll();   // SAT_APP_V1
 void wcsiEnter(); void wcsiExit(); void drawWcsi(LGFX_Sprite&); void wcsiTouch(int,int,bool,bool); void wcsiPoll();   // WCSI_V1
 void vaPetDraw(LGFX_Sprite&, int, int, int, int, int, float, bool, const char*);   // PET_FACE_V1
@@ -29157,6 +29157,9 @@ void loop(){
     if(curScreen()==SCR_MC && mclActive()) needRedraw=true;      // MC_LOCAL_V1: game digambar terus
     if(curScreen()==SCR_HWMON && millis()-hwmonLastPoll>500){ hwmonPoll(); needRedraw=true; hwmonLastPoll=millis(); }
     ownerLoopPoll(); // Profil: tutup Galeri setelah foto profil dipilih
+#if RP_LFX_LINK
+    usbAutoPoll();    // USBPOP_V1
+#endif
     backupAutoPoll(); // simpan salinan otomatis seluruh NVS ke SD kalau ada yang berubah (tiap 10 mnt)
     if(curScreen()==SCR_ABOUT) aboutLoopPoll();
     devoptLoopPoll();                             // DEVPINS_V1: pengingat konfirmasi pin baru + refresh live saat app terbuka
