@@ -42,5 +42,8 @@ for nama in ("STMMAC_ETH", "RK630_PHY", "NFS_FS", "NFS_V3_ACL", "NFS_V4",
     s, n = re.subn(r"(?m)^CONFIG_%s=[ym]$" % nama, "# CONFIG_%s is not set" % nama, s)
     if n != 1:
         sys.exit("GAGAL: CONFIG_%s ketemu %d" % (nama, n))
+# KTAHAP2_BL_V1: FB_TFT dulu yang menarik BACKLIGHT_CLASS_DEVICE=y (lewat FB_BACKLIGHT).
+# Tanpa baris ini link vmlinux gagal: rockchip_rgb.c -> of_find_backlight_by_node.
+s += "\nCONFIG_BACKLIGHT_CLASS_DEVICE=y\n"
 cfg.write_text(s)
 print("ok defconfig")
