@@ -183,15 +183,16 @@ static void usbSend(const char* arg) {             // langsung, tanpa antrean la
 
 static int usW() { return min((int)SCR_W, 360); }
 static int usX() { return (SCR_W - usW()) / 2; }
-#define US_H 234
+#define US_H 196                                   // USBPOPUP_V1
 static void usTile(int i, int& x, int& y, int& w, int& h) {
-  w = (usW() - 32) / 2; h = 66;
-  x = usX() + 12 + (i % 2) * (w + 8); y = usTop + 62 + (i / 2) * (h + 8);
+  w = (usW() - 24) / 4; h = 82;
+  x = usX() + 12 + i * w; y = usTop + 62;
 }
 static int usHit(int px, int py) {
-  for (int i = 0; i < 4; i++) { int x, y, w, h; usTile(i, x, y, w, h); if (!usDisk && px >= x && px < x + w && py >= y && py < y + h) return i; }
-  if (usDisk) return (py >= usTop + 164 && py < usTop + 208) ? US_CLOSE : -1;
-  if (py >= usTop + 204) return px < usX() + usW() - 80 ? US_AUTO : US_CLOSE;
+  if (usDisk) return (py >= usTop + 136 && py < usTop + 180) ? US_CLOSE : -1;
+  if (py >= usTop && py < usTop + 56 && px >= usX() + usW() - 52) return US_CLOSE;
+  for (int i = 0; i < 4; i++) { int x, y, w, h; usTile(i, x, y, w, h); if (px >= x && px < x + w && py >= y && py < y + h) return i; }
+  if (py >= usTop + 150 && py < usTop + US_H) return US_AUTO;
   return -1;
 }
 static void usIcon(LGFX_Sprite& s, int i, int x, int y, uint16_t c, uint16_t bg) {
@@ -260,47 +261,44 @@ void drawUsbSheet(LGFX_Sprite& s) {
   nyxAaRR(s, X, usTop, W, US_H + 40, 22, bg);
   nyxAaRR(s, X + W / 2 - 18, usTop + 7, 36, 4, 2, blend565(bg, sub, 120));
 
-  // HP -> kabel -> laptop; satu denyut berjalan sekali saat muncul
-  const int iy = usTop + 20;
-  nyxAaRR(s, X + 14, iy + 3, 13, 24, 4, tx); nyxAaRR(s, X + 16, iy + 6, 9, 17, 2, bg);
-  s.fillRect(X + 27, iy + 15, 16, 2, blend565(bg, ac, 170));
-  nyxAaRR(s, X + 43, iy + 6, 22, 16, 3, tx); nyxAaRR(s, X + 45, iy + 8, 18, 12, 1, bg);
-  nyxAaRR(s, X + 39, iy + 22, 30, 3, 1, tx);
-  const float pulse = min(1.0f, (millis() - usAnimMs) / 1400.0f);
-  nyxAaCircle(s, X + 29 + (int)(12 * pulse), iy + 16, 3, ac);
+  // kepala: titik status + judul, X di kanan (USBPOPUP_V1)
+  nyxAaCircle(s, X + 24, usTop + 31, 5, ac);
   s.setFont(&lgfx::fonts::FreeSansBold9pt7b);
-  usText(s, X + 76, iy, usDisk ? usbT("Mode flashdisk", "Drive mode") : usbT("Tersambung ke PC", "PC connected"), tx);
+  usText(s, X + 38, usTop + 19, usDisk ? usbT("Mode flashdisk", "Drive mode") : usbT("PC terhubung", "PC connected"), tx);
   s.setFont(&lgfx::fonts::Font0);
-  usText(s, X + 76, iy + 21, usDisk ? usbT("Aktif lewat USB", "Active over USB") : usbT("Mau dipakai apa?", "Use it as what?"), sub);
+  usText(s, X + 38, usTop + 40, usDisk ? usbT("Aktif lewat USB", "Active over USB") : usbT("Pilih mode USB", "Choose a USB mode"), sub);
 
   if (usDisk) {
-    usText(s, X + 16, usTop + 86, usbT("Kartu SD muncul sebagai drive di PC.", "The card shows up as a drive."), tx);
-    usText(s, X + 16, usTop + 104, usbT("Eject di PC dulu, baru tekan Selesai.", "Eject on the PC, then tap Done."), sub);
-    nyxAaRR(s, X + 12, usTop + 164, W - 24, 44, 22, usPress == US_CLOSE ? blend565(bg, ac, 180) : ac);
+    usText(s, X + 20, usTop + 76, usbT("Kartu SD tampil sebagai drive di PC.", "The card shows up as a drive."), tx);
+    usText(s, X + 20, usTop + 96, usbT("Eject di PC dulu, baru tekan Selesai.", "Eject on the PC, then tap Done."), sub);
+    nyxAaRR(s, X + 16, usTop + 136, W - 32, 44, 22, usPress == US_CLOSE ? blend565(bg, ac, 180) : ac);
     s.setFont(&lgfx::fonts::FreeSansBold9pt7b);
     const char* d = usbT("Selesai", "Done");
-    usText(s, X + (W - s.textWidth(d)) / 2, usTop + 178, d, bg);
+    usText(s, X + (W - s.textWidth(d)) / 2, usTop + 150, d, bg);
     s.setFont(&lgfx::fonts::Font0);
     return;
   }
-  const char* name[4] = { "Flashdisk", "Touchpad", usbT("Presentasi", "Slides"), usbT("Makro", "Macros") };
-  const char* hint[4] = { usbT("Salin file", "Copy files"), usbT("Geser & ketik", "Move & type"), usbT("Ganti slide", "Change slide"), usbT("Tombol pintas", "Shortcuts") };
+  const int cx = X + W - 28, cy = usTop + 31;
+  nyxAaCircle(s, cx, cy, 13, usPress == US_CLOSE ? blend565(card, ac, 90) : card);
+  for (int k = 0; k < 2; k++) {
+    s.drawLine(cx - 4 + k, cy - 4, cx + 3 + k, cy + 3, sub);
+    s.drawLine(cx + 3 + k, cy - 4, cx - 4 + k, cy + 3, sub);
+  }
+  const char* name[4] = { "Flashdisk", "Touchpad", usbT("Slide", "Slides"), usbT("Makro", "Macros") };
   for (int i = 0; i < 4; i++) {
     int x, y, w, h; usTile(i, x, y, w, h);
-    const bool on = usPress == i;
-    const uint16_t fill = on ? blend565(card, ac, 90) : card;
-    nyxAaRR(s, x, y, w, h, 16, fill);
-    usIcon(s, i, x + 10, y + 8, ac, fill);
-    s.setFont(&lgfx::fonts::Font2); usText(s, x + 10, y + 32, name[i], tx);
-    s.setFont(&lgfx::fonts::Font0); usText(s, x + 10, y + 52, hint[i], sub);
+    const uint16_t fill = usPress == i ? blend565(card, ac, 110) : card;
+    nyxAaCircle(s, x + w / 2, y + 28, 26, fill);
+    usIcon(s, i, x + w / 2 - (i == US_DRIVE ? 12 : i == US_MACRO ? 11 : 13), y + 18, tx, fill);
+    s.setFont(&lgfx::fonts::Font2);
+    usText(s, x + (w - s.textWidth(name[i])) / 2, y + 62, name[i], tx);
   }
+  s.setFont(&lgfx::fonts::Font0);
+  s.drawFastHLine(X + 20, usTop + 152, W - 40, card);
   const bool a = usbAutoOn();
-  nyxAaRR(s, X + 14, usTop + 209, 32, 18, 9, a ? ac : blend565(bg, sub, 110));
-  nyxAaCircle(s, X + (a ? 37 : 23), usTop + 218, 7, a ? bg : tx);
-  usText(s, X + 54, usTop + 214, usbT("Muncul otomatis", "Show automatically"), sub);
-  nyxAaRR(s, X + W - 72, usTop + 206, 60, 24, 12, usPress == US_CLOSE ? blend565(card, ac, 90) : card);
-  const char* c = usbT("Nanti", "Later");
-  usText(s, X + W - 42 - s.textWidth(c) / 2, usTop + 214, c, tx);
+  usText(s, X + 20, usTop + 170, usbT("Muncul otomatis", "Show automatically"), sub);
+  nyxAaRR(s, X + W - 54, usTop + 164, 34, 20, 10, a ? ac : blend565(bg, sub, 110));
+  nyxAaCircle(s, X + W - (a ? 30 : 44), usTop + 174, 7, a ? bg : tx);
 }
 
 static void usbOpen();
