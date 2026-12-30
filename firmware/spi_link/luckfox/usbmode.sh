@@ -3,7 +3,7 @@
 # Pakai: usbmode.sh [msc] [hid] [net] | off | status | test
 G=${G:-/sys/kernel/config/usb_gadget/rockchip}; UDCDIR=${UDCDIR:-/sys/class/udc}
 RUN=${RUN:-/tmp/usbmode}; SD=${SD:-/mnt/sdcard}; IMG=${IMG:-$SD/usbdisk.img}; MB=${MB:-64}
-IDLE=${IDLE:-30}; LOG=$RUN/log
+LOG=$RUN/log
 mkdir -p "$RUN"
 C=$(ls -d "$G"/configs/* 2>/dev/null | head -n 1)
 udc()   { ls "$UDCDIR" 2>/dev/null | head -n 1; }
@@ -12,15 +12,7 @@ say()   { echo "$*" >>"$LOG"; }
 jejak() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >>"${TRACE:-/userdata/usb.trace}"; sync; }   # USBJEJAK_V1
 unbind(){ jejak unbind; echo "" >"$G/UDC" 2>/dev/null; sleep 1; jejak unbind-ok; }
 bind()  { jejak bind; udc >"$G/UDC" 2>/dev/null; r=$?; jejak "bind-ok $r"; return $r; }
-drop()  {   # lepas hanya link yang kita buat
-  jejak unlink
-  [ -f "$RUN/added" ] && while read -r l; do rm -f "$C/$l"; done <"$RUN/added"
-  rm -f "$RUN/added"
-  jejak kosongkan-lun
-  [ -e "$G/functions/mass_storage.0/lun.0/file" ] && echo "" >"$G/functions/mass_storage.0/lun.0/file" 2>/dev/null
-  jejak drop-ok
-}
-add()   { ln -s "$G/functions/$1" "$C/$1" && echo "$1" >>"$RUN/added"; }
+add()   { [ -e "$C/$1" ] || ln -s "$G/functions/$1" "$C/$1"; }
 hidfn() {   # $1=nama $2=protocol $3=panjang report $4=descriptor
   d=$G/functions/$1; mkdir -p "$d" || return 1
   echo "$2" >"$d/protocol"; echo 1 >"$d/subclass"; echo "$3" >"$d/report_length"; printf "$4" >"$d/report_desc"
@@ -28,15 +20,6 @@ hidfn() {   # $1=nama $2=protocol $3=panjang report $4=descriptor
 }
 KBD='\x05\x01\x09\x06\xa1\x01\x05\x07\x19\xe0\x29\xe7\x15\x00\x25\x01\x75\x01\x95\x08\x81\x02\x95\x01\x75\x08\x81\x03\x95\x05\x75\x01\x05\x08\x19\x01\x29\x05\x91\x02\x95\x01\x75\x03\x91\x03\x95\x06\x75\x08\x15\x00\x25\x65\x05\x07\x19\x00\x29\x65\x81\x00\xc0'
 MOUSE='\x05\x01\x09\x02\xa1\x01\x09\x01\xa1\x00\x05\x09\x19\x01\x29\x03\x15\x00\x25\x01\x95\x03\x75\x01\x81\x02\x95\x01\x75\x05\x81\x03\x05\x01\x09\x30\x09\x31\x09\x38\x15\x81\x25\x7f\x75\x08\x95\x03\x81\x06\xc0\xc0'
-# USBAUTO_V1: tanpa VBUS, state tetap "configured" walau dicabut. Tanpa komputer, kiriman HID macet; itu penandanya.
-HIDG=${HIDG:-/dev/hidg1}
-probe() {
-  [ -e "$HIDG" ] || return 0
-  ( for i in 1 2 3; do printf '\0\0\0\0' >"$HIDG" || exit 1; done ) >/dev/null 2>&1 & q=$!
-  sleep 1
-  if kill -0 $q 2>/dev/null; then kill -9 $q 2>/dev/null; wait $q 2>/dev/null; return 1; fi
-  wait $q
-}
 mkimg() {
   [ -f "$IMG" ] && return 0
   [ -d "$SD" ] && { [ -n "$NOMOUNTCHK" ] || grep -q " $SD " /proc/mounts; } || { say "no SD card"; return 1; }
@@ -47,39 +30,41 @@ mkimg() {
   mv "$IMG.tmp" "$IMG"
 }
 stopw() { p=$(cat "$RUN/pid" 2>/dev/null); rm -f "$RUN/pid"; [ -n "$p" ] && [ "$p" != $$ ] && kill "$p" 2>/dev/null; }
-off()   { unbind; drop; bind; echo adb >"$RUN/mode"; say "ADB only"; }
-fail()  { say "FAILED: $*"; off; rm -f "$RUN/pid"; exit 1; }
+# USBKOMBO_V2: gadget dipasang SEKALI (flashdisk kosong + keyboard + mouse). Flashdisk on/off = isi/kosongkan lun, TANPA unbind.
+M=$G/functions/mass_storage.0
+ready() { [ -e "$C/mass_storage.0" ] && [ -e "$C/hid.usb0" ] && [ -e "$C/hid.usb1" ] && [ -n "$(cat "$G/UDC" 2>/dev/null | tr -d '\n')" ]; }
+eject() {
+  jejak eject
+  [ -e "$M/lun.0/file" ] || return 0
+  [ -e "$M/lun.0/forced_eject" ] && echo 1 >"$M/lun.0/forced_eject" 2>/dev/null
+  if echo "" >"$M/lun.0/file" 2>/dev/null; then jejak eject-ok; else jejak eject-gagal; say "eject on the computer first"; return 1; fi
+}
+setup() {
+  ready && return 0
+  unbind
+  rm -f "$C/mass_storage.0" "$C/hid.usb0" "$C/hid.usb1"
+  [ -e "$M/lun.0/file" ] && echo "" >"$M/lun.0/file" 2>/dev/null
+  echo 0 >"$M/stall"; echo 1 >"$M/lun.0/removable"   # USBSTALL_V1
+  add mass_storage.0 && hidfn hid.usb0 1 8 "$KBD" && hidfn hid.usb1 2 4 "$MOUSE" || { bind; say "FAILED: setup"; return 1; }
+  bind || { rm -f "$C/mass_storage.0" "$C/hid.usb0" "$C/hid.usb1"; bind; say "FAILED: bind"; return 1; }
+}
 work()  {   # $@ = msc hid net
   echo $$ >"$RUN/pid"
-  case " $* " in *" msc "*) mkimg || fail "disk image" ;; esac
   jejak "mulai $*"
-  unbind; drop
-  for m in "$@"; do
-    case $m in
-      keep) ;;                                    # USBPOP_V1: tanpa mati otomatis
-      msc) echo 0 >"$G/functions/mass_storage.0/stall"   # USBSTALL_V1
-      echo 1 >"$G/functions/mass_storage.0/lun.0/removable"
-           echo "$IMG" >"$G/functions/mass_storage.0/lun.0/file" && add mass_storage.0 || fail msc ;;
-      hid) hidfn hid.usb0 1 8 "$KBD" && hidfn hid.usb1 2 4 "$MOUSE" || fail hid ;;
-      net) add rndis.gs0 || fail net ;;
-    esac
-  done
-  case " $* " in *" hid "*|*" net "*) ;; *) hidfn hid.usb1 2 4 "$MOUSE" || say "no auto-off probe" ;; esac
-  bind || fail "bind (too many functions?)"
+  setup || exit 1
+  case " $* " in
+    *" msc "*) mkimg && echo "$IMG" >"$M/lun.0/file" && jejak isi-lun || { say "FAILED: disk image"; exit 1; } ;;
+    *) eject ;;
+  esac
+  case " $* " in *" net "*) [ -e "$C/rndis.gs0" ] || { unbind; add rndis.gs0; bind; sleep 1; }
+    ifconfig usb0 192.168.77.1 netmask 255.255.255.0 up 2>/dev/null ;; esac
   echo "$*" >"$RUN/mode"; say "active: adb $*"
-  case " $* " in *" net "*) sleep 1; ifconfig usb0 192.168.77.1 netmask 255.255.255.0 up 2>/dev/null ;; esac
-  n=0
-  while [ "$(cat "$RUN/pid" 2>/dev/null)" = $$ ]; do
-    sleep 2
-    case " $* " in *" keep "*) continue ;; esac
-    if [ "$(ustate)" = configured ] && probe; then n=0; else n=$((n+3)); fi
-    [ $n -ge "$IDLE" ] && { say "no computer for ${IDLE}s"; off; rm -f "$RUN/pid"; break; }
-  done
+  rm -f "$RUN/pid"
 }
 [ -n "$C" ] && [ -n "$(udc)" ] || { echo "USB gadget not found"; exit 1; }
 case "$1" in
   status) echo "mode: $(cat "$RUN/mode" 2>/dev/null || echo adb)"; echo "usb: $(ustate)"; tail -n 8 "$LOG" 2>/dev/null ;;
-  off) stopw; off; echo "ADB only" ;;
+  off|eject) stopw; eject && { echo adb >"$RUN/mode"; echo "disk off"; } ;;
   test)
     [ -e /dev/hidg0 ] && [ "$(ustate)" = configured ] || { echo "enable keyboard and plug in first"; exit 1; }
     printf '\0\0\4\0\0\0\0\0' >/dev/hidg0; printf '\0\0\0\0\0\0\0\0' >/dev/hidg0
