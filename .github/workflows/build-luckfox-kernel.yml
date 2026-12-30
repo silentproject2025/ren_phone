@@ -1,0 +1,37 @@
+name: build-luckfox-kernel
+# KERNEL_LFX_V1: boot.img Luckfox Pico Mini B (SPI NAND), tanpa perubahan apa pun.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/build-luckfox-kernel.yml']
+jobs:
+  kernel:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      SDK_COMMIT: e2b0ffa22eb7cf158988d241b967a5583942d2ce   # 2025-06-11, setanggal kernel di board
+    steps:
+      - name: Paket
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git make gcc g++ bc bison flex libssl-dev libncurses-dev device-tree-compiler gawk texinfo cmake cpio rsync unzip file python-is-python3 expect fakeroot
+      - name: Ambil SDK
+        run: |
+          git clone --filter=blob:none https://github.com/LuckfoxTECH/luckfox-pico sdk
+          git -C sdk checkout "$SDK_COMMIT"
+      - name: Build kernel
+        working-directory: sdk
+        run: |
+          ln -sfr project/cfg/BoardConfig_IPC/BoardConfig-SPI_NAND-Buildroot-RV1103_Luckfox_Pico_Mini-IPC.mk .BoardConfig.mk
+          ./build.sh kernel
+      - name: Kumpulkan hasil
+        run: |
+          mkdir out
+          cp -L sdk/output/image/boot.img out/
+          find sdk/sysdrv/source/objs_kernel sdk/sysdrv/source/kernel -maxdepth 1 -name .config -exec cp {} out/kernel.config \; -quit
+          (cd out && sha256sum * > SHA256SUMS && ls -l)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luckfox-kernel-polos
+          path: out/
+          include-hidden-files: true
