@@ -1,9 +1,11 @@
 // Accretion v3 - uji LVGL penuh (HIGH PERFORMANCE). Firmware terpisah, bukan pengganti firmware HP.
 // Layar ST7796 480x320 (SPI DMA) + sentuh FT6236. Pin sama dengan display_conf.h (Accretion v3).
-// Tombol BOOT: ganti clock SPI 80 -> 60 -> 40 MHz (kalau layar bergaris/korup di 80).
+// Tombol BOOT ditahan 2 detik: balik ke firmware di slot OTA lain. Tekan singkat: ganti clock SPI 80 -> 60 -> 40 MHz (kalau layar bergaris/korup di 80).
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
+#include <esp_ota_ops.h>
+#include <Preferences.h>
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 #include <lvgl.h>
@@ -78,6 +80,62 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
   data->state = LV_INDEV_STATE_PRESSED;
 }
 
+// ---------------- OTA0 <-> OTA1 ----------------
+// Memakai catatan NVS "otaguard" yang sama dengan firmware HP (ota_check_renphone.ino).
+static const esp_partition_t *otherSlot() {
+  const esp_partition_t *run = esp_ota_get_running_partition();
+  const esp_partition_t *o = esp_ota_get_next_update_partition(run);
+  esp_app_desc_t d;
+  if (!o || o == run || esp_ota_get_partition_description(o, &d) != ESP_OK) return NULL;
+  return o;
+}
+
+static void guardClear(bool rolledBack) {
+  Preferences p;
+  if (!p.begin("otaguard", false)) return;
+  if (p.getUChar("pend", 0)) { p.putUChar("pend", 0); p.putUChar("tries", 0); }
+  if (rolledBack) p.putUChar("rbmsg", 1);
+  p.end();
+}
+
+static bool backToPhone(bool rolledBack) {
+  const esp_partition_t *o = otherSlot();
+  if (!o || esp_ota_set_boot_partition(o) != ESP_OK) return false;   // image diverifikasi
+  guardClear(rolledBack);
+  ESP.restart();
+  return true;
+}
+
+// Crash berulang sebelum sempat sehat -> otomatis balik
+static void guardBoot() {
+  Preferences p;
+  if (!p.begin("otaguard", false)) return;
+  uint8_t t = 0;
+  if (p.getUChar("pend", 0)) { t = p.getUChar("tries", 0) + 1; p.putUChar("tries", t); }
+  p.end();
+  if (t > 3) backToPhone(true);
+}
+
+static void showInfo(const char *title, const char *text) {
+  lv_obj_t *box = lv_msgbox_create(NULL);
+  lv_msgbox_add_title(box, title);
+  lv_msgbox_add_text(box, text);
+  lv_msgbox_add_close_button(box);
+}
+
+static void backYes(lv_event_t *) {
+  if (!backToPhone(false)) showInfo("Gagal", "Slot OTA lain kosong atau rusak.");
+}
+
+static void backAsk(lv_event_t *) {
+  lv_obj_t *box = lv_msgbox_create(NULL);
+  lv_msgbox_add_title(box, "Balik ke firmware HP?");
+  lv_msgbox_add_text(box, "Perangkat akan restart ke slot OTA lain.");
+  lv_msgbox_add_close_button(box);
+  lv_obj_t *yes = lv_msgbox_add_footer_button(box, "Ya, balik");
+  lv_obj_add_event_cb(yes, backYes, LV_EVENT_CLICKED, NULL);
+}
+
 // ---------------- UI ----------------
 static void updateSpiLabel() {
   if (lblSpi) lv_label_set_text_fmt(lblSpi, "SPI %d MHz", (int)(SPI_PRESET[spiIdx] / 1000000));
@@ -106,7 +164,7 @@ static void buildHome(lv_obj_t *tab) {
     { LV_SYMBOL_CALL, "Telepon", 0x22A861 },   { LV_SYMBOL_ENVELOPE, "Chat", 0x2F80ED },
     { LV_SYMBOL_AUDIO, "Musik", 0xE04F5F },    { LV_SYMBOL_IMAGE, "Galeri", 0xB455D6 },
     { LV_SYMBOL_PLAY, "Video", 0xE8842C },     { LV_SYMBOL_DIRECTORY, "Berkas", 0xC99A16 },
-    { LV_SYMBOL_WIFI, "WiFi", 0x1A9FB0 },      { LV_SYMBOL_SETTINGS, "Setelan", 0x5C6675 },
+    { LV_SYMBOL_WIFI, "WiFi", 0x1A9FB0 },      { LV_SYMBOL_LOOP, "Kembali", 0xC0392B },
   };
   lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_flex_align(tab, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -117,7 +175,7 @@ static void buildHome(lv_obj_t *tab) {
     lv_obj_set_style_bg_color(btn, lv_color_hex(a.color), 0);
     lv_obj_set_style_radius(btn, 18, 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);       // bayangan = mahal
-    lv_obj_add_event_cb(btn, appClicked, LV_EVENT_CLICKED, (void *)a.name);
+    lv_obj_add_event_cb(btn, strcmp(a.name, "Kembali") ? appClicked : backAsk, LV_EVENT_CLICKED, (void *)a.name);
     lv_obj_t *ic = lv_label_create(btn);
     lv_label_set_text(ic, a.icon);
     lv_obj_set_style_text_font(ic, &lv_font_montserrat_28, 0);
@@ -196,6 +254,10 @@ static void buildInfo(lv_obj_t *tab) {
   lv_label_set_text(t, "Accretion v3 - LVGL HP");
   lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);
   lblMem = lv_label_create(tab);
+  lv_obj_t *back = lv_button_create(tab);
+  lv_obj_set_style_bg_color(back, lv_color_hex(0xC0392B), 0);
+  lv_label_set_text(lv_label_create(back), LV_SYMBOL_LOOP " Balik ke firmware HP");
+  lv_obj_add_event_cb(back, backAsk, LV_EVENT_CLICKED, NULL);
   lv_obj_t *btn = lv_button_create(tab);
   lblSpi = lv_label_create(btn);
   updateSpiLabel();
@@ -223,6 +285,7 @@ static void buildUi() {
 // ---------------- setup / loop ----------------
 void setup() {
   Serial.begin(115200);
+  guardBoot();
   setCpuFrequencyMhz(240);
   pinMode(PIN_BOOT, INPUT_PULLUP);
   Wire.begin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, 400000);
@@ -260,10 +323,20 @@ void setup() {
 }
 
 void loop() {
-  static bool wasDown = false;
-  bool down = digitalRead(PIN_BOOT) == LOW;
-  if (down && !wasDown) nextSpi();
-  wasDown = down;
+  static uint32_t downAt = 0;
+  static bool healthy = false;
+  if (digitalRead(PIN_BOOT) == LOW) {
+    if (!downAt) downAt = millis() | 1;
+    else if (millis() - downAt > 2000) {
+      if (!backToPhone(false)) showInfo("Gagal", "Slot OTA lain kosong atau rusak.");
+      downAt = millis() | 1;
+    }
+  } else if (downAt) {
+    uint32_t held = millis() - downAt;
+    if (held > 30 && held < 1000) nextSpi();
+    downAt = 0;
+  }
+  if (!healthy && millis() > 10000) { healthy = true; guardClear(false); }
 
   uint32_t wait = lv_timer_handler();
   delay(wait > 5 ? 5 : (wait ? wait : 1));

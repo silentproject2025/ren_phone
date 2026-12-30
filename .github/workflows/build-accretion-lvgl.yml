@@ -46,6 +46,32 @@ jobs:
           path: |
             firmware-accretion3-lvgl.bin
             boot_app0.bin
+      - name: Publish channel OTA (lvgl-accretion3)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          BASE=$(grep -E '^#define RP_BASE_REV[[:space:]]+[0-9]+' firmware/phone/ota_check_renphone.ino | grep -oE '[0-9]+' | head -1)
+          mkdir -p ota && cp firmware-accretion3-lvgl.bin ota/firmware.bin
+          {
+            echo "branch=lvgl-accretion3"
+            echo "build=${{ github.run_number }}"
+            echo "version=lvgl"
+            echo "base=${BASE}"
+            echo "size=$(stat -c%s ota/firmware.bin)"
+            echo "md5=$(md5sum ota/firmware.bin | cut -d' ' -f1)"
+            echo "sha256=$(sha256sum ota/firmware.bin | cut -d' ' -f1)"
+            echo "sha=${{ github.sha }}"
+            echo "display=accretion3"
+          } > ota/info.txt
+          if [ -n "${OTA_SIGNING_KEY:-}" ]; then bash tools/ota_sign.sh ota/info.txt; fi
+          CH=channel-lvgl-accretion3
+          if gh release view "$CH" >/dev/null 2>&1; then
+            gh release upload "$CH" ota/firmware.bin ota/info.txt --clobber
+          else
+            gh release create "$CH" ota/firmware.bin ota/info.txt --prerelease \
+              --target "${{ github.sha }}" --title "Channel lvgl-accretion3" --notes "Uji LVGL Accretion v3"
+          fi
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
