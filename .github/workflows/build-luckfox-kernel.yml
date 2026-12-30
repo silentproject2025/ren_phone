@@ -3,7 +3,7 @@ name: build-luckfox-kernel
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/build-luckfox-kernel.yml', 'apply_kernel_usb_hang.py']
+    paths: ['.github/workflows/build-luckfox-kernel.yml', 'apply_kernel_usb_hang.py', 'apply_kernel_tahap2.py']
 jobs:
   kernel:
     runs-on: ubuntu-22.04
@@ -21,7 +21,9 @@ jobs:
           git clone --filter=blob:none https://github.com/LuckfoxTECH/luckfox-pico sdk
           git -C sdk checkout "$SDK_COMMIT"
       - name: Patch kernel
-        run: python3 apply_kernel_usb_hang.py sdk
+        run: |
+          python3 apply_kernel_usb_hang.py sdk
+          python3 apply_kernel_tahap2.py sdk
       - name: Build kernel
         working-directory: sdk
         run: |
@@ -33,9 +35,10 @@ jobs:
           cp -L sdk/output/image/boot.img out/
           find sdk/sysdrv/source/objs_kernel sdk/sysdrv/source/kernel -maxdepth 1 -name .config -exec cp {} out/kernel.config \; -quit
           grep -q '^CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y' out/kernel.config
+          for x in ROCKCHIP_RKNPU ROCKCHIP_MULTI_RGA ROCKCHIP_RVE ROCKCHIP_DVBM SPI_SPIDEV; do grep -E "^CONFIG_$x=[ym]" out/kernel.config; done
           (cd out && sha256sum * > SHA256SUMS && ls -l)
       - uses: actions/upload-artifact@v4
         with:
-          name: luckfox-kernel-usbfix
+          name: luckfox-kernel-tahap2
           path: out/
           include-hidden-files: true
