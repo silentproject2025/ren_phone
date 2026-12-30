@@ -457,6 +457,9 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 // HARUS dikenal SEBELUM fungsi-ber-body paling awal di file.
 // =================================================================
 #include <LovyanGFX.hpp>
+#if defined(RP_BOARD_ACCRETION_V3)
+#include <lvgl.h>   // LVHOME_V1
+#endif
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -2046,6 +2049,7 @@ bool hwsIsActive(); bool hwsFrame(); bool hwsBandPush(); bool hwsPushHook(); voi
 int hwsModeGet(); bool hwsModeSet(int); const char* hwsModeText(int); bool hwsFlatBgNow();   // HWS_FLATBG_V1
 void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
+bool lvhOn(); bool lvhPanelDirty=true;   // LVHOME_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
 void nscCloudTick();   // NYXSCORE_CLOUD_V1 (nyxscore_cloud_renphone.ino)
@@ -11275,7 +11279,9 @@ void homeCatSelect(int c){
 }
 
 static bool homeToastLate = false;   // TOAST_HOME_FIX_V1
+#include "lvhome.h"   // LVHOME_V1
 void drawHome(LGFX_Sprite& s,float sc){
+  if(lvhOn()){ lvhCompose(s); if(!homeToastLate) drawToast(s); return; }
   // UI-OVERHAUL home "Aurora Glass": widget dulu (jam, kartu musik, baterai), grid app di bawahnya.
   // Widget + grid scroll BARENG sbg satu konten (pakai mesin scroll v105 yg sudah ada). Cuma status bar
   // & dock yg diam -> mode PITA (v106) tetap jalan: yg digambar ulang cuma area antara status bar & dock.
@@ -11423,6 +11429,7 @@ Screen homeCheck(int x,int y,float sc){
       if(abs(x-cx)<dw/2) return apps[dockIdx[i]].screen;
     }
   }
+  if(!lvhOn() && x<120 && y>=STATUS_H+4 && y<=STATUS_H+26 && homeScrollPx(sc)==0){ lvhSet(true); return SCR_HOME; }   // LVHOME_V1
   if(y<homeGridClipTop() || y>=dockY-4 || y>=hpWidgetCutY()) return SCR_HOME;
   int scPx=homeScrollPx(sc);
   if(!homeSearchActive()){
@@ -11580,6 +11587,7 @@ void homeJiggleTap(int x,int y,int idx){
 // v118: geometri ikon grid Home (dipakai arm zoom buka + tujuan animasi tutup)
 bool homeIconGeom(int idx,float sc,int& ox,int& oy,int& ow,int& oh,int& orad){
   if(idx<0) return false;
+  if(lvhOn()) return lvhIconGeom(idx,ox,oy,ow,oh,orad);
   int scPx=homeScrollPx(sc);
   int cols=homeCols(), cw=homeCardW(), ch=homeCardH(), gap=10;
   int iconR=min(cw,ch-16)/2-2; if(iconR>24) iconR=24; if(iconR<14) iconR=14;
@@ -18424,6 +18432,7 @@ unsigned long getPushLastUs(){ return nyxPushLastUs; }
 bool v3dPushHook();   // V3D_KEDIP_V1
 #endif
 void push(){ if(nyxThFreezeFrame()) return;
+  lvhPanelDirty=true;   // LVHOME_V1
   if(curScreen()==SCR_DOOM && doomIsBusy()) return;   // DOOM_RACE_FIX_V1: core 0 dilarang nyentuh display selagi task DOOM hidup
 #if RP_TOUCH_CAPACITIVE
   display.touchPoll();   // TOUCH_RESP_V1: sampling lebih rapat di tengah putaran render
@@ -28426,6 +28435,9 @@ void loop(){
     if(ccBg.getBuffer()) ccBgFree();
   }
 
+#if defined(RP_BOARD_ACCRETION_V3)
+  lvhIdle(curScreen());   // LVHOME_V1
+#endif
   vibStep(); // v23: majuin pola getar non-blocking (jalan tiap frame, gak peduli layar apa yg aktif)
   npxStep(); // v24: majuin siklus warna Neopixel mode rainbow (non-blocking, sama pola dgn vibStep)
   uiBoostTick(); // v108: turunin clock balik ke 160MHz otomatis begitu semua animasi UI selesai & hold-nya habis
@@ -28851,6 +28863,14 @@ void loop(){
     diPressActive=false;
   }
 
+#if defined(RP_BOARD_ACCRETION_V3)
+  if(curScreen()==SCR_HOME && lvhOn()){   // LVHOME_V1
+    bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
+                 && ((int)(diCurY+diCurH) < homeGridClipTop());
+    diStripReq=false; homeBandReady=false; diStripOk=false;
+    lvhFrame(touched,tx,ty,plain);
+  } else
+#endif
   if(curScreen()==SCR_HOME){
     bool searching = homeSearchActive();
     bool redrawBefore = needRedraw; // v106: ada alasan redraw LAIN (jam/baterai/DI/toast/dll) sblm blok scroll ini jalan?
