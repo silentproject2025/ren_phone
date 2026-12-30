@@ -157,6 +157,7 @@ static int usPress = -1, usTop = 0, usDownY = 0, usLastY = 0;
 static void usbHit(int id);
 
 bool usbSheetActive() { return usOpen && !locked && !callOverlayActive(); }
+static uint8_t* usBg = nullptr; static size_t usBgLen = 0; static bool usBgOk = false;   // USBSMOOTH_V1
 static void usbSheetShow() {
   hwsLeave("usbsheet", 1);
   homeAodWake();
@@ -221,7 +222,6 @@ static void usDim(LGFX_Sprite& s, int level) {     // 0..8, gelapkan latar langs
 static void usText(LGFX_Sprite& s, int x, int y, const char* t, uint16_t c) { s.setTextColor(c); s.setCursor(x, y); s.print(t); }
 
 // USBSMOOTH_V1: latar (sudah diredupkan) disimpan sekali di PSRAM, saat animasi tinggal disalin
-static uint8_t* usBg = nullptr; static size_t usBgLen = 0; static bool usBgOk = false;
 static void usBgFree() { free(usBg); usBg = nullptr; usBgLen = 0; usBgOk = false; }
 bool usbSheetFastFrame(LGFX_Sprite& s) {
   if (!usbSheetActive() || !usBgOk || powerMenuOpen || lcOpen) return false;
