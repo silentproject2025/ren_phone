@@ -1,9 +1,9 @@
 name: build-luckfox-kernel
-# KERNEL_LFX_V1: boot.img Luckfox Pico Mini B (SPI NAND), tanpa perubahan apa pun.
+# KERNEL_LFX_V2: boot.img Luckfox Pico Mini B (SPI NAND) + patch hang cabut-pasang USB.
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/build-luckfox-kernel.yml']
+    paths: ['.github/workflows/build-luckfox-kernel.yml', 'apply_kernel_usb_hang.py']
 jobs:
   kernel:
     runs-on: ubuntu-22.04
@@ -11,6 +11,7 @@ jobs:
     env:
       SDK_COMMIT: e2b0ffa22eb7cf158988d241b967a5583942d2ce   # 2025-06-11, setanggal kernel di board
     steps:
+      - uses: actions/checkout@v4
       - name: Paket
         run: |
           sudo apt-get update
@@ -19,6 +20,8 @@ jobs:
         run: |
           git clone --filter=blob:none https://github.com/LuckfoxTECH/luckfox-pico sdk
           git -C sdk checkout "$SDK_COMMIT"
+      - name: Patch kernel
+        run: python3 apply_kernel_usb_hang.py sdk
       - name: Build kernel
         working-directory: sdk
         run: |
@@ -29,9 +32,10 @@ jobs:
           mkdir out
           cp -L sdk/output/image/boot.img out/
           find sdk/sysdrv/source/objs_kernel sdk/sysdrv/source/kernel -maxdepth 1 -name .config -exec cp {} out/kernel.config \; -quit
+          grep -q '^CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y' out/kernel.config
           (cd out && sha256sum * > SHA256SUMS && ls -l)
       - uses: actions/upload-artifact@v4
         with:
-          name: luckfox-kernel-polos
+          name: luckfox-kernel-usbfix
           path: out/
           include-hidden-files: true
