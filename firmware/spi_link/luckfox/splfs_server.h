@@ -314,7 +314,23 @@ static inline uint16_t fs_serve(const char* root, const uint8_t* in, uint16_t in
   }
   if (q.op == FS_HID) {                      // USBHID_V1: tulis laporan HID langsung, tanpa shell
     const int sz = q.arg ? 4 : 8;
-    if (q.arg > 1 || !q.dlen || q.dlen % sz) r.status = FS_EBADOP;
+    if (!q.arg && !q.dlen) {                 // USBSTATE_V1: OK = PC sudah mengenali, EIO = belum
+      char st[32] = "", p[300];
+      DIR* d = opendir("/sys/class/udc");
+      struct dirent* e;
+      while (d && (e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;
+        snprintf(p, sizeof p, "/sys/class/udc/%s/state", e->d_name);
+        FILE* f = fopen(p, "r");
+        if (f) { if (!fgets(st, sizeof st, f)) st[0] = 0; fclose(f); }
+        break;
+      }
+      if (d) closedir(d);
+      if (!st[0]) r.status = FS_EBADOP;                      // tak terbaca: HP pakai cara lama
+      else if (access("/dev/hidg0", F_OK) != 0) r.status = FS_ENOENT;   // mode HID belum dipasang
+      else r.status = strncmp(st, "configured", 10) ? FS_EIO : FS_OK;
+    }
+    else if (q.arg > 1 || !q.dlen || q.dlen % sz) r.status = FS_EBADOP;
     else {
       const int fd = open(q.arg ? "/dev/hidg1" : "/dev/hidg0", O_WRONLY | O_NONBLOCK);   // tanpa O_CREAT
       if (fd < 0) r.status = FS_ENOENT;

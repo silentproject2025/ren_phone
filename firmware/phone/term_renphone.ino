@@ -354,7 +354,9 @@ void usbAutoPoll() {
   if (usbScreenBusy() || (sc == SCR_TERM && termView == TV_USB)) return;
   const bool grace = usbGraceMs && millis() - usbGraceMs < 8000;   // USBDETECT_V1
   static const uint8_t zero[4] = { 0, 0, 0, 0 };
-  const int st = lfxSD.hid(1, zero, 4);
+  int st = lfxSD.hid(0, nullptr, 0);               // USBSTATE_V1: tanya status ke kernel
+  const bool pasti = st != FS_EBADOP;
+  if (!pasti) st = lfxSD.hid(1, zero, 4);          // daemon Luckfox lama
   if (usDisk) {                                    // USBSHEET_V4: di mode flashdisk hanya pantau cabut
     if (st == FS_OK) miss = 0;
     else if (!grace && st == FS_EIO && ++miss >= 8) { miss = 0; ok = 0; usDisk = false; usbSeen = 0; usbSheetClose(); usbSend("hid keep"); }
@@ -366,7 +368,8 @@ void usbAutoPoll() {
   }
   if (st == FS_OK) {
     miss = 0; usbCur = 1;
-    if (ok < 2) ok++;                              // dua kali berturut = benar-benar ada komputer
+    if (pasti) ok = 2;                             // "configured" cukup sekali
+    else if (ok < 2) ok++;                         // cara lama: dua kali berturut
     if (ok >= 2 && usbSeen != 1) { usPending = true; usbSeen = 1; }
   } else if (!grace && st == FS_EIO && (ok = 0, ++miss >= 2)) { miss = 2; usbSeen = 0; usPending = false; usbSheetClose(); }
 }
