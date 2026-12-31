@@ -1,0 +1,44 @@
+# Langkah 1: buktikan NetSurf (framebuffer + JavaScript) bisa dibangun untuk ARMv7.
+name: NetSurf Luckfox (uji build)
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Build di dalam Debian armhf
+        run: |
+          mkdir -p out
+          cat > build.sh <<'IN'
+          set -ex
+          apt-get update
+          apt-get install -y build-essential pkg-config git wget ca-certificates gperf bison flex \
+            libcurl4-openssl-dev libssl-dev libpng-dev libjpeg-dev libexpat1-dev libutf8proc-dev \
+            libhtml-parser-perl zlib1g-dev xxd
+          cd /tmp
+          wget -q https://raw.githubusercontent.com/netsurf-browser/netsurf/master/docs/env.sh
+          export TARGET_TOOLKIT=framebuffer TARGET_WORKSPACE=/tmp/ns
+          set +e; . ./env.sh; set -e
+          ns-clone
+          ns-pull-install
+          . ./env.sh
+          cd /tmp/ns/netsurf
+          printf 'override NETSURF_USE_DUKTAPE := YES\noverride NETSURF_FB_FONTLIB := internal\n' > Makefile.config
+          make -j"$(nproc)" TARGET=framebuffer
+          # bawa serta semua pustaka: Luckfox memakai uclibc, bukan glibc
+          mkdir -p /out/netsurf/lib
+          cp nsfb /out/netsurf/
+          cp -rL frontends/framebuffer/res /out/netsurf/res
+          ldd nsfb | grep -o '/[^ ]*' | xargs -I{} cp -L {} /out/netsurf/lib/
+          ls -lh /out/netsurf /out/netsurf/lib
+          IN
+          docker run --rm --platform linux/arm/v7 -v "$PWD/out:/out" -v "$PWD/build.sh:/build.sh" \
+            arm32v7/debian:bookworm bash /build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netsurf-armv7
+          path: out/netsurf
