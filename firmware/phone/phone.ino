@@ -8091,7 +8091,11 @@ static void ccDrawMusicCard(LGFX_Sprite& s){
 // tanpa panel). Panel (di cache ccCache maupun jalur live) hanya membaca snapshot itu -> tidak ada blur per frame. Gagal (PSRAM
 // tipis, landscape datar, dll) -> panel rata seperti sebelumnya. -DCC_GLASS_V1=0 mematikan.
 #ifndef CC_GLASS_V1
+#if defined(RP_BOARD_ACCRETION_V3)
+#define CC_GLASS_V1 0   // LVHOME_V2: panel rata, tanpa blur
+#else
 #define CC_GLASS_V1 1
+#endif
 #endif
 #ifndef CC_BLUR_RADIUS
 #define CC_BLUR_RADIUS 6      // lebih kuat dari kartu widget (WPB_RADIUS 4); piksel salinan 1/WPB_DIV

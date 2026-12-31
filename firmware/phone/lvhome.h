@@ -104,31 +104,7 @@ static void buildBg(){
   } else {
     for(int y=0;y<H;y++){ uint16_t c=mix(T().bg,T().accent,20+y*90/H); for(int x=0;x<W;x++) base[y*W+x]=c; }
   }
-  memcpy(glass,base,W*H*2);
-  int qw=W/4,qh=H/4;
-  uint16_t* a=(uint16_t*)ps_malloc(qw*qh*2); uint16_t* b=(uint16_t*)ps_malloc(qw*qh*2);
-  if(a&&b){
-    for(int y=0;y<qh;y++) for(int x=0;x<qw;x++) a[y*qw+x]=base[(y*4+1)*W+x*4+1];
-    for(int pass=0;pass<2;pass++){
-      for(int y=0;y<qh;y++) box(a+y*qw,b+y*qw,qw,1,3);
-      for(int x=0;x<qw;x++) box(b+x,a+x,qh,qw,3);
-    }
-    const int x0=8,y0=STATUS_H+4,x1=W-9,y1=H-DOTS_H-1,R=22;
-    for(int y=y0;y<=y1;y++){
-      int fy=y*64-96; if(fy<0) fy=0; int iy=fy>>8, ty=fy&255; int iy2=iy+1<qh?iy+1:qh-1; if(iy>=qh) iy=qh-1;
-      for(int x=x0;x<=x1;x++){
-        int dx=x<x0+R?x0+R-x:(x>x1-R?x-(x1-R):0), dy=y<y0+R?y0+R-y:(y>y1-R?y-(y1-R):0);
-        int d2=dx*dx+dy*dy; if(d2>R*R) continue;
-        int fx=x*64-96; if(fx<0) fx=0; int ix=fx>>8, tx=fx&255; int ix2=ix+1<qw?ix+1:qw-1; if(ix>=qw) ix=qw-1;
-        uint16_t c=mix(mix(a[iy*qw+ix],a[iy*qw+ix2],tx), mix(a[iy2*qw+ix],a[iy2*qw+ix2],tx), ty);
-        c=mix(c,0xFFFF,36);
-        bool edge = d2>(R-2)*(R-2) || ((dx==0||dy==0)&&(x==x0||x==x1||y==y0||y==y1));
-        if(edge) c=mix(c,0xFFFF, y<y0+R?120:60);
-        glass[y*W+x]=c;
-      }
-    }
-  }
-  free(a); free(b);
+  memcpy(glass,base,W*H*2);   // LVHOME_V2: tanpa blur, app langsung di atas wallpaper
 }
 
 // ---------------- ikon dari drawAppIcon (tepi halus -> alpha) ----------------
@@ -208,7 +184,7 @@ static void makeCell(lv_obj_t* par,int idx,int x,int y,int w){
   lv_label_set_long_mode(l,LV_LABEL_LONG_DOT);
   lv_obj_set_size(l,w-4,18); lv_obj_set_pos(l,2,CELL_H-22);
   lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
-  lv_obj_set_style_text_color(l,C(T().text),0);
+  lv_obj_set_style_text_color(l,wallpaperReady?lv_color_white():C(T().text),0);   // LVHOME_V2
   lv_label_set_text(l,RPTR(apps[idx].name));
   if(appNotifCount[idx]>0){
     lv_obj_t* b=lv_label_create(c);
@@ -406,11 +382,29 @@ static void idle(Screen cur){   // dipanggil tiap loop
     if(cur==SCR_THEME||cur==SCR_SETTINGS||cur==SCR_HOMEEDIT){ sig=0; icKey=0; bgKey=0; }
   }
 }
+static bool swOn=false; static int swX=0,swY=0,swLX=0,swLY=0,swPage=0;   // LVHOME_V2
+static void swipe(bool touched,int tx,int ty){
+  if(touched){
+    if(!swOn){ swOn=true; swX=tx; swY=ty; swPage=page; }
+    swLX=tx; swLY=ty; return;
+  }
+  if(!swOn) return;
+  swOn=false;
+  if(search||!tv) return;
+  if(swPage==1 && swY<STATUS_H+CHIP_H) return;   // deretan chip punya geseran sendiri
+  int dx=swLX-swX, dy=swLY-swY;
+  if(abs(dx)<36 || abs(dx)<=abs(dy)) return;
+  int np=constrain(swPage+(dx<0?1:-1),0,pages-1);
+  lv_indev_reset(indev,NULL);   // batalkan klik & lemparan bawaan
+  lv_tileview_set_tile_by_index(tv,np,0,LV_ANIM_ON);
+  page=np; drawDots();
+}
 static void frame(bool touched,int tx,int ty,bool plain){
   if(!ensure()){ needRedraw=true; lvhPanelDirty=true; return; }
   uint32_t now=millis();
   if(!tryCleared && now-t0>4000){ Preferences p; if(p.begin("lvhome",false)){ p.putUChar("try",0); p.end(); } tryCleared=true; }
-  bool resumed=now-lastFrame>120; lastFrame=now;
+  bool resumed=now-lastFrame>120;
+  if(resumed) swOn=false;
   if(resumed){ lv_indev_reset(indev,NULL); if(touched) lv_indev_wait_release(indev); dirtyAll=true; lastImg=0; }
   if(needRedraw||resumed||now-lastSig>500){ if(!touched){ lastSig=now; resync(); } }
   if(!tv){ resync(); }
@@ -419,9 +413,11 @@ static void frame(bool touched,int tx,int ty,bool plain){
   tDown=touched; if(touched){ tX=tx; tY=ty; }
   if(plain && (lvhPanelDirty||dirtyAll)){ lv_obj_invalidate(lv_screen_active()); lvhPanelDirty=false; dirtyAll=false; }
   if(plain && hasMiss){ lv_obj_invalidate_area(lv_screen_active(),&miss); hasMiss=false; }
+  swipe(touched,tx,ty);
   bool ch=render(plain);
   if(!plain && (ch||needRedraw)){ renderCurrentFrame(); push(); }
   needRedraw=false;
+  lastFrame=millis();   // LVHOME_V2: dihitung sesudah render
 
   Act a=act; act=A_NONE;
   switch(a){
