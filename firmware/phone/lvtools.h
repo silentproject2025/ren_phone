@@ -431,6 +431,7 @@ static void buildSett() {
   lv_tabview_set_active(tv, settTab, LV_ANIM_OFF);
   backButton();
 }
+static void drop();
 static void settRun() {
   if (settGo >= 0) {
     const int to = settGo; settGo = -1;
