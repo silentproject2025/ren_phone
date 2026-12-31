@@ -107,5 +107,5 @@ void creatorNetTick() {
   if (WiFi.status() != WL_CONNECTED) return;
   if (!smEnsureContig(CRN_MIN_BLOCK)) { crnNextMs = now + 30000UL; return; }   // RAM sempit: coba lagi nanti
   crnBusy = true;
-  if (xTaskCreatePinnedToCore(crnTask, "creators", 10240, NULL, 1, NULL, 0) != pdPASS) { crnBusy = false; crnNextMs = now + 30000UL; }
+  if (!rpBgBoleh(10240) || xTaskCreatePinnedToCore(crnTask, "creators", 10240, NULL, 1, NULL, 0) != pdPASS) { crnBusy = false; crnNextMs = now + 30000UL; }
 }

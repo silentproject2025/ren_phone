@@ -873,23 +873,68 @@ static void tnBuild(int scrollY) {
     snprintf(b, sizeof(b), tr("Jumlah: %d soal", "Count: %d"), triviaAmountOpts[triviaSelAmount]);
     tnPill(col, b, cw, LVA_GENRE, 0, false);
     tnPill(col, tr("Mulai", "Start"), cw, LVA_PLAY, 0, true);
-  } else if (triviaPage == TRV_LOADING) {
-    lv_spinner_create(col);
-    lva::text(col, tr("Mengambil soal...", "Loading..."), lva::th.sub);
+  } else if (triviaPage == TRV_LOADING) {   // TRIVIA_UI_V2
+    const lv_color_t cc = lvh::C(triviaCats[triviaSelCat].color);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(col, 10, 0);
+    lv_obj_t* sp = lv_spinner_create(col);
+    lv_obj_set_size(sp, 84, 84);
+    lv_obj_set_style_arc_color(sp, cc, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(sp, lva::th.surface2, LV_PART_MAIN);
+    lv_obj_center(lva::text(sp, "?", cc, &lv_font_montserrat_32));
+    lva::text(col, triviaCats[triviaSelCat].name, lva::th.text, &lv_font_montserrat_20);
+    snprintf(b, sizeof(b), tr("Menyiapkan %d soal...", "Preparing %d questions..."), triviaAmountOpts[triviaSelAmount]);
+    lva::text(col, b, lva::th.sub);
+    const char* tips[4] = {
+      tr("Baca semua pilihan dulu.", "Read every option first."),
+      tr("Ragu? Coret yang mustahil.", "Unsure? Rule out the impossible."),
+      tr("Tiap jawaban benar +10.", "Each correct answer is +10."),
+      tr("Tebakan pertama sering tepat?", "Is your first guess right?") };
+    lv_obj_t* tip = lva::text(col, tips[esp_random() % 4], cc);
+    lv_obj_set_width(tip, cw); lv_label_set_long_mode(tip, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(tip, LV_TEXT_ALIGN_CENTER, 0);
   } else if (triviaPage == TRV_QUESTION && triviaCur >= 0 && triviaCur < triviaCount) {
     TriviaQuestion& q = triviaQs[triviaCur];
-    snprintf(b, sizeof(b), tr("Soal %d/%d  Skor %d", "Q %d/%d  Score %d"), triviaCur + 1, triviaCount, triviaScore);
+    const lv_color_t cc = lvh::C(triviaCats[triviaSelCat].color);
+    lv_obj_set_style_pad_row(col, 8, 0);
+    lv_obj_t* bar = lv_bar_create(col);
+    lv_obj_set_size(bar, cw, 8);
+    lv_bar_set_range(bar, 0, triviaCount);
+    lv_bar_set_value(bar, triviaCur + 1, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(bar, lva::th.surface2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, cc, LV_PART_INDICATOR);
+    snprintf(b, sizeof(b), tr("Soal %d/%d   " LV_SYMBOL_OK " %d   Skor %d", "Q %d/%d   " LV_SYMBOL_OK " %d   Score %d"),
+             triviaCur + 1, triviaCount, triviaCorrectCount, triviaScore);
     lva::text(col, b, lva::th.sub);
-    lv_obj_t* t = lva::text(col, q.question.c_str(), lva::th.text);
-    lv_obj_set_width(t, cw); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_obj_t* card = lva::box(col, cw, LV_SIZE_CONTENT);
+    lva::fill(card, lva::th.surface, 16);
+    lv_obj_set_style_border_width(card, 2, 0); lv_obj_set_style_border_color(card, cc, 0);
+    lv_obj_set_style_pad_all(card, 12, 0);
+    lv_obj_t* t = lva::text(card, q.question.c_str(), lva::th.text);
+    lv_obj_set_width(t, lv_pct(100)); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    if (triviaAnswered) {
+      const bool ok = triviaSelected == q.correctIdx;
+      lva::text(col, ok ? tr(LV_SYMBOL_OK " Benar! +10", LV_SYMBOL_OK " Correct! +10")
+                        : tr(LV_SYMBOL_CLOSE " Belum tepat", LV_SYMBOL_CLOSE " Not quite"),
+                ok ? lva::th.good : lva::th.danger, &lv_font_montserrat_20);
+    }
     for (int i = 0; i < 4; i++) {
-      lv_obj_t* p = tnPill(col, q.answers[i].c_str(), cw, LVA_OPEN, i, false);
-      lv_obj_t* l = lv_obj_get_child(p, 0);
-      lv_obj_set_width(l, cw - 24); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-      lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); lv_obj_set_height(p, LV_SIZE_CONTENT);
-      lv_obj_set_style_pad_ver(p, 10, 0);
+      lv_obj_t* p = lva::box(col, cw, LV_SIZE_CONTENT);
+      lva::fill(p, lva::th.surface2, 16);
+      lv_obj_set_style_pad_all(p, 8, 0);
+      lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
+      lva::bind(p, LVA_OPEN, i);
       if (triviaAnswered && i == q.correctIdx) tnTint(p, lva::th.good);
       else if (triviaAnswered && i == triviaSelected) tnTint(p, lva::th.danger);
+      lv_obj_t* dot = lva::box(p, 26, 26);
+      lva::fill(dot, cc, LV_RADIUS_CIRCLE);
+      lv_obj_align(dot, LV_ALIGN_LEFT_MID, 0, 0);
+      const char huruf[2] = { (char)('A' + i), 0 };
+      lv_obj_center(lva::text(dot, huruf, lvh::C(appIconInk(triviaCats[triviaSelCat].color))));
+      lv_obj_t* l = lva::text(p, q.answers[i].c_str(), lva::th.text);
+      lv_obj_set_width(l, cw - 54); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+      lv_obj_align(l, LV_ALIGN_LEFT_MID, 34, 0);
     }
   } else if (triviaPage == TRV_RESULT) {
     snprintf(b, sizeof(b), tr("%d/%d benar", "%d/%d correct"), triviaCorrectCount, triviaCount);
@@ -930,7 +975,7 @@ static void tnRefresh() {
   }
   if (tnHash() != tnSig) {
     lv_obj_t* col = lv_obj_get_child(scr, -1);
-    tnBuild(triviaPage == TRV_SETUP && col ? lv_obj_get_scroll_y(col) : 0);
+    tnBuild((triviaPage == TRV_SETUP || (triviaPage == TRV_QUESTION && a == LVA_OPEN)) && col ? lv_obj_get_scroll_y(col) : 0);
   }
 }
 // ---------------- LVCM_V1: Chat + Voice Memo ----------------

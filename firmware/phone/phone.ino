@@ -3838,6 +3838,13 @@ static StaticTask_t*  geminiTaskTCB = nullptr;
 // perlu prioritas > loopTask (1) supaya tidak ikut time-slice dgn task HTTP/UI. Task yg
 // memblok lama (HTTP, decode) tetap di 1. Sengaja BUKAN argumen default: prototipe otomatis
 // arduino-cli menyalin default argument dan menyebabkan error redefinisi.
+// BG_ANTRI_V1: task jaringan latar (stack RAM internal 10-12 KB) jalan SATU per satu,
+// dan hanya kalau sisa RAM internal masih cukup. Yang ditunda dicoba lagi oleh pemanggilnya.
+static bool rpBgBoleh(uint32_t stackBytes){
+  static const char* const nama[] = {"creators", "devreg", "mcsync", "nyxscc"};
+  for(const char* n : nama) if(xTaskGetHandle(n)) return false;
+  return heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= stackBytes + 30u * 1024u;
+}
 static BaseType_t createTaskPsramStackPrio(TaskFunction_t taskFunc, const char* name,
                                            uint32_t stackBytes, void* param,
                                            StackType_t** stackPtr, StaticTask_t** tcbSlot,

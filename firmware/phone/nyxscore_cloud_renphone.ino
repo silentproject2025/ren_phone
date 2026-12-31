@@ -115,7 +115,7 @@ void nscCloudTick() {
   if (!smEnsureContig(NSCC_MIN_INT_BLOCK)) { nccNextMs = now + 15000UL; return; }
   nccSend = nccJob; nccSentSeq = nccSeq;
   nccBusy = true;
-  if (xTaskCreatePinnedToCore(nccTask, "nyxscc", 10240, NULL, 1, NULL, 0) != pdPASS) {
+  if (!rpBgBoleh(10240) || xTaskCreatePinnedToCore(nccTask, "nyxscc", 10240, NULL, 1, NULL, 0) != pdPASS) {
     nccBusy = false; nccNextMs = now + 15000UL;
   }
 }

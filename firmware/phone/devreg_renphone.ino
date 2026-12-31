@@ -265,5 +265,5 @@ void devRegTick(){
     return;
   }
   drBusy = true;
-  if(xTaskCreatePinnedToCore(drTask, "devreg", 10240, NULL, 1, NULL, 0) != pdPASS){ drBusy = false; drNextMs = now + 30000UL; }
+  if(!rpBgBoleh(10240) || xTaskCreatePinnedToCore(drTask, "devreg", 10240, NULL, 1, NULL, 0) != pdPASS){ drBusy = false; drNextMs = now + 30000UL; }
 }
