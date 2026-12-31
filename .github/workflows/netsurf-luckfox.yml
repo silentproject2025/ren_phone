@@ -25,7 +25,6 @@ jobs:
           set +e; . ./env.sh; set -e
           ns-clone
           ns-pull-install
-          . ./env.sh
           cd /tmp/ns/netsurf
           printf 'override NETSURF_USE_DUKTAPE := YES\noverride NETSURF_FB_FONTLIB := internal\n' > Makefile.config
           make -j"$(nproc)" TARGET=framebuffer
