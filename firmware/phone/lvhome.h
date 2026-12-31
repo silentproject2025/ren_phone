@@ -8,7 +8,7 @@ Screen homeCheck(int x,int y,float sc);
 
 namespace lvh {
 static const int DOTS_H=14, IC=52, CELL_H=82, CHIP_H=40, MAXP=16;
-static int8_t on=-1; static bool failed=false, inited=false, direct=false, changed=false, dirtyAll=true, tryCleared=false;
+static int8_t on=-1, homeSel=1; static bool failed=false, inited=false, direct=false, changed=false, dirtyAll=true, tryCleared=false;
 static lv_display_t* disp; static lv_indev_t* indev;
 static lv_area_t miss; static bool hasMiss=false;   // area yg digambar tanpa dikirim ke panel
 static uint8_t* dbuf[2]; static size_t dbytes;
@@ -346,17 +346,18 @@ bool lvhOn(){
   if(lvh::on<0){
     Preferences p; lvh::on=1;
     if(p.begin("lvhome",false)){
-      lvh::on=p.getUChar("on",1);
+      lvh::homeSel=p.getUChar("on",1);   // HOME_UI_V1: "on" = pilihan Home (1=LVGL, 0=LGFX); CC tetap LVGL
       if(p.getUChar("try",0)>=3) lvh::on=0;     // 3x gagal berturut -> balik ke Home lama
       p.end();
     }
   }
   return lvh::on==1 && !lvh::failed;
 }
+bool lvhHomeOn(){ return lvhOn() && lvh::homeSel==1; }
 static void lvhSet(bool v){
   Preferences p;
   if(p.begin("lvhome",false)){ p.putUChar("on",v?1:0); p.putUChar("try",0); p.end(); }
-  lvh::on=v?1:0; lvh::failed=false; lvh::sig=0; lvh::lastFrame=0; lvhPanelDirty=true; needRedraw=true;
+  lvh::on=1; lvh::homeSel=v?1:0; lvh::failed=false; lvh::sig=0; lvh::lastFrame=0; lvhPanelDirty=true; needRedraw=true;
   rpPushForceFull();
 }
 namespace lvh {
@@ -523,7 +524,7 @@ static bool swipe(bool touched,int tx,int ty,bool plain){
 }
 static void idle(Screen cur){   // dipanggil tiap loop
   if(!inited) return;
-  if(cur!=SCR_HOME || locked){
+  if(cur!=SCR_HOME || locked || !lvhHomeOn()){
     if(search){ lv_obj_delete(search); search=results=ta=nullptr; }
     if(!ccOn) freeDraw(); swpFree(); lastFrame=0;                                   // RAM internal dikembalikan
     if(cur==SCR_THEME||cur==SCR_SETTINGS||cur==SCR_HOMEEDIT){ sig=0; icKey=0; bgKey=0; }
@@ -578,6 +579,7 @@ int lvhSwipeModeGet(){ return lvh::modeGet(); }
 bool lvhSwipeModeSet(int m){ return lvh::modeSet(m); }
 #else
 bool lvhOn(){ return false; }
+bool lvhHomeOn(){ return false; }
 void lvhCcEnd();
 static void lvhSet(bool){}
 static void lvhCompose(LGFX_Sprite&){}

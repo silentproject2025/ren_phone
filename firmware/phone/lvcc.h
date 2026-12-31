@@ -207,11 +207,12 @@ void ccGlideTick(){   // CC_LUNCUR_V2: panel meluncur utuh dari gambar jadi (tan
   free(pan);
   rpPushForceFull(); lvhPanelDirty=true; needRedraw=true;
 }
-bool lvccUse(){ return lvhOn() && lvh::inited && !lvh::failed && !lvh::ccFail; }
+bool lvccUse(){ return lvhOn() && !lvh::failed && !lvh::ccFail; }   // HOME_UI_V1: tidak bergantung pada Home
 void lvccCompose(LGFX_Sprite& s){   // dipanggil drawControlCenter: canvas = latar bersih saat pertama kali
   using namespace lvh;
   if(ccOn && (ccW!=SCR_W || ccSig!=ccKey())) ccDrop();
-  if(!ccOn && !ccBuild(s)){ ccFail=true; return; }
+  if(!ccOn && (!ensure() || !ccBuild(s))){ ccFail=true; return; }
+  if(!tryCleared){ Preferences p; if(p.begin("lvhome",false)){ p.putUChar("try",0); p.end(); } tryCleared=true; }
   ccPos(); ccRender(false);
   s.pushImage(0,0,ccW,ccH,(lgfx::swap565_t*)ccFb);
 }

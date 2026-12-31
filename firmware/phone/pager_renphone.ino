@@ -164,8 +164,10 @@ bool hpModeSet(int v){ return hwlModeStore(v); }
 // ---------------- syarat ----------------
 static inline int hpW(){ return SCR_W; }
 static bool hpGeomOk(){
-  return currentOrient == ORIENT_LANDSCAPE && display.getRotation() == 1
-      && SCR_W == RP_DISP_NATIVE_H && SCR_H == RP_DISP_NATIVE_W
+  const bool land = currentOrient == ORIENT_LANDSCAPE && display.getRotation() == 1
+      && SCR_W == RP_DISP_NATIVE_H && SCR_H == RP_DISP_NATIVE_W;
+  const bool port = currentOrient != ORIENT_LANDSCAPE && SCR_W == RP_DISP_NATIVE_W && SCR_H == RP_DISP_NATIVE_H;   // HOME_UI_V1
+  return (land || port)
       && canvas.getBuffer() && canvas.width() == SCR_W && canvas.height() == SCR_H;
 }
 // Syarat dasar pager (gesture + halaman). Belum termasuk jumlah halaman.
@@ -181,7 +183,7 @@ static bool hpAllowed(){
 }
 // Boleh pakai hardware scroll (selain itu: gambar disusun ke canvas lalu push biasa).
 bool rcViewerIsActive();   // HW_RC_VIEWER_V1 (remote_renphone.ino)
-static bool hpHwOk(){ return hwlModeLoad() != 0 && !rcViewerIsActive() && !gameModeActive; }   // HW_RC_VIEWER_V1: dulu !rcApIsUp()
+static bool hpHwOk(){ return currentOrient == ORIENT_LANDSCAPE && hwlModeLoad() != 0 && !rcViewerIsActive() && !gameModeActive; }   // HW_RC_VIEWER_V1: dulu !rcApIsUp()
 
 static const char* hpWhyNot(){
   if(hwlModeLoad() == 0) return RPTR("mode Mati");
@@ -247,7 +249,7 @@ static void hpEnsurePages(){
 }
 // true = pager aktif (landscape + Home + tidak ada overlay + >= 2 halaman)
 bool hpOn(){
-  if(lvhOn()) return false;   // LVHOME_V1
+  if(lvhHomeOn()) return false;   // LVHOME_V1
   bool a = hpAllowed();
   if(a){ hpEnsurePages(); if(hpN < 2) a = false; }
   if(a && !hpWasOn){            // baru aktif: rapikan ke halaman terdekat
