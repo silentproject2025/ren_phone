@@ -5657,5 +5657,6 @@ void musLvAct(int a, int v) {
   else if (a == LVA_VOL_END) ccVolCommit();
   else if (a == LVA_LIST) musPage = 1;
   else if (a == LVA_MORE) musLvOld = true;
+  else if (a == LVA_ONLINE) musOpenJam();
 }
 #endif

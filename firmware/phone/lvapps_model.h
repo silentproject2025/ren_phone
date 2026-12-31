@@ -12,4 +12,4 @@ struct LvaBatt { bool ok, charging; int soc; float volt, ma, mw, mahOut, mahIn, 
 struct LvaFile { const char* name; uint32_t size; bool dir; };
 struct LvaFiles { const char* cwd; int count, first; LvaFile (*get)(int); };
 enum { LVA_NONE = 0, LVA_BACK, LVA_PREV, LVA_PLAY, LVA_NEXT, LVA_LIST, LVA_MORE, LVA_VOL, LVA_VOL_END,
-       LVA_CITY, LVA_REFRESH, LVA_OPEN, LVA_UP, LVA_PAGE };
+       LVA_CITY, LVA_REFRESH, LVA_OPEN, LVA_UP, LVA_PAGE, LVA_ONLINE };

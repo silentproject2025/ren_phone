@@ -148,8 +148,9 @@ static void musicBuild(lv_obj_t* scr, const LvaMusic& m, const lv_image_dsc_t* c
   lv_obj_set_pos(text(scr, LV_SYMBOL_VOLUME_MID, th.sub), x, by + 89);
   lv_obj_add_event_cb(mVol, onVol, LV_EVENT_VALUE_CHANGED, NULL);
   lv_obj_add_event_cb(mVol, onVol, LV_EVENT_RELEASED, NULL);
-  if (!land) lv_obj_align(pill(scr, L("Lirik, EQ, Bluetooth", "Lyrics, EQ, Bluetooth"), 220, LVA_MORE), LV_ALIGN_BOTTOM_MID, 0, -10);
-  else lv_obj_set_pos(pill(scr, L("Lainnya", "More"), cs, LVA_MORE), 20, H - 48);
+  const int bx = 20, bw = land ? (cs - 8) / 2 : (W - 48) / 2;
+  lv_obj_set_pos(pill(scr, "Online", bw, LVA_ONLINE), bx, H - 48);
+  lv_obj_set_pos(pill(scr, land ? L("Lainnya", "More") : L("Lirik, EQ, BT", "Lyrics, EQ, BT"), bw, LVA_MORE), bx + bw + 8, H - 48);
   musicUpdate(m);
 }
 
