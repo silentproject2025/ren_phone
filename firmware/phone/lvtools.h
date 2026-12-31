@@ -10,6 +10,7 @@ static uint32_t lastUi = 0, lastFrame = 0;
 static int builtW = 0;
 static int builtFor = -1;
 static lv_obj_t *calcOut, *calcPrev, *calcPad;
+static void settFree();
 static const char* calcMap[32];
 
 static void onBack(lv_event_t*) { backReq = true; }
@@ -456,241 +457,250 @@ static void hwRefresh() {
   lv_label_set_text_fmt(hwChipV[2], "%u:%02u", (unsigned)(sec / 3600), (unsigned)(sec / 60 % 60));
   lv_label_set_text_fmt(hwChipV[3], "%d%%", battPercent);
 }
-static int settTab = 0;
-static bool settRebuild = false, settWantOld = false;
-static lv_obj_t* settRow(lv_obj_t* par, const char* txt) {
-  lv_obj_t* l = lv_label_create(par);
-  lv_label_set_text(l, txt);
-  return l;
+// LVSETT_V4: SEMUA halaman Setting lewat LVGL. LVGL mengurus scroll + sentuhan; isi baris digambar pelukis lama
+// (settBuildLayout + settDrawRows), jadi tampilannya sama dan baris baru otomatis ikut.
+#define LVS_STRIP 128
+static lv_obj_t *sBg, *sSc, *sList, *sHi;
+static lv_image_dsc_t sBgDsc, sListDsc;
+static uint8_t *sBgBuf = nullptr, *sListBuf = nullptr;
+static size_t sListCap = 0;
+static int sH = 0, sDrag = -1, sDragX = 0, sTapX = 0, sTapY = 0;
+static bool sTap = false, sDragged = false, sDragEnd = false, sTouchWas = false;
+static uint32_t sSig = 0, sBgMs = 0, sAnimMs = 0;
+
+static void settFree() {
+  if (sBgBuf) { lv_image_cache_drop(&sBgDsc); heap_caps_free(sBgBuf); sBgBuf = nullptr; }
+  if (sListBuf) { lv_image_cache_drop(&sListDsc); heap_caps_free(sListBuf); sListBuf = nullptr; }
+  sListCap = 0; sH = 0; sDrag = -1; sTap = sDragged = sDragEnd = false;
 }
-static void onBright(lv_event_t* e) { brightness = lv_slider_get_value((lv_obj_t*)lv_event_get_target(e)); display.setBrightness(brightness); }
-static void onTheme(lv_event_t* e) { themeIdx = lv_dropdown_get_selected((lv_obj_t*)lv_event_get_target(e)); saveTheme(); settRebuild = true; }
-static void onRot(lv_event_t* e) { autoRotateEnabled = lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED); saveAutoRotatePref(); }
-static void onKbStyle(lv_event_t* e) { kbStyleSet(lv_dropdown_get_selected((lv_obj_t*)lv_event_get_target(e))); }
-static void onKbSize(lv_event_t* e) { kbSizePct = lv_slider_get_value((lv_obj_t*)lv_event_get_target(e)) * KB_SIZE_STEP; saveKbSize(); }
-static int settGo = -1;
-static void onSettGo(lv_event_t* e) { settGo = (int)(intptr_t)lv_event_get_user_data(e); }
-static void onBlur(lv_event_t* e) {
-  rpBlurScroll = lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED); saveBlurScroll();
-  ccCacheValid = false; ccBgValid = false; homeCacheValid = false;
+static int settRowOf(int cy) {
+  for (int i = 0; i < settRowN; i++) if (settRG[i] > 0 && cy >= settRY[i] && cy < settRY[i] + settRH[i]) return i;
+  return -1;
 }
-static void onFxLite(lv_event_t* e) {
-  rpFxLite = lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED); saveFxLite();
-  if (rpFxLite) wpBlurFree(); else if (wallpaperReady) wpBlurBake();
-  homeCacheValid = false; homeBandReady = false; ccCacheValid = false; ccBgValid = false;
+// latar (wallpaper buram + status bar + Kembali / keyboard), sama seperti layar lama
+static void settPaintBg() {
+  if (!sBgBuf) return;
+  LGFX_Sprite s;
+  s.setPsram(true); s.setColorDepth(16);
+  if (!s.createSprite(SCR_W, SCR_H)) return;
+  glassBackdrop(s); drawStatusBar(s);
+  if (kbVisible) drawKb(s); else drawBack(s);
+  const uint16_t* src = (const uint16_t*)s.getBuffer();
+  uint16_t* dst = (uint16_t*)sBgBuf;
+  for (int i = 0; i < SCR_W * SCR_H; i++) dst[i] = __builtin_bswap16(src[i]);
+  s.deleteSprite();
+  lv_image_cache_drop(&sBgDsc);
+  lv_obj_invalidate(sBg);
+  sBgMs = millis();
 }
-static void onLang(lv_event_t* e) {
-  uiLang = lv_dropdown_get_selected((lv_obj_t*)lv_event_get_target(e)) ? LANG_ID : LANG_EN; saveLangPref();
-  ccCacheValid = false; ccBgValid = false; homeCacheValid = false;
-}
-static void settLink(lv_obj_t* par, const char* txt, int screen) {
-  lv_obj_t* b = lv_button_create(par);
-  lv_obj_set_width(b, lv_pct(100));
-  lv_label_set_text(lv_label_create(b), txt);
-  lv_obj_add_event_cb(b, onSettGo, LV_EVENT_CLICKED, (void*)(intptr_t)screen);
-}
-static void settToggle(lv_obj_t* par, const char* txt, bool on, lv_event_cb_t cb) {
-  settRow(par, txt);
-  lv_obj_t* w = lv_switch_create(par);
-  if (on) lv_obj_add_state(w, LV_STATE_CHECKED);
-  lv_obj_add_event_cb(w, cb, LV_EVENT_VALUE_CHANGED, NULL);
-}
-static void onSettOld(lv_event_t*) { settWantOld = true; }
-static lv_obj_t* slider(lv_obj_t* par, int lo, int hi, int val, lv_event_cb_t cb, lv_event_code_t ev) {
-  lv_obj_t* s = lv_slider_create(par);
-  lv_obj_set_width(s, lv_pct(90));
-  lv_slider_set_range(s, lo, hi);
-  lv_slider_set_value(s, val, LV_ANIM_OFF);
-  lv_obj_add_event_cb(s, cb, ev, NULL);
-  return s;
-}
-static lv_obj_t* settPane(const char* name) {
-  lv_obj_t* p = lv_tabview_add_tab(tv, name);
-  lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(p, 12, 0);
-  return p;
-}
-static int settBuilt = -1;
-static const char* settCatName(int p) {
-  const char* n[5] = { tr("Tampilan", "Display"), "Keyboard", tr("Performa", "Performance"), tr("Sistem", "System"), tr("Lainnya", "More") };
-  return n[p];
-}
-static void onSettPage(lv_event_t* e) { settLvPage = (int)(intptr_t)lv_event_get_user_data(e); }
-static void onKbPick(lv_event_t* e) { kbStyleSet((int)(intptr_t)lv_event_get_user_data(e)); settRebuild = true; }
-static lv_color_t tc(uint32_t c) {   // warna ikut tema, seperti gaya lama
-  if (c == 0x161B2B) return lvh::C(T().surface);
-  if (c == 0x262D45) return lvh::C(T().surface2);
-  if (c == 0xFFFFFF) return lvh::C(T().text);
-  if (c == 0x8B93AD) return lvh::C(T().subtext);
-  return lv_color_hex(c);
-}
-static lv_obj_t* settCardBase(lv_obj_t* o, uint32_t col) {
-  lv_obj_set_style_radius(o, 18, 0);
-  lv_obj_set_style_bg_color(o, tc(col), 0);
-  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(o, 0, 0);
-  lv_obj_set_style_shadow_width(o, 0, 0);
-  return o;
-}
-static lv_obj_t* settText(lv_obj_t* par, const char* t, uint32_t col) {
-  lv_obj_t* l = lv_label_create(par);
-  lv_label_set_text(l, t);
-  lv_obj_set_style_text_color(l, tc(col), 0);
-  return l;
-}
-static lv_obj_t* settBox(lv_obj_t* par, const char* title) {
-  lv_obj_t* c = settCardBase(lv_obj_create(par), 0x161B2B);
-  lv_obj_set_width(c, lv_pct(100));
-  lv_obj_set_height(c, LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_all(c, 14, 0);
-  lv_obj_set_style_pad_row(c, 14, 0);
-  lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
-  if (title) settText(c, title, 0x8B93AD);
-  return c;
-}
-static void settNav(lv_obj_t* par, const char* t, lv_event_cb_t cb, int arg) {
-  lv_obj_t* r = settCardBase(lv_button_create(par), 0x161B2B);
-  lv_obj_set_size(r, lv_pct(100), 48);
-  lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, (void*)(intptr_t)arg);
-  lv_obj_align(settText(r, t, 0xFFFFFF), LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_align(settText(r, LV_SYMBOL_RIGHT, 0x8B93AD), LV_ALIGN_RIGHT_MID, 0, 0);
-}
-static void settSwitch(lv_obj_t* par, const char* t, bool on, lv_event_cb_t cb) {
-  lv_obj_t* c = settCardBase(lv_obj_create(par), 0x161B2B);
-  lv_obj_set_size(c, lv_pct(100), 60);
-  lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_align(settText(c, t, 0xFFFFFF), LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_t* w = lv_switch_create(c);
-  lv_obj_align(w, LV_ALIGN_RIGHT_MID, 0, 0);
-  if (on) lv_obj_add_state(w, LV_STATE_CHECKED);
-  lv_obj_add_event_cb(w, cb, LV_EVENT_VALUE_CHANGED, NULL);
-}
-static void settOldOpen(int page) { settPage = page; settScroll = 0; settWantOld = true; }
-static void onSettOldPage(lv_event_t* e) { settOldOpen((int)(intptr_t)lv_event_get_user_data(e)); }
-static void onSettSearch(lv_event_t*) { settOldOpen(0); settFocus = 2; kbTarget = &settQuery; kbVisible = true; kbMode = KB_LOWER; }
-static void onSettRot(lv_event_t*) { autoRotateEnabled = !autoRotateEnabled; saveAutoRotatePref(); settRebuild = true; }
-static void onSettTheme(lv_event_t*) { themeIdx = (themeIdx + 1) % THEME_COUNT; saveTheme(); initAppColors(); settRebuild = true; }
-static lv_obj_t* settTile(lv_obj_t* par, int w, int h, lv_event_cb_t cb, int arg) {
-  lv_obj_t* r = settCardBase(lv_button_create(par), 0x161B2B);
-  lv_obj_set_size(r, w, h);
-  lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, (void*)(intptr_t)arg);
-  return r;
-}
-static void settHome() {
-  lv_obj_t* body = lv_obj_create(scr);
-  lv_obj_remove_style_all(body);
-  lv_obj_set_size(body, SCR_W, SCR_H - 52);
-  lv_obj_set_pos(body, 0, 52);
-  lv_obj_set_style_pad_all(body, 8, 0);
-  lv_obj_set_style_pad_row(body, 8, 0);
-  lv_obj_set_style_pad_column(body, 8, 0);
-  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_scroll_dir(body, LV_DIR_VER);
-  const int fw = SCR_W - 16, tw = (fw - 16) / 3;
-  lv_obj_t* s = settTile(body, fw, 40, onSettSearch, 0);
-  lv_obj_set_style_radius(s, 20, 0);
-  lv_obj_align(settText(s, tr("Cari pengaturan", "Search settings"), 0x8B93AD), LV_ALIGN_LEFT_MID, 4, 0);
-  lv_obj_t* me = settTile(body, fw, 60, onSettGo, SCR_OWNER);
-  lv_obj_align(settText(me, ownerName(), 0xFFFFFF), LV_ALIGN_TOP_LEFT, 0, 0);
-  lv_obj_align(settText(me, tr("Profil", "Profile"), 0x8B93AD), LV_ALIGN_BOTTOM_LEFT, 0, 0);
-  const bool wf = WiFi.status() == WL_CONNECTED;
-  const char* nm[3] = { "Wi-Fi", tr("Rotasi", "Rotation"), tr("Tema", "Theme") };
-  String st[3] = { wf ? WiFi.SSID() : String(tr("Mati", "Off")), String(autoRotateEnabled ? tr("Aktif", "On") : tr("Mati", "Off")), String(themes[themeIdx].name) };
-  lv_event_cb_t cb[3] = { onSettOldPage, onSettRot, onSettTheme };
-  for (int i = 0; i < 3; i++) {
-    lv_obj_t* q = settTile(body, tw, 66, cb[i], 3);
-    lv_obj_set_style_pad_all(q, 8, 0);
-    lv_obj_align(settText(q, nm[i], 0xFFFFFF), LV_ALIGN_TOP_LEFT, 0, 0);
-    lv_obj_t* v = settText(q, st[i].c_str(), 0x8B93AD);
-    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(v, tw - 16, 18);
-    lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-  }
-  slider(settBox(body, tr("Kecerahan", "Brightness")), 10, 255, brightness, onBright, LV_EVENT_VALUE_CHANGED);
-  struct Cat { const char* t; bool old; int page; };
-  const Cat cat[7] = { { tr("Tampilan", "Display"), false, 0 }, { "Keyboard", false, 1 }, { "Pet", true, 6 }, { tr("Kinerja", "Performance"), true, 2 },
-                       { "Wi-Fi", true, 3 }, { tr("Sensor & Layar", "Sensors & Screen"), true, 4 }, { tr("Sistem", "System"), false, 3 } };
-  for (int i = 0; i < 7; i++) {
-    lv_obj_t* r = settTile(body, fw, 48, cat[i].old ? onSettOldPage : onSettPage, cat[i].page);
-    lv_obj_align(settText(r, cat[i].t, 0xFFFFFF), LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_align(settText(r, LV_SYMBOL_RIGHT, 0x8B93AD), LV_ALIGN_RIGHT_MID, 0, 0);
-  }
-}
-static void settDetail(int page) {
-  lv_obj_t* body = lv_obj_create(scr);
-  lv_obj_set_size(body, SCR_W, SCR_H - 52);
-  lv_obj_set_pos(body, 0, 52);
-  lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(body, 0, 0);
-  lv_obj_set_style_pad_all(body, 8, 0);
-  lv_obj_set_style_pad_row(body, 8, 0);
-  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-  if (page == 0) {
-    slider(settBox(body, tr("Kecerahan", "Brightness")), 10, 255, brightness, onBright, LV_EVENT_VALUE_CHANGED);
-    lv_obj_t* th = lv_dropdown_create(settBox(body, tr("Tema", "Theme")));
-    lv_obj_set_width(th, lv_pct(100));
-    lv_dropdown_clear_options(th);
-    for (int i = 0; i < THEME_COUNT; i++) lv_dropdown_add_option(th, themes[i].name, LV_DROPDOWN_POS_LAST);
-    lv_dropdown_set_selected(th, themeIdx);
-    lv_obj_add_event_cb(th, onTheme, LV_EVENT_VALUE_CHANGED, NULL);
-    settSwitch(body, tr("Rotasi otomatis", "Auto-rotate"), autoRotateEnabled, onRot);
-    settNav(body, "Wallpaper", onSettGo, SCR_THEME);
-    settNav(body, tr("Atur Home", "Edit Home"), onSettGo, SCR_HOMEEDIT);
-  } else if (page == 1) {
-    const char* KB[5] = { tr("Kaca", "Glass"), tr("Kotak", "Square"), tr("Bulat", "Round"), tr("Garis", "Outline"), tr("Polos", "Plain") };
-    lv_obj_t* box = settBox(body, tr("Model tombol", "Key style"));
-    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_column(box, 8, 0);
-    lv_obj_set_width(lv_obj_get_child(box, 0), lv_pct(100));
-    for (int i = 0; i < 5; i++) {
-      lv_obj_t* k = settCardBase(lv_button_create(box), i == kbStyleGet() ? 0x0EA5B7 : 0x262D45);
-      lv_obj_set_size(k, 76, 44);
-      lv_obj_set_style_radius(k, i == 1 ? 2 : (i == 2 ? 22 : 8), 0);
-      if (i == 3) { lv_obj_set_style_border_width(k, 2, 0); lv_obj_set_style_border_color(k, lv_color_hex(0x8B93AD), 0); }
-      lv_obj_add_event_cb(k, onKbPick, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-      lv_obj_center(settText(k, KB[i], 0xFFFFFF));
+// gambar baris pada rentang [y0,y1) isi daftar ke buffer RGB565 + alpha (kartu tetap tembus pandang)
+static void settPaint(int y0, int y1) {
+  if (!sListBuf) return;
+  y0 = max(y0, 0); y1 = min(y1, sH);
+  if (y1 <= y0) return;
+  const int W = SCR_W;
+  LGFX_Sprite s;
+  s.setPsram(true); s.setColorDepth(16);
+  if (!s.createSprite(W, LVS_STRIP)) return;
+  uint16_t* rgb = (uint16_t*)sListBuf;
+  uint8_t* alpha = sListBuf + (size_t)W * sH * 2;
+  const uint16_t bg = T().bg, sf = T().surface;
+  const int cx = 10, cw = W - 20, R = 14;
+  for (int y = y0; y < y1; y += LVS_STRIP) {
+    const int h = min(LVS_STRIP, y1 - y);
+    s.clearClipRect();
+    s.fillScreen(bg);
+    settDrawRows(s, -y, 0, h, 1);
+    settDrawRows(s, -y, 0, h, 2);
+    const uint16_t* src = (const uint16_t*)s.getBuffer();
+    for (int j = 0; j < h; j++) {
+      const int cy = y + j;
+      int top = 0, bot = 0;   // kartu yang memuat baris piksel ini
+      const int r = settRowOf(cy);
+      if (r >= 0 && settRT[r] != SR_SEARCH && settRT[r] != SR_QUICK) {
+        int a = r, b = r;
+        while (a > 0 && settRG[a - 1] == settRG[r]) a--;
+        while (b + 1 < settRowN && settRG[b + 1] == settRG[r]) b++;
+        top = settRY[a]; bot = settRY[b] + settRH[b];
+      }
+      const int e = bot ? min(cy - top, bot - 1 - cy) : 0;   // jarak ke tepi atas/bawah kartu
+      int inset = 0;
+      if (bot && e < R) { const float d = R - e - 0.5f; inset = R - (int)sqrtf(R * R - d * d); }
+      for (int x = 0; x < W; x++) {
+        const uint16_t v = __builtin_bswap16(src[j * W + x]);
+        const bool card = bot && x >= cx + inset && x < cx + cw - inset;
+        rgb[(size_t)cy * W + x] = v;
+        alpha[(size_t)cy * W + x] = card ? (v == sf ? 215 : 255) : (v == bg ? 0 : 255);
+      }
     }
-    slider(settBox(body, tr("Ukuran", "Size")), KB_SIZE_MIN / KB_SIZE_STEP, KB_SIZE_MAX / KB_SIZE_STEP, kbSizePct / KB_SIZE_STEP, onKbSize, LV_EVENT_RELEASED);
-  } else if (page == 2) {
-    settSwitch(body, tr("Blur saat scroll", "Blur while scrolling"), rpBlurScroll, onBlur);
-    settSwitch(body, tr("Efek visual ringan", "Light visual effects"), rpFxLite, onFxLite);
-  } else if (page == 3) {
-    lv_obj_t* lg = lv_dropdown_create(settBox(body, tr("Bahasa", "Language")));
-    lv_obj_set_width(lg, lv_pct(100));
-    lv_dropdown_set_options(lg, "English\nIndonesia");
-    lv_dropdown_set_selected(lg, uiLang == LANG_ID ? 1 : 0);
-    lv_obj_add_event_cb(lg, onLang, LV_EVENT_VALUE_CHANGED, NULL);
-    settNav(body, tr("Profil", "Profile"), onSettGo, SCR_OWNER);
-    settNav(body, "Backup & Restore", onSettGo, SCR_BACKUP);
-    settNav(body, tr("Opsi Developer", "Developer options"), onSettGo, SCR_DEVOPT);
-    settNav(body, "About Phone", onSettGo, SCR_ABOUT);
-  } else {
-    settText(settBox(body, NULL), tr("Wi-Fi, PIN, jam, Pet, daya, reset", "Wi-Fi, PIN, clock, Pet, power, reset"), 0x8B93AD);
-    settNav(body, tr("Buka Setting lama", "Open classic Settings"), onSettOld, 0);
   }
+  s.deleteSprite();
+  lv_image_cache_drop(&sListDsc);
+  lv_area_t a; lv_obj_get_coords(sList, &a);
+  a.y2 = a.y1 + y1 - 1; a.y1 += y0;
+  lv_obj_invalidate_area(sList, &a);
 }
-static void onSettBack(lv_event_t* e) { if (settLvPage >= 0) settLvPage = -1; else onBack(e); }
-static void buildSett() {
-  settRebuild = settWantOld = false; settGo = -1; settBuilt = settLvPage;
-  lv_obj_set_style_bg_color(scr, lvh::C(T().bg), 0);
-  lv_obj_t* t = settText(scr, settLvPage < 0 ? tr("Pengaturan", "Settings") : settCatName(settLvPage), 0xFFFFFF);
-#if LV_FONT_MONTSERRAT_20
-  lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);
-#endif
-  lv_obj_set_pos(t, 14, 17);
-  if (settLvPage < 0) settHome(); else settDetail(settLvPage);
+static uint32_t settSig() {
+  uint32_t h = 2166136261u;
+  auto mix = [&h](uint32_t v) { h = (h ^ v) * 16777619u; };
+  auto str = [&mix](const String& s) { mix(s.length()); for (unsigned i = 0; i < s.length(); i++) mix((uint8_t)s[i]); };
+  mix(settPage); mix(settTotalH); mix(settRowN); mix(themeIdx); mix(T().accent); mix(uiLang); mix(wallpaperReady);
+  mix(WiFi.status()); mix(scannedWifiNum); mix(wifiScanning); mix(autoRotateEnabled); mix(settShowPass);
+  mix(kbVisible); mix(settFocus); mix(millis() < settFactArmUntil); mix(millis() < settTcalArmUntil);
+  str(settQuery); str(settSSID); str(settPass);
+  return h;
 }
-static void drop();
-static void settRun() {
-  if (settGo >= 0) {
-    const int to = settGo; settGo = -1;
-    settKeepPage = true; settKeepScroll = settScroll; vibTap();
-    navPush((Screen)to);
+static void settSync(bool force = false) {
+  if (!sList) return;
+  if (settJumpCode) {   // dari tahan-lama tile Control Center
+    settQuery = ""; settScroll = 0;
+    settPage = settJumpCode == 1 ? 3 : (settJumpCode == 2 || settJumpCode == 3) ? 1 : 4;
+    settJumpCode = 0;
+  }
+  if (wifiScanning) checkWifiScanComplete();
+  settBuildLayout();
+  const uint32_t sig = settSig();
+  const bool keyUp = kbPressKey >= 0 && millis() >= kbPressUntil;   // lepas sorotan tuts
+  if (!force && sig == sSig) {
+    if (keyUp || millis() - sBgMs > 5000) { kbPressKey = -1; settPaintBg(); }
     return;
   }
-  if (settWantOld) { settWantOld = false; settOld = true; settFromLv = true; vibTap(); drop(); needRedraw = true; return; }
-  if (settRebuild || settBuilt != settLvPage) { lv_obj_clean(scr); buildSett(); }
+  sSig = sig;
+  const int top = settAreaTop(), vis = settAreaBot() - top;
+  const int h = max(settTotalH, vis);
+  const size_t need = (size_t)SCR_W * h * 3;
+  if (need > sListCap) {
+    lv_image_cache_drop(&sListDsc);
+    if (sListBuf) heap_caps_free(sListBuf);
+    sListBuf = (uint8_t*)heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
+    sListCap = sListBuf ? need : 0;
+  }
+  if (!sListBuf) { lv_obj_add_flag(sList, LV_OBJ_FLAG_HIDDEN); showToast(tr("Memori tidak cukup", "Out of memory")); return; }
+  sH = h;
+  lvh::setDsc(sListDsc, sListBuf, SCR_W, h, LV_COLOR_FORMAT_RGB565A8);
+  sListDsc.header.stride = SCR_W * 2;
+  sListDsc.data_size = need;
+  lv_obj_remove_flag(sList, LV_OBJ_FLAG_HIDDEN);
+  lv_image_set_src(sList, &sListDsc);
+  lv_obj_set_size(sSc, SCR_W, vis);
+  lv_obj_set_size(sList, SCR_W, h);
+  if (kbVisible) {   // kolom yang sedang diisi tetap di atas keyboard
+    const int want = settFocus == 2 ? SR_SEARCH : settFocus == 0 ? SR_SSID : SR_PASS;
+    for (int i = 0; i < settRowN; i++) if (settRT[i] == want) {
+      const int bottom = settRY[i] + settRH[i] + 10;
+      if (bottom - (int)settScroll > vis) settScroll = bottom - vis;
+    }
+  }
+  settScroll = constrain(settScroll, 0.0f, settMaxScroll());
+  lv_obj_update_layout(sSc);
+  lv_obj_scroll_to_y(sSc, (int)settScroll, LV_ANIM_OFF);
+  settPaint(0, h);
+  settPaintBg();
+}
+static void onSettScroll(lv_event_t* e) {
+  if (lv_event_get_code(e) == LV_EVENT_SCROLL_BEGIN) { lv_obj_add_flag(sHi, LV_OBJ_FLAG_HIDDEN); return; }
+  settScroll = constrain((float)lv_obj_get_scroll_y(sSc), 0.0f, settMaxScroll());
+}
+// hanya mencatat; aksinya dijalankan settRun() di luar lv_timer_handler
+static void onSettList(lv_event_t* e) {
+  const lv_event_code_t code = lv_event_get_code(e);
+  lv_point_t p; lv_indev_get_point(lv_indev_active(), &p);
+  lv_area_t a; lv_obj_get_coords(sList, &a);
+  const int cy = p.y - a.y1;
+  if (code == LV_EVENT_PRESSED) {
+    sDragged = false;
+    const int r = settRowOf(cy);
+    if (r < 0) return;
+    if (settRT[r] == SR_BRIGHT || (settRT[r] == SR_PETHUE && p.x >= 74)) {
+      sDrag = settRT[r]; sDragX = p.x; sDragged = true;
+      lv_obj_remove_flag(sSc, LV_OBJ_FLAG_SCROLLABLE);
+    } else if (settPressable(settRT[r])) {
+      lv_obj_set_pos(sHi, 13, settRY[r] + 1);
+      lv_obj_set_size(sHi, SCR_W - 26, settRH[r] - 2);
+      lv_obj_remove_flag(sHi, LV_OBJ_FLAG_HIDDEN);
+    }
+  } else if (code == LV_EVENT_PRESSING) {
+    if (sDrag >= 0) sDragX = p.x;
+  } else if (code == LV_EVENT_CLICKED) {
+    if (!sDragged) { sTapX = p.x; sTapY = cy; sTap = true; }
+  } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    lv_obj_add_flag(sHi, LV_OBJ_FLAG_HIDDEN);
+    if (sDrag >= 0) { sDragEnd = true; lv_obj_add_flag(sSc, LV_OBJ_FLAG_SCROLLABLE); }
+  }
+}
+static void buildSett() {
+  sSig = 0; sDrag = -1; sTap = sDragged = sDragEnd = false; sH = 0;
+  lv_obj_set_style_bg_color(scr, lvh::C(T().bg), 0);
+  sBgBuf = (uint8_t*)heap_caps_malloc((size_t)SCR_W * SCR_H * 2, MALLOC_CAP_SPIRAM);
+  sBg = lv_image_create(scr);
+  if (sBgBuf) {
+    memset(sBgBuf, 0, (size_t)SCR_W * SCR_H * 2);
+    lvh::setDsc(sBgDsc, sBgBuf, SCR_W, SCR_H, LV_COLOR_FORMAT_RGB565);
+    lv_image_set_src(sBg, &sBgDsc);
+  }
+  sSc = lv_obj_create(scr);
+  lv_obj_remove_style_all(sSc);
+  lv_obj_set_pos(sSc, 0, settAreaTop());
+  lv_obj_set_size(sSc, SCR_W, settAreaBot() - settAreaTop());
+  lv_obj_set_scroll_dir(sSc, LV_DIR_VER);
+  lv_obj_remove_flag(sSc, LV_OBJ_FLAG_SCROLL_ELASTIC);
+  lv_obj_set_style_width(sSc, 3, LV_PART_SCROLLBAR);
+  lv_obj_set_style_pad_right(sSc, 2, LV_PART_SCROLLBAR);
+  lv_obj_set_style_bg_opa(sSc, LV_OPA_COVER, LV_PART_SCROLLBAR);
+  lv_obj_set_style_bg_color(sSc, lvh::C(T().accent), LV_PART_SCROLLBAR);
+  lv_obj_add_event_cb(sSc, onSettScroll, LV_EVENT_SCROLL_BEGIN, NULL);
+  lv_obj_add_event_cb(sSc, onSettScroll, LV_EVENT_SCROLL, NULL);
+  sList = lv_image_create(sSc);
+  lv_obj_add_flag(sList, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(sList, onSettList, LV_EVENT_ALL, NULL);
+  sHi = lv_obj_create(sSc);
+  lv_obj_remove_style_all(sHi);
+  lv_obj_set_style_radius(sHi, 9, 0);
+  lv_obj_set_style_bg_color(sHi, lvh::C(T().text), 0);
+  lv_obj_set_style_bg_opa(sHi, 34, 0);
+  lv_obj_remove_flag(sHi, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(sHi, LV_OBJ_FLAG_HIDDEN);
+  settSync(true);
+}
+// sentuhan di luar daftar: keyboard dan tombol Kembali
+static void settTouch(bool touched, int tx, int ty) {
+  const bool isNew = touched && !sTouchWas;
+  sTouchWas = touched;
+  if (!isNew) return;
+  if (kbVisible) {
+    if (ty < kbY() - 2) { kbVisible = false; kbTarget = nullptr; settFocus = -1; }
+    else { kbTouch(tx, ty); settSync(); settPaintBg(); }
+    lv_indev_wait_release(lvh::indev);
+  } else if (isBack(tx, ty)) { backReq = true; lv_indev_wait_release(lvh::indev); }
+}
+static void settRun() {
+  if (curScreen() != SCR_SETTINGS) return;
+  bool force = false;
+  if (sDrag >= 0) {
+    if (sDrag == SR_BRIGHT) settSetBrightnessFromX(sDragX); else petHueFromX(sDragX);
+    static int lastX = -1;
+    if (sDragX != lastX || sDragEnd) {
+      lastX = sDragX;
+      settBuildLayout();
+      for (int i = 0; i < settRowN; i++)
+        if (settRT[i] == sDrag || (sDrag == SR_PETHUE && (settRT[i] == SR_PETCOL || settRT[i] == SR_PETPREV))) settPaint(settRY[i], settRY[i] + settRH[i]);
+    }
+    if (sDragEnd) { if (sDrag == SR_PETHUE) petCfgSave(); sDrag = -1; sDragEnd = false; lastX = -1; }
+  }
+  if (sTap) {
+    sTap = false; force = true;
+    settBuildLayout();
+    settTap(sTapX, sTapY + settAreaTop() - (int)settScroll);
+    if (curScreen() != SCR_SETTINGS) return;   // pindah ke sub-layar
+    if (clkPickOpen || clkEditOpen) { settOld = true; settFromLv = true; drop(); needRedraw = true; return; }
+  }
+  settSync(force);
+  if (millis() - sAnimMs >= 60) {   // pratinjau Pet bergerak, titik "Memindai..."
+    sAnimMs = millis();
+    for (int i = 0; i < settRowN; i++)
+      if ((settRT[i] == SR_PETPREV || (settRT[i] == SR_SCAN && wifiScanning)) && settRY[i] + settRH[i] > settScroll && settRY[i] < settScroll + settAreaBot() - settAreaTop())
+        settPaint(settRY[i], settRY[i] + settRH[i]);
+  }
 }
 static void build() {
   builtW = SCR_W;
@@ -752,7 +762,7 @@ static void refresh() {
   lastUi = millis();
   if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
   if (builtFor == SCR_HWMON) { hwRefresh(); return; }
-  if (builtFor == SCR_SETTINGS) return;
+  if (builtFor == SCR_SETTINGS) { settSync(); return; }
   if (builtFor == SCR_CALC) {
     String p;
     if (calcOp) { p = calcFormatFloat(calcA); p += ' '; p += calcOp; }
@@ -781,6 +791,7 @@ static void drop() {
   if (lv_screen_active() == scr) lv_screen_load(prev);
   lv_obj_delete(scr);
   scr = nullptr; lvtOpen = false;
+  sList = sSc = sBg = sHi = nullptr; settFree();
   lv_obj_invalidate(lv_screen_active());
   lvhPanelDirty = true;
 }
@@ -817,11 +828,13 @@ void lvtFrame(bool touched, int tx, int ty, bool plain) {
   if (resumed) { lv_indev_reset(lvh::indev, NULL); if (touched) lv_indev_wait_release(lvh::indev); lvhPanelDirty = true; }
   lvh::tDown = touched;
   if (touched) { lvh::tX = tx; lvh::tY = ty; }
+  if (lvt::builtFor == SCR_SETTINGS) { if (resumed) lvt::sTouchWas = touched; lvt::settTouch(touched, tx, ty); }
+  { static bool wasPlain = true; if (plain && !wasPlain) lvhPanelDirty = true; wasPlain = plain; }
   {   // EDGE_BACK_LVGL_V1: geser dari tepi kiri/kanan = kembali
     static int ex = -1, ey = 0; static bool was = false, go = false;
     if (resumed) { was = touched; ex = -1; }
     if (touched && !was) {
-      const int limit = lvt::builtFor == SCR_NOTEPAD ? SCR_H - lvh::kbBigH(SCR_H) : SCR_H - 16;
+      const int limit = lvt::builtFor == SCR_NOTEPAD ? SCR_H - lvh::kbBigH(SCR_H) : (lvt::builtFor == SCR_SETTINGS && kbVisible) ? kbY() : SCR_H - 16;
       ex = ((tx <= 12 || tx >= SCR_W - 12) && ty < limit) ? tx : -1; ey = ty; go = false;
     }
     if (touched && ex >= 0) {

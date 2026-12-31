@@ -14246,7 +14246,6 @@ static void settCacheBlit(LGFX_Sprite& s,int top,int bot){
 }
 
 void drawSettings(LGFX_Sprite& s){
-  if(settJumpCode) settOld=true;
   if(!settOld && lvtCompose(s, SCR_SETTINGS)) return;   // LVSETT_V1
   checkWifiScanComplete();
   if(clkEditOpen){ clkEditDraw(s); return; }   // CLKEDIT_V1
@@ -28958,7 +28957,8 @@ void loop(){
 
 #if defined(RP_BOARD_ACCRETION_V3)
   lvtTick();   // LVTOOLS_V2
-  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld && !settJumpCode)) && !locked && lvtUse()){
+  if(settOld && !clkPickOpen && !clkEditOpen){ settOld=false; settFromLv=false; needRedraw=true; }   // LVSETT_V4: overlay jam ditutup
+  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld)) && !locked && lvtUse()){
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
                  && ((int)(diCurY+diCurH) < homeGridClipTop());
     lvtFrame(touched,tx,ty,plain);

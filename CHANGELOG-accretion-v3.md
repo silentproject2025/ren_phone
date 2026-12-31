@@ -2,6 +2,11 @@
 
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
+## Setting penuh di LVGL (LVSETT_V4)
+
+- Semua halaman Setting (termasuk Pet, Kinerja, Wi-Fi, Sensor & Layar, Cari) memakai scroll LVGL dengan tampilan lama.
+- Pemilih gaya jam dan editor jam tetap memakai layar lama.
+
 ## Unreleased
 - Fixed: the Luckfox user LED stayed on after shutdown (LEDOFF_V1; `splfsd.c`). All Linux LEDs are now turned off right before halt. Needs *Update > Luckfox*. NOT yet run on a device.
 - Removed: the two Luckfox UI render tests (AGPU_LAPP_V1, AGPU_GULIR_V1); the UI stays on the ESP32-S3.
