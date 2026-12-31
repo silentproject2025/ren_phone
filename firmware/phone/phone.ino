@@ -21262,6 +21262,7 @@ void drawTriviaError(LGFX_Sprite& s){
 }
 
 void drawTrivia(LGFX_Sprite& s){
+  if(lvtCompose(s, SCR_TRIVIA)) return;   // LVTN_V1
   iosBackdrop(s); drawStatusBar(s);
   switch(triviaPage){
     case TRV_SETUP:    drawTriviaSetup(s); break;
@@ -21347,6 +21348,7 @@ void triviaErrorTouch(int x,int y){
 // Halaman TRV_SETUP TIDAK lewat sini -- ditangani terpisah di loop() krn
 // butuh drag-scroll+tap (lihat blok khusus SCR_TRIVIA).
 void triviaTouch(int x,int y,bool held,bool isNew){
+  if(lvtUse()) return;   // LVTN_V1
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
   switch(triviaPage){
@@ -26899,6 +26901,7 @@ int npxRainbowBtnY(){ return npxGridTop() + 2*npxRowStride() + 6; }
 int npxBrightY(){ return npxRainbowBtnY()+48; }
 
 void drawNpxApp(LGFX_Sprite& s){
+  if(lvtCompose(s, SCR_NEOPIXEL)) return;   // LVTN_V1
   appBg(s); drawStatusBar(s);
   iosTitle(s,8,26,"Neopixel");
 
@@ -26942,6 +26945,7 @@ void drawNpxApp(LGFX_Sprite& s){
   drawToast(s);
 }
 void npxAppTouch(int x,int y,bool held,bool isNew){
+  if(lvtUse()) return;   // LVTN_V1
   int gt=npxGridTop(), gl=npxGridLeft(), d=npxSwatchD(), gap=npxSwatchGap();
   int sw=NPX_SW_COLS*d+(NPX_SW_COLS-1)*gap;
   int by=npxBrightY();
@@ -28984,7 +28988,7 @@ void loop(){
 #if defined(RP_BOARD_ACCRETION_V3)
   lvtTick();   // LVTOOLS_V2
   if(settOld && !clkPickOpen && !clkEditOpen){ settOld=false; settFromLv=false; needRedraw=true; }   // LVSETT_V4: overlay jam ditutup
-  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || curScreen()==SCR_POMODORO || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld) || lvaOn(curScreen())) && !locked && lvtUse()){
+  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || curScreen()==SCR_POMODORO || curScreen()==SCR_TRIVIA || curScreen()==SCR_NEOPIXEL || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld) || lvaOn(curScreen())) && !locked && lvtUse()){
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
                  && ((int)(diCurY+diCurH) < homeGridClipTop());
     lvtFrame(touched,tx,ty,plain);
@@ -29216,7 +29220,7 @@ void loop(){
       needRedraw=false;
     }
 
-  } else if(curScreen()==SCR_TRIVIA && triviaPage==TRV_SETUP){
+  } else if(curScreen()==SCR_TRIVIA && triviaPage==TRV_SETUP && !lvtUse()){
     // v14: halaman pilih tema Trivia butuh drag-scroll+tap spt Home (bukan
     // sekadar tap-on-press spt app lain), jadi ditangani khusus di sini
     // persis pola Home -- dispatch generik apps[idx].touch() di bawah cuma

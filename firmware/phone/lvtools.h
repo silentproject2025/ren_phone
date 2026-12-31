@@ -822,6 +822,117 @@ static void pomoRefresh() {
   setText(pShort, b);
   setText(pGo, pomoRunning ? tr("Jeda", "Pause") : tr("Mulai", "Start"));
 }
+// ---------------- LVTN_V1: Trivia + Neopixel ----------------
+static uint32_t tnSig = 0;
+static uint32_t tnHash() {
+  if (builtFor == SCR_TRIVIA) return 1u + triviaPage + (triviaCur + 1) * 8 + triviaAnswered * 512 + triviaSelCat * 1024 + triviaSelDiff * 16384 + triviaSelAmount * 65536;
+  return 1u + npxOn + npxMode * 2 + ((uint32_t)npxR << 8) + ((uint32_t)npxG << 16) + ((uint32_t)npxB << 24);
+}
+static void tnTint(lv_obj_t* o, lv_color_t c) { lv_obj_set_style_bg_color(o, c, 0); }
+static lv_obj_t* tnPill(lv_obj_t* col, const char* t, int w, int a, int n, bool on) {
+  lv_obj_t* b = lva::pill(col, t, w, a, n);
+  if (on) { tnTint(b, lva::th.accent); lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lva::th.ink, 0); }
+  return b;
+}
+static void onNpxBright(lv_event_t* e) { npxSetBrightness((uint8_t)lv_slider_get_value((lv_obj_t*)lv_event_get_target(e))); }
+static void tnBuild(int scrollY) {
+  lva::th = { lvh::C(T().bg), lvh::C(T().surface), lvh::C(T().surface2), lvh::C(T().accent), lvh::C(appIconInk(T().accent)),
+              lvh::C(T().text), lvh::C(T().subtext), lvh::C(T().good), lvh::C(T().danger), uiLang != LANG_ID };
+  lv_obj_clean(scr); lv_obj_set_size(scr, SCR_W, SCR_H); lv_obj_update_layout(scr);
+  const bool tv_ = builtFor == SCR_TRIVIA;
+  lva::header(scr, tv_ ? "Trivia" : "Neopixel", nullptr, 0);
+  lv_obj_t* col = lva::column(scr, 46);
+  const int cw = SCR_W - 20, half = (cw - 8) / 2;
+  char b[48];
+  if (!tv_) {
+    tnPill(col, npxOn ? "ON" : "OFF", cw, LVA_PLAY, 0, npxOn);
+    lv_obj_t* g = lva::box(col, cw, 84);
+    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_SPACE_EVENLY);
+    for (int i = 0; i < 8; i++) {
+      lv_obj_t* c = lva::box(g, 38, 38);
+      lva::fill(c, lv_color_make(npxPresets[i].r, npxPresets[i].g, npxPresets[i].b), LV_RADIUS_CIRCLE);
+      lv_obj_set_width(g, cw);
+      lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+      if (npxOn && npxMode == 0 && npxR == npxPresets[i].r && npxG == npxPresets[i].g && npxB == npxPresets[i].b) {
+        lv_obj_set_style_border_width(c, 3, 0); lv_obj_set_style_border_color(c, lva::th.text, 0);
+      }
+      lva::bind(c, LVA_ROW, i);
+    }
+    tnPill(col, "Rainbow", cw, LVA_SRC, 0, npxOn && npxMode == 1);
+    lva::text(col, tr("Kecerahan", "Brightness"), lva::th.sub);
+    lv_obj_t* sl = lv_slider_create(col);
+    lv_obj_set_size(sl, cw - 24, 10);
+    lv_slider_set_range(sl, 0, 255);
+    lv_slider_set_value(sl, npxBrightness, LV_ANIM_OFF);
+    lv_obj_add_event_cb(sl, onNpxBright, LV_EVENT_VALUE_CHANGED, NULL);
+  } else if (triviaPage == TRV_SETUP) {
+    for (int i = 0; i < TRIVIA_CAT_COUNT; i++) tnPill(col, triviaCats[i].name, cw, LVA_ROW, i, i == triviaSelCat);
+    snprintf(b, sizeof(b), tr("Tingkat: %s", "Level: %s"), triviaDiffNames[triviaSelDiff]);
+    tnPill(col, b, cw, LVA_SRC, 0, false);
+    snprintf(b, sizeof(b), tr("Jumlah: %d soal", "Count: %d"), triviaAmountOpts[triviaSelAmount]);
+    tnPill(col, b, cw, LVA_GENRE, 0, false);
+    tnPill(col, tr("Mulai", "Start"), cw, LVA_PLAY, 0, true);
+  } else if (triviaPage == TRV_LOADING) {
+    lv_spinner_create(col);
+    lva::text(col, tr("Mengambil soal...", "Loading..."), lva::th.sub);
+  } else if (triviaPage == TRV_QUESTION && triviaCur >= 0 && triviaCur < triviaCount) {
+    TriviaQuestion& q = triviaQs[triviaCur];
+    snprintf(b, sizeof(b), tr("Soal %d/%d  Skor %d", "Q %d/%d  Score %d"), triviaCur + 1, triviaCount, triviaScore);
+    lva::text(col, b, lva::th.sub);
+    lv_obj_t* t = lva::text(col, q.question.c_str(), lva::th.text);
+    lv_obj_set_width(t, cw); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    for (int i = 0; i < 4; i++) {
+      lv_obj_t* p = tnPill(col, q.answers[i].c_str(), cw, LVA_OPEN, i, false);
+      lv_obj_t* l = lv_obj_get_child(p, 0);
+      lv_obj_set_width(l, cw - 24); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+      lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0); lv_obj_set_height(p, LV_SIZE_CONTENT);
+      lv_obj_set_style_pad_ver(p, 10, 0);
+      if (triviaAnswered && i == q.correctIdx) tnTint(p, lva::th.good);
+      else if (triviaAnswered && i == triviaSelected) tnTint(p, lva::th.danger);
+    }
+  } else if (triviaPage == TRV_RESULT) {
+    snprintf(b, sizeof(b), tr("%d/%d benar", "%d/%d correct"), triviaCorrectCount, triviaCount);
+    lva::text(col, b, lva::th.text, &lv_font_montserrat_20);
+    tnPill(col, tr("Main lagi", "Play again"), cw, LVA_PLAY, 0, true);
+    tnPill(col, tr("Ganti tema", "Change topic"), half, LVA_MORE, 0, false);
+  } else {
+    lv_obj_t* t = lva::text(col, triviaErrorMsg.c_str(), lva::th.danger);
+    lv_obj_set_width(t, cw); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    tnPill(col, tr("Coba lagi", "Retry"), cw, LVA_MORE, 0, true);
+  }
+  lv_obj_update_layout(scr);
+  if (scrollY > 0) lv_obj_scroll_to_y(col, scrollY, LV_ANIM_OFF);
+  tnSig = tnHash();
+}
+static void tnRefresh() {
+  const int a = lva::act, v = lva::arg;
+  lva::act = LVA_NONE;
+  if (a != LVA_NONE) vibTap();
+  if (a == LVA_BACK) backReq = true;
+  else if (builtFor == SCR_NEOPIXEL && a != LVA_NONE) {
+    if (a == LVA_PLAY) npxToggle();
+    else {
+      if (a == LVA_ROW) { npxSetMode(0); npxSetSolidColor(npxPresets[v].r, npxPresets[v].g, npxPresets[v].b); }
+      if (a == LVA_SRC) npxSetMode(1);
+      if (!npxOn) npxTurnOn();
+    }
+  } else if (builtFor == SCR_TRIVIA && a != LVA_NONE) {
+    if (a == LVA_ROW) triviaSelCat = v;
+    else if (a == LVA_SRC) triviaSelDiff = (triviaSelDiff + 1) % 4;
+    else if (a == LVA_GENRE) triviaSelAmount = (triviaSelAmount + 1) % 3;
+    else if (a == LVA_PLAY) triviaStartFetch();
+    else if (a == LVA_MORE) triviaPage = TRV_SETUP;
+    else if (a == LVA_OPEN && !triviaAnswered) {
+      int x, y, w, h; triviaAnsRect(v, x, y, w, h);
+      triviaQuestionTouch(x + 1, y + 1);   // pakai logika skor yang lama
+    }
+  }
+  if (tnHash() != tnSig) {
+    lv_obj_t* col = lv_obj_get_child(scr, -1);
+    tnBuild(triviaPage == TRV_SETUP && col ? lv_obj_get_scroll_y(col) : 0);
+  }
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -831,6 +942,7 @@ static void build() {
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   if (builtFor == SCR_CALC) { buildCalc(); return; }
   if (builtFor == SCR_POMODORO) { buildPomo(); return; }
+  if (builtFor == SCR_TRIVIA || builtFor == SCR_NEOPIXEL) { lva::act = LVA_NONE; tnBuild(0); return; }
   if (builtFor == SCR_NOTEPAD) { buildNote(); return; }
   if (builtFor == SCR_HWMON) { buildHw(); return; }
   if (builtFor == SCR_SETTINGS) { buildSett(); return; }
@@ -883,6 +995,7 @@ static void refresh() {
   lastUi = millis();
   if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
   if (builtFor == SCR_POMODORO) { pomoRefresh(); return; }
+  if (builtFor == SCR_TRIVIA || builtFor == SCR_NEOPIXEL) { tnRefresh(); return; }
   if (builtFor == SCR_HWMON) { hwRefresh(); return; }
   if (builtFor == SCR_SETTINGS) { settSync(); return; }
   if (isApp(builtFor)) { appSync(false); return; }
