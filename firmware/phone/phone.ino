@@ -2050,7 +2050,7 @@ int hwsModeGet(); bool hwsModeSet(int); const char* hwsModeText(int); bool hwsFl
 void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
-bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
+bool hwmOld=false; bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
 bool lvhOn(); int lvhSwipeModeGet(); bool lvhSwipeModeSet(int); void lvhCcEnd(); bool lvccUse(); void lvccCompose(LGFX_Sprite& s); void lvccLoop(bool,int,int); bool lvhPanelDirty=true;   // LVHOME_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
@@ -27324,6 +27324,7 @@ bool hwmonPlayTestTone(){
 }
 
 void hwmonEnter(){
+  hwmOld=false;   // LVHWMON_V1
   hwmonIdleHits0=0; hwmonIdleHits1=0;
 #if RP_LFX_LINK
   hwmonTab=0; hwmonLfxOk=false; hwmonLfxMs=0;
@@ -27566,6 +27567,7 @@ static void hwmonTabStrip(LGFX_Sprite& s) {
 #endif
 
 void drawHwmon(LGFX_Sprite& s) {
+  if(!hwmOld && lvtCompose(s, SCR_HWMON)) return;   // LVHWMON_V1
   appBg(s);
   drawStatusBar(s);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
@@ -27696,6 +27698,7 @@ void drawHwmon(LGFX_Sprite& s) {
 // ===== HWMON_UX_V3 END =====
 
 void hwmonTouch(int x,int y,bool held,bool isNew){
+  if(!hwmOld && lvtUse()) return;   // LVHWMON_V1
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
 #if RP_LFX_LINK
@@ -28939,7 +28942,7 @@ void loop(){
 
 #if defined(RP_BOARD_ACCRETION_V3)
   lvtTick();   // LVTOOLS_V2
-  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD) && !locked && lvtUse()){
+  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || (curScreen()==SCR_HWMON && !hwmOld)) && !locked && lvtUse()){
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
                  && ((int)(diCurY+diCurH) < homeGridClipTop());
     lvtFrame(touched,tx,ty,plain);
