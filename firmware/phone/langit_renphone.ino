@@ -64,8 +64,8 @@ static LgV3   lngStV[LG_NSTARS] EXT_RAM_BSS_ATTR;
 static float  lngStAlt[LG_NSTARS] EXT_RAM_BSS_ATTR, lngStAz[LG_NSTARS] EXT_RAM_BSS_ATTR;
 static double lngStRa[LG_NSTARS] EXT_RAM_BSS_ATTR, lngStDec[LG_NSTARS] EXT_RAM_BSS_ATTR;
 static double lngPrecJd = 0;
-EXT_RAM_BSS_ATTR static LgV3   lngBV[LG_NBODY];
-EXT_RAM_BSS_ATTR static float  lngBAlt[LG_NBODY], lngBAz[LG_NBODY], lngBDist[LG_NBODY];
+static LgV3   lngBV[LG_NBODY];
+static float  lngBAlt[LG_NBODY], lngBAz[LG_NBODY], lngBDist[LG_NBODY];
 static LgV3   lngMwV[LNG_MW_N] EXT_RAM_BSS_ATTR;
 static float  lngMwAlt[LNG_MW_N] EXT_RAM_BSS_ATTR, lngMwAz[LNG_MW_N] EXT_RAM_BSS_ATTR, lngMwB[LNG_MW_N] EXT_RAM_BSS_ATTR;
 static double lngMwRa[LNG_MW_N] EXT_RAM_BSS_ATTR, lngMwDec[LNG_MW_N] EXT_RAM_BSS_ATTR;
@@ -78,7 +78,7 @@ static int32_t lngTodayDay = 0;
 // ---- titik layar frame ini (untuk memilih dengan ketukan)
 static int    lngSx[LG_NSTARS] EXT_RAM_BSS_ATTR, lngSy[LG_NSTARS] EXT_RAM_BSS_ATTR;
 static bool   lngSv[LG_NSTARS] EXT_RAM_BSS_ATTR;
-EXT_RAM_BSS_ATTR static int    lngBx[LG_NBODY], lngBy[LG_NBODY];
+static int    lngBx[LG_NBODY], lngBy[LG_NBODY];
 static bool   lngBv[LG_NBODY];
 
 // ---- warna langit frame ini
@@ -116,7 +116,7 @@ bool mpuReadRaw();                                                     // phone.
 static float    lngCost = 0.0f;                                        // rata-rata ms menggambar satu frame (tanpa pushSprite)
 static bool     lngLite = false;                                       // frame terlalu berat: AA garis & cahaya lembut dimatikan sementara
 static float    lngStXf[LG_NSTARS] EXT_RAM_BSS_ATTR, lngStYf[LG_NSTARS] EXT_RAM_BSS_ATTR;                // posisi bintang sub-piksel frame ini
-EXT_RAM_BSS_ATTR static float    lngBXf[LG_NBODY], lngBYf[LG_NBODY];                    // posisi benda tata surya sub-piksel frame ini
+static float    lngBXf[LG_NBODY], lngBYf[LG_NBODY];                    // posisi benda tata surya sub-piksel frame ini
 static float    lngFovT = 65.0f;                                       // FOV tujuan: zoom tombol +/- berlari halus menuju nilai ini
 static bool     lngInOn = false;                                       // inersia geser (mode Geser)
 static float    lngInVx = 0, lngInVy = 0, lngDVx = 0, lngDVy = 0;      // kecepatan jari (px/detik)

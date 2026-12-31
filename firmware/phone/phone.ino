@@ -456,10 +456,6 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 // arduino-cli sudah jelas: tipe custom yg dipakai sbg parameter fungsi
 // HARUS dikenal SEBELUM fungsi-ber-body paling awal di file.
 // =================================================================
-#if defined(RP_BOARD_ACCRETION_V3)
-#include <lvgl.h>   // LVHOME_V1
-#endif
-#include "lvapps_model.h"   // LVAPPS_V1
 #include <LovyanGFX.hpp>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -2050,14 +2046,6 @@ bool hwsIsActive(); bool hwsFrame(); bool hwsBandPush(); bool hwsPushHook(); voi
 int hwsModeGet(); bool hwsModeSet(int); const char* hwsModeText(int); bool hwsFlatBgNow();   // HWS_FLATBG_V1
 void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
-extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
-bool hwmOld=false, settOld=false, settFromLv=false; int settLvPage=-1; bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
-bool lvaOn(int scr); bool chatLvOn(); bool callLvOn(); bool aiLvOn(); bool aboutLvOn(); bool bkLvOn();
-bool musLvWant(); void musLvLeave(); void musLvGet(LvaMusic&); void musLvAct(int,int); int musLvPage(); bool musLvBack(); void musLvOnline(LvaOnline&); const char* lvaQuery();
-bool wxaLvWant(); void wxaLvPoll(); void wxaLvGet(LvaWeather&); void wxaLvAct(int);
-bool battLvWant(); void battLvLeave(); void battLvGet(LvaBatt&); void battLvMore();
-bool fxLvWant(); void fxLvLeave(); void fxLvGet(LvaFiles&); void fxLvAct(int,int); uint32_t fxLvSig();
-bool lvhOn(); int lvhSwipeModeGet(); bool lvhSwipeModeSet(int); void lvhCcEnd(); bool lvccUse(); void lvccCompose(LGFX_Sprite& s); void lvccLoop(bool,int,int); bool lvhPanelDirty=true;   // LVHOME_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
 void nscCloudTick();   // NYXSCORE_CLOUD_V1 (nyxscore_cloud_renphone.ino)
@@ -2680,7 +2668,7 @@ bool looksLikeText(const String& content){
 #include "mbedtls/base64.h"
 static bool     webUpAuthed = false;
 static char     webPwBuf[SEC_PW_MAX + 1] EXT_RAM_BSS_ATTR = "";          // "" = sandi polos tidak diketahui (hanya hash tersimpan)
-EXT_RAM_BSS_ATTR static uint8_t  webSalt[16], webHash[32];
+static uint8_t  webSalt[16], webHash[32];
 static char     webUser[SEC_USER_MAX + 1] = "admin";
 static bool     webCredReady = false;
 static uint8_t  webLockLvl = 0;                         // jumlah penguncian sejak login sukses terakhir (NVS)
@@ -3838,13 +3826,6 @@ static StaticTask_t*  geminiTaskTCB = nullptr;
 // perlu prioritas > loopTask (1) supaya tidak ikut time-slice dgn task HTTP/UI. Task yg
 // memblok lama (HTTP, decode) tetap di 1. Sengaja BUKAN argumen default: prototipe otomatis
 // arduino-cli menyalin default argument dan menyebabkan error redefinisi.
-// BG_ANTRI_V1: task jaringan latar (stack RAM internal 10-12 KB) jalan SATU per satu,
-// dan hanya kalau sisa RAM internal masih cukup. Yang ditunda dicoba lagi oleh pemanggilnya.
-static bool rpBgBoleh(uint32_t stackBytes){
-  static const char* const nama[] = {"creators", "devreg", "mcsync", "nyxscc", "avatar", "bkcloud"};
-  for(const char* n : nama) if(xTaskGetHandle(n)) return false;
-  return heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= stackBytes + 30u * 1024u;
-}
 static BaseType_t createTaskPsramStackPrio(TaskFunction_t taskFunc, const char* name,
                                            uint32_t stackBytes, void* param,
                                            StackType_t** stackPtr, StaticTask_t** tcbSlot,
@@ -5072,10 +5053,10 @@ void loadKbSize(){
 }
 int kbKeyW(){ return (SCR_W-8-18)/10; }
 int kbKeyH(){   // KB_BIGGER_V1 (dulu 22) + KB_SIZE_V1
-  int base = SCR_H >= 300 ? 38 : 28;   // KB_BESAR_V2
+  int base = SCR_H >= 300 ? 28 : 24;
   int kh = base*kbSizePct/100;
   if(kbSizePct>100){   // batasi: keyboard maks. ~60% tinggi layar (sisakan ruang utk baris saran/input)
-    int mx = (SCR_H*68/100 - 34)/4 - 2;
+    int mx = (SCR_H*60/100 - 34)/4 - 2;
     if(kh>mx) kh = mx>base ? mx : base;
   }
   return kh<16 ? 16 : kh;
@@ -5190,12 +5171,6 @@ unsigned long kbPressUntil=0;
 uint32_t kbRelDue=0;   // KB_FASTPATH_V1: kapan efek tekan harus dilepas (dicek di loop())
 static void kbGlassPanel(LGFX_Sprite& s,int top);                                            // KB_GLASS_V1
 static void kbGlassKey(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col,uint8_t a);   // KB_GLASS_V1
-int kbStyle=-1;   // KBMODEL_V1: 0 Kaca, 1 Kotak, 2 Bulat, 3 Garis, 4 Polos
-int kbStyleGet(){
-  if(kbStyle<0){ Preferences p; p.begin("ui",true); kbStyle=constrain((int)p.getInt("kbst",0),0,4); p.end(); }
-  return kbStyle;
-}
-void kbStyleSet(int v){ kbStyle=v; Preferences p; p.begin("ui",false); p.putInt("kbst",v); p.end(); }
 void drawKb(LGFX_Sprite& s){
   kbUxNormalize();                                 // KB_UX_V1
   int yTop=kbY();                                  // tepi atas keyboard (termasuk baris saran)
@@ -5241,13 +5216,8 @@ void drawKb(LGFX_Sprite& s){
     const bool pr=(kbPressKey==q.code);
     const bool fn=(q.code==100||q.code==101||q.code==103||q.code==104||q.code==107);
     const bool solid=(q.code==100 && up && !emo) || (q.code==104 && emo) || (pr && q.code>=100);
-    const int st=kbStyleGet();
-    const int rr = st==1 ? 2 : (st==2 ? min(q.w,q.h)/2 : kr);
-    if(solid) nyxAaRR(s,q.x,q.y,q.w,q.h,rr,T().accent);
-    else if(st==1) nyxAaRR(s,q.x,q.y,q.w,q.h,rr,pr?T().accent2:T().surface2);
-    else if(st==3) nyxAaRRRing(s,q.x,q.y,q.w,q.h,rr,pr?T().accent:T().subtext);
-    else if(st==4){ if(pr) nyxAaRR(s,q.x,q.y,q.w,q.h,rr,T().surface2); }
-    else kbGlassKey(s,q.x,q.y,q.w,q.h,rr, fn?(uint16_t)T().accent:(uint16_t)0xFFFF, fn?60:(pr?130:42));
+    if(solid) nyxAaRR(s,q.x,q.y,q.w,q.h,kr,T().accent);
+    else kbGlassKey(s,q.x,q.y,q.w,q.h,kr, fn?(uint16_t)T().accent:(uint16_t)0xFFFF, fn?60:(pr?130:42));
     const uint16_t ic = solid ? inkAcc : (uint16_t)T().text;
     const int mx=q.x+q.w/2, my=q.y+q.h/2;
     if(q.code==100){
@@ -5761,7 +5731,7 @@ static void kbGlassKey(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col
 #endif
 // SMOOTH_LVGL_V1: latar buram tidak berubah antar frame -> disimpan (PSRAM) dan disalin, tidak dihitung ulang per piksel.
 static uint16_t* bdBuf = nullptr;
-EXT_RAM_BSS_ATTR static struct BdKey { const uint16_t* src; uint32_t gen, sum; int bw, bh, w, h; uint8_t dim; } bdKey;
+static struct BdKey { const uint16_t* src; uint32_t gen, sum; int bw, bh, w, h; uint8_t dim; } bdKey;
 static void bdCacheFree(){ if(bdBuf){ heap_caps_free(bdBuf); bdBuf=nullptr; } }
 bool drawBlurBackdrop(LGFX_Sprite& s, uint8_t dim){
 #if WP_BLUR_CARD
@@ -7090,7 +7060,7 @@ static bool wpDepthApplyRows(LGFX_Sprite& g,int yOff,int x,int y,int w,int h);  
 // Bitmap alpha dibuat sekali per menit / per ukuran layar (PSRAM), lalu dicampur ke layar tiap frame.
 #include "clock_outline_core.h"
 struct ClkCache { uint8_t* a; int w, h, scr, fill; char key[12]; };
-EXT_RAM_BSS_ATTR static ClkCache clkC[3] = {};   // 0 = jam satu baris, 1 = tumpuk atas (jam), 2 = tumpuk bawah (menit)
+static ClkCache clkC[3] = {};   // 0 = jam satu baris, 1 = tumpuk atas (jam), 2 = tumpuk bawah (menit)
 static void clkOGeom(const char* tb, int& tw, int& fh, float& sc){
   const float wu = coMeasure(tb);
   sc = (SCR_W * 0.62f) / wu;
@@ -7557,13 +7527,11 @@ void openControlCenter(){
   ccProfArmMs=0;
   ccSnapBtnAnim();
   controlCenterOpen=true;
-  if(lvccUse() && ccGlideOn()){ ccGlideReq=1; ccAnimating=false; ccOffset=(float)ccPanelH(); return; }   // CC_LUNCUR_V1
   ccAnimFromH=ccOffset; ccAnimToH=(float)ccPanelH();
   ccAnimStartMs=uiAnimNow(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
   needRedraw=true;
 }
 void closeControlCenter(){
-  if(lvccUse() && ccGlideOn()){ ccGlideReq=-1; return; }   // CC_LUNCUR_V1
   ccAnimFromH=ccOffset; ccAnimToH=0.0f;
   ccAnimStartMs=uiAnimNow(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
   needRedraw=true;
@@ -7631,7 +7599,6 @@ int ccSliderW(){ return (ccPanelW()-ccGap()*2-ccSliderGapX())/2; }
 int ccSliderX(int which){ return ccGridX()+which*(ccSliderW()+ccSliderGapX()); }
 int ccContentBottom(){ return ccSliderRowY()+CC_SLD_H; }
 int ccPanelH(){
-  if(lvccUse()) return SCR_H;   // LVCC_V2: layar penuh
   int needed = ccContentBottom()+12;   // + ruang utk drag-handle di bawah
   int maxAvail = SCR_H-8;              // jgn sampai nutup 1 layar penuh
   return needed<maxAvail? needed : maxAvail;
@@ -8181,7 +8148,7 @@ static bool ccBlurBorrow(int rows){
   (void)rows; return false;
 #endif
 }
-static void ccBlurBuild(LGFX_Sprite& s){ if(lvccUse()) return;   /* LVCC_V2 */ if(!ccBlurBorrow(ccPanelH()+8)) ccBlurBuildRows(s, ccPanelH()+8); ovBlurOwner = ccBlurValid ? 1 : 0; }
+static void ccBlurBuild(LGFX_Sprite& s){ if(!ccBlurBorrow(ccPanelH()+8)) ccBlurBuildRows(s, ccPanelH()+8); ovBlurOwner = ccBlurValid ? 1 : 0; }
 // awal sesi gerak CC: dibuka dari tertutup (offset kecil) -> snapshot baru; mulai menutup -> pakai yg sudah ada
 static void ccBlurSession(LGFX_Sprite& s){
   if(!ccBlurValid || ovBlurOwner!=1 || ccOffset < (float)ccPanelH()*0.5f) ccBlurBuild(s);
@@ -8427,7 +8394,6 @@ static void ccCacheBlit(LGFX_Sprite& s, int ph){
 }
 
 void drawControlCenter(LGFX_Sprite& s){
-  if(lvccUse()){ lvccCompose(s); if(lvccUse()){ ccNoShadow=true; drawToast(s); ccNoShadow=false; return; } }   // LVCC_V2
   int ph = (int)ccOffset;
   const bool motion = controlCenterOpen && (panelPullActive || ccAnimating);
   if(!motion) ccCacheValid=false;                // panel diam: isi bisa berubah (tema, toggle) -> cache basi
@@ -9358,6 +9324,10 @@ void drawDoom(LGFX_Sprite&); void doomTouch(int,int,bool,bool);
 bool doomIsPlaying(); // true selagi task DoomGlue pegang SPI display langsung
 bool doomExitGuard(); // DOOM_BACK_GUARD_V1: true = boleh keluar (ketuk/gestur ke-2); false = baru toast konfirmasi
 bool doomIsBusy();    // DOOM_RACE_FIX_V1: true sejak sebelum task dibuat s/d task selesai (termasuk fase "Memuat...")
+// ---- v97: PPU DEMO -- forward declarations (engine NyxPPU, lihat file
+// ppu_engine_renphone.ino terpisah, pola sama persis dgn app2 lain) ----
+void ppuAppEnter(); void ppuAppExit();
+void drawPpuApp(LGFX_Sprite&); void ppuAppTouch(int,int,bool,bool);
 // ---- v112: POMODORO -- forward declarations ----
 void pomoEnter(); void pomoExit();
 void drawPomo(LGFX_Sprite&); void pomoTouch(int,int,bool,bool);
@@ -9488,6 +9458,9 @@ AppDef apps[] = {  // ukuran otomatis
 #endif
   // ---- DOOM -- port doomgeneric (lib ESP-DOOM), non-audio (permintaan user) ----
   { "DOOM",       'j', 0, doomEnter,    doomExit,     drawDoom,         doomTouch,     SCR_DOOM },
+  // ---- v97: PPU Demo -- bukti jalan engine NyxPPU (tile layer + sprite
+  // OAM + parallax scroll), lihat ppu_engine_renphone.ino ----
+  { "PPU Demo",   'y', 0, ppuAppEnter,  ppuAppExit,   drawPpuApp,       ppuAppTouch,   SCR_PPU },
   // ---- v112: Pomodoro -- timer fokus/istirahat buat belajar (permintaan user) ----
   { "Pomodoro",   'l', 0, pomoEnter,    pomoExit,     drawPomo,         pomoTouch,     SCR_POMODORO },
   // ---- v115: Wake Word -- kata kunci suara buatan sendiri (permintaan user) ----
@@ -9558,9 +9531,9 @@ AppDef apps[] = {  // ukuran otomatis
 #endif
 };
 #if RP_LFX_LINK
-#define APP_COUNT (63 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
+#define APP_COUNT (64 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
 #else
-#define APP_COUNT (59 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
+#define APP_COUNT (60 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
 #endif
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
@@ -9720,21 +9693,22 @@ void initAppColors(){
   apps[25 - RP_NASA_N].color=0xF187; // NES - merah klasik
   // v-baru: index 22 & 27-31 dulu TIDAK PERNAH diisi -> default 0 = HITAM (ikon gak keliatan).
   apps[26 - RP_NASA_N].color=0xA745; // DOOM - hijau limau
-  apps[27 - RP_NASA_N].color=0xFB28; // Pomodoro - tomat
-  apps[28 - RP_NASA_N].color=0xB41F; // Wake Word - ungu muda
-  apps[29 - RP_NASA_N].color=0xFA12; // Musik - pink terang
-  apps[30 - RP_NASA_N].color=0xFD20; // Stopwatch - oranye
-  apps[31 - RP_NASA_N].color=0xF9A6; // Voice Memo - merah rekam
-  apps[32 - RP_NASA_N].color=0x565F; // Galeri - biru langit
-  apps[33 - RP_NASA_N].color=0x5EBF; // Profil - biru muda
-  apps[34 - RP_NASA_N].color=0x8C71; // About Phone
-  apps[36 - RP_NASA_N].color=0x2DFA; // Remote - cyan
-  apps[37 - RP_NASA_N].color=0x34DF; // Chat - biru lembut
-  apps[38 - RP_NASA_N].color=0x2E8B; // Telepon - hijau
-  apps[39 - RP_NASA_N].color=0xF9A0; // Kamera - oranye
-  apps[40 - RP_NASA_N].color=0xE68A; // Buku - krem kecokelatan (kertas)
-  apps[42 - RP_NASA_N].color=0xFE60; // Catur - emas
-  apps[44 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
+  apps[27 - RP_NASA_N].color=0x3FF9; // PPU Demo - mint/aqua
+  apps[28 - RP_NASA_N].color=0xFB28; // Pomodoro - tomat
+  apps[29 - RP_NASA_N].color=0xB41F; // Wake Word - ungu muda
+  apps[30 - RP_NASA_N].color=0xFA12; // Musik - pink terang
+  apps[31 - RP_NASA_N].color=0xFD20; // Stopwatch - oranye
+  apps[32 - RP_NASA_N].color=0xF9A6; // Voice Memo - merah rekam
+  apps[33 - RP_NASA_N].color=0x565F; // Galeri - biru langit
+  apps[34 - RP_NASA_N].color=0x5EBF; // Profil - biru muda
+  apps[35 - RP_NASA_N].color=0x8C71; // About Phone
+  apps[37 - RP_NASA_N].color=0x2DFA; // Remote - cyan
+  apps[38 - RP_NASA_N].color=0x34DF; // Chat - biru lembut
+  apps[39 - RP_NASA_N].color=0x2E8B; // Telepon - hijau
+  apps[40 - RP_NASA_N].color=0xF9A0; // Kamera - oranye
+  apps[41 - RP_NASA_N].color=0xE68A; // Buku - krem kecokelatan (kertas)
+  apps[43 - RP_NASA_N].color=0xFE60; // Catur - emas
+  apps[45 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
   for(int i=0;i<APP_COUNT;i++) if(apps[i].screen==SCR_BROWSER) apps[i].color=0x2D7F; // BROWSER_APP_V1: biru langit
   for(int i=0;i<APP_COUNT;i++){ if(apps[i].screen==SCR_MC) apps[i].color=0x5DC9; if(apps[i].screen==SCR_PDF) apps[i].color=0xE186; } // MC_APP_V1 + MC_LOCAL_V1: Minecraft - hijau rumput (app terakhir di kedua varian)
   for(auto&a:apps) if(a.screen==SCR_AGPU) a.color=0x07FF;
@@ -9910,8 +9884,8 @@ static bool swDrawXfade(LGFX_Sprite& s,float e,uint8_t dimA){
   return true;
 }
 // SW_SMOOTH_V1: tiap kartu dirender SEKALI ke PSRAM, selagi digeser tinggal disalin per baris.
-EXT_RAM_BSS_ATTR static LGFX_Sprite* swCC[SWITCHER_MAX]={nullptr};
-EXT_RAM_BSS_ATTR static int swCCApp[SWITCHER_MAX];
+static LGFX_Sprite* swCC[SWITCHER_MAX]={nullptr};
+static int swCCApp[SWITCHER_MAX];
 static float swVel=0.0f;   // kecepatan carousel (kartu per ms)
 static void swCardCacheFree(){ for(int i=0;i<SWITCHER_MAX;i++){ if(swCC[i]){ delete swCC[i]; swCC[i]=nullptr; } } }
 #define SWITCHER_TITLE_H 30   // SW_UX_V3: tinggi area judul; kartu berada di bawahnya (dulu daftar vertikal SWITCHER_ROW_*)
@@ -9942,7 +9916,7 @@ static inline int swCardH(){ return SW_CARD_HDR+swThumbH()+8; }
 static inline int swPitch(){ return swCardW()+SW_CARD_GAP; }
 static inline int swCardTop(){ int t=SWITCHER_TITLE_H, b=SCR_H-30; int y=t+((b-t)-swCardH())/2; return y<t ? t : y; }
 struct SwThumb { int app; uint16_t w, h; uint16_t* px; unsigned long ms; };
-EXT_RAM_BSS_ATTR SwThumb swThumb[SW_THUMB_SLOTS];   // px==nullptr -> slot kosong
+SwThumb swThumb[SW_THUMB_SLOTS];   // px==nullptr -> slot kosong
 bool swLastFrameApp=false;         // true bila frame terakhir di canvas = layar app polos (tanpa overlay/Switcher/lock)
 
 int swThumbFind(int app){
@@ -11117,7 +11091,7 @@ bool accentModeSet(int v){
   return ok;
 }
 static EXT_RAM_BSS_ATTR uint16_t accBase[THEME_COUNT][2];
-EXT_RAM_BSS_ATTR static uint16_t accBaseSurf[THEME_COUNT][2];   // WPPAL_V1: surface/surface2 asli (tema ditimpa tint palet)
+static uint16_t accBaseSurf[THEME_COUNT][2];   // WPPAL_V1: surface/surface2 asli (tema ditimpa tint palet)
 static bool accBaseOk=false;
 static bool accActive=false;   // true selama themes[] sedang ditimpa aksen wallpaper
 // ~560 titik merata di wallpaper (28 x 20); false kalau wallpaper tidak ada / hampir abu-abu
@@ -11301,15 +11275,7 @@ void homeCatSelect(int c){
 }
 
 static bool homeToastLate = false;   // TOAST_HOME_FIX_V1
-#include "lvhome.h"   // LVHOME_V1
-#include "lvcc.h"     // LVCC_V2
-#if defined(RP_BOARD_ACCRETION_V3)
-void lvhCcEnd(){ lvh::ccEnd(); lvccAfterPush(); }
-#else
-void lvhCcEnd(){}
-#endif
 void drawHome(LGFX_Sprite& s,float sc){
-  if(lvhOn()){ lvhCompose(s); if(!homeToastLate) drawToast(s); return; }
   // UI-OVERHAUL home "Aurora Glass": widget dulu (jam, kartu musik, baterai), grid app di bawahnya.
   // Widget + grid scroll BARENG sbg satu konten (pakai mesin scroll v105 yg sudah ada). Cuma status bar
   // & dock yg diam -> mode PITA (v106) tetap jalan: yg digambar ulang cuma area antara status bar & dock.
@@ -11457,7 +11423,6 @@ Screen homeCheck(int x,int y,float sc){
       if(abs(x-cx)<dw/2) return apps[dockIdx[i]].screen;
     }
   }
-  if(!lvhOn() && x<120 && y>=STATUS_H+4 && y<=STATUS_H+26 && homeScrollPx(sc)==0){ lvhSet(true); return SCR_HOME; }   // LVHOME_V1
   if(y<homeGridClipTop() || y>=dockY-4 || y>=hpWidgetCutY()) return SCR_HOME;
   int scPx=homeScrollPx(sc);
   if(!homeSearchActive()){
@@ -11615,7 +11580,6 @@ void homeJiggleTap(int x,int y,int idx){
 // v118: geometri ikon grid Home (dipakai arm zoom buka + tujuan animasi tutup)
 bool homeIconGeom(int idx,float sc,int& ox,int& oy,int& ow,int& oh,int& orad){
   if(idx<0) return false;
-  if(lvhOn()) return lvhIconGeom(idx,ox,oy,ow,oh,orad);
   int scPx=homeScrollPx(sc);
   int cols=homeCols(), cw=homeCardW(), ch=homeCardH(), gap=10;
   int iconR=min(cw,ch-16)/2-2; if(iconR>24) iconR=24; if(iconR<14) iconR=14;
@@ -12743,7 +12707,6 @@ void pomoExit(){}
 // kiri sendiri gak ada area sentuh). Baris tombol bawah SENGAJA gak
 // disentuh sama sekali -- formula btnY/x1/x2/x3 tetap identik versi lama.
 void drawPomo(LGFX_Sprite& s){
-  if(lvtCompose(s, SCR_POMODORO)) return;   // LVPOMO_V1
   iosBackdrop(s); drawStatusBar(s); UiSmooth _f(s);
   iosTitle(s,8,26,"Pomodoro");
 
@@ -12878,7 +12841,6 @@ void drawPomo(LGFX_Sprite& s){
 }
 
 void pomoTouch(int x,int y,bool held,bool isNew){
-  if(lvtUse()) return;   // LVPOMO_V1
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
 
@@ -12986,7 +12948,6 @@ const char* calcLabelAt(int r,int c){
 }
 
 void drawCalc(LGFX_Sprite& s){
-  if(lvtCompose(s, SCR_CALC)) return;   // LVCALC_V1
   iosBackdrop(s); drawStatusBar(s);
   // APPS_UI_V2: layar hasil lebih besar; ketuk layar ini = hapus satu karakter
   iosRR(s,4,STATUS_H+2,SCR_W-8,35,8,T().surface);
@@ -13091,7 +13052,6 @@ void calcApplyLabel(const char* l){
 }
 
 void calcTouch(int x,int y,bool held,bool isNew){
-  if(lvtUse()) return;   // LVCALC_V1
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
   if(y>=STATUS_H+2 && y<STATUS_H+38){   // APPS_UI_V2: hapus satu karakter
@@ -13331,7 +13291,7 @@ void devoptSetOn(bool on){
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG, SR_BLURSCR,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */, SR_KBSIZE /* KB_SIZE_V1 */,
-       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */, SR_ZOPEN, SR_ZCLOSE /* NAV_CFG_V1 */, SR_SWIPE /* SWIPE_MODE_V1 */, SR_CCGL /* CC_LUNCUR_V1 */,
+       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */, SR_ZOPEN, SR_ZCLOSE /* NAV_CFG_V1 */,
        SR_PETPREV, SR_PETON, SR_PETCOL, SR_PETHUE, SR_PETSHAPE, SR_PETEYE, SR_PETSIZE, SR_PETSPEED, SR_PETMOUTH, SR_PETDECO, SR_PETFREQ, SR_PETDUR, SR_PETAOD, SR_PETACTS, SR_PETEVT, SR_PETRESET /* PET_SETT_V1 */ };
 #define SETT_MAXROWS 80   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
 int settRT[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRG[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRY[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRH[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRA[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
@@ -13426,7 +13386,7 @@ bool settKeepPage=false; float settKeepScroll=0;   // dari sub-layar (Profil/Abo
 void settingsEnter(){ 
   settTouchMode=0; settTcalArmUntil=0;
   clkPickOpen=false; clkEditOpen=false; clkPickFree();   // CLKEDIT_V1 + CLKPICK_STRIP_V1
-  if(settKeepPage){ settScroll=settKeepScroll; } else { settOld=false; settFromLv=false; settLvPage=-1; settPage=0; settQuery=""; settScroll=0; }   // UI-REVAMP
+  if(settKeepPage){ settScroll=settKeepScroll; } else { settPage=0; settQuery=""; settScroll=0; }   // UI-REVAMP
   settKeepPage=false; settFocus=-1;
   settPressRow=-1; settGlide=false; settVel=0;   // SETT_UX_V1
   settSSID=String(WIFI_SSID); 
@@ -13472,8 +13432,6 @@ const char* settKeys(int t){
     case SR_ROT:      return "rotasi rotate putar auto";
     case SR_HOMEEDIT: return "home layar atur edit";
     case SR_WALL:     return "wallpaper latar belakang tema theme picsum unsplash foto gambar";   // THEME_BUILTIN_V1
-    case SR_CCGL:     return "control center cc luncur animasi usap glide";
-    case SR_SWIPE:    return "animasi geser home tirai instan swipe slide transition";
     case SR_ICST:     return "gaya ikon icon style warna hitam putih color black white latar aplikasi";   // ICONSTYLE_V1
     case SR_ACCENT:   return "aksen accent warna color wallpaper latar dominan tema theme";   // ACCENT_WP_V1
     case SR_ZOPEN: case SR_ZCLOSE: return "animasi animation buka tutup app zoom durasi kecepatan speed";   // NAV_CFG_V1
@@ -13514,11 +13472,9 @@ bool settMatch(int t){   // semua kata di kolom pencarian harus ada di kata kunc
 }
 // back / swipe-back: tutup keyboard -> hapus pencarian -> kembali ke menu utama -> baru keluar app
 bool settSubBack(){
-  if(!settOld && settLvPage>=0){ settLvPage=-1; needRedraw=true; return true; }   // LVSETT_V3
   if(kbVisible){ kbVisible=false; kbTarget=nullptr; settFocus=-1; return true; }
   if(clkEditOpen){ clkEditOpen=false; clkEditSave(); return true; }   // CLKEDIT_V1
   if(clkPickOpen){ clkPickOpen=false; clkPickFree(); return true; }   // CLKPICK_STRIP_V1
-  if(settOld && settFromLv && settQuery.length()==0){ settOld=false; settFromLv=false; needRedraw=true; return true; }
   if(settQuery.length()>0){ settQuery=""; settScroll=0; return true; }
   if(settPage!=0){ settPage=0; settScroll=0; return true; }
   return false;
@@ -13542,9 +13498,9 @@ void settBuildLayout(){
     settAddRow(SR_GAP,0,6,0,nullptr,y);
     settAddRow(SR_QUICK,g,64,0,nullptr,y); g++;
     settAddRow(SR_GAP,0,6,0,nullptr,y);
-    settAddRow(SR_BRIGHT,g,66,0,nullptr,y); g++;
+    settAddRow(SR_BRIGHT,g,34,0,nullptr,y); g++;
     settAddRow(SR_GAP,0,10,0,nullptr,y);
-    { const int order[6]={1,6,2,3,4,5}; for(int c=0;c<6;c++) settAddRow(SR_CAT,g,46,order[c],nullptr,y); }
+    { const int order[6]={1,6,2,3,4,5}; for(int c=0;c<6;c++) settAddRow(SR_CAT,g,40,order[c],nullptr,y); }
     g++;
     settAddRow(SR_FOOT,0,40,0,nullptr,y);
   } else {
@@ -13553,51 +13509,46 @@ void settBuildLayout(){
     int firstRow=settRowN;
 
     if(sq || pg==1){   // TAMPILAN
-      SADD(SR_BRIGHT,66); SADD(SR_THEME,52); SADD(SR_ACCENT,46); /* ACCENT_WP_V1 */ SADD(SR_FONT,42); SADD(SR_LANG,42); SADD(SR_ROT,42); SADD(SR_HOMEEDIT,42); SADD(SR_WALL,42); SADD(SR_ICST,46);   /* ICONSTYLE_V1 */
-#if defined(RP_BOARD_ACCRETION_V3)
-      SADD(SR_SWIPE,46);   // SWIPE_MODE_V1
-      SADD(SR_CCGL,46);    // CC_LUNCUR_V1
-#endif
-
+      SADD(SR_BRIGHT,34); SADD(SR_THEME,52); SADD(SR_ACCENT,38); /* ACCENT_WP_V1 */ SADD(SR_FONT,34); SADD(SR_LANG,34); SADD(SR_ROT,34); SADD(SR_HOMEEDIT,34); SADD(SR_WALL,34); SADD(SR_ICST,38);   /* ICONSTYLE_V1 */
 #if RP_LFX_LINK
-      navCfgLoad(); SADD(SR_ZOPEN,46); SADD(SR_ZCLOSE,46);   /* NAV_CFG_V1 */
+      navCfgLoad(); SADD(SR_ZOPEN,38); SADD(SR_ZCLOSE,38);   /* NAV_CFG_V1 */
 #endif
       SGRP();
     }
     if(sq || pg==6){   // PET_SETT_V1
       petCfgLoad();
       SADD(SR_PETPREV,96); SGRP();
-      SADD(SR_PETON,42); SADD(SR_PETCOL,46); SADD(SR_PETHUE,42); SADD(SR_PETSHAPE,52); SADD(SR_PETEYE,52); SADD(SR_PETSIZE,52); SADD(SR_PETSPEED,52); SADD(SR_PETMOUTH,42); SADD(SR_PETDECO,42);
+      SADD(SR_PETON,34); SADD(SR_PETCOL,38); SADD(SR_PETHUE,34); SADD(SR_PETSHAPE,52); SADD(SR_PETEYE,52); SADD(SR_PETSIZE,52); SADD(SR_PETSPEED,52); SADD(SR_PETMOUTH,34); SADD(SR_PETDECO,34);
       SGRP();
-      SADD(SR_PETFREQ,52); SADD(SR_PETDUR,52); SADD(SR_PETAOD,42); SADD(SR_PETACTS,64); SADD(SR_PETEVT,64);
+      SADD(SR_PETFREQ,52); SADD(SR_PETDUR,52); SADD(SR_PETAOD,34); SADD(SR_PETACTS,64); SADD(SR_PETEVT,64);
       SGRP();
-      SADD(SR_PETRESET,42);
+      SADD(SR_PETRESET,34);
       SGRP();
     }
     if(sq || pg==2){   // KINERJA
-      SADD(SR_SPI,46);
+      SADD(SR_SPI,38);
       if(spiOcPendingIdx!=spiOcIdx && (!sq || settMatch(SR_SPI))) settAddRow(SR_SPIAPPLY,g,34,0,nullptr,y);
-      SADD(SR_FXLITE,46); SADD(SR_BLURSCR,46); SADD(SR_HWS,46); SADD(SR_HEAPLOG,46);
+      SADD(SR_FXLITE,38); SADD(SR_BLURSCR,38); SADD(SR_HWS,38); SADD(SR_HEAPLOG,38);
       SGRP();
     }
     if(sq || pg==3){   // WI-FI
-      SADD(SR_WSTAT,46); SADD(SR_SCAN,42);
+      SADD(SR_WSTAT,38); SADD(SR_SCAN,34);
       if(!sq){
         if(!wifiScanning && scannedWifiNum==0) settAddRow(SR_NONET,g,30,0,nullptr,y);
-        for(int i=0;i<scannedWifiNum && i<5;i++) settAddRow(SR_WIFI,g,40,i,nullptr,y);
+        for(int i=0;i<scannedWifiNum && i<5;i++) settAddRow(SR_WIFI,g,32,i,nullptr,y);
       }
-      SADD(SR_SSID,42); SADD(SR_PASS,42); SADD(SR_CONNECT,36);
+      SADD(SR_SSID,34); SADD(SR_PASS,34); SADD(SR_CONNECT,36);
       SGRP();
     }
     if(sq || pg==4){   // SENSOR & LAYAR
-      SADD(SR_MPU,42); SADD(SR_TCAL,42); SADD(SR_KBTAP,46); SADD(SR_KBSIZE,46); SADD(SR_CLKSTYLE,42); SADD(SR_LOCKSCR,42);   /* LOCKCRED_V1 */
+      SADD(SR_MPU,34); SADD(SR_TCAL,34); SADD(SR_KBTAP,38); SADD(SR_KBSIZE,38); SADD(SR_CLKSTYLE,34); SADD(SR_LOCKSCR,34);   /* LOCKCRED_V1 */
       SGRP();
     }
     if(sq || pg==5){   // SISTEM
-      SADD(SR_ABOUT,42); SADD(SR_BACKUP,42);
-      if(devoptIsOn()) SADD(SR_DEVOPT,42);   // DEVOPT_IN_SETTINGS_V1
+      SADD(SR_ABOUT,34); SADD(SR_BACKUP,34);
+      if(devoptIsOn()) SADD(SR_DEVOPT,34);   // DEVOPT_IN_SETTINGS_V1
       SGRP();
-      SADD(SR_POWER,42); SADD(SR_FACTORY,42);
+      SADD(SR_POWER,34); SADD(SR_FACTORY,34);
       SGRP();
     }
     if(sq && settRowN==firstRow) settAddRow(SR_NOHIT,g,44,0,nullptr,y);   // tidak ada yang cocok
@@ -13651,24 +13602,11 @@ bool settPressable(int t){
 }
 bool settHasChip(int t){
   switch(t){
-    case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_SWIPE: case SR_CCGL: case SR_ACCENT:
+    case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_ACCENT:
     case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FXLITE: case SR_BLURSCR: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE: case SR_ZOPEN: case SR_ZCLOSE:
       return true;
   }
   return false;
-}
-// SETT_MEWAH_V1: bidang membulat bergradasi (terang di atas, gelap di bawah)
-static void settGrad(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col){
-  if(w<=2||h<=2) return;
-  r=min(r,min(w,h)/2);
-  nyxAaRR(s,x,y,w,h,r,col);
-  for(int j=1;j<h-1;j++){
-    const int e=min(j,h-1-j), m=h/2;
-    int in=0;
-    if(e<r){ const float d=r-e-0.5f; in=r-(int)sqrtf((float)(r*r)-d*d); }
-    const uint16_t c = j<m ? blend565(col,0xFFFF,70*(m-j)/m) : blend565(col,0x0000,55*(j-m)/(h-m));
-    s.drawFastHLine(x+in+1,y+j,w-2*in-2,c);
-  }
 }
 void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chip
   uint16_t col=CHIP_GRAY;
@@ -13680,8 +13618,6 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_ROT:      col=CHIP_GREEN;  break;
     case SR_HOMEEDIT: col=CHIP_PURPLE; break;
     case SR_WALL:     col=CHIP_PINK;   break;   // THEME_BUILTIN_V1
-    case SR_SWIPE:    col=CHIP_PURPLE; break;
-    case SR_CCGL:     col=CHIP_PURPLE; break;
     case SR_ICST:     col=CHIP_ORANGE; break;   // ICONSTYLE_V1
     case SR_ACCENT:   col=CHIP_PURPLE; break;   // ACCENT_WP_V1
     case SR_SPI:      col=CHIP_ORANGE; break;
@@ -13710,12 +13646,13 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
   const uint16_t W=0xFFFF;
   int cx=x+11, cy=y+11;
   nyxAaRR(s, x,y+1,22,22,6,blend565(col,0x0000,70));   // tepi bawah tipis
-  settGrad(s,x,y,22,22,7,col);
+  nyxAaRR(s, x,y,22,22,6,col);
+  s.drawFastHLine(x+6,y+1,10,blend565(col,0xFFFF,70));      // kilap atas
   { // UI_ICONS_V1: glyph chip dari Icon Pack; simbol tak ada di pack -> gambar vektor di bawah
     int us=-1;
     switch(type){
       case SR_BRIGHT: us=UIC_SUN; break;      case SR_THEME: us=UIC_PALETTE; break;   case SR_FONT: us=UIC_TEXT; break;
-      case SR_LANG:   us=UIC_GLOBE; break;    case SR_ROT: us=UIC_ROTATE; break;      case SR_HOMEEDIT: us=UIC_GRID; break;   case SR_SWIPE: us=UIC_GRID; break;   case SR_CCGL: us=UIC_ARROWS_UD; break;
+      case SR_LANG:   us=UIC_GLOBE; break;    case SR_ROT: us=UIC_ROTATE; break;      case SR_HOMEEDIT: us=UIC_GRID; break;
       case SR_WALL:   us=UIC_IMAGE; break;    case SR_SPI: us=UIC_BOLT; break;        case SR_SCAN: us=UIC_WIFI_HI; break;
       case SR_SSID:   us=UIC_GLOBE; break;    case SR_PASS: us=UIC_LOCK; break;       case SR_MPU: us=UIC_CROSSHAIR; break;
       case SR_TCAL:   us=UIC_TAP; break;      case SR_BACKUP: us=UIC_CLOUD_UP; break; case SR_KBTAP: us=UIC_KEYBOARD; break; case SR_KBSIZE: us=UIC_KEYBOARD; break;
@@ -13892,7 +13829,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
       case SR_CAT: {      // UI-REVAMP: baris kategori -> sub-menu
         int pg2=settRA[i];
         const char* nm=settPageName(pg2);
-        uiText(s,xl,ty,nm,T().text,false,true);
+        s.setTextColor(T().text); s.setCursor(xl,ty); s.print(nm);
         settChevron(s,xr-4,ty+4,T().subtext);
         String v="";
         if(pg2==1) v=String(themes[themeIdx].name);
@@ -13938,20 +13875,16 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         s.setCursor(cx+cw/2-s.textWidth(dn)/2,ry+8); s.print(dn);
         s.setCursor(cx+cw/2-s.textWidth(fb)/2,ry+20); s.print(fb);
         } break;
-      case SR_BRIGHT: {   // SETT_MEWAH_V1: judul + persen di atas, trek pil tebal di bawah
-        const int x0=cx+14, x1=cx+cw-14, th=28, ty1=ry+rh-th-8, my=ty1+th/2;
-        uiText(s,x0,ry+10,RPTR("Kecerahan"),T().text,false,true);
-        char bb[8]; snprintf(bb,sizeof(bb),"%d%%",brightness*100/255);
-        settTextR(s,x1,ry+10,bb,T().accent);
-        const uint16_t trk=blend565(T().surface2,0x0000,60);
-        nyxAaRR(s, x0,ty1,x1-x0,th,th/2,trk);
-        nyxAaRRRing(s, x0,ty1,x1-x0,th,th/2,blend565(T().surface2,0xFFFF,40));
-        const int kx=x0+th/2+(constrain((int)brightness,10,255)-10)*(x1-x0-th)/245;
-        settGrad(s,x0,ty1,kx+th/2-x0,th,th/2,T().accent);
-        if(kx-x0>th+4) uiIconDraw(s, UIC_SUN, x0+15, my, 9, appIconInk(T().accent));
-        nyxAaCircle(s, kx,my+2,13,blend565(T().accent,0x0000,150));   // bayangan kenop
-        nyxAaCircle(s, kx,my,13,0xFFFF);
-        nyxAaCircle(s, kx,my,4,T().accent);
+      case SR_BRIGHT: {
+        settPrintFit(s,xl,ty,RPTR("Kecerahan"),(cx+110)-8-xl,T().text);   // SETT_FIT_V1
+        int x0=cx+110, x1=cx+cw-50, my=ry+rh/2;
+        nyxAaRR(s, x0,my-2,x1-x0,4,2,blend565(T().surface2,0xFFFF,60));
+        int kx=x0+(constrain((int)brightness,10,255)-10)*(x1-x0)/245;
+        if(kx>x0) nyxAaRR(s, x0,my-2,kx-x0,4,2,T().accent);
+        nyxAaCircle(s, kx,my+1,8,blend565(T().surface,0x0000,120));
+        nyxAaCircle(s, kx,my,8,0xFFFF);
+        char bb[8]; sprintf(bb,"%d%%",brightness*100/255);
+        settTextR(s,xr,ty,bb,T().subtext);
         } break;
       case SR_THEME: {
         s.setTextColor(T().text); s.setCursor(xl,ry+14); s.print(RPTR("Tema"));
@@ -13980,34 +13913,13 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         s.setTextColor(T().text); s.setCursor(xl,ty); s.print(RPTR("Atur Layar Home"));
         settChevron(s,xr-4,ry+rh/2,T().subtext);
         break;
-#if defined(RP_BOARD_ACCRETION_V3)
-      case SR_CCGL: {   // CC_LUNCUR_V1
-        const bool id=uiLang==LANG_ID;
-        settPrintFit(s,xl,ty-4,id?"CC meluncur":"Gliding CC",xr-34-8-xl,T().text);
-        settPrintFit(s,xl,ty+6,id?"Sekali usap, tidak ikut jari":"One swipe, no finger follow",xr-34-8-xl,T().subtext);
-        iosSwitch(s,xr-34,ry+(rh-20)/2,ccGlideOn());
-        } break;
-      case SR_SWIPE: {   // SWIPE_MODE_V1: pil Tirai / Geser / Instan
-        const bool id=uiLang==LANG_ID; int m=lvhSwipeModeGet();
-        settPrintFit(s,xl,ty-4,id?"Animasi Home":"Home animation",xr-180-8-xl,T().text);
-        settPrintFit(s,xl,ty+6,m==0?(id?"Paling mulus":"Smoothest"):(m==1?(id?"Seperti HP":"Phone-like"):(m==2?(id?"Paling ringan":"Lightest"):(id?"Luncur saat lepas":"Slide on release"))),xr-180-8-xl,T().subtext);
-        int sw=180, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/4;
-        nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
-        settGrad(s,sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
-        const char* sl[4]={id?"Tirai":"Wipe",id?"Geser":"Slide",id?"Instan":"Instant",id?"Efek":"Auto"};
-        for(int k=0;k<4;k++){
-          s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
-          s.setCursor(sx+k*segW+segW/2-s.textWidth(sl[k])/2,sy+7); s.print(sl[k]);
-        }
-        } break;
-#endif
       case SR_ICST: {   // ICONSTYLE_V1: pil 3 pilihan Warna / Hitam / Putih
         int m=iconStyleGet();
         settPrintFit(s,xl,ty-4,RPTR("Gaya Ikon"),xr-150-8-xl,T().text);
         settPrintFit(s,xl,ty+6,RPTR(iconStyleText(m)),xr-150-8-xl,T().subtext);
         int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/3;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
-        settGrad(s,sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
         const char* il[3]={"Warna","Hitam","Putih"};
         for(int k=0;k<3;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
@@ -14033,7 +13945,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         settPrintFit(s,xl,ty+6,m==1?RPTR("Dari wallpaper"):RPTR("Ikut tema"),xr-150-8-xl,T().subtext);
         int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/2;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
-        settGrad(s,sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
         const char* al[2]={RPTR("Tema"),"Wallpaper"};
         for(int k=0;k<2;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
@@ -14054,7 +13966,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         int sw=108, sx=xr-sw, sy=ry+(rh-22)/2;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
         int selx=sx+2+spiOcPendingIdx*(sw/2-2);
-        settGrad(s,selx,sy+2,sw/2-2,18,9,T().accent);
+        nyxAaRR(s, selx,sy+2,sw/2-2,18,9,T().accent);
         for(int k=0;k<2;k++){
           char lb[8]; sprintf(lb,"%dMHz",SPI_OC_OPTIONS[k]);
           s.setTextColor(k==spiOcPendingIdx?(uint16_t)0xFFFF:T().subtext);
@@ -14067,7 +13979,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         settPrintFit(s,xl,ty+6,currentOrient==ORIENT_LANDSCAPE ? (m==0?RPTR("Landscape: vertikal"):(m==1?RPTR("Landscape: halaman"):RPTR("Landscape: balik"))) : (m==0?RPTR("Pakai cache"):(m==1?RPTR("Portrait saja"):RPTR("Portrait, balik"))),xr-150-8-xl,T().subtext); // HOME_PAGER_V1
         int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/3;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
-        settGrad(s,sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
         const char* hl[3]={"Mati","Auto","Balik"};
         for(int k=0;k<3;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
@@ -14269,7 +14181,6 @@ static void settCacheBlit(LGFX_Sprite& s,int top,int bot){
 }
 
 void drawSettings(LGFX_Sprite& s){
-  if(!settOld && lvtCompose(s, SCR_SETTINGS)) return;   // LVSETT_V1
   checkWifiScanComplete();
   if(clkEditOpen){ clkEditDraw(s); return; }   // CLKEDIT_V1
   if(clkPickOpen){ clkPickDraw(s); return; }
@@ -14340,7 +14251,7 @@ int settRowAt(int y){
   return -1;
 }
 void settSetBrightnessFromX(int x){
-  int cx=10, cw=SCR_W-20; int x0=cx+28, x1=cx+cw-28;   // SETT_MEWAH_V1: sama dgn kenop
+  int cx=10, cw=SCR_W-20; int x0=cx+110, x1=cx+cw-50;
   brightness=(uint8_t)constrain(map(constrain(x,x0,x1),x0,x1,10,255),10,255);
   display.setBrightness(brightness);
   needRedraw=true;
@@ -14387,19 +14298,6 @@ void settTap(int x,int y){
       needRedraw=true; break;
     case SR_HOMEEDIT:
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_HOMEEDIT); break;
-#if defined(RP_BOARD_ACCRETION_V3)
-    case SR_CCGL:   // CC_LUNCUR_V1
-      if(!ccGlideSet(!ccGlideOn())) showToast(RPTR("Gagal simpan"));
-      needRedraw=true; break;
-    case SR_SWIPE: {   // SWIPE_MODE_V1
-      int sw=180, sx=xr-sw;
-      if(x>=sx && x<=sx+sw){
-        int m=(x-sx)*4/sw; if(m>3) m=3;
-        if(!lvhSwipeModeSet(m)) showToast(RPTR("Gagal simpan"));
-        needRedraw=true;
-      }
-      } break;
-#endif
     case SR_ICST: {   // ICONSTYLE_V1
       int sw=150, sx=xr-sw;
       if(x>=sx && x<=sx+sw){
@@ -14633,7 +14531,6 @@ void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
 
 // Jalur sentuh generik: sekarang HANYA untuk keyboard (sisanya lewat settingsPointerTick)
 void settingsTouch(int x,int y,bool held,bool isNew){
-  if(!settOld && lvtUse()) return;   // LVSETT_V1
   if(!kbVisible) return;
   if(!isNew) return;
   int y0=kbY();
@@ -14669,7 +14566,6 @@ void notepadRequestConfirm(int act){
 }
 
 void drawNotepad(LGFX_Sprite& s){
-  if(lvtCompose(s, SCR_NOTEPAD)) return;   // LVNOTE_V1
   iosBackdrop(s); drawStatusBar(s);
   iosTitle(s,8,26,"Notepad");
   
@@ -14704,7 +14600,6 @@ void drawNotepad(LGFX_Sprite& s){
 }
 
 void notepadTouch(int x,int y,bool held,bool isNew){
-  if(lvtUse()) return;   // LVNOTE_V1
   if(notepadConfirmActive){
     if(!isNew) return;
     int dw = min(SCR_W-40, 220), dh=104;
@@ -14873,9 +14768,7 @@ static AiLine* aiLinesPtr(){
 }
 #define aiLinesBuf (aiLinesPtr())
 
-static bool aiOld = false;   // LVTA_V1: true = tampilan klasik
-bool aiLvOn() { return !aiOld; }
-void aiEnter(){ aiOld = false; aiRespScrollY = 0; aiFollow = 2; }   // CHAT_UI_V2
+void aiEnter(){ aiRespScrollY = 0; aiFollow = 2; }   // CHAT_UI_V2
 void aiExit(){}
 
 // Word-wrap manual (font default = ~6px/karakter) supaya kita tahu persis
@@ -15061,7 +14954,6 @@ void aiModelMenuTouch(int tx,int ty){
 }
 
 void drawAiChat(LGFX_Sprite& s){
-  if(aiLvOn() && lvtCompose(s, SCR_AICHAT)) return;   // LVTA_V1
   iosBackdrop(s); drawStatusBar(s);
   s.setTextWrap(false); s.setTextSize(1);
 
@@ -15258,7 +15150,6 @@ void drawAiChat(LGFX_Sprite& s){
 void aiTouch(int x,int y,bool held,bool isNew){
   static int dragLastY=0;
   static bool dragging=false;
-  if(lvtUse() && aiLvOn()) return;   // LVTA_V1
 
   if(kbVisible){
     if(!isNew) return;
@@ -16002,7 +15893,6 @@ static void webPwTouch(int x, int y, bool isNew){
 }
 
 void drawFileExplorer(LGFX_Sprite& s){
-  if(lvaOn(SCR_FILEEXPLORER) && lvtCompose(s, SCR_FILEEXPLORER)) return;   // LVAPPS_V1
   glassBackdrop(s); drawStatusBar(s); UiSmooth _f(s);   // GLASS_PANEL_V1
   _f.size(1);
   bool atRoot = (expCwd == "/");
@@ -16179,7 +16069,6 @@ void drawFileExplorer(LGFX_Sprite& s){
 }
 
 void fileExpTouch(int x,int y,bool held,bool isNew){
-  if(lvaOn(SCR_FILEEXPLORER) && lvtUse()) return;   // LVAPPS_V1
   static int dragLastY=0;
   int viewTop=44, viewBot=backY()-6; // v12: sama dgn area kotak isi file di drawFileExplorer
   if(webPwEditing){ webPwTouch(x,y,isNew); return; }   // WEBPW_EDIT_V1
@@ -18535,8 +18424,6 @@ unsigned long getPushLastUs(){ return nyxPushLastUs; }
 bool v3dPushHook();   // V3D_KEDIP_V1
 #endif
 void push(){ if(nyxThFreezeFrame()) return;
-  lvhCcEnd();   // LVCC_V2
-  lvhPanelDirty=true;   // LVHOME_V1
   if(curScreen()==SCR_DOOM && doomIsBusy()) return;   // DOOM_RACE_FIX_V1: core 0 dilarang nyentuh display selagi task DOOM hidup
 #if RP_TOUCH_CAPACITIVE
   display.touchPoll();   // TOUCH_RESP_V1: sampling lebih rapat di tengah putaran render
@@ -21265,7 +21152,6 @@ void drawTriviaError(LGFX_Sprite& s){
 }
 
 void drawTrivia(LGFX_Sprite& s){
-  if(lvtCompose(s, SCR_TRIVIA)) return;   // LVTN_V1
   iosBackdrop(s); drawStatusBar(s);
   switch(triviaPage){
     case TRV_SETUP:    drawTriviaSetup(s); break;
@@ -21351,7 +21237,6 @@ void triviaErrorTouch(int x,int y){
 // Halaman TRV_SETUP TIDAK lewat sini -- ditangani terpisah di loop() krn
 // butuh drag-scroll+tap (lihat blok khusus SCR_TRIVIA).
 void triviaTouch(int x,int y,bool held,bool isNew){
-  if(lvtUse()) return;   // LVTN_V1
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
   switch(triviaPage){
@@ -26904,7 +26789,6 @@ int npxRainbowBtnY(){ return npxGridTop() + 2*npxRowStride() + 6; }
 int npxBrightY(){ return npxRainbowBtnY()+48; }
 
 void drawNpxApp(LGFX_Sprite& s){
-  if(lvtCompose(s, SCR_NEOPIXEL)) return;   // LVTN_V1
   appBg(s); drawStatusBar(s);
   iosTitle(s,8,26,"Neopixel");
 
@@ -26948,7 +26832,6 @@ void drawNpxApp(LGFX_Sprite& s){
   drawToast(s);
 }
 void npxAppTouch(int x,int y,bool held,bool isNew){
-  if(lvtUse()) return;   // LVTN_V1
   int gt=npxGridTop(), gl=npxGridLeft(), d=npxSwatchD(), gap=npxSwatchGap();
   int sw=NPX_SW_COLS*d+(NPX_SW_COLS-1)*gap;
   int by=npxBrightY();
@@ -27372,7 +27255,6 @@ bool hwmonPlayTestTone(){
 }
 
 void hwmonEnter(){
-  hwmOld=false;   // LVHWMON_V1
   hwmonIdleHits0=0; hwmonIdleHits1=0;
 #if RP_LFX_LINK
   hwmonTab=0; hwmonLfxOk=false; hwmonLfxMs=0;
@@ -27615,7 +27497,6 @@ static void hwmonTabStrip(LGFX_Sprite& s) {
 #endif
 
 void drawHwmon(LGFX_Sprite& s) {
-  if(!hwmOld && lvtCompose(s, SCR_HWMON)) return;   // LVHWMON_V1
   appBg(s);
   drawStatusBar(s);
   s.setFont(emjF(&lgfx::fonts::Font0)); s.setTextSize(1);
@@ -27746,7 +27627,6 @@ void drawHwmon(LGFX_Sprite& s) {
 // ===== HWMON_UX_V3 END =====
 
 void hwmonTouch(int x,int y,bool held,bool isNew){
-  if(!hwmOld && lvtUse()) return;   // LVHWMON_V1
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
 #if RP_LFX_LINK
@@ -28546,9 +28426,6 @@ void loop(){
     if(ccBg.getBuffer()) ccBgFree();
   }
 
-#if defined(RP_BOARD_ACCRETION_V3)
-  lvhIdle(curScreen());   // LVHOME_V1
-#endif
   vibStep(); // v23: majuin pola getar non-blocking (jalan tiap frame, gak peduli layar apa yg aktif)
   npxStep(); // v24: majuin siklus warna Neopixel mode rainbow (non-blocking, sama pola dgn vibStep)
   uiBoostTick(); // v108: turunin clock balik ke 160MHz otomatis begitu semua animasi UI selesai & hold-nya habis
@@ -28669,8 +28546,6 @@ void loop(){
     wasTouched=touched; delay(1); return;
   }
 
-  ccGlideTick();   // CC_LUNCUR_V1
-
   if(ccAnimating){
     uiBoostKick(); // v108
     // FIX v11: animasi berbasis waktu (bukan formula per-frame ad-hoc) +
@@ -28698,7 +28573,7 @@ void loop(){
   notifShadeAnimTick(); // v90: animasi buka/tutup Notification Shade, pola sama dgn ccAnimating di atas
   if(panelPullActive){ // PANEL-PULL: CC / Notification Shade sedang ditarik mengikuti jari
     panelPullHandle(touched,tx,ty);
-    if(needRedraw){ if(lvccUse()) lvccLoop(false,0,0); else { renderCurrentFrame(); push(); } needRedraw=false; }   // LVCC_V2
+    if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
     wasTouched=touched; delay(1); return;
   }
 
@@ -28769,11 +28644,6 @@ void loop(){
     }
   }
 
-  if(controlCenterOpen && lvccUse()){   // LVCC_V2
-    lvccLoop(touched,tx,ty);
-    if(ccAnimFirst){ ccAnimFirst=false; if(ccAnimating) ccAnimStartMs=uiAnimNow(); }
-    wasTouched=touched; delay(1); return;
-  }
   if(controlCenterOpen){
     ccTick(); // v108: animasi warna tombol + feedback tekan
     if(newT){
@@ -28792,8 +28662,7 @@ void loop(){
     if(!touched) ccSwArm=false;
     ccHoldTick(touched,tx,ty); // CC-LONGPRESS: tahan tile = buka pengaturannya; ketuk = aksi saat jari lepas
     if(!touched){ if(ccSliderDrag && ccSliderWhich==1) ccVolCommit(); if(ccSliderDrag && ccSlFast){ ccSlFast=false; needRedraw=true; } ccSliderDrag=false; }   // CC_VOL_V1: simpan volume saat jari lepas; CC_SLIDER_FAST_V1: satu frame penuh
-    if(needRedraw){ if(!ccSliderFast()) renderCurrentFrame(); push(); needRedraw=false; }
-      // CC_SLIDER_FAST_V1
+    if(needRedraw){ if(!ccSliderFast()) renderCurrentFrame(); push(); needRedraw=false; }   // CC_SLIDER_FAST_V1
     if(ccAnimFirst){ ccAnimFirst=false; if(ccAnimating) ccAnimStartMs=uiAnimNow(); }   // CC_CLOSE_SMOOTH_V1: frame pertama (bangun cache) sudah lewat -> animasi mulai dari sini
     wasTouched=touched; delay(1); return;
   }
@@ -28861,12 +28730,6 @@ void loop(){
     // Control Center (quick-toggle). Sebelumnya SELURUH tepi atas cuma
     // buka Control Center, gak ada cara lain buka histori notif.
     if(gStartY<STATUS_H+6 && dy>6 && abs(dy)>abs(dx) && !nesBlocksCC){   // CC_SLIDER_FAST_V1: 10 -> 6 px, awal tarikan lebih responsif
-      if(gStartX<SCR_W/2 && ccGlideOn()){   // NS_LUNCUR_V1: tidak ikut jari
-        gGestureDone=true; openNotifShade(); wasTouched=touched; delay(1); return;
-      }
-      if(gStartX>=SCR_W/2 && lvccUse() && ccGlideOn()){   // CC_LUNCUR_V1: tidak ikut jari
-        gGestureDone=true; openControlCenter(); wasTouched=touched; delay(1); return;
-      }
       panelPullBegin(gStartX < SCR_W/2, gStartY); // PANEL-PULL: panel tumbuh mengikuti jari; lepas -> buka (memantul) / tutup
       gGestureDone=true;
       panelPullHandle(true,tx,ty);
@@ -28988,21 +28851,6 @@ void loop(){
     diPressActive=false;
   }
 
-#if defined(RP_BOARD_ACCRETION_V3)
-  lvtTick();   // LVTOOLS_V2
-  if(settOld && !clkPickOpen && !clkEditOpen){ settOld=false; settFromLv=false; needRedraw=true; }   // LVSETT_V4: overlay jam ditutup
-  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || curScreen()==SCR_POMODORO || curScreen()==SCR_TRIVIA || curScreen()==SCR_NEOPIXEL || curScreen()==SCR_MEMO || (curScreen()==SCR_CALL && callLvOn()) || (curScreen()==SCR_AICHAT && aiLvOn()) || (curScreen()==SCR_ABOUT && aboutLvOn()) || (curScreen()==SCR_BACKUP && bkLvOn()) || (curScreen()==SCR_CHAT && chatLvOn()) || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld) || lvaOn(curScreen())) && !locked && lvtUse()){
-    bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
-                 && ((int)(diCurY+diCurH) < homeGridClipTop());
-    lvtFrame(touched,tx,ty,plain);
-  } else
-  if(curScreen()==SCR_HOME && lvhOn()){   // LVHOME_V1
-    bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
-                 && ((int)(diCurY+diCurH) < homeGridClipTop());
-    diStripReq=false; homeBandReady=false; diStripOk=false;
-    lvhFrame(touched,tx,ty,plain);
-  } else
-#endif
   if(curScreen()==SCR_HOME){
     bool searching = homeSearchActive();
     bool redrawBefore = needRedraw; // v106: ada alasan redraw LAIN (jam/baterai/DI/toast/dll) sblm blok scroll ini jalan?
@@ -29223,7 +29071,7 @@ void loop(){
       needRedraw=false;
     }
 
-  } else if(curScreen()==SCR_TRIVIA && triviaPage==TRV_SETUP && !lvtUse()){
+  } else if(curScreen()==SCR_TRIVIA && triviaPage==TRV_SETUP){
     // v14: halaman pilih tema Trivia butuh drag-scroll+tap spt Home (bukan
     // sekadar tap-on-press spt app lain), jadi ditangani khusus di sini
     // persis pola Home -- dispatch generik apps[idx].touch() di bawah cuma
@@ -29262,7 +29110,7 @@ void loop(){
     edgeGuard(touched,wasTouched,tx,ty); newT=touched&&!wasTouched;
 #endif
     if(curScreen()==SCR_SETTINGS && !kbVisible) settingsPointerTick(touched,wasTouched,tx,ty); // Pengaturan ala iOS: scroll + tap-saat-lepas
-    if(curScreen()==SCR_FILEEXPLORER && !(lvaOn(SCR_FILEEXPLORER) && lvtUse())) fileExpPointerTick(touched,wasTouched,tx,ty); // File Explorer: drag-scroll + ketuk saat lepas
+    if(curScreen()==SCR_FILEEXPLORER) fileExpPointerTick(touched,wasTouched,tx,ty); // File Explorer: drag-scroll + ketuk saat lepas
     if(curScreen()==SCR_GALLERY) galPointerTick(touched,wasTouched,tx,ty);          // Galeri: scroll/ketuk + pemuat thumbnail
 #if RP_LFX_LINK
     uiGestureTick(touched,wasTouched,tx,ty);   // GESTUR_V4
@@ -29463,34 +29311,3 @@ void loop(){
   // CONFIG) -- itu yg beneran nentuin "mentok"-nya frame rate render.
   delay(1);
 }
-
-// LVAPPS_V1: jembatan data untuk layar LVGL
-#if defined(RP_BOARD_ACCRETION_V3)
-static int fxLvFirst = 0;
-static bool fxLvOld = false;
-static String fxLvCwd;
-static LvaFile fxLvRow(int i) { return { expEntries[i].name, expEntries[i].size, expEntries[i].dir }; }
-bool fxLvWant() {
-#if RP_LFX_LINK
-  if (pdfActive()) return false;
-#endif
-  return !fxLvOld && !webPwEditing && !expUseFfat && sdReady && expViewFileName.length() == 0;
-}
-void fxLvLeave() { fxLvOld = false; }
-uint32_t fxLvSig() {
-  uint32_t h = 2166136261u;
-  for (unsigned i = 0; i < expCwd.length(); i++) h = (h ^ (uint8_t)expCwd[i]) * 16777619u;
-  return (h ^ (uint32_t)expEntryCount) * 16777619u ^ (uint32_t)fxLvFirst;
-}
-void fxLvGet(LvaFiles& f) {
-  if (fxLvCwd != expCwd) { fxLvCwd = expCwd; fxLvFirst = 0; }
-  if (fxLvFirst >= expEntryCount) fxLvFirst = 0;
-  f.cwd = expCwd.c_str(); f.count = expEntryCount; f.first = fxLvFirst; f.get = fxLvRow;
-}
-void fxLvAct(int a, int v) {
-  if (a == LVA_OPEN && v < expEntryCount) { if (expEntries[v].dir) expEnterDir(expJoin(expCwd, expEntries[v].name)); else expOpenEntry(v); }
-  else if (a == LVA_UP) expGoBack();
-  else if (a == LVA_PAGE) fxLvFirst = v;
-  else if (a == LVA_MORE) fxLvOld = true;
-}
-#endif

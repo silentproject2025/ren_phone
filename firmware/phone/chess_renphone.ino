@@ -3347,13 +3347,13 @@ static char   chsPid[9] = "";
 static String chsRoomStr = "";                 // kolom ketik kode room
 static uint8_t chsScr = 0;                     // 0 = setup, 1 = papan
 
-EXT_RAM_BSS_ATTR static char   chsRxW[48] = "", chsRxB[48] = "";
+static char   chsRxW[48] = "", chsRxB[48] = "";
 static volatile bool chsRxWf = false, chsRxBf = false, chsRxGf = false;
-EXT_RAM_BSS_ATTR static char   chsOnPid[4][9];
+static char   chsOnPid[4][9];
 static uint8_t chsOnVal[4];
 static volatile bool    chsSendG = false;
 static volatile uint8_t chsPubSeat = 0;        // 1 = klaim Putih, 2 = klaim Hitam
-EXT_RAM_BSS_ATTR static char   chsPubName[24] = "";
+static char   chsPubName[24] = "";
 static unsigned long chsLastSendMs = 0, chsClaimMs = 0;
 
 static char   chsWPid[9] = "", chsBPid[9] = "", chsWName[24] = "", chsBName[24] = "";
@@ -3599,9 +3599,9 @@ static void chsErrFromState(int st) {
 
 // ==== MATCHMAKING BEGIN (CHESS_MATCH_V1) ====
 #define CHS_LOBBY_Q "renphone/chess/_lobby/q"
-EXT_RAM_BSS_ATTR static char chsMqSlot[48] = "";   static bool chsMqSlotF = false;
+static char chsMqSlot[48] = "";   static bool chsMqSlotF = false;
 static char chsMqRoom[12] = "";   static bool chsMqRoomF = false;
-EXT_RAM_BSS_ATTR static char chsMqMyM[48]  = "";
+static char chsMqMyM[48]  = "";
 static bool chsMqRoomOk(const char* r) {          // 3..8 karakter [a-z0-9]
   size_t n = strlen(r);
   if (n < 3 || n > 8) return false;
@@ -5248,7 +5248,7 @@ static void chsBenchPoll() {                          // dipanggil chessLoopPoll
 static uint8_t       chsDepState = 0;                 // 0 diam | 1..6 = langkah (mode*3 + posisi) + 1; mode 0 = 1 core, 1 = 2 core
 static unsigned long chsDepReqMs = 0;
 static bool          chsDpOk = false;
-EXT_RAM_BSS_ATTR static uint32_t      chsDpMs[2][3], chsDpNn[2][3];
+static uint32_t      chsDpMs[2][3], chsDpNn[2][3];
 static uint8_t       chsDpD[2][3];
 static void chsDepthStep(int k) {
   int m = k / 3, i = k % 3;

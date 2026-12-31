@@ -43,7 +43,7 @@ static uint8_t           thStyle = 0;          // 0 normal, 1 hitam-putih, 2 blu
 static String            thQuery;              // teks di kotak cari
 static char              thQApplied[WL_QUERY_LEN + 1] EXT_RAM_BSS_ATTR = "";
 static char              thKey[96] EXT_RAM_BSS_ATTR = "";
-EXT_RAM_BSS_ATTR static char              thPingId[WL_ID_LEN] = "";   // foto yg sudah dipakai, tinggal dilaporkan ke Unsplash
+static char              thPingId[WL_ID_LEN] = "";   // foto yg sudah dipakai, tinggal dilaporkan ke Unsplash
 // pekerjaan yg diberikan loop() ke task
 static uint8_t  thJobSrc = 0, thJobStyle = 0;
 static bool     thJobImg = true, thJobList = false;
@@ -54,8 +54,8 @@ static char     thJobQ[WL_QUERY_LEN + 1] EXT_RAM_BSS_ATTR = "";
 static uint8_t  thShownSrc = 0;
 static int      thShownIdx = 0;
 static uint32_t thShownSeed = 0;
-EXT_RAM_BSS_ATTR static char     thShownId[WL_ID_LEN] = "", thShownAuthor[WL_AUTH_LEN] = "";
-EXT_RAM_BSS_ATTR static char     thNewId[WL_ID_LEN] = "", thNewAuthor[WL_AUTH_LEN] = "";
+static char     thShownId[WL_ID_LEN] = "", thShownAuthor[WL_AUTH_LEN] = "";
+static char     thNewId[WL_ID_LEN] = "", thNewAuthor[WL_AUTH_LEN] = "";
 static char              thMsg[40] EXT_RAM_BSS_ATTR = "";
 static TaskHandle_t      thWorkerH = NULL;     // WALL_STABLE_V1: worker dibuat SEKALI, tidak pernah dihapus (tak ada TCB/stack statis yg dipakai ulang)
 static volatile bool     thBusy = false;       // worker sedang memproses pekerjaan
@@ -87,8 +87,8 @@ static bool              icpDiscard = false;   // app ditutup saat unduhan jalan
 static bool              icpHaveIndex = false;
 static iconpack::Pack    icpList[ICP_MAX_PACKS] EXT_RAM_BSS_ATTR;
 static int               icpN = 0;
-EXT_RAM_BSS_ATTR static bool              icpHave[ICP_MAX_PACKS];      // pack sudah ada di FFat (di-cache; jangan FFat.exists tiap frame)
-EXT_RAM_BSS_ATTR static uint8_t           icpPrevMask[ICP_MAX_PACKS];  // bit i = pratinjau simbol i tersedia
+static bool              icpHave[ICP_MAX_PACKS];      // pack sudah ada di FFat (di-cache; jangan FFat.exists tiap frame)
+static uint8_t           icpPrevMask[ICP_MAX_PACKS];  // bit i = pratinjau simbol i tersedia
 static uint8_t*          icpPrevBuf = nullptr;        // ICP_MAX_PACKS x 2048 (PSRAM)
 static int               icpPrevPos = 0;              // pratinjau dimuat satu pack per putaran loop()
 static char              icpMsg[48] EXT_RAM_BSS_ATTR = "";

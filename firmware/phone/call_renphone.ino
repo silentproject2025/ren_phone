@@ -113,7 +113,7 @@ static volatile uint8_t  callReq = CRQ_NONE;
 static char              callReqArg[72] EXT_RAM_BSS_ATTR = "";
 static char              callRegMsg[40] EXT_RAM_BSS_ATTR = "";
 static char              callPeer[44] EXT_RAM_BSS_ATTR = "";
-EXT_RAM_BSS_ATTR static char              callPeerUser[17] = "";   // AVATAR_NET_V1: username lawan (header SIP X-Ren-User) -> foto dari database ("" = tak ada / bukan NyxOS)
+static char              callPeerUser[17] = "";   // AVATAR_NET_V1: username lawan (header SIP X-Ren-User) -> foto dari database ("" = tak ada / bukan NyxOS)
 static char              callStatus[44] EXT_RAM_BSS_ATTR = "";
 static volatile uint8_t  callMicLvl = 0;            // 0..100 utk meter kecil di layar
 static volatile uint8_t  callRxLvl  = 0;            // CALL_RXLEVEL_V1: 0..100 level suara lawan bicara
@@ -159,7 +159,7 @@ static int   callPage = 0;          // 0 telepon, 1 pengaturan, 2 pengaturan TUR
 static int   callTab = 0;           // 0 SIP, 1 LAN
 static int   callCfgEdit = -1;
 static bool  callToastFlag = false;
-EXT_RAM_BSS_ATTR static char  callToastBuf[48] = "";
+static char  callToastBuf[48] = "";
 static uint32_t callLastRingVib = 0;
 static uint32_t callLastTick = 0;
 static uint32_t callIdleRedrawMs = 0;
@@ -3061,7 +3061,6 @@ static void callCenter(LGFX_Sprite& s, int x, int w, int y, const char* t) {
 //  LAYAR PANGGILAN (CALL_UI_V2): hero (avatar, nama, status/timer, meter) + tombol bulat
 //  Portrait: hero di atas, tombol di bawah. Landscape: hero di kiri, tombol di kanan.
 // ---------------------------------------------------------------------
-bool callLvOn() { return !callOvl && callPage == 0; }   // LVTA_V2: dering masuk (overlay) & pengaturan tetap tampilan lama
 static void callAreaY(int& top, int& bot) { top = STATUS_H + 4; bot = callOvl ? SCR_H - 10 : backY() - 6; }
 
 static void callActGeom(int& ax, int& aw, int& y0, int& cr, int& pillH) {
@@ -3398,7 +3397,6 @@ static void callDrawRow(LGFX_Sprite& s, int x, int y, int w, int h, const char* 
 }
 
 void drawCall(LGFX_Sprite& s) {
-  if (callLvOn() && lvtCompose(s, SCR_CALL)) return;   // LVTA_V1
   callMarkU(41);
   glassBackdrop(s); drawStatusBar(s); UiSmooth _f(s);
   s.setTextWrap(false); _f.size(1);
@@ -3561,7 +3559,6 @@ void callOverlayTouch(bool newT, int x, int y) {
 
 void callTouch(int x, int y, bool held, bool isNew) {
   callMarkU(42);
-  if (lvtUse() && callLvOn()) return;   // LVTA_V1
   if (kbVisible) {
     if (!isNew) return;
     if (y < kbY() - 2) { kbVisible = false; kbTarget = nullptr; callCfgEdit = -1; }

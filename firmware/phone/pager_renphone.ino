@@ -103,8 +103,8 @@ static inline int hpPickTarget(float x, float v, int start, int n, int W){
 
 extern bool homeSearchActive();
 static int   hpN = 0;                 // jumlah halaman (0 = belum dihitung)
-EXT_RAM_BSS_ATTR static int   hpSc[HP_MAXP];           // scroll vertikal-ekuivalen tiap halaman
-EXT_RAM_BSS_ATTR static int   hpR0[HP_MAXP];           // HOME-PAGES-V2: baris grid pertama tiap halaman (-1 = halaman widget)
+static int   hpSc[HP_MAXP];           // scroll vertikal-ekuivalen tiap halaman
+static int   hpR0[HP_MAXP];           // HOME-PAGES-V2: baris grid pertama tiap halaman (-1 = halaman widget)
 static int   hpRows = 0;              // jumlah baris grid saat rencana dibuat
 static long  hpSig = -1;
 static int   hpCur = 0;               // halaman saat diam
@@ -112,7 +112,7 @@ static float hpX = 0.0f;              // posisi sumbu halaman (px layar), 0..(hp
 static float hpVel = 0.0f;            // px/ms
 static float hpDragRaw = 0.0f, hpTarget = 0.0f, hpFx = 0.0f, hpFxLast = 0.0f, hpFy = 0.0f, hpFyLast = 0.0f, hpAccum = 0.0f;
 static bool  hpCurDirty = true;       // gambar halaman SEKARANG sudah basi (widget hidup berubah); halaman tetangga tidak ikut dibuang
-EXT_RAM_BSS_ATTR static unsigned long hpImgAt[HP_MAXP] = { 0 };   // kapan slot dibuat (utk penyegaran tetangga yang tua)
+static unsigned long hpImgAt[HP_MAXP] = { 0 };   // kapan slot dibuat (utk penyegaran tetangga yang tua)
 #define HP_VGAIN 0.0f   /* HP_NO_VFLIP_V1: 0 = geser vertikal tidak membalik halaman; 2.4f = perilaku lama */ //                // geser vertikal: 1 px jari = 2.4 px sumbu halaman (~200 px jari = 1 halaman)
 static unsigned long hpSampleMs = 0;
 static float hpCatch = 0.0f;   // SMOOTH_START_V1: jarak (px) yang belum dikejar halaman saat geser mendatar baru terkunci
@@ -247,7 +247,6 @@ static void hpEnsurePages(){
 }
 // true = pager aktif (landscape + Home + tidak ada overlay + >= 2 halaman)
 bool hpOn(){
-  if(lvhOn()) return false;   // LVHOME_V1
   bool a = hpAllowed();
   if(a){ hpEnsurePages(); if(hpN < 2) a = false; }
   if(a && !hpWasOn){            // baru aktif: rapikan ke halaman terdekat

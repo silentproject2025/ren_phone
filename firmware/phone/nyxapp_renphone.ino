@@ -59,14 +59,14 @@ static char  nyxErr[112] EXT_RAM_BSS_ATTR;   // PSRAM_MOVE_V2
 static char  nyxIds[NYXAPP_MAX_LIST][24] EXT_RAM_BSS_ATTR;
 static char  nyxNames[NYXAPP_MAX_LIST][NYX_MF_NAME_MAX] EXT_RAM_BSS_ATTR;
 static char  nyxSyms[NYXAPP_MAX_LIST];
-EXT_RAM_BSS_ATTR static uint16_t nyxCols[NYXAPP_MAX_LIST];
+static uint16_t nyxCols[NYXAPP_MAX_LIST];
 static int   nyxN = 0;
 static float nyxScroll = 0; static int nyxLastY = 0, nyxDownY = 0; static bool nyxDrag = false, nyxMoved = false;
 static int   nyxCurIdx = -1;
 
 static nyx::MemMgr   nyxMM EXT_RAM_BSS_ATTR;
 static nyx::Host     nyxHost EXT_RAM_BSS_ATTR;
-EXT_RAM_BSS_ATTR static nyx::Manifest nyxMf;
+static nyx::Manifest nyxMf;
 static nyx::Backend  nyxBE EXT_RAM_BSS_ATTR;
 static nyx::MemBackend nyxMemBE;
 static bool  nyxMMInit = false;

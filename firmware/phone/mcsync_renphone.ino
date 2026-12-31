@@ -147,5 +147,5 @@ void mcSyncTick(){
   if(!wifiConnected || WiFi.status() != WL_CONNECTED || bkCloudBusy() || !mcsFs()) return;
   if(!smEnsureContig(BS_MIN_INT_BLOCK)){ due = millis() + 60000; return; }
   pending = false; mcsBusy = true;
-  if(!rpBgBoleh(12288) || xTaskCreate(mcsTask, "mcsync", 12288, NULL, 1, NULL) != pdPASS){ mcsBusy = false; pending = true; due = millis() + 60000; }
+  if(xTaskCreate(mcsTask, "mcsync", 12288, NULL, 1, NULL) != pdPASS){ mcsBusy = false; pending = true; due = millis() + 60000; }
 }

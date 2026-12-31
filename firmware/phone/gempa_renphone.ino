@@ -54,7 +54,7 @@ static volatile uint32_t gmpHeapBlk = 0, gmpHeapFree = 0;
 static char              gmpTlsMsg[40] EXT_RAM_BSS_ATTR = {0};
 static unsigned long gmpLastTry = 0, gmpLastOk = 0;
 static bool  gmpAgain = false;                       // tab diganti selagi unduhan lama jalan -> ambil ulang segera
-EXT_RAM_BSS_ATTR static char  gmpSelKey[32] = "";                     // "tanggal jam" gempa terpilih (bertahan antar penyegaran)
+static char  gmpSelKey[32] = "";                     // "tanggal jam" gempa terpilih (bertahan antar penyegaran)
 static int   gmpSel = -1;
 static float gmpScroll = 0;
 static bool  gmpDrag = false;

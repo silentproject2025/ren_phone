@@ -1647,7 +1647,7 @@ static void musTask(void* arg) {
   for (;;) {
     // ---- 1. terima dari CAM ----
     // v-kamera: baca per BLOK (bukan per byte) -- di 2-3 Mbaud, Serial1.read() per byte menghabiskan CPU
-    EXT_RAM_BSS_ATTR static uint8_t rxb[256];
+    static uint8_t rxb[256];
     int avail = Serial1.available();
     while (avail > 0) {
      int got = Serial1.readBytes(rxb, avail > 256 ? 256 : avail);
@@ -2455,7 +2455,6 @@ void btCcToggle() {
   else showToast(musBtOn ? RPTR("Bluetooth aktif") : RPTR("Bluetooth mati"));
 }
 
-static bool waScrolling = false;   // SCROLL_TEKS_V1
 // dipanggil TERUS dari loop() utama (murah kalau app belum pernah dibuka)
 void musicLoopPoll() {
   if (!musStarted) return;
@@ -2507,14 +2506,14 @@ void musicLoopPoll() {
   static uint32_t lastRd = 0;
   uint32_t iv = 500;
   if (onScr) {
-    if (musPage == 0)      iv = waScrolling ? 28 : 100;   // SCROLL_TEKS_V1
+    if (musPage == 0)      iv = 100;
     else if (musPage == 5) iv = (musLoaded && !musPaused) ? 70 : 500;   // MUS_COVER_V2 (piringan berputar)
     else if (musPage == 6) iv = lyAnimating ? 40 : ((musLoaded && !musPaused) ? 100 : 400);   // LYRICS_V1: mulus saat bergulir, hemat saat diam
     else if (musPage == 1) iv = (musLoaded && !musPaused) ? 150 : 500;
     else if (musPage == 4) iv = (jamBusy() || (musLoaded && !musPaused) || (kbVisible && kbTarget == &musJamQuery)) ? 150 : 500;   // JAM_UI_V1
     else                   iv = (musScanning || musConnecting) ? 100 : 500;
   }
-  if (onScr && now - lastRd >= iv) { lastRd = now; needRedraw = true; waScrolling = false; }
+  if (onScr && now - lastRd >= iv) { lastRd = now; needRedraw = true; }
   if (musPrefsDirty && now - musPrefsMs > 1500) {
     musPrefsDirty = false;
     Preferences p; p.begin("music", false);
@@ -4279,7 +4278,7 @@ static int  waL1X, waL1Y, waL1W, waL1H, waDigW, waDigH, waDigT, waDigG, waDigX, 
 static int  waL2X, waL2Y, waL2W, waL2H, waTitSz;
 static int  waVolX, waVolY, waVolW, waVolH, waVolLblW;
 static int  waSkX, waSkY, waSkW, waSkH, waThW;
-EXT_RAM_BSS_ATTR static int  waBY, waBH, waBW, waBX[6];
+static int  waBY, waBH, waBW, waBX[6];
 static int  waTgY, waTgW, waTgX[2];
 static int  waPlY, waPlB, waStrH, waRowH, waListX, waListY, waListW, waListH;
 static bool waBig, waSide;
@@ -4423,7 +4422,6 @@ static void waMarquee(LGFX_Sprite& s, const char* txt, int x, int y, int w, int 
   s.setTextSize(sz); s.setTextColor(col); s.setTextWrap(false, false);
   int tw = s.textWidth(txt);
   s.setClipRect(x, y - 1, w, sz * 8 + 2);
-  waScrolling = tw > w;   // SCROLL_TEKS_V1
   if (tw <= w) { s.setCursor(x, y); s.print(txt); }
   else {
     int range = tw - w + 8;
@@ -5396,7 +5394,6 @@ static void musEqTouch(int x, int y, bool held, bool isNew) {
 void drawMusic(LGFX_Sprite& s) {
   musCalcLayout();
   if (musPage != 5) musGlassFree();   // MUS_GLASS_V2: cache kaca hanya hidup selama halaman cover besar terbuka
-  if (lvaOn(SCR_MUSIC) && lvtCompose(s, SCR_MUSIC)) return;   // LVAPPS_V1
   appBg(s); drawStatusBar(s);
   if (musPage == 1)      musDrawList(s);
   else if (musPage == 2) musDrawScan(s);
@@ -5413,7 +5410,6 @@ void drawMusic(LGFX_Sprite& s) {
 }
 
 void musicTouch(int x, int y, bool held, bool isNew) {
-  if (lvaOn(SCR_MUSIC) && lvtUse()) return;   // LVAPPS_V1
   musCalcLayout();
   if (isNew) musUiTouch++;                          // sinyal 'interaksi' utk RYNE
   if (musPage == 7) { musEqTouch(x, y, held, isNew); return; }   // MUS_EQ_V1
@@ -5634,68 +5630,5 @@ bool rpSpkMicReleasing() {
 }
 void rpSpkMicReleased(bool wasDuplex) {
   if (wasDuplex && spkLive && spkOpenI2S(spkRate)) spkI2S.setTimeout(10);
-}
-#endif
-
-// LVAPPS_V1: jembatan data untuk layar LVGL
-#if defined(RP_BOARD_ACCRETION_V3)
-static bool musLvOld = false;
-bool musLvWant() { return musPage == 4 || (musPage == 0 && !musLvOld); }
-int musLvPage() { return musPage; }
-bool musLvBack() { if (musPage != 4) return false; musPage = 0; needRedraw = true; return true; }
-static LvaTrack musLvRow(int i) {
-  return { jamTitle(i), jamArtist(i), jamDurSec(i), musNetMode && i == musNetCur, musPlstFind(jamUrl(i)) >= 0 };
-}
-void musLvOnline(LvaOnline& o) {
-  memset(&o, 0, sizeof(o));
-  o.count = jamCount(); o.tag = musJamTag; o.busy = jamBusy(); o.get = musLvRow;
-  o.plst = musPlstEnsure() ? musPlstCount() : 0;
-  o.source = jamSrcName(); o.query = musJamQuery.c_str();
-  o.playing = musLoaded && !musPaused;
-  o.progress = (int)(homeMusProgress() * 1000);
-  if (musNetMode) { strlcpy(o.now, musNetTitle, sizeof(o.now)); strlcpy(o.by, musNetArtist, sizeof(o.by)); }
-  else if (musLoaded && musCur >= 0) { musGetTitle(o.now, sizeof(o.now), musCur); strlcpy(o.by, RPTR("Daftar lagu"), sizeof(o.by)); }
-  const char* st = RPTR("Tidak ada hasil.");
-  if (o.busy) st = RPTR("Memuat...");
-  else if (o.tag == -2) st = RPTR("Playlist masih kosong.");
-  else if (jamSrc == JAM_SRC_JAMENDO && strcmp(JAM_CLIENT_ID, "ISI_CLIENT_ID_KAMU") == 0) st = RPTR("JAM_CLIENT_ID belum diisi.");
-  else if (WiFi.status() != WL_CONNECTED) st = RPTR("WiFi belum terhubung.");
-  else if (jamLastResult() < 0) st = jamLastResult() == -3 ? RPTR("RAM tidak cukup.") : RPTR("Ketuk Cari untuk mencoba lagi.");
-  strlcpy(o.status, st, sizeof(o.status));
-  uint32_t h = 2166136261u;
-  auto mix = [&h](uint32_t v) { h = (h ^ v) * 16777619u; };
-  mix(o.count); mix(o.tag); mix(o.busy); mix(o.plst); mix(jamSrc); mix(musNetMode ? musNetCur : -1);
-  for (const char* p = o.status; *p; p++) mix((uint8_t)*p);
-  for (int i = 0; i < o.count; i++) for (const char* p = jamUrl(i); *p; p++) mix((uint8_t)*p);
-  o.sig = h;
-}
-void musLvLeave() { musLvOld = false; }
-void musLvGet(LvaMusic& m) {
-  m.loaded = homeMusLoaded(); m.playing = homeMusPlaying();
-  homeMusTitle(m.title, sizeof(m.title));
-  if (!homeMusTimeStr(m.time, sizeof(m.time), 0)) m.time[0] = 0;
-  m.progress = (int)(homeMusProgress() * 1000);
-  m.volume = ccVolGet();
-}
-void musLvAct(int a, int v) {
-  if (a == LVA_PREV && musStarted) musPost('b', 0, nullptr);
-  else if (a == LVA_PLAY) homeMusToggle();
-  else if (a == LVA_NEXT) homeMusNext();
-  else if (a == LVA_VOL) ccVolSet(v);
-  else if (a == LVA_VOL_END) ccVolCommit();
-  else if (a == LVA_LIST) musPage = 1;
-  else if (a == LVA_MORE) musLvOld = true;
-  else if (a == LVA_ONLINE) musOpenJam();
-  else if (a == LVA_PLAYER) musPage = 0;
-  else if (a == LVA_SRC) musJamSwitchSrc();
-  else if (a == LVA_SEARCH) { musJamQuery = lvaQuery(); musJamSubmit(); }
-  else if (a == LVA_GENRE && v >= 0 && v < 5) { musJamTag = v; musJamQuery = ""; musJamFetch("", MJ_CHIP_TAG[v]); }
-  else if (a == LVA_ROW && v >= 0 && v < jamCount()) musPost('J', v, nullptr);
-  else if (a == LVA_ADD && v >= 0 && v < jamCount()) musPlstToggle(v);
-  else if (a == LVA_PLST) {
-    if (musJamTag != -2) musPlstShow();
-    else if (WiFi.status() != WL_CONNECTED) showToast(RPTR("WiFi belum terhubung"));
-    else { musJamTag = 0; musJamFetch("", ""); }
-  }
 }
 #endif

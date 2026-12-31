@@ -79,7 +79,7 @@ struct RcCfg {
   char ssid[33];
   char pass[33];
 };
-EXT_RAM_BSS_ATTR static RcCfg rcCfg;
+static RcCfg rcCfg;
 static bool  rcCfgLoaded = false;
 
 // ---- state AP / penonton ----

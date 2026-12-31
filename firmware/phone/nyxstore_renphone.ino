@@ -43,7 +43,7 @@ enum { NSP_MANIFEST = 0, NSP_ELF = 1, NSP_WRITE = 2 };
 enum { NSB_INSTALL = 1, NSB_REMOVE = 2, NSB_CANCEL = 3, NSB_YES_RM = 4 };
 
 static nyxstore::Entry nsApps[NYXSTORE_MAX_APPS] EXT_RAM_BSS_ATTR;
-EXT_RAM_BSS_ATTR static uint8_t  nsAppState[NYXSTORE_MAX_APPS];
+static uint8_t  nsAppState[NYXSTORE_MAX_APPS];
 static int      nsN = 0, nsSub = NS_FETCH, nsSel = -1, nsPhase = NSP_MANIFEST;
 static float    nsScroll = 0;
 static int      nsLastX = 0, nsLastY = 0, nsDownY = 0, nsPrevY = 0; static bool nsDrag = false, nsMoved = false;
@@ -60,14 +60,14 @@ static bool     nsWantSha = false; static char nsShaCalc[65] EXT_RAM_BSS_ATTR;
 static TaskHandle_t nsTask = nullptr; static StackType_t* nsStack = nullptr; static StaticTask_t* nsTcb = nullptr;
 
 // ---- pasang ----
-EXT_RAM_BSS_ATTR static nyx::Manifest nsMf;
+static nyx::Manifest nsMf;
 static char     nsMfTxt[512] EXT_RAM_BSS_ATTR; static size_t nsMfLen = 0;
 static File     nsOut; static bool nsOutOpen = false; static uint32_t nsWritten = 0;
 static char     nsDir[48] EXT_RAM_BSS_ATTR, nsTmpPath[96] EXT_RAM_BSS_ATTR, nsDstPath[96] EXT_RAM_BSS_ATTR;
 
 // ---- tata letak kartu rincian (dipakai gambar & sentuh) ----
 struct NsBtnRect { int x, y, w, h, id; };
-EXT_RAM_BSS_ATTR static NsBtnRect nsBtns[3]; static int nsBtnN = 0;
+static NsBtnRect nsBtns[3]; static int nsBtnN = 0;
 
 // ------------------------------ util ------------------------------
 static void nsSetErr(const char* m) { strncpy(nsErr, m, sizeof(nsErr) - 1); nsErr[sizeof(nsErr) - 1] = 0; nsSub = NS_ERR; Serial.printf("[NyxStore] %s\n", nsErr); }

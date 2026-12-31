@@ -83,8 +83,6 @@ static String chatSendQ = "";
 static bool   chatCfgLoaded = false;
 static bool   chatCfgMode = false;
 static int    chatCfgEdit = -1;                     // field yg sedang diketik (-1 = tidak ada)
-static bool   chatOld = false;                        // LVCM_V1: true = tampilan klasik
-bool chatLvOn() { return !chatOld && !chatCfgMode && chatMsgs; }
 static int    chatScroll = 0;
 static int    chatUnread = 0;                        // CHAT_UI_V2: pesan masuk selagi user menggulir ke atas
 static uint32_t chatSeenSeq = 0;                     // CHAT_UI_V2: seq tertinggi yang sudah dihitung UI
@@ -101,18 +99,18 @@ static char              chatToastBuf[44] EXT_RAM_BSS_ATTR = "";
 // begitu pesannya kembali dari broker; kalau gagal/10 dtk tak kembali -> "Gagal" + ketuk untuk kirim ulang.
 static volatile uint8_t  chatOutState = 0;                   // 0 tidak ada, 1 mengirim, 2 gagal
 static char              chatOutText[CHAT_TEXT_LEN] EXT_RAM_BSS_ATTR = "";
-EXT_RAM_BSS_ATTR static char              chatOutName[CHAT_USER_LEN] = "";
+static char              chatOutName[CHAT_USER_LEN] = "";
 static uint32_t          chatOutMs = 0;
 static int               chatOutX = 0, chatOutY = 0, chatOutW = 0, chatOutH = 0;   // area bubble (utk ketuk kirim ulang)
 // BALAS: tahan bubble -> bar "Membalas ..." di atas kotak input. Format di kabel: "{r:Nama:kutipan}isi pesan"
 // (HP berfirmware lama menampilkannya apa adanya; yg baru menggambar kutipan di dalam bubble).
 static bool              chatReplyOn = false;
-EXT_RAM_BSS_ATTR static char              chatReplyName[CHAT_USER_LEN] = "";
-EXT_RAM_BSS_ATTR static char              chatReplyQuote[30] = "";
+static char              chatReplyName[CHAT_USER_LEN] = "";
+static char              chatReplyQuote[30] = "";
 static int               chatHitN = 0, chatHitR[24][4] EXT_RAM_BSS_ATTR, chatHitIdx[24] EXT_RAM_BSS_ATTR;   // area bubble yg tampil (utk tahan-balas)
-EXT_RAM_BSS_ATTR static char              chatPeerName[CHAT_USER_LEN] = "";   // diisi callback MQTT (di bawah chatMx), dibaca UI
+static char              chatPeerName[CHAT_USER_LEN] = "";   // diisi callback MQTT (di bawah chatMx), dibaca UI
 static volatile uint32_t chatPeerTypeUntil = 0;              // millis() sampai kapan indikator tampil (0 = mati)
-EXT_RAM_BSS_ATTR static char              chatTypeNameBuf[CHAT_USER_LEN] = "";// nama yg dikirim task jaringan
+static char              chatTypeNameBuf[CHAT_USER_LEN] = "";// nama yg dikirim task jaringan
 static volatile bool     chatTypeSendReq = false;
 static uint32_t          chatTypeSentMs = 0;
 static float             chatTypeAnim = 0.0f;                // 0..1: tinggi slot indikator (muncul/hilang halus)
@@ -151,7 +149,7 @@ static int               chatHidN = 0;
 static volatile bool     chatDelPending = false;
 static volatile uint32_t chatDelSeq = 0;
 static uint32_t          chatDelTs = 0;
-EXT_RAM_BSS_ATTR static char              chatDelName[CHAT_USER_LEN] = "";
+static char              chatDelName[CHAT_USER_LEN] = "";
 static uint32_t          chatNotifRef = 0;          // seq tertinggi yang sudah dilihat/diberitahukan (disimpan di NVS)
 static uint32_t          chatNotifSaved = 0;
 static uint32_t          chatNotifMax = 0;          // seq tertinggi di batch riwayat yang sedang masuk
@@ -159,7 +157,7 @@ static uint32_t          chatNotifShown = 0;        // seq pesan yang namanya/is
 static bool              chatNotifBaseline = false; // pemasangan pertama: batch pertama hanya jadi acuan, tanpa notifikasi
 static int               chatNotifCount = 0;
 static volatile bool     chatNotifFlag = false;
-EXT_RAM_BSS_ATTR static char              chatNotifName[CHAT_USER_LEN] = "";
+static char              chatNotifName[CHAT_USER_LEN] = "";
 static char              chatNotifText[CHAT_TEXT_LEN] EXT_RAM_BSS_ATTR = "";
 
 static void chatCfgLoad() {
@@ -595,7 +593,6 @@ static bool chatEnsureInit() {
 // siklus hidup app
 // ---------------------------------------------------------------------
 void chatEnter() {
-  chatOld = false;   // LVCM_V1
   if (!chatEnsureInit()) { showToast(RPTR("RAM tidak cukup utk Chat"), 2500); return; }
   if (!chatConfigured() && chatCfgFromSd()) { chatCfgSave(); showToast(RPTR("Konfigurasi dimuat dari SD"), 2200); }
   { const char* un = devRegName();                    // CHAT_NAME_FOLLOW_V1: nama Chat = username publik yg sudah sinkron
@@ -1003,7 +1000,6 @@ static void chatMenuTouch(int x, int y) {
 }
 
 void drawChat(LGFX_Sprite& s) {
-  if (chatLvOn() && lvtCompose(s, SCR_CHAT)) return;   // LVCM_V1
   glassBackdrop(s); drawStatusBar(s);
   s.setTextWrap(false); s.setTextSize(1);
   if (chatToastFlag) { chatToastFlag = false; showToast(chatToastBuf, 2200); }
@@ -1354,7 +1350,6 @@ static void chatCfgFinish() {
 }
 
 void chatTouch(int x, int y, bool held, bool isNew) {
-  if (lvtUse() && chatLvOn()) return;   // LVCM_V1
   static int dragY = 0;
   static bool dragging = false;
   if (!chatMsgs) { if (isNew && isBack(x, y)) navBack(); return; }

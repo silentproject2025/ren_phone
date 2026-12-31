@@ -114,11 +114,7 @@ void petSettDraw(LGFX_Sprite& s, int type, int x, int y, int w, int h) {
     case SR_PETHUE: {
       const int x0 = x + 72, x1 = x + w - 16, my = y + h / 2;
       settPrintFit(s, x + 14, my - 4, petTx("Bebas", "Custom"), x0 - x - 22, T().text);
-      for (int px = x0; px <= x1; px++) {   // SETT_MEWAH_V1: trek warna tebal, ujung bulat
-        const int e = min(px - x0, x1 - px), R = 9;
-        const int hh = e < R ? (int)sqrtf((float)(R * R - (R - e) * (R - e))) : R;
-        s.drawFastVLine(px, my - hh, hh * 2 + 1, piRgb888(petHueRgb((float)(px - x0) / (x1 - x0) * 0.999f)));
-      }
+      for (int px = x0; px <= x1; px++) s.drawFastVLine(px, my - 3, 7, piRgb888(petHueRgb((float)(px - x0) / (x1 - x0) * 0.999f)));
       // penanda: warna terpilih
       const int r = petCfg.color >> 16, g = (petCfg.color >> 8) & 255, b = petCfg.color & 255;
       const int mx = max(r, max(g, b)), mn = min(r, min(g, b));
