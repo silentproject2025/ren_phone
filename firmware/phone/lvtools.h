@@ -266,9 +266,21 @@ static void hwButton(const char* t, lv_align_t al, int x, lv_event_cb_t cb) {
 }
 // HWMON_KLASIK_V2: susunan sama dengan HWmonitor bawaan, muat satu layar
 static lv_obj_t *hwGr[2], *hwMM[2], *hwRamV, *hwPsV, *hwBlk, *hwChipV[4];
+static int hwAct = 0;   // 1 tes speaker, 2 reset, 3 ganti tab: dijalankan di luar lv_timer_handler
+static void onHwAct(lv_event_t* e) { hwAct = (int)(intptr_t)lv_event_get_user_data(e); }
+static bool hwLfx() {
+#if RP_LFX_LINK
+  return hwmonTab == 1;
+#else
+  return false;
+#endif
+}
 static void hwSpark(lv_event_t* e) {
   lv_obj_t* o = (lv_obj_t*)lv_event_get_target(e);
   const uint8_t* v = lv_event_get_user_data(e) ? hwmonHist1 : hwmonHist0;
+#if RP_LFX_LINK
+  if (hwLfx()) v = hwmonLfxHist;
+#endif
   lv_area_t a; lv_obj_get_coords(o, &a);
   const int w = lv_area_get_width(&a) - 1, h = lv_area_get_height(&a) - 3;
   lv_draw_line_dsc_t ln; lv_draw_line_dsc_init(&ln);
@@ -298,13 +310,14 @@ static lv_obj_t* hwBar(lv_obj_t* c, int y, uint32_t col) {
   lv_obj_set_style_bg_color(m, lv_color_hex(col), LV_PART_INDICATOR);
   return m;
 }
-static void hwTop(const char* t, int x, int w, lv_event_cb_t cb) {
+static lv_obj_t* hwTop(const char* t, int x, int w, lv_event_cb_t cb, int act = 0, int y = 3, int h = 28) {
   lv_obj_t* b = lv_button_create(scr);
-  lv_obj_set_size(b, w, 28); lv_obj_set_pos(b, x, 3);
+  lv_obj_set_size(b, w, h); lv_obj_set_pos(b, x, y);
   lv_obj_set_style_bg_color(b, lv_color_hex(0x1C2236), 0);
   lv_obj_set_style_shadow_width(b, 0, 0);
-  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void*)(intptr_t)act);
   lv_obj_center(hwText(b, t, 0xFFFFFF, LV_ALIGN_CENTER, 0, 0));
+  return b;
 }
 static void buildHw() {
   hwWantOld = false; hwDrawn = 1;
@@ -313,36 +326,46 @@ static void buildHw() {
   const int fw = SCR_W - 12, half = (SCR_W - 18) / 2;
   hwTop(LV_SYMBOL_LEFT, 6, 34, onBack);
   hwText(scr, "HWmonitor", 0xFFFFFF, LV_ALIGN_TOP_LEFT, 48, 9);
-  hwTop("Detail", SCR_W - 70, 64, onHwOld);
+  hwTop("Reset", SCR_W - 62, 56, onHwAct, 2);
+  if (!hwLfx()) hwTop(LV_SYMBOL_AUDIO, SCR_W - 104, 38, onHwAct, 1);
+  int y0 = 34;
+#if RP_LFX_LINK
+  for (int i = 0; i < 2; i++) {
+    lv_obj_t* t = hwTop(i ? "Luckfox" : "ESP32", 6 + i * (half + 6), half, onHwAct, 3 + i, 34, 24);
+    if (hwmonTab == i) lv_obj_set_style_bg_color(t, lv_color_hex(0x2563EB), 0);
+  }
+  y0 = 61;
+#endif
   for (int i = 0; i < 2; i++) {
     const int w = land ? half : fw;
-    lv_obj_t* c = hwCard(land ? 6 + i * (half + 6) : 6, land ? 34 : 34 + i * 72, w, 68);
-    lv_obj_t* g = hwRing(c, 54, 7, 7, 0x34D399);
+    lv_obj_t* c = hwCard(land ? 6 + i * (half + 6) : 6, land ? y0 : y0 + i * 65, w, 62);
+    lv_obj_t* g = hwRing(c, 50, 7, 6, 0x34D399);
     lv_obj_set_style_arc_width(g, 6, LV_PART_MAIN); lv_obj_set_style_arc_width(g, 6, LV_PART_INDICATOR);
     (i ? hwA1 : hwA0) = g;
     (i ? hwV1 : hwV0) = hwText(g, "0", 0xFFFFFF, LV_ALIGN_CENTER, 0, 0);
 #if LV_FONT_MONTSERRAT_20
     lv_obj_set_style_text_font(i ? hwV1 : hwV0, &lv_font_montserrat_20, 0);
 #endif
-    hwText(c, i ? "Core 1" : "Core 0", 0xC7CDE0, LV_ALIGN_TOP_LEFT, 70, 4);
+    hwText(c, hwLfx() ? "Luckfox CPU" : (i ? "Core 1" : "Core 0"), 0xC7CDE0, LV_ALIGN_TOP_LEFT, 70, 4);
     hwGr[i] = lv_obj_create(c);
     lv_obj_remove_style_all(hwGr[i]);
-    lv_obj_set_pos(hwGr[i], 70, 23); lv_obj_set_size(hwGr[i], w - 80, 24);
+    lv_obj_set_pos(hwGr[i], 70, 22); lv_obj_set_size(hwGr[i], w - 80, 20);
     lv_obj_add_event_cb(hwGr[i], hwSpark, LV_EVENT_DRAW_MAIN_END, (void*)(intptr_t)i);
-    hwMM[i] = hwText(c, "", 0x8B93AD, LV_ALIGN_TOP_LEFT, 70, 49);
+    hwMM[i] = hwText(c, "", 0x8B93AD, LV_ALIGN_TOP_LEFT, 70, 43);
+    if (hwLfx() && i == 1) lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
   }
-  lv_obj_t* m = hwCard(6, land ? 106 : 178, fw, land ? 88 : 92);
-  const int g = land ? 29 : 31;
-  hwText(m, "RAM", 0xC7CDE0, LV_ALIGN_TOP_LEFT, 10, 5);
+  lv_obj_t* m = hwCard(6, land ? y0 + 65 : y0 + 130, fw, 86);
+  const int g = 28;
+  hwText(m, hwLfx() ? "RAM Luckfox" : "RAM", 0xC7CDE0, LV_ALIGN_TOP_LEFT, 10, 5);
   hwRamV = hwText(m, "", 0x8B93AD, LV_ALIGN_TOP_RIGHT, -10, 5);
   hwRam = hwBar(m, 24, 0x3B82F6);
-  hwText(m, "PSRAM", 0xC7CDE0, LV_ALIGN_TOP_LEFT, 10, 5 + g);
+  hwText(m, hwLfx() ? tr("Penyimpanan", "Storage") : "PSRAM", 0xC7CDE0, LV_ALIGN_TOP_LEFT, 10, 5 + g);
   hwPsV = hwText(m, "", 0x8B93AD, LV_ALIGN_TOP_RIGHT, -10, 5 + g);
   hwPs = hwBar(m, 24 + g, 0x34D399);
-  hwText(m, tr("Blok terbesar", "Largest block"), 0xC7CDE0, LV_ALIGN_TOP_LEFT, 10, 5 + 2 * g);
+  hwText(m, hwLfx() ? "Update" : tr("Blok terbesar", "Largest block"), 0xC7CDE0, LV_ALIGN_TOP_LEFT, 10, 5 + 2 * g);
   hwBlk = hwText(m, "", 0x34D399, LV_ALIGN_TOP_RIGHT, -10, 5 + 2 * g);
-  const char* nm[4] = { "CPU", tr("Suhu", "Temp"), tr("Nyala", "Uptime"), tr("Baterai", "Battery") };
-  const int cw = (SCR_W - 24) / 4, cy = land ? SCR_H - 42 : 276;
+  const char* nm[4] = { hwLfx() ? tr("Suhu", "Temp") : "CPU", hwLfx() ? tr("Nyala", "Uptime") : tr("Suhu", "Temp"), hwLfx() ? "Load" : tr("Nyala", "Uptime"), hwLfx() ? "Link" : tr("Baterai", "Battery") };
+  const int cw = (SCR_W - 24) / 4, cy = SCR_H - 40;
   for (int i = 0; i < 4; i++) {
     lv_obj_t* c = hwCard(6 + i * (cw + 4), cy, cw, 38);
     hwText(c, nm[i], 0x8B93AD, LV_ALIGN_TOP_MID, 0, 2);
@@ -361,16 +384,46 @@ static void hwMove(lv_obj_t* g, int to) {
   lv_anim_start(&an);
 }
 static void hwRefresh() {
+  if (hwAct) {
+    const int a = hwAct; hwAct = 0; vibTap();
+    if (a == 1) { const bool ok = hwmonPlayTestTone(); showToast(ok ? tr("Nada uji selesai", "Test tone done") : tr("Speaker gagal dibuka", "Speaker failed to open")); }
+    else if (a == 2) { hwmonResetStats(); showToast(tr("Min/Max direset", "Min/Max reset")); }
+#if RP_LFX_LINK
+    else { hwmonTab = a - 3; hwmonLfxOk = false; hwmonLfxMs = 0; lv_obj_clean(scr); buildHw(); }
+#endif
+    needRedraw = true;
+  }
   if (millis() - hwmonLastPoll > 500) { hwmonPoll(); hwmonLastPoll = millis(); }
   if (hwDrawn == hwmonLastPoll) return;
   hwDrawn = hwmonLastPoll;
-  for (int c = 0; c < 2; c++) {
-    const uint8_t* v = c ? hwmonHist1 : hwmonHist0;
-    int lo = 100, hi = 0;
-    for (int i = 0; i < HWMON_HIST_LEN; i++) { lo = LV_MIN(lo, v[i]); hi = LV_MAX(hi, v[i]); }
-    lv_label_set_text_fmt(hwMM[c], "min %d%%  max %d%%", lo, hi);
-    lv_obj_invalidate(hwGr[c]);
+  lv_obj_invalidate(hwGr[0]); lv_obj_invalidate(hwGr[1]);
+#if RP_LFX_LINK
+  if (hwLfx()) {
+    const bool ok = hwmonLfxOk; const LfxSysInfo& L = hwmonLfx;
+    hwMove(hwA0, hwmonLfxUsage);
+    lv_label_set_text_fmt(hwV0, "%d", hwmonLfxUsage);
+    if (ok) lv_label_set_text_fmt(hwMM[0], "min %d%%  max %d%%", hwmonLfxMin, hwmonLfxMax);
+    else lv_label_set_text(hwMM[0], tr("Tidak terhubung", "Not connected"));
+    const unsigned mt = L.memTotKB, mu = ok && mt > L.memFreeKB ? mt - L.memFreeKB : 0;
+    const unsigned dt = L.diskTotKB, du = ok && dt > L.diskFreeKB ? dt - L.diskFreeKB : 0;
+    const int rp = ok && mt ? (int)(mu * 100ULL / mt) : 0, dp = ok && dt ? (int)(du * 100ULL / dt) : 0;
+    lv_label_set_text_fmt(hwRamV, "%d%%  %u/%u MB", rp, mu / 1024, ok ? mt / 1024 : 0);
+    lv_bar_set_value(hwRam, rp, LV_ANIM_ON);
+    lv_label_set_text_fmt(hwPsV, "%d%%  %u/%u MB", dp, du / 1024, ok ? dt / 1024 : 0);
+    lv_bar_set_value(hwPs, dp, LV_ANIM_ON);
+    lv_label_set_text(hwBlk, !strncmp(hwmonUpdSt, "nospace", 7) ? tr("ruang penuh", "out of space")
+                           : !strncmp(hwmonUpdSt, "badhash", 7) ? tr("berkas rusak", "bad file")
+                           : !strncmp(hwmonUpdSt, "rollback", 8) ? tr("dibatalkan", "rolled back")
+                           : dp >= 85 ? tr("hampir penuh", "almost full") : "OK");
+    if (ok && L.tempC10 > -1000) lv_label_set_text_fmt(hwChipV[0], "%d C", L.tempC10 / 10); else lv_label_set_text(hwChipV[0], "-");
+    lv_label_set_text_fmt(hwChipV[1], "%u:%02u", ok ? (unsigned)(L.uptimeS / 3600) : 0, ok ? (unsigned)(L.uptimeS / 60 % 60) : 0);
+    lv_label_set_text_fmt(hwChipV[2], "%d.%02d", ok ? (int)(L.load100 / 100) : 0, ok ? (int)(L.load100 % 100) : 0);
+    if (ok) lv_label_set_text_fmt(hwChipV[3], "OK r%u", (unsigned)lfxSD.linkRetries()); else lv_label_set_text(hwChipV[3], tr("putus", "lost"));
+    return;
   }
+#endif
+  lv_label_set_text_fmt(hwMM[0], "min %d%%  max %d%%", LV_MIN(hwmonMinUsage0, hwmonMaxUsage0), hwmonMaxUsage0);
+  lv_label_set_text_fmt(hwMM[1], "min %d%%  max %d%%", LV_MIN(hwmonMinUsage1, hwmonMaxUsage1), hwmonMaxUsage1);
   hwMove(hwA0, hwmonUsage0); hwMove(hwA1, hwmonUsage1);
   lv_label_set_text_fmt(hwV0, "%d", hwmonUsage0);
   lv_label_set_text_fmt(hwV1, "%d", hwmonUsage1);
