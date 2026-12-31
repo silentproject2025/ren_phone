@@ -525,7 +525,7 @@ static void idle(Screen cur){   // dipanggil tiap loop
   if(!inited) return;
   if(cur!=SCR_HOME || locked){
     if(search){ lv_obj_delete(search); search=results=ta=nullptr; }
-    if(!ccOn) freeDraw(); swpFree(); lastFrame=0;                                   // RAM internal dikembalikan
+    if(!ccOn && !lvtOpen) freeDraw(); swpFree(); lastFrame=0;                                   // RAM internal dikembalikan
     if(cur==SCR_THEME||cur==SCR_SETTINGS||cur==SCR_HOMEEDIT){ sig=0; icKey=0; bgKey=0; }
   }
 }
@@ -570,10 +570,10 @@ static void frame(bool touched,int tx,int ty,bool plain){
 }
 }  // namespace lvh
 void lvhCcEnd();
-static void lvhCompose(LGFX_Sprite& s){ lvh::compose(s); }
+static void lvhCompose(LGFX_Sprite& s){ lvtDrop(); lvh::compose(s); }
 static bool lvhIconGeom(int i,int& x,int& y,int& w,int& h,int& r){ return lvh::iconGeom(i,x,y,w,h,r); }
 static void lvhIdle(Screen c){ lvh::idle(c); }
-static void lvhFrame(bool t,int x,int y,bool p){ lvh::frame(t,x,y,p); }
+static void lvhFrame(bool t,int x,int y,bool p){ lvtDrop(); lvh::frame(t,x,y,p); }
 int lvhSwipeModeGet(){ return lvh::modeGet(); }
 bool lvhSwipeModeSet(int m){ return lvh::modeSet(m); }
 #else

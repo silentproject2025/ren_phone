@@ -213,6 +213,7 @@ static void swBtn(LGFX_Sprite& s, int x, int y, int w, int h, const char* lb, ui
 }
 
 void drawSw(LGFX_Sprite& s) {
+  if (lvtCompose(s)) return;   // LVTOOLS_V2
   glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
   iosTitle(s, 8, 26, swTab == 0 ? "Stopwatch" : "Timer");
 
@@ -311,6 +312,7 @@ void drawSw(LGFX_Sprite& s) {
 }
 
 void swTouch(int x, int y, bool held, bool isNew) {
+  if (lvtUse()) return;   // LVTOOLS_V2: disentuh lewat LVGL
   if (!isNew) return;
   if (isBack(x, y)) { navBack(); return; }
 

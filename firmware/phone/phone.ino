@@ -2050,6 +2050,7 @@ int hwsModeGet(); bool hwsModeSet(int); const char* hwsModeText(int); bool hwsFl
 void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
+bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
 bool lvhOn(); int lvhSwipeModeGet(); bool lvhSwipeModeSet(int); void lvhCcEnd(); bool lvccUse(); void lvccCompose(LGFX_Sprite& s); void lvccLoop(bool,int,int); bool lvhPanelDirty=true;   // LVHOME_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
@@ -28933,6 +28934,12 @@ void loop(){
   }
 
 #if defined(RP_BOARD_ACCRETION_V3)
+  lvtTick();   // LVTOOLS_V2
+  if(curScreen()==SCR_STOPWATCH && !locked && lvtUse()){
+    bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
+                 && ((int)(diCurY+diCurH) < homeGridClipTop());
+    lvtFrame(touched,tx,ty,plain);
+  } else
   if(curScreen()==SCR_HOME && lvhOn()){   // LVHOME_V1
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
                  && ((int)(diCurY+diCurH) < homeGridClipTop());

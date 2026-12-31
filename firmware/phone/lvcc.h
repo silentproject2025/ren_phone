@@ -211,6 +211,7 @@ bool lvccUse(){ return lvhOn() && lvh::inited && !lvh::failed && !lvh::ccFail; }
 void lvccCompose(LGFX_Sprite& s){   // dipanggil drawControlCenter: canvas = latar bersih saat pertama kali
   using namespace lvh;
   if(ccOn && (ccW!=SCR_W || ccSig!=ccKey())) ccDrop();
+  if(!ccOn) lvtDrop();   // LVTOOLS_V2
   if(!ccOn && !ccBuild(s)){ ccFail=true; return; }
   ccPos(); ccRender(false);
   s.pushImage(0,0,ccW,ccH,(lgfx::swap565_t*)ccFb);

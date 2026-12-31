@@ -1,0 +1,197 @@
+// lvtools.h -- LVTOOLS_V2: layar Stopwatch/Timer (+ Kalender) digambar LVGL, mengganti layar lama di Accretion v3.
+// Di-include dari lvtools_renphone.ino supaya variabel di features_renphone.ino terlihat.
+#pragma once
+#if defined(RP_BOARD_ACCRETION_V3)
+namespace lvt {
+static lv_obj_t *scr, *prev, *tv, *rm, *rs, *left, *tmTxt, *swLbl, *swTxt, *laps;
+static bool backReq = false;
+static uint32_t lastUi = 0, lastFrame = 0;
+static int builtW = 0;
+
+static void onBack(lv_event_t*) { backReq = true; }
+static void onTimer(lv_event_t*) {
+  if (tmRinging) { swStopRing(); tmRemain = tmTotal; }
+  else if (tmRunning) tmRunning = false;
+  else {
+    const uint32_t t = (lv_roller_get_selected(rm) * 60UL + lv_roller_get_selected(rs)) * 1000UL;
+    if (!t) return;
+    if (t != tmTotal || tmRemain == 0) { tmTotal = t; tmRemain = t; }   // selain itu: lanjut dari jeda
+    tmRunning = true; tmLastMs = millis();
+  }
+  vibTap(); lastUi = 0;
+}
+static void onTimerReset(lv_event_t*) { swStopRing(); tmRunning = false; tmRemain = tmTotal; vibTap(); lastUi = 0; }
+static void onSw(lv_event_t*) {
+  swRunning = !swRunning;
+  if (swRunning) swLastMs = millis();
+  vibTap(); lastUi = 0;
+}
+static void showLaps() {
+  char out[320] = ""; size_t p = 0;
+  for (int k = 0; k < 6 && k < swLapN; k++) {
+    const int i = swLapN - 1 - k;
+    char a[16]; swFmt(a, sizeof(a), swLaps[i], true);
+    p += snprintf(out + p, sizeof(out) - p, "Lap %d     %s\n", i + 1, a);
+  }
+  lv_label_set_text(laps, out);
+}
+static void onLap(lv_event_t*) {
+  if (swRunning && swLapN < SW_MAX_LAPS) { swLaps[swLapN++] = swElapsed; vibTap(); showLaps(); }
+}
+static void onSwReset(lv_event_t*) { swRunning = false; swElapsed = 0; swLapN = 0; vibTap(); showLaps(); lastUi = 0; }
+
+static lv_obj_t* button(lv_obj_t* par, const char* txt, int x, int y, int w, lv_event_cb_t cb) {
+  lv_obj_t* b = lv_button_create(par);
+  lv_obj_set_size(b, w, 40);
+  lv_obj_align(b, LV_ALIGN_TOP_MID, x, y);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, txt);
+  lv_obj_center(l);
+  return l;
+}
+static lv_obj_t* roller(lv_obj_t* par, int n, int sel, int x) {
+  static char opt[400];
+  int p = 0;
+  for (int i = 0; i < n; i++) p += snprintf(opt + p, sizeof(opt) - p, "%s%02d", i ? "\n" : "", i);
+  lv_obj_t* r = lv_roller_create(par);
+  lv_roller_set_options(r, opt, LV_ROLLER_MODE_INFINITE);
+  lv_roller_set_visible_row_count(r, 3);
+  lv_roller_set_selected(r, sel, LV_ANIM_OFF);
+  lv_obj_set_width(r, 90);
+  lv_obj_align(r, LV_ALIGN_TOP_MID, x, 0);
+  return r;
+}
+static void build() {
+  builtW = SCR_W;
+  const bool land = SCR_W > SCR_H;
+  scr = lv_obj_create(NULL);
+  lv_obj_set_style_bg_color(scr, lvh::C(T().bg), 0);
+  lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+  lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  tv = lv_tabview_create(scr);
+  lv_obj_set_size(tv, SCR_W, SCR_H - 40);
+  lv_obj_set_pos(tv, 0, 0);
+  lv_tabview_set_tab_bar_size(tv, 34);
+  lv_obj_t* a = lv_tabview_add_tab(tv, "Stopwatch");
+  lv_obj_t* b = lv_tabview_add_tab(tv, "Timer");
+  lv_obj_t* c = lv_tabview_add_tab(tv, "Kalender");
+
+  swLbl = lv_label_create(a);
+#if LV_FONT_MONTSERRAT_32
+  lv_obj_set_style_text_font(swLbl, &lv_font_montserrat_32, 0);
+#endif
+  lv_obj_align(swLbl, LV_ALIGN_TOP_MID, 0, 0);
+  swTxt = button(a, "Mulai", 0, 46, 100, onSw);
+  button(a, "Reset", -100, 46, 80, onSwReset);
+  button(a, "Lap", 100, 46, 80, onLap);
+  laps = lv_label_create(a);
+  lv_obj_align(laps, LV_ALIGN_TOP_MID, 0, 96);
+  showLaps();
+
+  const uint32_t sec = tmTotal / 1000UL;
+  rm = roller(b, 100, (int)min((uint32_t)99, (uint32_t)(sec / 60)), -52);
+  rs = roller(b, 60, (int)(sec % 60), 52);
+  left = lv_label_create(b);
+  lv_obj_align(left, LV_ALIGN_TOP_MID, 0, land ? 100 : 130);
+  tmTxt = button(b, "Mulai", 58, land ? 122 : 170, 110, onTimer);
+  button(b, "Reset", -58, land ? 122 : 170, 110, onTimerReset);
+
+  struct tm t;
+  if (ntpSynced && getLocalTime(&t, 0)) {
+    lv_obj_t* cal = lv_calendar_create(c);
+    lv_obj_set_size(cal, lv_pct(100), lv_pct(100));
+    lv_calendar_set_today_date(cal, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+    lv_calendar_set_showed_date(cal, t.tm_year + 1900, t.tm_mon + 1);
+    lv_calendar_header_arrow_create(cal);
+  } else {
+    lv_obj_t* l = lv_label_create(c);
+    lv_label_set_text(l, "Jam belum tersinkron");
+    lv_obj_center(l);
+  }
+  lv_tabview_set_active(tv, swTab, LV_ANIM_OFF);
+
+  lv_obj_t* x = lv_button_create(scr);
+  lv_obj_set_size(x, 120, 32);
+  lv_obj_align(x, LV_ALIGN_BOTTOM_MID, 0, -4);
+  lv_obj_add_event_cb(x, onBack, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* xl = lv_label_create(x);
+  lv_label_set_text(xl, LV_SYMBOL_LEFT " Kembali");
+  lv_obj_center(xl);
+}
+static void setText(lv_obj_t* l, const char* s) { if (strcmp(lv_label_get_text(l), s)) lv_label_set_text(l, s); }
+static void refresh() {
+  if (millis() - lastUi < 50) return;
+  lastUi = millis();
+  swTab = (int)lv_tabview_get_tab_active(tv);
+  char b[24];
+  swFmt(b, sizeof(b), swElapsed, true);
+  setText(swLbl, b);
+  setText(swTxt, swRunning ? "Henti" : "Mulai");
+  const uint32_t s = (tmRemain + (tmRunning ? 999UL : 0UL)) / 1000UL;
+  if (tmRinging) strlcpy(b, "SELESAI!", sizeof(b));
+  else snprintf(b, sizeof(b), "Sisa %02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+  setText(left, b);
+  setText(tmTxt, tmRinging ? "Stop" : (tmRunning ? "Jeda" : "Mulai"));
+}
+static void drop() {
+  if (!scr) return;
+  if (lv_screen_active() == scr) lv_screen_load(prev);
+  lv_obj_delete(scr);
+  scr = nullptr; lvtOpen = false;
+  lv_obj_invalidate(lv_screen_active());
+  lvhPanelDirty = true;
+}
+static bool show() {
+  lvh::ccEnd();                       // Control Center sudah ditutup -> lepas layarnya dulu
+  if (!lvh::ensure()) return false;
+  if (scr && builtW != SCR_W) drop();
+  if (!scr) { prev = lv_screen_active(); build(); lastUi = 0; }
+  lvtOpen = true;
+  if (lv_screen_active() != scr) lv_screen_load(scr);
+  return true;
+}
+}  // namespace lvt
+
+bool lvtUse() { return lvhOn() && lvh::inited && !lvh::failed; }
+void lvtDrop() { lvt::drop(); }
+void lvtTick() { if (lvt::scr && curScreen() != SCR_STOPWATCH && !lvh::ccOn) lvt::drop(); }
+bool lvtCompose(LGFX_Sprite& s) {     // gambar ke canvas (animasi buka/tutup, App Switcher, toast)
+  if (!lvtUse() || s.width() != SCR_W) return false;
+  if (lvh::ccOn && controlCenterOpen) { s.fillSprite(T().bg); return true; }
+  if (!lvt::show()) return false;
+  lvt::lastUi = 0; lvt::refresh();
+  lvh::direct = false;
+  lv_obj_invalidate(lvt::scr);
+  lv_refr_now(lvh::disp);
+  lvh::hasMiss = false;
+  s.pushImage(0, 0, lvh::W, lvh::H, (lgfx::swap565_t*)lvh::shadow);
+  drawToast(s);
+  return true;
+}
+void lvtFrame(bool touched, int tx, int ty, bool plain) {
+  if (!lvt::show()) return;
+  const bool resumed = millis() - lvt::lastFrame > 120;
+  if (resumed) { lv_indev_reset(lvh::indev, NULL); if (touched) lv_indev_wait_release(lvh::indev); lvhPanelDirty = true; }
+  lvh::tDown = touched;
+  if (touched) { lvh::tX = tx; lvh::tY = ty; }
+  lvt::refresh();
+  if (plain && lvhPanelDirty) { lvhPanelDirty = false; lv_obj_invalidate(lvt::scr); }
+  rpAsyncFinish();
+  lvh::direct = plain; lvh::changed = false;
+  if (plain) display.startWrite();
+  lv_timer_handler();
+  if (plain) display.endWrite();
+  lvh::direct = false;
+  if (!plain && (lvh::changed || needRedraw)) { renderCurrentFrame(); push(); }
+  needRedraw = false;
+  lvt::lastFrame = millis();
+  if (lvt::backReq) { lvt::backReq = false; vibTap(); navBack(); }
+}
+#else
+bool lvtUse() { return false; }
+void lvtDrop() {}
+void lvtTick() {}
+bool lvtCompose(LGFX_Sprite&) { return false; }
+void lvtFrame(bool, int, int, bool) {}
+#endif
