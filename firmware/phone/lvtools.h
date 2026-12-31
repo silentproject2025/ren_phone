@@ -1065,6 +1065,107 @@ static void memoRefresh() {
   setText(mPlayL, memoPlayActive() ? tr("Henti", "Stop") : tr("Putar", "Play"));
   if (memoSig() != mSig) memoFill();
 }
+// ---------------- LVTA_V1: Telepon (layar dial) + AI Chat ----------------
+static uint32_t pSig = 0, aSig = 0;
+static String* phoneTarget() { return callTab == 0 ? &callTargetS : &callLanIpS; }
+static uint32_t phoneSig() { return 1u + callTab + callRegState * 4 + callRecentCount * 32 + callScanCount * 2048; }
+static void onPhoneType(lv_event_t*) { *phoneTarget() = lv_textarea_get_text(cTa); }
+static void onPhoneKb(lv_event_t*) { chatKbShow(false); }
+static void phoneFill() {
+  lv_obj_clean(cList);
+  const int w = SCR_W - 20;
+  lva::text(cList, callRegState == 2 ? tr("SIP terdaftar", "SIP registered") : callRegState == 1 ? tr("Mendaftar...", "Registering...") : callRegState == 3 ? tr("SIP gagal", "SIP failed") : tr("SIP mati", "SIP off"), lva::th.sub);
+  lva::pill(cList, callTab == 0 ? "SIP  >  LAN" : "LAN  >  SIP", w, LVA_SRC);
+  if (callTab == 0) {
+    for (int i = 0; i < callRecentCount; i++) lva::pill(cList, callRecent[i], w, LVA_ROW, i);
+  } else {
+    lva::pill(cList, tr("Pindai jaringan", "Scan network"), w, LVA_REFRESH);
+    for (int i = 0; i < callScanCount; i++) lva::pill(cList, callScanIp[i], w, LVA_ROW, i);
+  }
+  pSig = phoneSig();
+}
+static void buildPhone() {
+  cmTheme();
+  lva::header(scr, tr("Telepon", "Phone"), LV_SYMBOL_SETTINGS, LVA_MORE);
+  lv_obj_align(lva::roundBtn(scr, LV_SYMBOL_CALL, 34, true, LVA_PLAY), LV_ALIGN_TOP_RIGHT, -50, 6);
+  cList = lva::column(scr, 46);
+  cTa = lv_textarea_create(scr);
+  lv_textarea_set_one_line(cTa, true);
+  lv_textarea_set_max_length(cTa, 40);
+  lv_textarea_set_placeholder_text(cTa, tr("Nomor / IP tujuan", "Number / IP"));
+  lv_textarea_set_text(cTa, phoneTarget()->c_str());
+  lv_obj_set_width(cTa, SCR_W - 8);
+  lv_obj_add_event_cb(cTa, onChatTa, LV_EVENT_CLICKED, NULL);
+  lv_obj_add_event_cb(cTa, onPhoneType, LV_EVENT_VALUE_CHANGED, NULL);
+  cKb = lv_keyboard_create(scr);
+  lv_obj_set_size(cKb, SCR_W, lvh::kbBigH(SCR_H));
+  lv_keyboard_set_textarea(cKb, cTa);
+  lv_obj_add_event_cb(cKb, onPhoneKb, LV_EVENT_READY, NULL);
+  lv_obj_add_event_cb(cKb, onPhoneKb, LV_EVENT_CANCEL, NULL);
+  chatKbShow(false);
+  phoneFill();
+}
+static void phoneRefresh() {
+  const int a = lva::act, v = lva::arg; lva::act = LVA_NONE;
+  if (a != LVA_NONE) vibTap();
+  if (a == LVA_BACK) backReq = true;
+  else if (a == LVA_MORE) { callPage = 1; needRedraw = true; return; }   // pengaturan: tampilan lama
+  else if (a == LVA_SRC) { callTab ^= 1; lv_textarea_set_text(cTa, phoneTarget()->c_str()); }
+  else if (a == LVA_REFRESH) callPost(CRQ_SCAN, "");
+  else if (a == LVA_PLAY) { callDoDial(*phoneTarget(), callTab == 0); if (callTab == 1) callCfgSave(); needRedraw = true; }
+  else if (a == LVA_ROW) {
+    if (callTab == 0 && v < callRecentCount) { callTargetS = callRecent[v]; callDoDial(callTargetS, true); needRedraw = true; }
+    else if (callTab == 1 && v < callScanCount) { callLanIpS = callScanIp[v]; callDoDial(callLanIpS, false); needRedraw = true; }
+  }
+  if (phoneSig() != pSig) phoneFill();
+}
+static uint32_t aiSig() {
+  uint32_t h = appHash(aiResponse.c_str(), aiResponse.length());
+  return appHash(aiLastPrompt.c_str(), aiLastPrompt.length(), h) ^ (aiLoading ? 1 : 0);
+}
+static void aiFill() {
+  lv_obj_clean(cList);
+  if (aiLastPrompt.length()) chatBubble("", aiLastPrompt.c_str(), true);
+  if (aiResponse.length()) chatBubble("AI", aiResponse.c_str(), false);
+  else if (!aiLastPrompt.length()) lva::text(cList, tr("Tanya apa saja", "Ask anything"), lva::th.sub);
+  aSig = aiSig();
+  lv_obj_update_layout(cList);
+  lv_obj_scroll_to_y(cList, 0, LV_ANIM_OFF);
+}
+static void aiSendLv() {
+  if (aiLoading) return;
+  aiPrompt = lv_textarea_get_text(cTa);
+  if (!aiPrompt.length()) return;
+  saveGeminiKey(); triggerGeminiAI();
+  lv_textarea_set_text(cTa, "");
+  chatKbShow(false);
+}
+static void onAiKb(lv_event_t* e) { if (lv_event_get_code(e) == LV_EVENT_READY) aiSendLv(); else chatKbShow(false); }
+static void buildAi() {
+  cmTheme();
+  lva::header(scr, "AI Chat", LV_SYMBOL_SETTINGS, LVA_MORE);
+  cList = lva::column(scr, 46);
+  lv_obj_set_style_pad_hor(cList, 8, 0);
+  lv_obj_set_flex_align(cList, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  cTa = lv_textarea_create(scr);
+  lv_textarea_set_one_line(cTa, true);
+  lv_textarea_set_placeholder_text(cTa, tr("Tulis pertanyaan...", "Ask..."));
+  lv_obj_set_width(cTa, SCR_W - 8);
+  lv_obj_add_event_cb(cTa, onChatTa, LV_EVENT_CLICKED, NULL);
+  cKb = lv_keyboard_create(scr);
+  lv_obj_set_size(cKb, SCR_W, lvh::kbBigH(SCR_H));
+  lv_keyboard_set_textarea(cKb, cTa);
+  lv_obj_add_event_cb(cKb, onAiKb, LV_EVENT_READY, NULL);
+  lv_obj_add_event_cb(cKb, onAiKb, LV_EVENT_CANCEL, NULL);
+  chatKbShow(false);
+  aiFill();
+}
+static void aiRefresh() {
+  const int a = lva::act; lva::act = LVA_NONE;
+  if (a == LVA_BACK) backReq = true;
+  else if (a == LVA_MORE) { vibTap(); aiOld = true; needRedraw = true; return; }
+  if (aiSig() != aSig) aiFill();
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -1074,6 +1175,8 @@ static void build() {
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   if (builtFor == SCR_CALC) { buildCalc(); return; }
   if (builtFor == SCR_POMODORO) { buildPomo(); return; }
+  if (builtFor == SCR_CALL) { lva::act = LVA_NONE; buildPhone(); return; }
+  if (builtFor == SCR_AICHAT) { lva::act = LVA_NONE; buildAi(); return; }
   if (builtFor == SCR_CHAT) { lva::act = LVA_NONE; buildChat(); return; }
   if (builtFor == SCR_MEMO) { lva::act = LVA_NONE; buildMemo(); return; }
   if (builtFor == SCR_TRIVIA || builtFor == SCR_NEOPIXEL) { lva::act = LVA_NONE; tnBuild(0); return; }
@@ -1129,6 +1232,8 @@ static void refresh() {
   lastUi = millis();
   if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
   if (builtFor == SCR_POMODORO) { pomoRefresh(); return; }
+  if (builtFor == SCR_CALL) { phoneRefresh(); return; }
+  if (builtFor == SCR_AICHAT) { aiRefresh(); return; }
   if (builtFor == SCR_CHAT) { chatRefresh(); return; }
   if (builtFor == SCR_MEMO) { memoRefresh(); return; }
   if (builtFor == SCR_TRIVIA || builtFor == SCR_NEOPIXEL) { tnRefresh(); return; }
@@ -1186,6 +1291,7 @@ void lvtTick() {
   if (curScreen() != SCR_FILEEXPLORER) fxLvLeave();
   if (!lvt::scr || lvh::ccOn) return;
   if (curScreen() != lvt::builtFor) lvt::drop();
+  else if ((lvt::builtFor == SCR_CALL && !callLvOn()) || (lvt::builtFor == SCR_AICHAT && !aiLvOn())) { lvt::drop(); needRedraw = true; }   // LVTA_V1
   else if (lvt::builtFor == SCR_CHAT && !chatLvOn()) { lvt::drop(); needRedraw = true; }   // LVCM_V1
   else if (lvt::isApp(lvt::builtFor) && !lvaOn(lvt::builtFor)) { lvt::drop(); needRedraw = true; }   // LVAPPS_V1: pindah ke tampilan klasik
 }

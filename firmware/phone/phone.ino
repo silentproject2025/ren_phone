@@ -2052,7 +2052,7 @@ void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
 bool hwmOld=false, settOld=false, settFromLv=false; int settLvPage=-1; bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
-bool lvaOn(int scr); bool chatLvOn();
+bool lvaOn(int scr); bool chatLvOn(); bool callLvOn(); bool aiLvOn();
 bool musLvWant(); void musLvLeave(); void musLvGet(LvaMusic&); void musLvAct(int,int); int musLvPage(); bool musLvBack(); void musLvOnline(LvaOnline&); const char* lvaQuery();
 bool wxaLvWant(); void wxaLvPoll(); void wxaLvGet(LvaWeather&); void wxaLvAct(int);
 bool battLvWant(); void battLvLeave(); void battLvGet(LvaBatt&); void battLvMore();
@@ -14874,7 +14874,9 @@ static AiLine* aiLinesPtr(){
 }
 #define aiLinesBuf (aiLinesPtr())
 
-void aiEnter(){ aiRespScrollY = 0; aiFollow = 2; }   // CHAT_UI_V2
+static bool aiOld = false;   // LVTA_V1: true = tampilan klasik
+bool aiLvOn() { return !aiOld; }
+void aiEnter(){ aiOld = false; aiRespScrollY = 0; aiFollow = 2; }   // CHAT_UI_V2
 void aiExit(){}
 
 // Word-wrap manual (font default = ~6px/karakter) supaya kita tahu persis
@@ -15060,6 +15062,7 @@ void aiModelMenuTouch(int tx,int ty){
 }
 
 void drawAiChat(LGFX_Sprite& s){
+  if(aiLvOn() && lvtCompose(s, SCR_AICHAT)) return;   // LVTA_V1
   iosBackdrop(s); drawStatusBar(s);
   s.setTextWrap(false); s.setTextSize(1);
 
@@ -15256,6 +15259,7 @@ void drawAiChat(LGFX_Sprite& s){
 void aiTouch(int x,int y,bool held,bool isNew){
   static int dragLastY=0;
   static bool dragging=false;
+  if(lvtUse() && aiLvOn()) return;   // LVTA_V1
 
   if(kbVisible){
     if(!isNew) return;
@@ -28988,7 +28992,7 @@ void loop(){
 #if defined(RP_BOARD_ACCRETION_V3)
   lvtTick();   // LVTOOLS_V2
   if(settOld && !clkPickOpen && !clkEditOpen){ settOld=false; settFromLv=false; needRedraw=true; }   // LVSETT_V4: overlay jam ditutup
-  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || curScreen()==SCR_POMODORO || curScreen()==SCR_TRIVIA || curScreen()==SCR_NEOPIXEL || curScreen()==SCR_MEMO || (curScreen()==SCR_CHAT && chatLvOn()) || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld) || lvaOn(curScreen())) && !locked && lvtUse()){
+  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || curScreen()==SCR_POMODORO || curScreen()==SCR_TRIVIA || curScreen()==SCR_NEOPIXEL || curScreen()==SCR_MEMO || (curScreen()==SCR_CALL && callLvOn()) || (curScreen()==SCR_AICHAT && aiLvOn()) || (curScreen()==SCR_CHAT && chatLvOn()) || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld) || lvaOn(curScreen())) && !locked && lvtUse()){
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
                  && ((int)(diCurY+diCurH) < homeGridClipTop());
     lvtFrame(touched,tx,ty,plain);

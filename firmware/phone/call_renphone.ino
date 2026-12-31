@@ -3061,6 +3061,7 @@ static void callCenter(LGFX_Sprite& s, int x, int w, int y, const char* t) {
 //  LAYAR PANGGILAN (CALL_UI_V2): hero (avatar, nama, status/timer, meter) + tombol bulat
 //  Portrait: hero di atas, tombol di bawah. Landscape: hero di kiri, tombol di kanan.
 // ---------------------------------------------------------------------
+bool callLvOn() { return !callOvl && callPage == 0 && callPhase == CPH_IDLE; }   // LVTA_V1: panggilan & pengaturan tetap tampilan lama
 static void callAreaY(int& top, int& bot) { top = STATUS_H + 4; bot = callOvl ? SCR_H - 10 : backY() - 6; }
 
 static void callActGeom(int& ax, int& aw, int& y0, int& cr, int& pillH) {
@@ -3397,6 +3398,7 @@ static void callDrawRow(LGFX_Sprite& s, int x, int y, int w, int h, const char* 
 }
 
 void drawCall(LGFX_Sprite& s) {
+  if (callLvOn() && lvtCompose(s, SCR_CALL)) return;   // LVTA_V1
   callMarkU(41);
   glassBackdrop(s); drawStatusBar(s); UiSmooth _f(s);
   s.setTextWrap(false); _f.size(1);
@@ -3559,6 +3561,7 @@ void callOverlayTouch(bool newT, int x, int y) {
 
 void callTouch(int x, int y, bool held, bool isNew) {
   callMarkU(42);
+  if (lvtUse() && callLvOn()) return;   // LVTA_V1
   if (kbVisible) {
     if (!isNew) return;
     if (y < kbY() - 2) { kbVisible = false; kbTarget = nullptr; callCfgEdit = -1; }
