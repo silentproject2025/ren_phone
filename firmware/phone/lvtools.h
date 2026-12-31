@@ -73,12 +73,11 @@ static void calcFillMap() {
     calcMap[n++] = r < 5 ? "\n" : "";
   }
 }
-static void onCalcKey(lv_event_t*) {
-  const uint32_t id = lv_buttonmatrix_get_selected_button(calcPad);
-  const char* l = lv_buttonmatrix_get_button_text(calcPad, id);
-  if (!l) return;
-  calcApplyLabel(l);
-  if (id < 4) { calcFillMap(); lv_buttonmatrix_set_map(calcPad, calcMap); lv_buttonmatrix_set_button_width(calcPad, 22, 2); }
+static lv_obj_t* calcKeys[23];
+static void onCalcKey(lv_event_t* e) {
+  const int id = (int)(intptr_t)lv_event_get_user_data(e);
+  calcApplyLabel(calcLabelAt(id / 4, id % 4));
+  if (id < 4) for (int c = 0; c < 4; c++) lv_label_set_text(lv_obj_get_child(calcKeys[c], 0), calcLabelAt(0, c));
   vibTap(); lastUi = 0;
 }
 static void onCalcErase(lv_event_t*) {   // ketuk angka: hapus satu karakter
@@ -86,37 +85,50 @@ static void onCalcErase(lv_event_t*) {   // ketuk angka: hapus satu karakter
   else calcInput.remove(calcInput.length() - 1);
   vibTap(); lastUi = 0;
 }
-static void backButton() {
-  lv_obj_t* x = lv_button_create(scr);
-  lv_obj_set_size(x, 120, 32);
-  lv_obj_align(x, LV_ALIGN_BOTTOM_MID, 0, -4);
-  lv_obj_add_event_cb(x, onBack, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* l = lv_label_create(x);
-  lv_label_set_text(l, LV_SYMBOL_LEFT " Kembali");
+static lv_obj_t* calcBtn(int x, int y, int w, int h, const char* t, lv_color_t bg, lv_color_t fg, lv_event_cb_t cb, int id) {
+  lv_obj_t* b = lv_button_create(scr);
+  lv_obj_set_size(b, w, h); lv_obj_set_pos(b, x, y);
+  lv_obj_set_style_radius(b, h / 2, 0);
+  lv_obj_set_style_bg_color(b, bg, 0);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void*)(intptr_t)id);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, t);
+  lv_obj_set_style_text_color(l, fg, 0);
   lv_obj_center(l);
+  return b;
 }
 static void buildCalc() {
-  calcPrev = lv_label_create(scr);
-  lv_obj_set_pos(calcPrev, 10, 4);
-  calcOut = lv_label_create(scr);
+  const lv_color_t sf = lvh::C(T().surface), s2 = lvh::C(T().surface2), tx = lvh::C(T().text), ac = lvh::C(T().accent);
+  const lv_color_t ink = lvh::C(appIconInk(T().accent));
+  const int dh = SCR_H > SCR_W ? 92 : 54;
+  lv_obj_t* d = lv_obj_create(scr);
+  lv_obj_set_size(d, SCR_W - 12, dh); lv_obj_set_pos(d, 6, 6);
+  lv_obj_set_style_radius(d, 18, 0); lv_obj_set_style_bg_color(d, sf, 0);
+  lv_obj_set_style_border_width(d, 0, 0); lv_obj_set_style_pad_all(d, 0, 0);
+  lv_obj_remove_flag(d, LV_OBJ_FLAG_SCROLLABLE);
+  calcPrev = lv_label_create(d);
+  lv_obj_set_style_text_color(calcPrev, lvh::C(T().subtext), 0);
+  lv_obj_align(calcPrev, LV_ALIGN_TOP_RIGHT, -14, 6);
+  calcOut = lv_label_create(d);
+  lv_obj_set_style_text_color(calcOut, tx, 0);
 #if LV_FONT_MONTSERRAT_32
   lv_obj_set_style_text_font(calcOut, &lv_font_montserrat_32, 0);
 #endif
-  lv_obj_align(calcOut, LV_ALIGN_TOP_RIGHT, -10, 16);
-  lv_obj_add_flag(calcOut, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_ext_click_area(calcOut, 14);
-  lv_obj_add_event_cb(calcOut, onCalcErase, LV_EVENT_CLICKED, NULL);
-  calcPad = lv_buttonmatrix_create(scr);
-  calcFillMap();
-  lv_buttonmatrix_set_map(calcPad, calcMap);
-  lv_buttonmatrix_set_button_width(calcPad, 22, 2);   // tombol "=" dua kolom
-  lv_obj_set_size(calcPad, SCR_W, SCR_H - 96);
-  lv_obj_set_pos(calcPad, 0, 56);
-  lv_obj_set_style_pad_all(calcPad, 4, 0);
-  lv_obj_set_style_pad_gap(calcPad, 4, 0);
-  lv_obj_set_style_bg_opa(calcPad, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(calcPad, 0, 0);
-  lv_obj_add_event_cb(calcPad, onCalcKey, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_align(calcOut, LV_ALIGN_BOTTOM_RIGHT, -14, -4);
+  lv_obj_t* del = calcBtn(0, 0, 44, 28, LV_SYMBOL_BACKSPACE, s2, tx, onCalcErase, 0);
+  lv_obj_set_parent(del, d); lv_obj_set_pos(del, 8, 8);
+  const int y0 = dh + 12, kw = (SCR_W - 12 - 12) / 4, kh = (SCR_H - y0 - 10 - 20) / 6;
+  for (int i = 0; i < 23; i++) {
+    const int r = i / 4, c = i % 4;
+    const char* t = calcLabelAt(r, c);
+    const bool eq = !strcmp(t, "="), op = r > 0 && (!strcmp(t, "/") || !strcmp(t, "x") || !strcmp(t, "-") || !strcmp(t, "+"));
+    calcKeys[i] = calcBtn(6 + c * (kw + 4), y0 + r * (kh + 4), (i == 22) ? kw * 2 + 4 : kw, kh, t,
+                          eq ? ac : (op || r < 2 ? s2 : sf), eq ? ink : (op ? ac : tx), onCalcKey, i);
+#if LV_FONT_MONTSERRAT_20
+    if (r > 0) lv_obj_set_style_text_font(lv_obj_get_child(calcKeys[i], 0), &lv_font_montserrat_20, 0);
+#endif
+  }
 }
 static lv_obj_t *noteTa, *noteDlg;
 static int noteAct = 0;   // 1 Simpan, 2 Buang, 3 Hapus: dijalankan di luar lv_timer_handler
@@ -133,7 +145,6 @@ static void noteButton(lv_obj_t* par, const char* txt, lv_align_t al, int x, int
 }
 static void buildNote() {
   noteDlg = nullptr; noteAct = 0;
-  noteButton(scr, tr(LV_SYMBOL_LEFT " Kembali", LV_SYMBOL_LEFT " Back"), LV_ALIGN_TOP_LEFT, 4, 4, 0);
   noteButton(scr, tr("Hapus", "Delete"), LV_ALIGN_TOP_RIGHT, -4, 4, 3);
   const int kbH = lvh::kbBigH(SCR_H);
   noteTa = lv_textarea_create(scr);
@@ -324,8 +335,7 @@ static void buildHw() {
   lv_obj_set_style_bg_color(scr, lv_color_hex(0x0B0E17), 0);
   const bool land = SCR_W > SCR_H;
   const int fw = SCR_W - 12, half = (SCR_W - 18) / 2;
-  hwTop(LV_SYMBOL_LEFT, 6, 34, onBack);
-  hwText(scr, "HWmonitor", 0xFFFFFF, LV_ALIGN_TOP_LEFT, 48, 9);
+    hwText(scr, "HWmonitor", 0xFFFFFF, LV_ALIGN_TOP_LEFT, 10, 9);
   hwTop("Reset", SCR_W - 62, 56, onHwAct, 2);
   if (!hwLfx()) hwTop(LV_SYMBOL_AUDIO, SCR_W - 104, 38, onHwAct, 1);
   int y0 = 34;
@@ -664,16 +674,11 @@ static void onSettBack(lv_event_t* e) { if (settLvPage >= 0) settLvPage = -1; el
 static void buildSett() {
   settRebuild = settWantOld = false; settGo = -1; settBuilt = settLvPage;
   lv_obj_set_style_bg_color(scr, lvh::C(T().bg), 0);
-  lv_obj_t* x = settCardBase(lv_button_create(scr), 0x161B2B);
-  lv_obj_set_size(x, 40, 40);
-  lv_obj_set_pos(x, 8, 8);
-  lv_obj_add_event_cb(x, onSettBack, LV_EVENT_CLICKED, NULL);
-  lv_obj_center(settText(x, LV_SYMBOL_LEFT, 0xFFFFFF));
   lv_obj_t* t = settText(scr, settLvPage < 0 ? tr("Pengaturan", "Settings") : settCatName(settLvPage), 0xFFFFFF);
 #if LV_FONT_MONTSERRAT_20
   lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);
 #endif
-  lv_obj_set_pos(t, 60, 17);
+  lv_obj_set_pos(t, 14, 17);
   if (settLvPage < 0) settHome(); else settDetail(settLvPage);
 }
 static void drop();
@@ -694,12 +699,12 @@ static void build() {
   lv_obj_set_style_bg_color(scr, lvh::C(T().bg), 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
-  if (builtFor == SCR_CALC) { buildCalc(); backButton(); return; }
+  if (builtFor == SCR_CALC) { buildCalc(); return; }
   if (builtFor == SCR_NOTEPAD) { buildNote(); return; }
   if (builtFor == SCR_HWMON) { buildHw(); return; }
   if (builtFor == SCR_SETTINGS) { buildSett(); return; }
   tv = lv_tabview_create(scr);
-  lv_obj_set_size(tv, SCR_W, SCR_H - 40);
+  lv_obj_set_size(tv, SCR_W, SCR_H - 10);
   lv_obj_set_pos(tv, 0, 0);
   lv_tabview_set_tab_bar_size(tv, 34);
   lv_obj_t* a = lv_tabview_add_tab(tv, "Stopwatch");
@@ -740,13 +745,6 @@ static void build() {
   }
   lv_tabview_set_active(tv, swTab, LV_ANIM_OFF);
 
-  lv_obj_t* x = lv_button_create(scr);
-  lv_obj_set_size(x, 120, 32);
-  lv_obj_align(x, LV_ALIGN_BOTTOM_MID, 0, -4);
-  lv_obj_add_event_cb(x, onBack, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* xl = lv_label_create(x);
-  lv_label_set_text(xl, LV_SYMBOL_LEFT " Kembali");
-  lv_obj_center(xl);
 }
 static void setText(lv_obj_t* l, const char* s) { if (strcmp(lv_label_get_text(l), s)) lv_label_set_text(l, s); }
 static void refresh() {
@@ -760,6 +758,11 @@ static void refresh() {
     if (calcOp) { p = calcFormatFloat(calcA); p += ' '; p += calcOp; }
     setText(calcPrev, p.c_str());
     setText(calcOut, calcInput.c_str());
+    for (int r = 1; r <= 4; r++) {   // operator aktif disorot
+      const bool on = calcOp && calcNew && calcLabelAt(r, 3)[0] == calcOp;
+      lv_obj_set_style_bg_color(calcKeys[r * 4 + 3], lvh::C(on ? T().accent : T().surface2), 0);
+      lv_obj_set_style_text_color(lv_obj_get_child(calcKeys[r * 4 + 3], 0), lvh::C(on ? appIconInk(T().accent) : T().accent), 0);
+    }
     return;
   }
   swTab = (int)lv_tabview_get_tab_active(tv);
@@ -814,6 +817,21 @@ void lvtFrame(bool touched, int tx, int ty, bool plain) {
   if (resumed) { lv_indev_reset(lvh::indev, NULL); if (touched) lv_indev_wait_release(lvh::indev); lvhPanelDirty = true; }
   lvh::tDown = touched;
   if (touched) { lvh::tX = tx; lvh::tY = ty; }
+  {   // EDGE_BACK_LVGL_V1: geser dari tepi kiri/kanan = kembali
+    static int ex = -1, ey = 0; static bool was = false, go = false;
+    if (resumed) { was = touched; ex = -1; }
+    if (touched && !was) {
+      const int limit = lvt::builtFor == SCR_NOTEPAD ? SCR_H - lvh::kbBigH(SCR_H) : SCR_H - 16;
+      ex = ((tx <= 12 || tx >= SCR_W - 12) && ty < limit) ? tx : -1; ey = ty; go = false;
+    }
+    if (touched && ex >= 0) {
+      const int dx = abs(tx - ex), dy = abs(ty - ey);
+      if (dx > 12 && dx * 10 > dy * 15) lv_indev_wait_release(lvh::indev);
+      go = dx >= 60 && dx > dy;
+    }
+    if (!touched && was && ex >= 0 && go) lvt::backReq = true;
+    was = touched;
+  }
   lvt::refresh();
   if (plain && lvhPanelDirty) { lvhPanelDirty = false; lv_obj_invalidate(lvt::scr); }
   rpAsyncFinish();
