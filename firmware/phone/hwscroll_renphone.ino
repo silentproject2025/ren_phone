@@ -470,6 +470,7 @@ static bool hwsGenScreenOk(){
     case SCR_SETTINGS: case SCR_NOTEPAD: case SCR_AICHAT: case SCR_FILEEXPLORER: case SCR_TRIVIA:
     case SCR_APOD: case SCR_NEOWS: case SCR_EPIC: case SCR_NASAIMG: case SCR_HOMEEDIT: case SCR_REMOTE:
     case SCR_CHAT: case SCR_EBOOK: case SCR_BACKUP: case SCR_ABOUT:
+    case SCR_WIKI: case SCR_BROWSER:   // SCROLL_HW_V1
       return true;
     case SCR_GALLERY:   // HWS_GAL_V1: hanya album + grid; viewer foto menulis display langsung
       return galHwScrollOk();

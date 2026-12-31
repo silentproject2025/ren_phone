@@ -247,6 +247,7 @@ static void hpEnsurePages(){
 }
 // true = pager aktif (landscape + Home + tidak ada overlay + >= 2 halaman)
 bool hpOn(){
+  if(lvhOn()) return false;   // LVHOME_V1
   bool a = hpAllowed();
   if(a){ hpEnsurePages(); if(hpN < 2) a = false; }
   if(a && !hpWasOn){            // baru aktif: rapikan ke halaman terdekat

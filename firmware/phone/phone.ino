@@ -456,6 +456,9 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 // arduino-cli sudah jelas: tipe custom yg dipakai sbg parameter fungsi
 // HARUS dikenal SEBELUM fungsi-ber-body paling awal di file.
 // =================================================================
+#if defined(RP_BOARD_ACCRETION_V3)
+#include <lvgl.h>   // LVHOME_V1
+#endif
 #include <LovyanGFX.hpp>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -2046,6 +2049,8 @@ bool hwsIsActive(); bool hwsFrame(); bool hwsBandPush(); bool hwsPushHook(); voi
 int hwsModeGet(); bool hwsModeSet(int); const char* hwsModeText(int); bool hwsFlatBgNow();   // HWS_FLATBG_V1
 void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
+extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
+bool lvhOn(); int lvhSwipeModeGet(); bool lvhSwipeModeSet(int); void lvhCcEnd(); bool lvccUse(); void lvccCompose(LGFX_Sprite& s); void lvccLoop(bool,int,int); bool lvhPanelDirty=true;   // LVHOME_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
 void nscCloudTick();   // NYXSCORE_CLOUD_V1 (nyxscore_cloud_renphone.ino)
@@ -7527,11 +7532,13 @@ void openControlCenter(){
   ccProfArmMs=0;
   ccSnapBtnAnim();
   controlCenterOpen=true;
+  if(lvccUse() && ccGlideOn()){ ccGlideReq=1; ccAnimating=false; ccOffset=(float)ccPanelH(); return; }   // CC_LUNCUR_V1
   ccAnimFromH=ccOffset; ccAnimToH=(float)ccPanelH();
   ccAnimStartMs=uiAnimNow(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
   needRedraw=true;
 }
 void closeControlCenter(){
+  if(lvccUse() && ccGlideOn()){ ccGlideReq=-1; return; }   // CC_LUNCUR_V1
   ccAnimFromH=ccOffset; ccAnimToH=0.0f;
   ccAnimStartMs=uiAnimNow(); ccAnimating=true; ccAnimFirst=true;   // CC_CLOSE_SMOOTH_V1
   needRedraw=true;
@@ -7599,6 +7606,7 @@ int ccSliderW(){ return (ccPanelW()-ccGap()*2-ccSliderGapX())/2; }
 int ccSliderX(int which){ return ccGridX()+which*(ccSliderW()+ccSliderGapX()); }
 int ccContentBottom(){ return ccSliderRowY()+CC_SLD_H; }
 int ccPanelH(){
+  if(lvccUse()) return SCR_H;   // LVCC_V2: layar penuh
   int needed = ccContentBottom()+12;   // + ruang utk drag-handle di bawah
   int maxAvail = SCR_H-8;              // jgn sampai nutup 1 layar penuh
   return needed<maxAvail? needed : maxAvail;
@@ -8148,7 +8156,7 @@ static bool ccBlurBorrow(int rows){
   (void)rows; return false;
 #endif
 }
-static void ccBlurBuild(LGFX_Sprite& s){ if(!ccBlurBorrow(ccPanelH()+8)) ccBlurBuildRows(s, ccPanelH()+8); ovBlurOwner = ccBlurValid ? 1 : 0; }
+static void ccBlurBuild(LGFX_Sprite& s){ if(lvccUse()) return;   /* LVCC_V2 */ if(!ccBlurBorrow(ccPanelH()+8)) ccBlurBuildRows(s, ccPanelH()+8); ovBlurOwner = ccBlurValid ? 1 : 0; }
 // awal sesi gerak CC: dibuka dari tertutup (offset kecil) -> snapshot baru; mulai menutup -> pakai yg sudah ada
 static void ccBlurSession(LGFX_Sprite& s){
   if(!ccBlurValid || ovBlurOwner!=1 || ccOffset < (float)ccPanelH()*0.5f) ccBlurBuild(s);
@@ -8394,6 +8402,7 @@ static void ccCacheBlit(LGFX_Sprite& s, int ph){
 }
 
 void drawControlCenter(LGFX_Sprite& s){
+  if(lvccUse()){ lvccCompose(s); if(lvccUse()){ ccNoShadow=true; drawToast(s); ccNoShadow=false; return; } }   // LVCC_V2
   int ph = (int)ccOffset;
   const bool motion = controlCenterOpen && (panelPullActive || ccAnimating);
   if(!motion) ccCacheValid=false;                // panel diam: isi bisa berubah (tema, toggle) -> cache basi
@@ -11275,7 +11284,15 @@ void homeCatSelect(int c){
 }
 
 static bool homeToastLate = false;   // TOAST_HOME_FIX_V1
+#include "lvhome.h"   // LVHOME_V1
+#include "lvcc.h"     // LVCC_V2
+#if defined(RP_BOARD_ACCRETION_V3)
+void lvhCcEnd(){ lvh::ccEnd(); lvccAfterPush(); }
+#else
+void lvhCcEnd(){}
+#endif
 void drawHome(LGFX_Sprite& s,float sc){
+  if(lvhOn()){ lvhCompose(s); if(!homeToastLate) drawToast(s); return; }
   // UI-OVERHAUL home "Aurora Glass": widget dulu (jam, kartu musik, baterai), grid app di bawahnya.
   // Widget + grid scroll BARENG sbg satu konten (pakai mesin scroll v105 yg sudah ada). Cuma status bar
   // & dock yg diam -> mode PITA (v106) tetap jalan: yg digambar ulang cuma area antara status bar & dock.
@@ -11423,6 +11440,7 @@ Screen homeCheck(int x,int y,float sc){
       if(abs(x-cx)<dw/2) return apps[dockIdx[i]].screen;
     }
   }
+  if(!lvhOn() && x<120 && y>=STATUS_H+4 && y<=STATUS_H+26 && homeScrollPx(sc)==0){ lvhSet(true); return SCR_HOME; }   // LVHOME_V1
   if(y<homeGridClipTop() || y>=dockY-4 || y>=hpWidgetCutY()) return SCR_HOME;
   int scPx=homeScrollPx(sc);
   if(!homeSearchActive()){
@@ -11580,6 +11598,7 @@ void homeJiggleTap(int x,int y,int idx){
 // v118: geometri ikon grid Home (dipakai arm zoom buka + tujuan animasi tutup)
 bool homeIconGeom(int idx,float sc,int& ox,int& oy,int& ow,int& oh,int& orad){
   if(idx<0) return false;
+  if(lvhOn()) return lvhIconGeom(idx,ox,oy,ow,oh,orad);
   int scPx=homeScrollPx(sc);
   int cols=homeCols(), cw=homeCardW(), ch=homeCardH(), gap=10;
   int iconR=min(cw,ch-16)/2-2; if(iconR>24) iconR=24; if(iconR<14) iconR=14;
@@ -13291,7 +13310,7 @@ void devoptSetOn(bool on){
 enum { SR_TITLE=0, SR_SECT, SR_BRIGHT, SR_THEME, SR_FONT, SR_ROT, SR_SPI, SR_SPIAPPLY,
        SR_SCAN, SR_WIFI, SR_NONET, SR_SSID, SR_PASS, SR_CONNECT, SR_MPU, SR_TCAL, SR_OWNER, SR_ABOUT, SR_POWER, SR_HOMEEDIT, SR_BACKUP, SR_HEAPLOG, SR_HWS, SR_LANG, SR_BLURSCR,
        SR_WSTAT, SR_FOOT /* SETT_UX_V1 */, SR_FACTORY /* FACTORY_RESET_V1 */, SR_KBTAP /* KB_TAPOFF_V1 */, SR_KBSIZE /* KB_SIZE_V1 */,
-       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */, SR_ZOPEN, SR_ZCLOSE /* NAV_CFG_V1 */,
+       SR_SEARCH, SR_QUICK, SR_CAT, SR_NOHIT, SR_GAP /* UI-REVAMP */, SR_DEVOPT /* DEVOPT_IN_SETTINGS_V1 */, SR_WALL /* THEME_BUILTIN_V1 */, SR_ICST /* ICONSTYLE_V1 */, SR_LOCKSCR /* LOCKCRED_V1 */, SR_ACCENT /* ACCENT_WP_V1 */, SR_CLKSTYLE, SR_FXLITE /* FX_LITE_V1 */, SR_ZOPEN, SR_ZCLOSE /* NAV_CFG_V1 */, SR_SWIPE /* SWIPE_MODE_V1 */, SR_CCGL /* CC_LUNCUR_V1 */,
        SR_PETPREV, SR_PETON, SR_PETCOL, SR_PETHUE, SR_PETSHAPE, SR_PETEYE, SR_PETSIZE, SR_PETSPEED, SR_PETMOUTH, SR_PETDECO, SR_PETFREQ, SR_PETDUR, SR_PETAOD, SR_PETACTS, SR_PETEVT, SR_PETRESET /* PET_SETT_V1 */ };
 #define SETT_MAXROWS 80   // ACCENT_WP_V1: 44 -> 48 (satu baris baru)
 int settRT[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRG[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRY[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRH[SETT_MAXROWS] EXT_RAM_BSS_ATTR, settRA[SETT_MAXROWS] EXT_RAM_BSS_ATTR;
@@ -13432,6 +13451,8 @@ const char* settKeys(int t){
     case SR_ROT:      return "rotasi rotate putar auto";
     case SR_HOMEEDIT: return "home layar atur edit";
     case SR_WALL:     return "wallpaper latar belakang tema theme picsum unsplash foto gambar";   // THEME_BUILTIN_V1
+    case SR_CCGL:     return "control center cc luncur animasi usap glide";
+    case SR_SWIPE:    return "animasi geser home tirai instan swipe slide transition";
     case SR_ICST:     return "gaya ikon icon style warna hitam putih color black white latar aplikasi";   // ICONSTYLE_V1
     case SR_ACCENT:   return "aksen accent warna color wallpaper latar dominan tema theme";   // ACCENT_WP_V1
     case SR_ZOPEN: case SR_ZCLOSE: return "animasi animation buka tutup app zoom durasi kecepatan speed";   // NAV_CFG_V1
@@ -13510,6 +13531,11 @@ void settBuildLayout(){
 
     if(sq || pg==1){   // TAMPILAN
       SADD(SR_BRIGHT,34); SADD(SR_THEME,52); SADD(SR_ACCENT,38); /* ACCENT_WP_V1 */ SADD(SR_FONT,34); SADD(SR_LANG,34); SADD(SR_ROT,34); SADD(SR_HOMEEDIT,34); SADD(SR_WALL,34); SADD(SR_ICST,38);   /* ICONSTYLE_V1 */
+#if defined(RP_BOARD_ACCRETION_V3)
+      SADD(SR_SWIPE,38);   // SWIPE_MODE_V1
+      SADD(SR_CCGL,38);    // CC_LUNCUR_V1
+#endif
+
 #if RP_LFX_LINK
       navCfgLoad(); SADD(SR_ZOPEN,38); SADD(SR_ZCLOSE,38);   /* NAV_CFG_V1 */
 #endif
@@ -13602,7 +13628,7 @@ bool settPressable(int t){
 }
 bool settHasChip(int t){
   switch(t){
-    case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_ACCENT:
+    case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_SWIPE: case SR_CCGL: case SR_ACCENT:
     case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FXLITE: case SR_BLURSCR: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE: case SR_ZOPEN: case SR_ZCLOSE:
       return true;
   }
@@ -13618,6 +13644,8 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     case SR_ROT:      col=CHIP_GREEN;  break;
     case SR_HOMEEDIT: col=CHIP_PURPLE; break;
     case SR_WALL:     col=CHIP_PINK;   break;   // THEME_BUILTIN_V1
+    case SR_SWIPE:    col=CHIP_PURPLE; break;
+    case SR_CCGL:     col=CHIP_PURPLE; break;
     case SR_ICST:     col=CHIP_ORANGE; break;   // ICONSTYLE_V1
     case SR_ACCENT:   col=CHIP_PURPLE; break;   // ACCENT_WP_V1
     case SR_SPI:      col=CHIP_ORANGE; break;
@@ -13652,7 +13680,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
     int us=-1;
     switch(type){
       case SR_BRIGHT: us=UIC_SUN; break;      case SR_THEME: us=UIC_PALETTE; break;   case SR_FONT: us=UIC_TEXT; break;
-      case SR_LANG:   us=UIC_GLOBE; break;    case SR_ROT: us=UIC_ROTATE; break;      case SR_HOMEEDIT: us=UIC_GRID; break;
+      case SR_LANG:   us=UIC_GLOBE; break;    case SR_ROT: us=UIC_ROTATE; break;      case SR_HOMEEDIT: us=UIC_GRID; break;   case SR_SWIPE: us=UIC_GRID; break;   case SR_CCGL: us=UIC_ARROWS_UD; break;
       case SR_WALL:   us=UIC_IMAGE; break;    case SR_SPI: us=UIC_BOLT; break;        case SR_SCAN: us=UIC_WIFI_HI; break;
       case SR_SSID:   us=UIC_GLOBE; break;    case SR_PASS: us=UIC_LOCK; break;       case SR_MPU: us=UIC_CROSSHAIR; break;
       case SR_TCAL:   us=UIC_TAP; break;      case SR_BACKUP: us=UIC_CLOUD_UP; break; case SR_KBTAP: us=UIC_KEYBOARD; break; case SR_KBSIZE: us=UIC_KEYBOARD; break;
@@ -13913,6 +13941,27 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         s.setTextColor(T().text); s.setCursor(xl,ty); s.print(RPTR("Atur Layar Home"));
         settChevron(s,xr-4,ry+rh/2,T().subtext);
         break;
+#if defined(RP_BOARD_ACCRETION_V3)
+      case SR_CCGL: {   // CC_LUNCUR_V1
+        const bool id=uiLang==LANG_ID;
+        settPrintFit(s,xl,ty-4,id?"CC meluncur":"Gliding CC",xr-34-8-xl,T().text);
+        settPrintFit(s,xl,ty+6,id?"Sekali usap, tidak ikut jari":"One swipe, no finger follow",xr-34-8-xl,T().subtext);
+        iosSwitch(s,xr-34,ry+(rh-20)/2,ccGlideOn());
+        } break;
+      case SR_SWIPE: {   // SWIPE_MODE_V1: pil Tirai / Geser / Instan
+        const bool id=uiLang==LANG_ID; int m=lvhSwipeModeGet();
+        settPrintFit(s,xl,ty-4,id?"Animasi Home":"Home animation",xr-180-8-xl,T().text);
+        settPrintFit(s,xl,ty+6,m==0?(id?"Paling mulus":"Smoothest"):(m==1?(id?"Seperti HP":"Phone-like"):(m==2?(id?"Paling ringan":"Lightest"):(id?"Luncur saat lepas":"Slide on release"))),xr-180-8-xl,T().subtext);
+        int sw=180, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/4;
+        nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
+        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        const char* sl[4]={id?"Tirai":"Wipe",id?"Geser":"Slide",id?"Instan":"Instant",id?"Efek":"Auto"};
+        for(int k=0;k<4;k++){
+          s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
+          s.setCursor(sx+k*segW+segW/2-s.textWidth(sl[k])/2,sy+7); s.print(sl[k]);
+        }
+        } break;
+#endif
       case SR_ICST: {   // ICONSTYLE_V1: pil 3 pilihan Warna / Hitam / Putih
         int m=iconStyleGet();
         settPrintFit(s,xl,ty-4,RPTR("Gaya Ikon"),xr-150-8-xl,T().text);
@@ -14298,6 +14347,19 @@ void settTap(int x,int y){
       needRedraw=true; break;
     case SR_HOMEEDIT:
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_HOMEEDIT); break;
+#if defined(RP_BOARD_ACCRETION_V3)
+    case SR_CCGL:   // CC_LUNCUR_V1
+      if(!ccGlideSet(!ccGlideOn())) showToast(RPTR("Gagal simpan"));
+      needRedraw=true; break;
+    case SR_SWIPE: {   // SWIPE_MODE_V1
+      int sw=180, sx=xr-sw;
+      if(x>=sx && x<=sx+sw){
+        int m=(x-sx)*4/sw; if(m>3) m=3;
+        if(!lvhSwipeModeSet(m)) showToast(RPTR("Gagal simpan"));
+        needRedraw=true;
+      }
+      } break;
+#endif
     case SR_ICST: {   // ICONSTYLE_V1
       int sw=150, sx=xr-sw;
       if(x>=sx && x<=sx+sw){
@@ -18424,6 +18486,8 @@ unsigned long getPushLastUs(){ return nyxPushLastUs; }
 bool v3dPushHook();   // V3D_KEDIP_V1
 #endif
 void push(){ if(nyxThFreezeFrame()) return;
+  lvhCcEnd();   // LVCC_V2
+  lvhPanelDirty=true;   // LVHOME_V1
   if(curScreen()==SCR_DOOM && doomIsBusy()) return;   // DOOM_RACE_FIX_V1: core 0 dilarang nyentuh display selagi task DOOM hidup
 #if RP_TOUCH_CAPACITIVE
   display.touchPoll();   // TOUCH_RESP_V1: sampling lebih rapat di tengah putaran render
@@ -28426,6 +28490,9 @@ void loop(){
     if(ccBg.getBuffer()) ccBgFree();
   }
 
+#if defined(RP_BOARD_ACCRETION_V3)
+  lvhIdle(curScreen());   // LVHOME_V1
+#endif
   vibStep(); // v23: majuin pola getar non-blocking (jalan tiap frame, gak peduli layar apa yg aktif)
   npxStep(); // v24: majuin siklus warna Neopixel mode rainbow (non-blocking, sama pola dgn vibStep)
   uiBoostTick(); // v108: turunin clock balik ke 160MHz otomatis begitu semua animasi UI selesai & hold-nya habis
@@ -28546,6 +28613,8 @@ void loop(){
     wasTouched=touched; delay(1); return;
   }
 
+  ccGlideTick();   // CC_LUNCUR_V1
+
   if(ccAnimating){
     uiBoostKick(); // v108
     // FIX v11: animasi berbasis waktu (bukan formula per-frame ad-hoc) +
@@ -28573,7 +28642,7 @@ void loop(){
   notifShadeAnimTick(); // v90: animasi buka/tutup Notification Shade, pola sama dgn ccAnimating di atas
   if(panelPullActive){ // PANEL-PULL: CC / Notification Shade sedang ditarik mengikuti jari
     panelPullHandle(touched,tx,ty);
-    if(needRedraw){ renderCurrentFrame(); push(); needRedraw=false; }
+    if(needRedraw){ if(lvccUse()) lvccLoop(false,0,0); else { renderCurrentFrame(); push(); } needRedraw=false; }   // LVCC_V2
     wasTouched=touched; delay(1); return;
   }
 
@@ -28644,6 +28713,11 @@ void loop(){
     }
   }
 
+  if(controlCenterOpen && lvccUse()){   // LVCC_V2
+    lvccLoop(touched,tx,ty);
+    if(ccAnimFirst){ ccAnimFirst=false; if(ccAnimating) ccAnimStartMs=uiAnimNow(); }
+    wasTouched=touched; delay(1); return;
+  }
   if(controlCenterOpen){
     ccTick(); // v108: animasi warna tombol + feedback tekan
     if(newT){
@@ -28662,7 +28736,8 @@ void loop(){
     if(!touched) ccSwArm=false;
     ccHoldTick(touched,tx,ty); // CC-LONGPRESS: tahan tile = buka pengaturannya; ketuk = aksi saat jari lepas
     if(!touched){ if(ccSliderDrag && ccSliderWhich==1) ccVolCommit(); if(ccSliderDrag && ccSlFast){ ccSlFast=false; needRedraw=true; } ccSliderDrag=false; }   // CC_VOL_V1: simpan volume saat jari lepas; CC_SLIDER_FAST_V1: satu frame penuh
-    if(needRedraw){ if(!ccSliderFast()) renderCurrentFrame(); push(); needRedraw=false; }   // CC_SLIDER_FAST_V1
+    if(needRedraw){ if(!ccSliderFast()) renderCurrentFrame(); push(); needRedraw=false; }
+      // CC_SLIDER_FAST_V1
     if(ccAnimFirst){ ccAnimFirst=false; if(ccAnimating) ccAnimStartMs=uiAnimNow(); }   // CC_CLOSE_SMOOTH_V1: frame pertama (bangun cache) sudah lewat -> animasi mulai dari sini
     wasTouched=touched; delay(1); return;
   }
@@ -28730,6 +28805,12 @@ void loop(){
     // Control Center (quick-toggle). Sebelumnya SELURUH tepi atas cuma
     // buka Control Center, gak ada cara lain buka histori notif.
     if(gStartY<STATUS_H+6 && dy>6 && abs(dy)>abs(dx) && !nesBlocksCC){   // CC_SLIDER_FAST_V1: 10 -> 6 px, awal tarikan lebih responsif
+      if(gStartX<SCR_W/2 && ccGlideOn()){   // NS_LUNCUR_V1: tidak ikut jari
+        gGestureDone=true; openNotifShade(); wasTouched=touched; delay(1); return;
+      }
+      if(gStartX>=SCR_W/2 && lvccUse() && ccGlideOn()){   // CC_LUNCUR_V1: tidak ikut jari
+        gGestureDone=true; openControlCenter(); wasTouched=touched; delay(1); return;
+      }
       panelPullBegin(gStartX < SCR_W/2, gStartY); // PANEL-PULL: panel tumbuh mengikuti jari; lepas -> buka (memantul) / tutup
       gGestureDone=true;
       panelPullHandle(true,tx,ty);
@@ -28851,6 +28932,14 @@ void loop(){
     diPressActive=false;
   }
 
+#if defined(RP_BOARD_ACCRETION_V3)
+  if(curScreen()==SCR_HOME && lvhOn()){   // LVHOME_V1
+    bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
+                 && ((int)(diCurY+diCurH) < homeGridClipTop());
+    diStripReq=false; homeBandReady=false; diStripOk=false;
+    lvhFrame(touched,tx,ty,plain);
+  } else
+#endif
   if(curScreen()==SCR_HOME){
     bool searching = homeSearchActive();
     bool redrawBefore = needRedraw; // v106: ada alasan redraw LAIN (jam/baterai/DI/toast/dll) sblm blok scroll ini jalan?
