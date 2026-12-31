@@ -7,6 +7,9 @@ static lv_obj_t *scr, *prev, *tv, *rm, *rs, *left, *tmTxt, *swLbl, *swTxt, *laps
 static bool backReq = false;
 static uint32_t lastUi = 0, lastFrame = 0;
 static int builtW = 0;
+static int builtFor = -1;
+static lv_obj_t *calcOut, *calcPrev, *calcPad;
+static const char* calcMap[32];
 
 static void onBack(lv_event_t*) { backReq = true; }
 static void onTimer(lv_event_t*) {
@@ -62,6 +65,58 @@ static lv_obj_t* roller(lv_obj_t* par, int n, int sel, int x) {
   lv_obj_align(r, LV_ALIGN_TOP_MID, x, 0);
   return r;
 }
+static void calcFillMap() {
+  int n = 0;
+  for (int r = 0; r < 6; r++) {
+    for (int c = 0; c < (r == 5 ? 3 : 4); c++) calcMap[n++] = calcLabelAt(r, c);
+    calcMap[n++] = r < 5 ? "\n" : "";
+  }
+}
+static void onCalcKey(lv_event_t*) {
+  const uint32_t id = lv_buttonmatrix_get_selected_button(calcPad);
+  const char* l = lv_buttonmatrix_get_button_text(calcPad, id);
+  if (!l) return;
+  calcApplyLabel(l);
+  if (id < 4) { calcFillMap(); lv_buttonmatrix_set_map(calcPad, calcMap); lv_buttonmatrix_set_button_width(calcPad, 22, 2); }
+  vibTap(); lastUi = 0;
+}
+static void onCalcErase(lv_event_t*) {   // ketuk angka: hapus satu karakter
+  if (calcInput == "Error" || calcNew || calcInput.length() <= 1 || (calcInput.length() == 2 && calcInput[0] == '-')) { calcInput = "0"; calcNew = true; }
+  else calcInput.remove(calcInput.length() - 1);
+  vibTap(); lastUi = 0;
+}
+static void backButton() {
+  lv_obj_t* x = lv_button_create(scr);
+  lv_obj_set_size(x, 120, 32);
+  lv_obj_align(x, LV_ALIGN_BOTTOM_MID, 0, -4);
+  lv_obj_add_event_cb(x, onBack, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* l = lv_label_create(x);
+  lv_label_set_text(l, LV_SYMBOL_LEFT " Kembali");
+  lv_obj_center(l);
+}
+static void buildCalc() {
+  calcPrev = lv_label_create(scr);
+  lv_obj_set_pos(calcPrev, 10, 4);
+  calcOut = lv_label_create(scr);
+#if LV_FONT_MONTSERRAT_32
+  lv_obj_set_style_text_font(calcOut, &lv_font_montserrat_32, 0);
+#endif
+  lv_obj_align(calcOut, LV_ALIGN_TOP_RIGHT, -10, 16);
+  lv_obj_add_flag(calcOut, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_ext_click_area(calcOut, 14);
+  lv_obj_add_event_cb(calcOut, onCalcErase, LV_EVENT_CLICKED, NULL);
+  calcPad = lv_buttonmatrix_create(scr);
+  calcFillMap();
+  lv_buttonmatrix_set_map(calcPad, calcMap);
+  lv_buttonmatrix_set_button_width(calcPad, 22, 2);   // tombol "=" dua kolom
+  lv_obj_set_size(calcPad, SCR_W, SCR_H - 96);
+  lv_obj_set_pos(calcPad, 0, 56);
+  lv_obj_set_style_pad_all(calcPad, 4, 0);
+  lv_obj_set_style_pad_gap(calcPad, 4, 0);
+  lv_obj_set_style_bg_opa(calcPad, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(calcPad, 0, 0);
+  lv_obj_add_event_cb(calcPad, onCalcKey, LV_EVENT_VALUE_CHANGED, NULL);
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -69,6 +124,7 @@ static void build() {
   lv_obj_set_style_bg_color(scr, lvh::C(T().bg), 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  if (builtFor == SCR_CALC) { buildCalc(); backButton(); return; }
   tv = lv_tabview_create(scr);
   lv_obj_set_size(tv, SCR_W, SCR_H - 40);
   lv_obj_set_pos(tv, 0, 0);
@@ -123,6 +179,13 @@ static void setText(lv_obj_t* l, const char* s) { if (strcmp(lv_label_get_text(l
 static void refresh() {
   if (millis() - lastUi < 50) return;
   lastUi = millis();
+  if (builtFor == SCR_CALC) {
+    String p;
+    if (calcOp) { p = calcFormatFloat(calcA); p += ' '; p += calcOp; }
+    setText(calcPrev, p.c_str());
+    setText(calcOut, calcInput.c_str());
+    return;
+  }
   swTab = (int)lv_tabview_get_tab_active(tv);
   char b[24];
   swFmt(b, sizeof(b), swElapsed, true);
@@ -142,11 +205,11 @@ static void drop() {
   lv_obj_invalidate(lv_screen_active());
   lvhPanelDirty = true;
 }
-static bool show() {
+static bool show(int kind) {
   lvh::ccEnd();                       // Control Center sudah ditutup -> lepas layarnya dulu
   if (!lvh::ensure()) return false;
-  if (scr && builtW != SCR_W) drop();
-  if (!scr) { prev = lv_screen_active(); build(); lastUi = 0; }
+  if (scr && (builtW != SCR_W || builtFor != kind)) drop();
+  if (!scr) { builtFor = kind; prev = lv_screen_active(); build(); lastUi = 0; }
   lvtOpen = true;
   if (lv_screen_active() != scr) lv_screen_load(scr);
   return true;
@@ -155,11 +218,11 @@ static bool show() {
 
 bool lvtUse() { return lvhOn() && lvh::inited && !lvh::failed; }
 void lvtDrop() { lvt::drop(); }
-void lvtTick() { if (lvt::scr && curScreen() != SCR_STOPWATCH && !lvh::ccOn) lvt::drop(); }
-bool lvtCompose(LGFX_Sprite& s) {     // gambar ke canvas (animasi buka/tutup, App Switcher, toast)
+void lvtTick() { if (lvt::scr && curScreen() != lvt::builtFor && !lvh::ccOn) lvt::drop(); }
+bool lvtCompose(LGFX_Sprite& s, int kind) {     // gambar ke canvas (animasi buka/tutup, App Switcher, toast)
   if (!lvtUse() || s.width() != SCR_W) return false;
   if (lvh::ccOn && controlCenterOpen) { s.fillSprite(T().bg); return true; }
-  if (!lvt::show()) return false;
+  if (!lvt::show(kind)) return false;
   lvt::lastUi = 0; lvt::refresh();
   lvh::direct = false;
   lv_obj_invalidate(lvt::scr);
@@ -170,7 +233,7 @@ bool lvtCompose(LGFX_Sprite& s) {     // gambar ke canvas (animasi buka/tutup, A
   return true;
 }
 void lvtFrame(bool touched, int tx, int ty, bool plain) {
-  if (!lvt::show()) return;
+  if (!lvt::show(curScreen())) return;
   const bool resumed = millis() - lvt::lastFrame > 120;
   if (resumed) { lv_indev_reset(lvh::indev, NULL); if (touched) lv_indev_wait_release(lvh::indev); lvhPanelDirty = true; }
   lvh::tDown = touched;
@@ -192,6 +255,6 @@ void lvtFrame(bool touched, int tx, int ty, bool plain) {
 bool lvtUse() { return false; }
 void lvtDrop() {}
 void lvtTick() {}
-bool lvtCompose(LGFX_Sprite&) { return false; }
+bool lvtCompose(LGFX_Sprite&, int) { return false; }
 void lvtFrame(bool, int, int, bool) {}
 #endif
