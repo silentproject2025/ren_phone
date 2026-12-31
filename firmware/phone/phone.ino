@@ -2050,7 +2050,7 @@ int hwsModeGet(); bool hwsModeSet(int); const char* hwsModeText(int); bool hwsFl
 void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
-bool hwmOld=false; bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
+bool hwmOld=false, settOld=false; bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
 bool lvhOn(); int lvhSwipeModeGet(); bool lvhSwipeModeSet(int); void lvhCcEnd(); bool lvccUse(); void lvccCompose(LGFX_Sprite& s); void lvccLoop(bool,int,int); bool lvhPanelDirty=true;   // LVHOME_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
@@ -5177,6 +5177,12 @@ unsigned long kbPressUntil=0;
 uint32_t kbRelDue=0;   // KB_FASTPATH_V1: kapan efek tekan harus dilepas (dicek di loop())
 static void kbGlassPanel(LGFX_Sprite& s,int top);                                            // KB_GLASS_V1
 static void kbGlassKey(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col,uint8_t a);   // KB_GLASS_V1
+int kbStyle=-1;   // KBMODEL_V1: 0 Kaca, 1 Kotak, 2 Bulat, 3 Garis, 4 Polos
+int kbStyleGet(){
+  if(kbStyle<0){ Preferences p; p.begin("ui",true); kbStyle=constrain((int)p.getInt("kbst",0),0,4); p.end(); }
+  return kbStyle;
+}
+void kbStyleSet(int v){ kbStyle=v; Preferences p; p.begin("ui",false); p.putInt("kbst",v); p.end(); }
 void drawKb(LGFX_Sprite& s){
   kbUxNormalize();                                 // KB_UX_V1
   int yTop=kbY();                                  // tepi atas keyboard (termasuk baris saran)
@@ -5222,8 +5228,13 @@ void drawKb(LGFX_Sprite& s){
     const bool pr=(kbPressKey==q.code);
     const bool fn=(q.code==100||q.code==101||q.code==103||q.code==104||q.code==107);
     const bool solid=(q.code==100 && up && !emo) || (q.code==104 && emo) || (pr && q.code>=100);
-    if(solid) nyxAaRR(s,q.x,q.y,q.w,q.h,kr,T().accent);
-    else kbGlassKey(s,q.x,q.y,q.w,q.h,kr, fn?(uint16_t)T().accent:(uint16_t)0xFFFF, fn?60:(pr?130:42));
+    const int st=kbStyleGet();
+    const int rr = st==1 ? 2 : (st==2 ? min(q.w,q.h)/2 : kr);
+    if(solid) nyxAaRR(s,q.x,q.y,q.w,q.h,rr,T().accent);
+    else if(st==1) nyxAaRR(s,q.x,q.y,q.w,q.h,rr,pr?T().accent2:T().surface2);
+    else if(st==3) nyxAaRRRing(s,q.x,q.y,q.w,q.h,rr,pr?T().accent:T().subtext);
+    else if(st==4){ if(pr) nyxAaRR(s,q.x,q.y,q.w,q.h,rr,T().surface2); }
+    else kbGlassKey(s,q.x,q.y,q.w,q.h,rr, fn?(uint16_t)T().accent:(uint16_t)0xFFFF, fn?60:(pr?130:42));
     const uint16_t ic = solid ? inkAcc : (uint16_t)T().text;
     const int mx=q.x+q.w/2, my=q.y+q.h/2;
     if(q.code==100){
@@ -13408,7 +13419,7 @@ bool settKeepPage=false; float settKeepScroll=0;   // dari sub-layar (Profil/Abo
 void settingsEnter(){ 
   settTouchMode=0; settTcalArmUntil=0;
   clkPickOpen=false; clkEditOpen=false; clkPickFree();   // CLKEDIT_V1 + CLKPICK_STRIP_V1
-  if(settKeepPage){ settScroll=settKeepScroll; } else { settPage=0; settQuery=""; settScroll=0; }   // UI-REVAMP
+  if(settKeepPage){ settScroll=settKeepScroll; } else { settOld=false; settPage=0; settQuery=""; settScroll=0; }   // UI-REVAMP
   settKeepPage=false; settFocus=-1;
   settPressRow=-1; settGlide=false; settVel=0;   // SETT_UX_V1
   settSSID=String(WIFI_SSID); 
@@ -14233,6 +14244,8 @@ static void settCacheBlit(LGFX_Sprite& s,int top,int bot){
 }
 
 void drawSettings(LGFX_Sprite& s){
+  if(settJumpCode) settOld=true;
+  if(!settOld && lvtCompose(s, SCR_SETTINGS)) return;   // LVSETT_V1
   checkWifiScanComplete();
   if(clkEditOpen){ clkEditDraw(s); return; }   // CLKEDIT_V1
   if(clkPickOpen){ clkPickDraw(s); return; }
@@ -14596,6 +14609,7 @@ void settingsPointerTick(bool touched,bool wasT,int tx,int ty){
 
 // Jalur sentuh generik: sekarang HANYA untuk keyboard (sisanya lewat settingsPointerTick)
 void settingsTouch(int x,int y,bool held,bool isNew){
+  if(!settOld && lvtUse()) return;   // LVSETT_V1
   if(!kbVisible) return;
   if(!isNew) return;
   int y0=kbY();
@@ -28942,7 +28956,7 @@ void loop(){
 
 #if defined(RP_BOARD_ACCRETION_V3)
   lvtTick();   // LVTOOLS_V2
-  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || (curScreen()==SCR_HWMON && !hwmOld)) && !locked && lvtUse()){
+  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld && !settJumpCode)) && !locked && lvtUse()){
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
                  && ((int)(diCurY+diCurH) < homeGridClipTop());
     lvtFrame(touched,tx,ty,plain);

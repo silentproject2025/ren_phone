@@ -27,6 +27,7 @@
 // FLAT_LANDSCAPE_V1: true = landscape, bukan Home, tidak terkunci -> semua kaca digambar datar (ringan, scroll mulus).
 // BLUR_ALL_V1: hanya layar yg di-scroll yg dibikin polos; layar lain boleh blur di dua orientasi.
 bool rpScrollScreen(){
+  if(lvtOpen) return false;   // LVSETT_V1
   switch(curScreen()){
     case SCR_SETTINGS: case SCR_NOTEPAD: case SCR_AICHAT: case SCR_FILEEXPLORER: case SCR_TRIVIA:
     case SCR_APOD: case SCR_NEOWS: case SCR_EPIC: case SCR_NASAIMG: case SCR_HOMEEDIT: case SCR_REMOTE:
@@ -465,6 +466,7 @@ static bool hwsGenValid = false;     // hash S == isi panel sebenarnya
 static int  hwsGenScreen = -1;
 
 static bool hwsGenScreenOk(){
+  if(lvtOpen) return false;   // LVSETT_V1
   if(rpBlurScroll) return false;   // BLUR_SCROLL_V1: hardware scroll tidak bisa dipakai bersama blur
   switch(curScreen()){
     case SCR_SETTINGS: case SCR_NOTEPAD: case SCR_AICHAT: case SCR_FILEEXPLORER: case SCR_TRIVIA:

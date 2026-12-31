@@ -144,6 +144,10 @@ static void buildNote() {
   lv_obj_t* kb = lv_keyboard_create(scr);
   lv_obj_set_size(kb, SCR_W, kbH);
   lv_keyboard_set_textarea(kb, noteTa);
+  const int st = kbStyleGet();
+  lv_obj_set_style_radius(kb, st == 1 ? 0 : (st == 2 ? LV_RADIUS_CIRCLE : 8), LV_PART_ITEMS);
+  if (st == 3) lv_obj_set_style_border_width(kb, 2, LV_PART_ITEMS);
+  if (st >= 3) lv_obj_set_style_bg_opa(kb, LV_OPA_TRANSP, LV_PART_ITEMS);
 }
 static void noteRefresh() {
   if (strcmp(lv_textarea_get_text(noteTa), noteText.c_str())) lv_textarea_set_text(noteTa, noteText.c_str());
@@ -230,6 +234,79 @@ static void hwRefresh() {
   lv_label_set_text_fmt(hwPsT, "PSRAM %u / %u KB", (unsigned)(ps / 1024), (unsigned)(hwmonPsramTotal / 1024));
   lv_bar_set_value(hwPs, hwmonPsramTotal ? (int)(ps * 100ULL / hwmonPsramTotal) : 0, LV_ANIM_OFF);
 }
+static int settTab = 0;
+static bool settRebuild = false, settWantOld = false;
+static lv_obj_t* settRow(lv_obj_t* par, const char* txt) {
+  lv_obj_t* l = lv_label_create(par);
+  lv_label_set_text(l, txt);
+  return l;
+}
+static void onBright(lv_event_t* e) { brightness = lv_slider_get_value((lv_obj_t*)lv_event_get_target(e)); display.setBrightness(brightness); }
+static void onTheme(lv_event_t* e) { themeIdx = lv_dropdown_get_selected((lv_obj_t*)lv_event_get_target(e)); saveTheme(); settRebuild = true; }
+static void onRot(lv_event_t* e) { autoRotateEnabled = lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED); saveAutoRotatePref(); }
+static void onKbStyle(lv_event_t* e) { kbStyleSet(lv_dropdown_get_selected((lv_obj_t*)lv_event_get_target(e))); }
+static void onKbSize(lv_event_t* e) { kbSizePct = lv_slider_get_value((lv_obj_t*)lv_event_get_target(e)) * KB_SIZE_STEP; saveKbSize(); }
+static void onSettOld(lv_event_t*) { settWantOld = true; }
+static lv_obj_t* slider(lv_obj_t* par, int lo, int hi, int val, lv_event_cb_t cb, lv_event_code_t ev) {
+  lv_obj_t* s = lv_slider_create(par);
+  lv_obj_set_width(s, lv_pct(90));
+  lv_slider_set_range(s, lo, hi);
+  lv_slider_set_value(s, val, LV_ANIM_OFF);
+  lv_obj_add_event_cb(s, cb, ev, NULL);
+  return s;
+}
+static lv_obj_t* settPane(const char* name) {
+  lv_obj_t* p = lv_tabview_add_tab(tv, name);
+  lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(p, 12, 0);
+  return p;
+}
+static void buildSett() {
+  const bool land = SCR_W > SCR_H;
+  settRebuild = settWantOld = false;
+  tv = lv_tabview_create(scr);
+  lv_obj_set_size(tv, SCR_W, SCR_H - 40);
+  lv_tabview_set_tab_bar_position(tv, land ? LV_DIR_LEFT : LV_DIR_TOP);
+  lv_tabview_set_tab_bar_size(tv, land ? 110 : 36);
+  lv_obj_t* a = settPane("Tampilan");
+  lv_obj_t* k = settPane("Keyboard");
+  lv_obj_t* m = settPane("Lainnya");
+
+  settRow(a, "Kecerahan");
+  slider(a, 10, 255, brightness, onBright, LV_EVENT_VALUE_CHANGED);
+  settRow(a, "Tema");
+  lv_obj_t* th = lv_dropdown_create(a);
+  lv_dropdown_clear_options(th);
+  for (int i = 0; i < THEME_COUNT; i++) lv_dropdown_add_option(th, themes[i].name, LV_DROPDOWN_POS_LAST);
+  lv_dropdown_set_selected(th, themeIdx);
+  lv_obj_add_event_cb(th, onTheme, LV_EVENT_VALUE_CHANGED, NULL);
+  settRow(a, "Rotasi otomatis");
+  lv_obj_t* sw = lv_switch_create(a);
+  if (autoRotateEnabled) lv_obj_add_state(sw, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(sw, onRot, LV_EVENT_VALUE_CHANGED, NULL);
+
+  settRow(k, "Model tombol");
+  lv_obj_t* md = lv_dropdown_create(k);
+  lv_dropdown_set_options(md, "1. Kaca\n2. Kotak\n3. Bulat\n4. Garis\n5. Polos");
+  lv_dropdown_set_selected(md, kbStyleGet());
+  lv_obj_add_event_cb(md, onKbStyle, LV_EVENT_VALUE_CHANGED, NULL);
+  settRow(k, "Ukuran");
+  slider(k, KB_SIZE_MIN / KB_SIZE_STEP, KB_SIZE_MAX / KB_SIZE_STEP, kbSizePct / KB_SIZE_STEP, onKbSize, LV_EVENT_RELEASED);
+
+  settRow(m, "Wi-Fi, wallpaper, sistem, dll.");
+  lv_obj_t* b = lv_button_create(m);
+  lv_label_set_text(lv_label_create(b), "Buka Setting lama");
+  lv_obj_add_event_cb(b, onSettOld, LV_EVENT_CLICKED, NULL);
+  lv_tabview_set_active(tv, settTab, LV_ANIM_OFF);
+  backButton();
+}
+static void settRun() {
+  if (!settRebuild && !settWantOld) return;
+  settTab = lv_tabview_get_tab_active(tv);
+  if (settWantOld) settOld = true;
+  settRebuild = settWantOld = false;
+  drop(); needRedraw = true;
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -240,6 +317,7 @@ static void build() {
   if (builtFor == SCR_CALC) { buildCalc(); backButton(); return; }
   if (builtFor == SCR_NOTEPAD) { buildNote(); return; }
   if (builtFor == SCR_HWMON) { buildHw(); return; }
+  if (builtFor == SCR_SETTINGS) { buildSett(); return; }
   tv = lv_tabview_create(scr);
   lv_obj_set_size(tv, SCR_W, SCR_H - 40);
   lv_obj_set_pos(tv, 0, 0);
@@ -296,6 +374,7 @@ static void refresh() {
   lastUi = millis();
   if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
   if (builtFor == SCR_HWMON) { hwRefresh(); return; }
+  if (builtFor == SCR_SETTINGS) return;
   if (builtFor == SCR_CALC) {
     String p;
     if (calcOp) { p = calcFormatFloat(calcA); p += ' '; p += calcOp; }
@@ -367,6 +446,7 @@ void lvtFrame(bool touched, int tx, int ty, bool plain) {
   needRedraw = false;
   lvt::lastFrame = millis();
   if (lvt::scr && lvt::builtFor == SCR_NOTEPAD) lvt::noteRun();
+  if (lvt::scr && lvt::builtFor == SCR_SETTINGS) lvt::settRun();
   if (lvt::hwWantOld) { lvt::hwWantOld = false; hwmOld = true; vibTap(); lvt::drop(); needRedraw = true; }
   if (lvt::backReq) { lvt::backReq = false; vibTap(); navBack(); }
 }
