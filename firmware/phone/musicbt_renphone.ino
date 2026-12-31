@@ -5640,7 +5640,35 @@ void rpSpkMicReleased(bool wasDuplex) {
 // LVAPPS_V1: jembatan data untuk layar LVGL
 #if defined(RP_BOARD_ACCRETION_V3)
 static bool musLvOld = false;
-bool musLvWant() { if (musPage != 0) return false; return !musLvOld; }
+bool musLvWant() { return musPage == 4 || (musPage == 0 && !musLvOld); }
+int musLvPage() { return musPage; }
+bool musLvBack() { if (musPage != 4) return false; musPage = 0; needRedraw = true; return true; }
+static LvaTrack musLvRow(int i) {
+  return { jamTitle(i), jamArtist(i), jamDurSec(i), musNetMode && i == musNetCur, musPlstFind(jamUrl(i)) >= 0 };
+}
+void musLvOnline(LvaOnline& o) {
+  memset(&o, 0, sizeof(o));
+  o.count = jamCount(); o.tag = musJamTag; o.busy = jamBusy(); o.get = musLvRow;
+  o.plst = musPlstEnsure() ? musPlstCount() : 0;
+  o.source = jamSrcName(); o.query = musJamQuery.c_str();
+  o.playing = musLoaded && !musPaused;
+  o.progress = (int)(homeMusProgress() * 1000);
+  if (musNetMode) { strlcpy(o.now, musNetTitle, sizeof(o.now)); strlcpy(o.by, musNetArtist, sizeof(o.by)); }
+  else if (musLoaded && musCur >= 0) { musGetTitle(o.now, sizeof(o.now), musCur); strlcpy(o.by, RPTR("Daftar lagu"), sizeof(o.by)); }
+  const char* st = RPTR("Tidak ada hasil.");
+  if (o.busy) st = RPTR("Memuat...");
+  else if (o.tag == -2) st = RPTR("Playlist masih kosong.");
+  else if (jamSrc == JAM_SRC_JAMENDO && strcmp(JAM_CLIENT_ID, "ISI_CLIENT_ID_KAMU") == 0) st = RPTR("JAM_CLIENT_ID belum diisi.");
+  else if (WiFi.status() != WL_CONNECTED) st = RPTR("WiFi belum terhubung.");
+  else if (jamLastResult() < 0) st = jamLastResult() == -3 ? RPTR("RAM tidak cukup.") : RPTR("Ketuk Cari untuk mencoba lagi.");
+  strlcpy(o.status, st, sizeof(o.status));
+  uint32_t h = 2166136261u;
+  auto mix = [&h](uint32_t v) { h = (h ^ v) * 16777619u; };
+  mix(o.count); mix(o.tag); mix(o.busy); mix(o.plst); mix(jamSrc); mix(musNetMode ? musNetCur : -1);
+  for (const char* p = o.status; *p; p++) mix((uint8_t)*p);
+  for (int i = 0; i < o.count; i++) for (const char* p = jamUrl(i); *p; p++) mix((uint8_t)*p);
+  o.sig = h;
+}
 void musLvLeave() { musLvOld = false; }
 void musLvGet(LvaMusic& m) {
   m.loaded = homeMusLoaded(); m.playing = homeMusPlaying();
@@ -5658,5 +5686,16 @@ void musLvAct(int a, int v) {
   else if (a == LVA_LIST) musPage = 1;
   else if (a == LVA_MORE) musLvOld = true;
   else if (a == LVA_ONLINE) musOpenJam();
+  else if (a == LVA_PLAYER) musPage = 0;
+  else if (a == LVA_SRC) musJamSwitchSrc();
+  else if (a == LVA_SEARCH) { musJamQuery = lvaQuery(); musJamSubmit(); }
+  else if (a == LVA_GENRE && v >= 0 && v < 5) { musJamTag = v; musJamQuery = ""; musJamFetch("", MJ_CHIP_TAG[v]); }
+  else if (a == LVA_ROW && v >= 0 && v < jamCount()) musPost('J', v, nullptr);
+  else if (a == LVA_ADD && v >= 0 && v < jamCount()) musPlstToggle(v);
+  else if (a == LVA_PLST) {
+    if (musJamTag != -2) musPlstShow();
+    else if (WiFi.status() != WL_CONNECTED) showToast(RPTR("WiFi belum terhubung"));
+    else { musJamTag = 0; musJamFetch("", ""); }
+  }
 }
 #endif

@@ -3,6 +3,7 @@
 #pragma once
 #if defined(RP_BOARD_ACCRETION_V3)
 #include "lvapps.h"   // LVAPPS_V1
+const char* lvaQuery() { return lva::query; }
 namespace lvt {
 static const char* tr(const char* id, const char* en) { return uiLang == LANG_ID ? id : en; }
 static lv_obj_t *scr, *prev, *tv, *rm, *rs, *left, *tmTxt, *swLbl, *swTxt, *laps;
@@ -725,7 +726,14 @@ static void appSync(bool first) {
   lv_obj_set_style_bg_color(scr, lva::th.bg, 0);
   lv_obj_update_layout(scr);
   auto clean = [] { lv_obj_clean(scr); lv_obj_set_size(scr, SCR_W, SCR_H); lv_obj_update_layout(scr); };
-  if (builtFor == SCR_MUSIC) {
+  static int appPage = 0;
+  if (builtFor == SCR_MUSIC && musLvPage() != appPage) { appPage = musLvPage(); first = true; }
+  if (builtFor == SCR_MUSIC && appPage == 4) {
+    static LvaOnline o; musLvOnline(o);
+    if (first) { appSig = o.sig; appMs = 0; clean(); lva::onlineBuild(scr, o); }
+    else if (o.sig != appSig) { appSig = o.sig; lva::onlineList(o, !o.busy); }
+    else if (millis() - appMs > 300) { appMs = millis(); lva::onlineMini(o); }
+  } else if (builtFor == SCR_MUSIC) {
     LvaMusic m; musLvGet(m);
     const uint32_t sig = appHash(m.title, strlen(m.title)) ^ (m.loaded ? 1 : 0);
     if (first || sig != appSig) { appSig = sig; clean(); lva::musicBuild(scr, m, appCover()); }
@@ -932,7 +940,7 @@ void lvtFrame(bool touched, int tx, int ty, bool plain) {
   if (lvt::scr && lvt::builtFor == SCR_NOTEPAD) lvt::noteRun();
   if (lvt::scr && lvt::builtFor == SCR_SETTINGS) lvt::settRun();
   if (lvt::hwWantOld) { lvt::hwWantOld = false; hwmOld = true; vibTap(); lvt::drop(); needRedraw = true; }
-  if (lvt::backReq) { lvt::backReq = false; vibTap(); navBack(); }
+  if (lvt::backReq) { lvt::backReq = false; vibTap(); if (!(curScreen() == SCR_MUSIC && lvt::scr && musLvBack())) navBack(); }
 }
 #else
 bool lvaOn(int) { return false; }

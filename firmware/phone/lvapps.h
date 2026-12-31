@@ -321,4 +321,108 @@ static void filesBuild(lv_obj_t* scr, const LvaFiles& f) {
   }
   if (f.first + PAGE < f.count) pill(col, L("Berikutnya", "Next"), cw, LVA_PAGE, f.first + PAGE);
 }
+
+// ---------------- MUSIK ONLINE ----------------
+static lv_obj_t *oTa, *oKb, *oList, *oNow, *oBy, *oPlay, *oBar, *oSrc, *oPlst, *oChip[5];
+static char query[48];
+static void onQuery(lv_event_t* e) {
+  const lv_event_code_t c = lv_event_get_code(e);
+  if (c == LV_EVENT_CLICKED || c == LV_EVENT_FOCUSED) { lv_obj_remove_flag(oKb, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(oKb); return; }
+  if (c == LV_EVENT_READY) { snprintf(query, sizeof(query), "%s", lv_textarea_get_text(oTa)); act = LVA_SEARCH; }
+  lv_obj_add_flag(oKb, LV_OBJ_FLAG_HIDDEN);   // READY / CANCEL
+}
+static void setTxt(lv_obj_t* l, const char* s) { if (strcmp(lv_label_get_text(l), s)) lv_label_set_text(l, s); }
+static void onlineMini(const LvaOnline& o) {
+  setTxt(oNow, o.now[0] ? o.now : L("Belum ada lagu", "Nothing playing"));
+  setTxt(oBy, o.by);
+  setTxt(lv_obj_get_child(oPlay, 0), o.playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+  lv_bar_set_value(oBar, o.progress, LV_ANIM_OFF);
+}
+// isi ulang daftar + chip; keyboard & kolom cari tidak disentuh
+static void onlineList(const LvaOnline& o, bool keepScroll) {
+  const int y = keepScroll ? lv_obj_get_scroll_y(oList) : 0;
+  const int cw = lv_obj_get_width(oList) - 20;
+  lv_obj_clean(oList);
+  setTxt(lv_obj_get_child(oSrc, 0), o.source);
+  for (int i = 0; i < 5; i++) {
+    const bool on = i == o.tag;
+    if (on) grad(oChip[i], th.accent); else { fill(oChip[i], th.surface2, 16); lv_obj_set_style_bg_grad_dir(oChip[i], LV_GRAD_DIR_NONE, 0); }
+    lv_obj_set_style_text_color(lv_obj_get_child(oChip[i], 0), on ? th.ink : th.text, 0);
+  }
+  lv_obj_set_style_border_width(oPlst, o.tag == -2 ? 2 : 0, 0);
+  if (o.count == 0 || o.busy) {
+    lv_obj_t* l = text(oList, o.status, th.sub);
+    lv_obj_set_width(l, cw); lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_top(l, 30, 0);
+    return;
+  }
+  char b[12];
+  for (int i = 0; i < o.count; i++) {
+    const LvaTrack t = o.get(i);
+    lv_obj_t* r = card(oList, cw, 52);
+    if (t.cur) fill(r, lv_color_mix(th.accent, th.surface, 60), 18);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(r, th.surface2, LV_STATE_PRESSED);
+    bind(r, LVA_ROW, i);
+    if (t.cur) snprintf(b, sizeof(b), LV_SYMBOL_AUDIO); else snprintf(b, sizeof(b), "%d", i + 1);
+    lv_obj_set_pos(text(r, b, t.cur ? th.accent : th.sub), 12, 18);
+    lv_obj_t* n = text(r, t.title, th.text);
+    lv_obj_set_size(n, cw - 90, 18); lv_label_set_long_mode(n, LV_LABEL_LONG_DOT); lv_obj_set_pos(n, 40, 8);
+    lv_obj_t* a = text(r, t.artist, th.sub);
+    lv_obj_set_size(a, cw - 140, 18); lv_label_set_long_mode(a, LV_LABEL_LONG_DOT); lv_obj_set_pos(a, 40, 29);
+    if (t.sec > 0) { snprintf(b, sizeof(b), "%d:%02d", t.sec / 60, t.sec % 60); lv_obj_align(text(r, b, th.sub), LV_ALIGN_BOTTOM_RIGHT, -52, -6); }
+    lv_obj_t* add = roundBtn(r, t.saved ? LV_SYMBOL_OK : LV_SYMBOL_PLUS, 36, t.saved, LVA_ADD);
+    lv_obj_remove_event_cb(add, onAct); bind(add, LVA_ADD, i);
+    lv_obj_align(add, LV_ALIGN_RIGHT_MID, -8, 0);
+  }
+  lv_obj_update_layout(oList);
+  lv_obj_scroll_to_y(oList, y, LV_ANIM_OFF);
+}
+static void onlineBuild(lv_obj_t* scr, const LvaOnline& o) {
+  const int W = lv_obj_get_width(scr), H = lv_obj_get_height(scr);
+  lv_obj_set_pos(roundBtn(scr, LV_SYMBOL_LEFT, 34, false, LVA_BACK), 8, 8);
+  oTa = lv_textarea_create(scr);
+  lv_textarea_set_one_line(oTa, true);
+  lv_textarea_set_max_length(oTa, sizeof(query) - 1);
+  lv_textarea_set_placeholder_text(oTa, L("Cari lagu / artis", "Search song / artist"));
+  lv_textarea_set_text(oTa, o.query);
+  lv_obj_set_size(oTa, W - 140, 36); lv_obj_set_pos(oTa, 48, 7);
+  lv_obj_set_style_radius(oTa, 18, 0);
+  lv_obj_set_style_bg_color(oTa, th.surface2, 0);
+  lv_obj_set_style_text_color(oTa, th.text, 0);
+  lv_obj_set_style_border_width(oTa, 0, 0);
+  lv_obj_set_style_pad_ver(oTa, 9, 0);
+  lv_obj_add_event_cb(oTa, onQuery, LV_EVENT_CLICKED, NULL);
+  lv_obj_add_event_cb(oTa, onQuery, LV_EVENT_READY, NULL);
+  lv_obj_add_event_cb(oTa, onQuery, LV_EVENT_CANCEL, NULL);
+  oSrc = pill(scr, o.source, 78, LVA_SRC); lv_obj_set_pos(oSrc, W - 86, 6);
+  const char* nm[5] = { "Hits", "Pop", "Rock", "Lofi", "Jazz" };
+  lv_obj_t* row = box(scr, W, 34); lv_obj_set_pos(row, 0, 50);
+  lv_obj_add_flag(row, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+  lv_obj_set_scroll_dir(row, LV_DIR_HOR); lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
+  oPlst = pill(row, L(LV_SYMBOL_LIST " Playlist", LV_SYMBOL_LIST " Playlist"), 96, LVA_PLST);
+  lv_obj_set_height(oPlst, 32); lv_obj_set_pos(oPlst, 10, 0);
+  lv_obj_set_style_border_color(oPlst, th.accent, 0);
+  for (int i = 0; i < 5; i++) { oChip[i] = pill(row, nm[i], 62, LVA_GENRE, i); lv_obj_set_height(oChip[i], 32); lv_obj_set_pos(oChip[i], 112 + i * 68, 0); }
+  oList = column(scr, 90);
+  lv_obj_set_height(oList, H - 90 - 70);
+  lv_obj_set_style_pad_row(oList, 6, 0);
+  lv_obj_t* m = card(scr, W - 16, 60); lv_obj_set_pos(m, 8, H - 66);
+  fill(m, lv_color_mix(th.accent, th.surface, 45), 20);
+  lv_obj_add_flag(m, LV_OBJ_FLAG_CLICKABLE); bind(m, LVA_PLAYER);
+  oNow = text(m, "", th.text); lv_obj_set_size(oNow, W - 130, 18); lv_label_set_long_mode(oNow, LV_LABEL_LONG_DOT); lv_obj_set_pos(oNow, 16, 9);
+  oBy = text(m, "", th.sub); lv_obj_set_size(oBy, W - 130, 18); lv_label_set_long_mode(oBy, LV_LABEL_LONG_DOT); lv_obj_set_pos(oBy, 16, 29);
+  oPlay = roundBtn(m, LV_SYMBOL_PLAY, 42, true, LVA_PLAY); lv_obj_set_pos(oPlay, W - 114, 7);
+  lv_obj_set_pos(roundBtn(m, LV_SYMBOL_NEXT, 36, false, LVA_NEXT), W - 64, 10);
+  oBar = lv_bar_create(m); lv_obj_set_size(oBar, W - 140, 4); thick(oBar, 4); lv_obj_set_pos(oBar, 16, 51); lv_bar_set_range(oBar, 0, 1000);
+  oKb = lv_keyboard_create(scr);
+  lv_obj_set_size(oKb, W, H * 46 / 100);
+  lv_keyboard_set_textarea(oKb, oTa);
+  lv_obj_set_style_bg_color(oKb, th.surface, 0);
+  lv_obj_set_style_bg_color(oKb, th.surface2, LV_PART_ITEMS);
+  lv_obj_set_style_text_color(oKb, th.text, LV_PART_ITEMS);
+  lv_obj_add_flag(oKb, LV_OBJ_FLAG_HIDDEN);
+  onlineMini(o);
+  onlineList(o, false);
+}
 }  // namespace lva

@@ -2053,7 +2053,7 @@ void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
 bool hwmOld=false, settOld=false, settFromLv=false; int settLvPage=-1; bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
 bool lvaOn(int scr);
-bool musLvWant(); void musLvLeave(); void musLvGet(LvaMusic&); void musLvAct(int,int);
+bool musLvWant(); void musLvLeave(); void musLvGet(LvaMusic&); void musLvAct(int,int); int musLvPage(); bool musLvBack(); void musLvOnline(LvaOnline&); const char* lvaQuery();
 bool wxaLvWant(); void wxaLvPoll(); void wxaLvGet(LvaWeather&); void wxaLvAct(int);
 bool battLvWant(); void battLvLeave(); void battLvGet(LvaBatt&); void battLvMore();
 bool fxLvWant(); void fxLvLeave(); void fxLvGet(LvaFiles&); void fxLvAct(int,int); uint32_t fxLvSig();

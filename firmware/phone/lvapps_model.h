@@ -12,4 +12,10 @@ struct LvaBatt { bool ok, charging; int soc; float volt, ma, mw, mahOut, mahIn, 
 struct LvaFile { const char* name; uint32_t size; bool dir; };
 struct LvaFiles { const char* cwd; int count, first; LvaFile (*get)(int); };
 enum { LVA_NONE = 0, LVA_BACK, LVA_PREV, LVA_PLAY, LVA_NEXT, LVA_LIST, LVA_MORE, LVA_VOL, LVA_VOL_END,
-       LVA_CITY, LVA_REFRESH, LVA_OPEN, LVA_UP, LVA_PAGE, LVA_ONLINE };
+       LVA_CITY, LVA_REFRESH, LVA_OPEN, LVA_UP, LVA_PAGE, LVA_ONLINE, LVA_SEARCH, LVA_SRC, LVA_GENRE, LVA_ROW, LVA_ADD, LVA_PLST, LVA_PLAYER };
+struct LvaTrack { const char* title; const char* artist; int sec; bool cur, saved; };
+struct LvaOnline {
+  int count, tag /* -2 playlist, -1 cari, 0..4 genre */, plst; bool busy, playing; uint32_t sig;
+  const char* source; const char* query; char status[112]; char now[64], by[48]; int progress;
+  LvaTrack (*get)(int);
+};
