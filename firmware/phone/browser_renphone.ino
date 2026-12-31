@@ -680,11 +680,25 @@ static void brwDrawNav(LGFX_Sprite& s) {
 }
 
 // ---- menu lembar bawah (2 kolom x 3 baris) ----
-static int brwSheetY() { return brwBarY() - 153; }
+#if RP_LFX_LINK
+bool webLfxStart(const char* url);   // BRW_LFX_V1 (doom_renphone.ino)
+#define BRW_LFX_H 35
+#else
+#define BRW_LFX_H 0
+#endif
+static int brwSheetY() { return brwBarY() - 153 - BRW_LFX_H; }
 static void brwDrawMenu(LGFX_Sprite& s) {
   int top = brwSheetY(), cw = (SCR_W - 24) / 2;
-  nyxAaRR(s, 4, top, SCR_W - 8, 149, 14, T().divider);
-  nyxAaRR(s, 5, top + 1, SCR_W - 10, 147, 13, T().surface);
+  nyxAaRR(s, 4, top, SCR_W - 8, 149 + BRW_LFX_H, 14, T().divider);
+  nyxAaRR(s, 5, top + 1, SCR_W - 10, 147 + BRW_LFX_H, 13, T().surface);
+#if RP_LFX_LINK
+  {   // BRW_LFX_V1: baris penuh paling bawah
+    const uint16_t bg = blend565(T().bg, T().text, 30);
+    nyxAaRR(s, 9, top + 147, SCR_W - 18, 30, 9, bg);
+    brwIcon(s, BI_LINK, 26, top + 162, 0.75f, T().accent, 0.8f);
+    brwStr(s, 41, top + 157, RPTR("Render di Luckfox"), T().text, bg);
+  }
+#endif
   const char* lab[8] = { brwBmFind(brwUrl) >= 0 && !brwHome ? "Hapus bookmark" : "Simpan bookmark",
     brwZoom == 1 ? "Perbesar teks" : "Perkecil teks", "Ke atas", "Muat ulang",
     "Halaman awal",
@@ -823,7 +837,11 @@ bool brwBackStep() {   // geser dari tepi kiri: tutup menu/daftar/ketik, lalu ri
 static void brwMenuTap(int x, int y) {
   brwMenu = false;
   int top = brwSheetY(), row = (y - top - 4) / 35;
-  if (y < top + 4 || y >= brwBarY() || row > 3) return;       // ketuk di luar = tutup
+  if (y < top + 4 || y >= brwBarY()) return;                  // ketuk di luar = tutup
+#if RP_LFX_LINK
+  if (row == 4) { webLfxStart(brwHome ? "" : brwUrl); return; }   // BRW_LFX_V1: di beranda = halaman uji
+#endif
+  if (row > 3) return;
   int i = row * 2 + (x >= SCR_W / 2 ? 1 : 0);
   if (brwMenuPg) {
     if (i == 0) { if (!brwHome) brwAsk(3); }
