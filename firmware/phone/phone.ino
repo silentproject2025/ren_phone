@@ -2050,7 +2050,7 @@ int hwsModeGet(); bool hwsModeSet(int); const char* hwsModeText(int); bool hwsFl
 void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
-bool hwmOld=false, settOld=false; int settLvPage=-1; bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
+bool hwmOld=false, settOld=false, settFromLv=false; int settLvPage=-1; bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
 bool lvhOn(); int lvhSwipeModeGet(); bool lvhSwipeModeSet(int); void lvhCcEnd(); bool lvccUse(); void lvccCompose(LGFX_Sprite& s); void lvccLoop(bool,int,int); bool lvhPanelDirty=true;   // LVHOME_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
@@ -5059,10 +5059,10 @@ void loadKbSize(){
 }
 int kbKeyW(){ return (SCR_W-8-18)/10; }
 int kbKeyH(){   // KB_BIGGER_V1 (dulu 22) + KB_SIZE_V1
-  int base = SCR_H >= 300 ? 28 : 24;
+  int base = SCR_H >= 300 ? 38 : 28;   // KB_BESAR_V2
   int kh = base*kbSizePct/100;
   if(kbSizePct>100){   // batasi: keyboard maks. ~60% tinggi layar (sisakan ruang utk baris saran/input)
-    int mx = (SCR_H*60/100 - 34)/4 - 2;
+    int mx = (SCR_H*68/100 - 34)/4 - 2;
     if(kh>mx) kh = mx>base ? mx : base;
   }
   return kh<16 ? 16 : kh;
@@ -13419,7 +13419,7 @@ bool settKeepPage=false; float settKeepScroll=0;   // dari sub-layar (Profil/Abo
 void settingsEnter(){ 
   settTouchMode=0; settTcalArmUntil=0;
   clkPickOpen=false; clkEditOpen=false; clkPickFree();   // CLKEDIT_V1 + CLKPICK_STRIP_V1
-  if(settKeepPage){ settScroll=settKeepScroll; } else { settOld=false; settLvPage=-1; settPage=0; settQuery=""; settScroll=0; }   // UI-REVAMP
+  if(settKeepPage){ settScroll=settKeepScroll; } else { settOld=false; settFromLv=false; settLvPage=-1; settPage=0; settQuery=""; settScroll=0; }   // UI-REVAMP
   settKeepPage=false; settFocus=-1;
   settPressRow=-1; settGlide=false; settVel=0;   // SETT_UX_V1
   settSSID=String(WIFI_SSID); 
@@ -13511,6 +13511,7 @@ bool settSubBack(){
   if(kbVisible){ kbVisible=false; kbTarget=nullptr; settFocus=-1; return true; }
   if(clkEditOpen){ clkEditOpen=false; clkEditSave(); return true; }   // CLKEDIT_V1
   if(clkPickOpen){ clkPickOpen=false; clkPickFree(); return true; }   // CLKPICK_STRIP_V1
+  if(settOld && settFromLv && settQuery.length()==0){ settOld=false; settFromLv=false; needRedraw=true; return true; }
   if(settQuery.length()>0){ settQuery=""; settScroll=0; return true; }
   if(settPage!=0){ settPage=0; settScroll=0; return true; }
   return false;

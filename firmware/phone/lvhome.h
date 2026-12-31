@@ -290,16 +290,39 @@ static void filter(lv_event_t*){
   }
 }
 static void kbEv(lv_event_t*){ act=A_CLOSE; }
+static void kbBig(lv_obj_t* kb){   // KB_BESAR_V2: maks 10 tombol per baris
+#define K(w) (lv_buttonmatrix_ctrl_t)(LV_BUTTONMATRIX_CTRL_POPOVER|(w))
+#define F(w) (lv_buttonmatrix_ctrl_t)(LV_BUTTONMATRIX_CTRL_CHECKED|LV_BUTTONMATRIX_CTRL_NO_REPEAT|(w))
+#define ROWS(q,w,e,r,t,y,u,i,o,p,a,s,d,f,g,h,j,k,l,z,x,c,v,b,n,m,sw) {q,w,e,r,t,y,u,i,o,p,"\n",a,s,d,f,g,h,j,k,l,"\n",sw,z,x,c,v,b,n,m,LV_SYMBOL_BACKSPACE,"\n",
+  static const char* lo[]=ROWS("q","w","e","r","t","y","u","i","o","p","a","s","d","f","g","h","j","k","l","z","x","c","v","b","n","m","ABC") "1#",","," ",".",LV_SYMBOL_NEW_LINE,LV_SYMBOL_OK,""};
+  static const char* up[]=ROWS("Q","W","E","R","T","Y","U","I","O","P","A","S","D","F","G","H","J","K","L","Z","X","C","V","B","N","M","abc") "1#",","," ",".",LV_SYMBOL_NEW_LINE,LV_SYMBOL_OK,""};
+  static const char* sp[]=ROWS("1","2","3","4","5","6","7","8","9","0","@","#","$","_","&","-","+","(",")","*","\"","'",":",";","!","?","abc") "abc",","," ",".",LV_SYMBOL_NEW_LINE,LV_SYMBOL_OK,""};
+  static const lv_buttonmatrix_ctrl_t cm[]={K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2), K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2),
+    F(3),K(2),K(2),K(2),K(2),K(2),K(2),K(2),F(3), F(3),K(2),(lv_buttonmatrix_ctrl_t)8,K(2),F(2),F(3)};
+  lv_keyboard_set_popovers(kb,true);
+  lv_keyboard_set_map(kb,LV_KEYBOARD_MODE_TEXT_LOWER,lo,cm);
+  lv_keyboard_set_map(kb,LV_KEYBOARD_MODE_TEXT_UPPER,up,cm);
+  lv_keyboard_set_map(kb,LV_KEYBOARD_MODE_SPECIAL,sp,cm);
+  lv_obj_set_style_pad_all(kb,3,0); lv_obj_set_style_pad_row(kb,4,0); lv_obj_set_style_pad_column(kb,3,0);
+  lv_obj_set_style_radius(kb,6,LV_PART_ITEMS);
+#if LV_FONT_MONTSERRAT_20
+  lv_obj_set_style_text_font(kb,&lv_font_montserrat_20,LV_PART_ITEMS);
+#endif
+#undef K
+#undef F
+#undef ROWS
+}
+static int kbBigH(int screenH){ int k=46*kbSizePct/100*4, mx=screenH*62/100; return k<mx?k:mx; }
 static void openSearch(){
   search=plainObj(lv_screen_active(),0,STATUS_H,W,H-STATUS_H);
   lv_obj_set_style_bg_color(search,C(T().bg),0); lv_obj_set_style_bg_opa(search,LV_OPA_COVER,0);
   lv_obj_add_flag(search,LV_OBJ_FLAG_CLICKABLE);
-  ta=lv_textarea_create(search); lv_textarea_set_one_line(ta,true); lv_textarea_set_placeholder_text(ta,"Cari app...");
+  ta=lv_textarea_create(search); lv_textarea_set_one_line(ta,true); lv_textarea_set_placeholder_text(ta,uiLang==LANG_ID?"Cari app...":"Search apps...");
   lv_obj_set_pos(ta,8,4); lv_obj_set_width(ta,W-16);
-  int kh=(H-STATUS_H)/2;
+  int kh=kbBigH(H-STATUS_H);
   results=plainObj(search,8,46,W-16,H-STATUS_H-kh-46);
   lv_obj_add_flag(results,LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_scroll_dir(results,LV_DIR_VER);
-  lv_obj_t* kb=lv_keyboard_create(search); lv_obj_set_size(kb,W,kh); lv_keyboard_set_textarea(kb,ta);
+  lv_obj_t* kb=lv_keyboard_create(search); lv_obj_set_size(kb,W,kh); lv_keyboard_set_textarea(kb,ta); kbBig(kb);
   lv_obj_add_event_cb(kb,kbEv,LV_EVENT_READY,NULL); lv_obj_add_event_cb(kb,kbEv,LV_EVENT_CANCEL,NULL);
   lv_obj_add_event_cb(ta,filter,LV_EVENT_VALUE_CHANGED,NULL);
   filter(NULL);

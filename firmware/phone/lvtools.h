@@ -3,6 +3,7 @@
 #pragma once
 #if defined(RP_BOARD_ACCRETION_V3)
 namespace lvt {
+static const char* tr(const char* id, const char* en) { return uiLang == LANG_ID ? id : en; }
 static lv_obj_t *scr, *prev, *tv, *rm, *rs, *left, *tmTxt, *swLbl, *swTxt, *laps;
 static bool backReq = false;
 static uint32_t lastUi = 0, lastFrame = 0;
@@ -132,9 +133,9 @@ static void noteButton(lv_obj_t* par, const char* txt, lv_align_t al, int x, int
 }
 static void buildNote() {
   noteDlg = nullptr; noteAct = 0;
-  noteButton(scr, LV_SYMBOL_LEFT " Kembali", LV_ALIGN_TOP_LEFT, 4, 4, 0);
-  noteButton(scr, "Hapus", LV_ALIGN_TOP_RIGHT, -4, 4, 3);
-  const int kbH = SCR_H / 2;
+  noteButton(scr, tr(LV_SYMBOL_LEFT " Kembali", LV_SYMBOL_LEFT " Back"), LV_ALIGN_TOP_LEFT, 4, 4, 0);
+  noteButton(scr, tr("Hapus", "Delete"), LV_ALIGN_TOP_RIGHT, -4, 4, 3);
+  const int kbH = lvh::kbBigH(SCR_H);
   noteTa = lv_textarea_create(scr);
   lv_obj_set_size(noteTa, SCR_W - 8, SCR_H - kbH - 44);
   lv_obj_set_pos(noteTa, 4, 40);
@@ -144,6 +145,7 @@ static void buildNote() {
   lv_obj_t* kb = lv_keyboard_create(scr);
   lv_obj_set_size(kb, SCR_W, kbH);
   lv_keyboard_set_textarea(kb, noteTa);
+  lvh::kbBig(kb);
   const int st = kbStyleGet();
   lv_obj_set_style_radius(kb, st == 1 ? 0 : (st == 2 ? LV_RADIUS_CIRCLE : 8), LV_PART_ITEMS);
   if (st == 3) lv_obj_set_style_border_width(kb, 2, LV_PART_ITEMS);
@@ -156,17 +158,17 @@ static void noteRefresh() {
     lv_obj_set_size(noteDlg, SCR_W, SCR_H);
     lv_obj_set_pos(noteDlg, 0, 0);
     lv_obj_t* l = lv_label_create(noteDlg);
-    lv_label_set_text(l, "Simpan perubahan catatan ini?");
+    lv_label_set_text(l, tr("Simpan perubahan catatan ini?", "Save changes to this note?"));
     lv_obj_align(l, LV_ALIGN_CENTER, 0, -30);
-    noteButton(noteDlg, "Simpan", LV_ALIGN_CENTER, -60, 20, 1);
-    noteButton(noteDlg, "Buang", LV_ALIGN_CENTER, 60, 20, 2);
+    noteButton(noteDlg, tr("Simpan", "Save"), LV_ALIGN_CENTER, -60, 20, 1);
+    noteButton(noteDlg, tr("Buang", "Discard"), LV_ALIGN_CENTER, 60, 20, 2);
   }
 }
 static void noteRun() {
   const int a = noteAct; noteAct = 0;
   if (!a) return;
   vibTap();
-  if (a == 3) { noteText = ""; saveNote(); notepadSavedText = ""; showToast("Dihapus"); return; }
+  if (a == 3) { noteText = ""; saveNote(); notepadSavedText = ""; showToast(tr("Dihapus", "Deleted")); return; }
   if (a == 1) { saveNote(); notepadSavedText = noteText; }
   else noteText = notepadSavedText;
   const int to = notepadConfirmAction;
@@ -257,7 +259,9 @@ static void hwDrawWave(lv_event_t* e) {   // grafik berisi warna + glow
   lv_layer_t* layer = lv_event_get_layer(e);
   lv_area_t o;
   lv_obj_get_coords((lv_obj_t*)lv_event_get_target(e), &o);
-  const int w = lv_area_get_width(&o) - 16, h = lv_area_get_height(&o) - 16, x0 = o.x1 + 8, y1 = o.y2 - 8;
+  const int w = lv_area_get_width(&o) - 16, h = lv_area_get_height(&o) - 40, x0 = o.x1 + 8, y1 = o.y2 - 8;
+  lv_draw_rect_dsc_t gd; lv_draw_rect_dsc_init(&gd); gd.bg_color = lv_color_hex(0x3A4263);
+  for (int g = 0; g <= 2; g++) { lv_area_t a = { x0, y1 - g * h / 2, x0 + w, y1 - g * h / 2 }; lv_draw_rect(layer, &gd, &a); }
   for (int c = 0; c < 2; c++) {
     const uint8_t* v = c ? hwmonHist1 : hwmonHist0;
     const lv_color_t col = lv_color_hex(c ? 0xF472B6 : 0x22D3EE);
@@ -298,35 +302,53 @@ static lv_obj_t* hwChip(int x, int y, int w, const char* name, uint32_t col) {
   hwText(c, name, col, LV_ALIGN_TOP_MID, 0, 6);
   return hwText(c, "-", 0xFFFFFF, LV_ALIGN_BOTTOM_MID, 0, -6);
 }
+static lv_obj_t *hwNet, *hwMin, *hwBlk, *hwPeak;
+static lv_obj_t* hwBody;
+static lv_obj_t* hwStat(int i, int y, const char* name, uint32_t col) {
+  const int cw = (SCR_W - 24) / 3;
+  lv_obj_t* c = hwCard(6 + i * (cw + 6), y, cw, 56);
+  lv_obj_set_parent(c, hwBody);
+  hwText(c, name, col, LV_ALIGN_TOP_MID, 0, 8);
+  return hwText(c, "-", 0xFFFFFF, LV_ALIGN_BOTTOM_MID, 0, -8);
+}
 static void buildHw() {
   hwWantOld = false; hwDrawn = 1;
   lv_obj_set_style_bg_color(scr, lv_color_hex(0x0B0E17), 0);
-  const bool land = SCR_W > SCR_H;
-  const int tw = land ? 232 : SCR_W - 12, th = land ? 130 : 170, d = th - 24;
-  lv_obj_t* top = hwCard(6, 6, tw, th);
-  hwA0 = hwRing(top, d, 12, 12, 0x22D3EE);
-  hwA1 = hwRing(top, d - 34, 29, 29, 0xF472B6);
-  const int tx = d + 24;
-  hwMood = hwText(top, "", 0xFFFFFF, LV_ALIGN_TOP_LEFT, tx, 12);
-  hwV0 = hwText(top, "0%", 0x22D3EE, LV_ALIGN_TOP_LEFT, tx, th / 2 - 30);
-  hwV1 = hwText(top, "0%", 0xF472B6, LV_ALIGN_TOP_LEFT, tx, th / 2 + 14);
-#if LV_FONT_MONTSERRAT_32
-  lv_obj_set_style_text_font(hwV0, &lv_font_montserrat_32, 0);
-  lv_obj_set_style_text_font(hwV1, &lv_font_montserrat_32, 0);
+  hwBody = lv_obj_create(scr);
+  lv_obj_remove_style_all(hwBody);
+  lv_obj_set_size(hwBody, SCR_W, SCR_H - 42);
+  lv_obj_set_scroll_dir(hwBody, LV_DIR_VER);
+  const int fw = SCR_W - 12;
+  lv_obj_t* top = hwCard(6, 6, fw, 132);
+  lv_obj_set_parent(top, hwBody);
+  hwA0 = hwRing(top, 112, 10, 10, 0x22D3EE);
+  hwA1 = hwRing(top, 78, 27, 27, 0xF472B6);
+  hwMood = hwText(top, "", 0xFFFFFF, LV_ALIGN_TOP_LEFT, 134, 8);
+  hwText(top, "Core 0", 0x8B93AD, LV_ALIGN_TOP_LEFT, 134, 30);
+  hwV0 = hwText(top, "0%", 0x22D3EE, LV_ALIGN_TOP_LEFT, 134, 46);
+  hwText(top, "Core 1", 0x8B93AD, LV_ALIGN_TOP_LEFT, 134, 78);
+  hwV1 = hwText(top, "0%", 0xF472B6, LV_ALIGN_TOP_LEFT, 134, 94);
+#if LV_FONT_MONTSERRAT_28
+  lv_obj_set_style_text_font(hwV0, &lv_font_montserrat_28, 0);
+  lv_obj_set_style_text_font(hwV1, &lv_font_montserrat_28, 0);
 #endif
-  const int cy = th + 12, cw = (SCR_W - 24) / 3;
-  hwTmp = hwChip(6, cy, cw, "SUHU", 0xFB923C);
-  hwClk = hwChip(12 + cw, cy, cw, "CLOCK", 0xA78BFA);
-  hwUp = hwChip(18 + 2 * cw, cy, cw, "UPTIME", 0x4ADE80);
-  const int my = land ? cy + 58 : SCR_H - 40 - 100;
-  lv_obj_t* cc = hwCard(land ? 244 : 6, land ? 6 : cy + 58, land ? SCR_W - 250 : SCR_W - 12, land ? th : my - cy - 64);
-  hwWave = cc;
-  lv_obj_add_event_cb(cc, hwDrawWave, LV_EVENT_DRAW_MAIN_END, NULL);
-  lv_obj_t* mc = hwCard(6, my, SCR_W - 12, land ? SCR_H - 42 - my : 94);
-  hwRam = hwMem(mc, land ? 4 : 8, 0x6366F1, 0x22D3EE, &hwRamT);
-  hwPs = hwMem(mc, land ? 38 : 50, 0xA855F7, 0xF472B6, &hwPsT);
-  hwButton(LV_SYMBOL_LEFT " Kembali", LV_ALIGN_BOTTOM_LEFT, 8, onBack);
-  hwButton("Detail " LV_SYMBOL_RIGHT, LV_ALIGN_BOTTOM_RIGHT, -8, onHwOld);
+  hwTmp = hwStat(0, 144, tr("Suhu", "Temp"), 0xFB923C);
+  hwClk = hwStat(1, 144, "Clock", 0xA78BFA);
+  hwUp = hwStat(2, 144, tr("Nyala", "Uptime"), 0x4ADE80);
+  hwWave = hwCard(6, 206, fw, 120);
+  lv_obj_set_parent(hwWave, hwBody);
+  hwText(hwWave, tr("Beban CPU", "CPU load"), 0x8B93AD, LV_ALIGN_TOP_LEFT, 12, 8);
+  hwPeak = hwText(hwWave, "", 0xC7CDE0, LV_ALIGN_TOP_RIGHT, -12, 8);
+  lv_obj_add_event_cb(hwWave, hwDrawWave, LV_EVENT_DRAW_MAIN_END, NULL);
+  lv_obj_t* mc = hwCard(6, 332, fw, 100);
+  lv_obj_set_parent(mc, hwBody);
+  hwRam = hwMem(mc, 10, 0x6366F1, 0x22D3EE, &hwRamT);
+  hwPs = hwMem(mc, 54, 0xA855F7, 0xF472B6, &hwPsT);
+  hwNet = hwStat(0, 438, "Wi-Fi", 0x22D3EE);
+  hwMin = hwStat(1, 438, tr("RAM min", "Min RAM"), 0xF472B6);
+  hwBlk = hwStat(2, 438, tr("Blok max", "Max block"), 0xA78BFA);
+  hwButton(tr(LV_SYMBOL_LEFT " Kembali", LV_SYMBOL_LEFT " Back"), LV_ALIGN_BOTTOM_LEFT, 8, onBack);
+  hwButton(tr("Detail " LV_SYMBOL_RIGHT, "Details " LV_SYMBOL_RIGHT), LV_ALIGN_BOTTOM_RIGHT, -8, onHwOld);
 }
 static void hwArcSet(void* o, int32_t v) { lv_arc_set_value((lv_obj_t*)o, v); }
 static void hwMove(lv_obj_t* g, int to) {   // jarum gauge meluncur halus
@@ -345,11 +367,16 @@ static void hwRefresh() {
   hwDrawn = hwmonLastPoll;
   lv_obj_invalidate(hwWave);
   const int avg = (hwmonUsage0 + hwmonUsage1) / 2;
-  lv_label_set_text(hwMood, avg < 35 ? "Santai" : (avg < 75 ? "Sibuk" : "Ngebut!"));
+  lv_label_set_text(hwMood, avg < 35 ? tr("Santai", "Relaxed") : (avg < 75 ? tr("Sibuk", "Busy") : tr("Ngebut!", "Flat out!")));
   lv_label_set_text_fmt(hwTmp, "%d C", (int)temperatureRead());
   lv_label_set_text_fmt(hwClk, "%u MHz", (unsigned)getCpuFrequencyMhz());
   const unsigned mn = millis() / 60000UL;
-  lv_label_set_text_fmt(hwUp, "%uj %um", mn / 60, mn % 60);
+  lv_label_set_text_fmt(hwUp, tr("%uj %um", "%uh %um"), mn / 60, mn % 60);
+  int pk = 0; for (int i = 0; i < HWMON_HIST_LEN; i++) pk = LV_MAX(pk, LV_MAX(hwmonHist0[i], hwmonHist1[i]));
+  lv_label_set_text_fmt(hwPeak, tr("Puncak %d%%", "Peak %d%%"), pk);
+  if (WiFi.status() == WL_CONNECTED) lv_label_set_text_fmt(hwNet, "%d dBm", (int)WiFi.RSSI()); else lv_label_set_text(hwNet, tr("Mati", "Off"));
+  lv_label_set_text_fmt(hwMin, "%u KB", (unsigned)(ESP.getMinFreeHeap() / 1024));
+  lv_label_set_text_fmt(hwBlk, "%u KB", (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
   hwMove(hwA0, hwmonUsage0); hwMove(hwA1, hwmonUsage1);
   lv_label_set_text_fmt(hwV0, "%d%%", hwmonUsage0);
   lv_label_set_text_fmt(hwV1, "%d%%", hwmonUsage1);
@@ -417,12 +444,22 @@ static lv_obj_t* settPane(const char* name) {
   return p;
 }
 static int settBuilt = -1;
-static const char* const SETT_CAT[5] = { "Tampilan", "Keyboard", "Performa", "Sistem", "Lainnya" };
+static const char* settCatName(int p) {
+  const char* n[5] = { tr("Tampilan", "Display"), "Keyboard", tr("Performa", "Performance"), tr("Sistem", "System"), tr("Lainnya", "More") };
+  return n[p];
+}
 static void onSettPage(lv_event_t* e) { settLvPage = (int)(intptr_t)lv_event_get_user_data(e); }
 static void onKbPick(lv_event_t* e) { kbStyleSet((int)(intptr_t)lv_event_get_user_data(e)); settRebuild = true; }
+static lv_color_t tc(uint32_t c) {   // warna ikut tema, seperti gaya lama
+  if (c == 0x161B2B) return lvh::C(T().surface);
+  if (c == 0x262D45) return lvh::C(T().surface2);
+  if (c == 0xFFFFFF) return lvh::C(T().text);
+  if (c == 0x8B93AD) return lvh::C(T().subtext);
+  return lv_color_hex(c);
+}
 static lv_obj_t* settCardBase(lv_obj_t* o, uint32_t col) {
   lv_obj_set_style_radius(o, 18, 0);
-  lv_obj_set_style_bg_color(o, lv_color_hex(col), 0);
+  lv_obj_set_style_bg_color(o, tc(col), 0);
   lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(o, 0, 0);
   lv_obj_set_style_shadow_width(o, 0, 0);
@@ -431,7 +468,7 @@ static lv_obj_t* settCardBase(lv_obj_t* o, uint32_t col) {
 static lv_obj_t* settText(lv_obj_t* par, const char* t, uint32_t col) {
   lv_obj_t* l = lv_label_create(par);
   lv_label_set_text(l, t);
-  lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+  lv_obj_set_style_text_color(l, tc(col), 0);
   return l;
 }
 static lv_obj_t* settBox(lv_obj_t* par, const char* title) {
@@ -462,24 +499,55 @@ static void settSwitch(lv_obj_t* par, const char* t, bool on, lv_event_cb_t cb) 
   if (on) lv_obj_add_state(w, LV_STATE_CHECKED);
   lv_obj_add_event_cb(w, cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
+static void settOldOpen(int page) { settPage = page; settScroll = 0; settWantOld = true; }
+static void onSettOldPage(lv_event_t* e) { settOldOpen((int)(intptr_t)lv_event_get_user_data(e)); }
+static void onSettSearch(lv_event_t*) { settOldOpen(0); settFocus = 2; kbTarget = &settQuery; kbVisible = true; kbMode = KB_LOWER; }
+static void onSettRot(lv_event_t*) { autoRotateEnabled = !autoRotateEnabled; saveAutoRotatePref(); settRebuild = true; }
+static void onSettTheme(lv_event_t*) { themeIdx = (themeIdx + 1) % THEME_COUNT; saveTheme(); initAppColors(); settRebuild = true; }
+static lv_obj_t* settTile(lv_obj_t* par, int w, int h, lv_event_cb_t cb, int arg) {
+  lv_obj_t* r = settCardBase(lv_button_create(par), 0x161B2B);
+  lv_obj_set_size(r, w, h);
+  lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, (void*)(intptr_t)arg);
+  return r;
+}
 static void settHome() {
-  const bool land = SCR_W > SCR_H;
-  static const char* const IC[5] = { LV_SYMBOL_IMAGE, LV_SYMBOL_KEYBOARD, LV_SYMBOL_CHARGE, LV_SYMBOL_SETTINGS, LV_SYMBOL_LIST };
-  static const uint32_t COL[5] = { 0x6366F1, 0x0EA5B7, 0xD97706, 0xDB2777, 0x475569 };
-  const int cols = land ? 3 : 2, w = (SCR_W - 8 * (cols + 1)) / cols, h = land ? 100 : 108;
-  for (int i = 0; i < 5; i++) {
-    lv_obj_t* c = settCardBase(lv_button_create(scr), 0x161B2B);
-    lv_obj_set_size(c, (!land && i == 4) ? SCR_W - 16 : w, h);
-    lv_obj_set_pos(c, 8 + (i % cols) * (w + 8), 56 + (i / cols) * (h + 8));
-    lv_obj_add_event_cb(c, onSettPage, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-    lv_obj_t* dot = settCardBase(lv_obj_create(c), COL[i]);
-    lv_obj_set_size(dot, 44, 44);
-    lv_obj_set_style_pad_all(dot, 0, 0);
-    lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(dot, LV_ALIGN_TOP_LEFT, 0, 0);
-    lv_obj_center(settText(dot, IC[i], 0xFFFFFF));
-    lv_obj_align(settText(c, SETT_CAT[i], 0xFFFFFF), LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_t* body = lv_obj_create(scr);
+  lv_obj_remove_style_all(body);
+  lv_obj_set_size(body, SCR_W, SCR_H - 52);
+  lv_obj_set_pos(body, 0, 52);
+  lv_obj_set_style_pad_all(body, 8, 0);
+  lv_obj_set_style_pad_row(body, 8, 0);
+  lv_obj_set_style_pad_column(body, 8, 0);
+  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  const int fw = SCR_W - 16, tw = (fw - 16) / 3;
+  lv_obj_t* s = settTile(body, fw, 40, onSettSearch, 0);
+  lv_obj_set_style_radius(s, 20, 0);
+  lv_obj_align(settText(s, tr("Cari pengaturan", "Search settings"), 0x8B93AD), LV_ALIGN_LEFT_MID, 4, 0);
+  lv_obj_t* me = settTile(body, fw, 60, onSettGo, SCR_OWNER);
+  lv_obj_align(settText(me, ownerName(), 0xFFFFFF), LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_align(settText(me, tr("Profil", "Profile"), 0x8B93AD), LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  const bool wf = WiFi.status() == WL_CONNECTED;
+  const char* nm[3] = { "Wi-Fi", tr("Rotasi", "Rotation"), tr("Tema", "Theme") };
+  String st[3] = { wf ? WiFi.SSID() : String(tr("Mati", "Off")), String(autoRotateEnabled ? tr("Aktif", "On") : tr("Mati", "Off")), String(themes[themeIdx].name) };
+  lv_event_cb_t cb[3] = { onSettOldPage, onSettRot, onSettTheme };
+  for (int i = 0; i < 3; i++) {
+    lv_obj_t* q = settTile(body, tw, 66, cb[i], 3);
+    lv_obj_set_style_pad_all(q, 8, 0);
+    lv_obj_align(settText(q, nm[i], 0xFFFFFF), LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_t* v = settText(q, st[i].c_str(), 0x8B93AD);
+    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(v, tw - 16, 18);
+    lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  }
+  slider(settBox(body, tr("Kecerahan", "Brightness")), 10, 255, brightness, onBright, LV_EVENT_VALUE_CHANGED);
+  struct Cat { const char* t; bool old; int page; };
+  const Cat cat[7] = { { tr("Tampilan", "Display"), false, 0 }, { "Keyboard", false, 1 }, { "Pet", true, 6 }, { tr("Kinerja", "Performance"), true, 2 },
+                       { "Wi-Fi", true, 3 }, { tr("Sensor & Layar", "Sensors & Screen"), true, 4 }, { tr("Sistem", "System"), false, 3 } };
+  for (int i = 0; i < 7; i++) {
+    lv_obj_t* r = settTile(body, fw, 48, cat[i].old ? onSettOldPage : onSettPage, cat[i].page);
+    lv_obj_align(settText(r, cat[i].t, 0xFFFFFF), LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_align(settText(r, LV_SYMBOL_RIGHT, 0x8B93AD), LV_ALIGN_RIGHT_MID, 0, 0);
   }
 }
 static void settDetail(int page) {
@@ -492,19 +560,19 @@ static void settDetail(int page) {
   lv_obj_set_style_pad_row(body, 8, 0);
   lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
   if (page == 0) {
-    slider(settBox(body, "Kecerahan"), 10, 255, brightness, onBright, LV_EVENT_VALUE_CHANGED);
-    lv_obj_t* th = lv_dropdown_create(settBox(body, "Tema"));
+    slider(settBox(body, tr("Kecerahan", "Brightness")), 10, 255, brightness, onBright, LV_EVENT_VALUE_CHANGED);
+    lv_obj_t* th = lv_dropdown_create(settBox(body, tr("Tema", "Theme")));
     lv_obj_set_width(th, lv_pct(100));
     lv_dropdown_clear_options(th);
     for (int i = 0; i < THEME_COUNT; i++) lv_dropdown_add_option(th, themes[i].name, LV_DROPDOWN_POS_LAST);
     lv_dropdown_set_selected(th, themeIdx);
     lv_obj_add_event_cb(th, onTheme, LV_EVENT_VALUE_CHANGED, NULL);
-    settSwitch(body, "Rotasi otomatis", autoRotateEnabled, onRot);
+    settSwitch(body, tr("Rotasi otomatis", "Auto-rotate"), autoRotateEnabled, onRot);
     settNav(body, "Wallpaper", onSettGo, SCR_THEME);
-    settNav(body, "Atur Home", onSettGo, SCR_HOMEEDIT);
+    settNav(body, tr("Atur Home", "Edit Home"), onSettGo, SCR_HOMEEDIT);
   } else if (page == 1) {
-    static const char* const KB[5] = { "Kaca", "Kotak", "Bulat", "Garis", "Polos" };
-    lv_obj_t* box = settBox(body, "Model tombol");
+    const char* KB[5] = { tr("Kaca", "Glass"), tr("Kotak", "Square"), tr("Bulat", "Round"), tr("Garis", "Outline"), tr("Polos", "Plain") };
+    lv_obj_t* box = settBox(body, tr("Model tombol", "Key style"));
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_column(box, 8, 0);
     lv_obj_set_width(lv_obj_get_child(box, 0), lv_pct(100));
@@ -516,35 +584,35 @@ static void settDetail(int page) {
       lv_obj_add_event_cb(k, onKbPick, LV_EVENT_CLICKED, (void*)(intptr_t)i);
       lv_obj_center(settText(k, KB[i], 0xFFFFFF));
     }
-    slider(settBox(body, "Ukuran"), KB_SIZE_MIN / KB_SIZE_STEP, KB_SIZE_MAX / KB_SIZE_STEP, kbSizePct / KB_SIZE_STEP, onKbSize, LV_EVENT_RELEASED);
+    slider(settBox(body, tr("Ukuran", "Size")), KB_SIZE_MIN / KB_SIZE_STEP, KB_SIZE_MAX / KB_SIZE_STEP, kbSizePct / KB_SIZE_STEP, onKbSize, LV_EVENT_RELEASED);
   } else if (page == 2) {
-    settSwitch(body, "Blur saat scroll", rpBlurScroll, onBlur);
-    settSwitch(body, "Efek visual ringan", rpFxLite, onFxLite);
+    settSwitch(body, tr("Blur saat scroll", "Blur while scrolling"), rpBlurScroll, onBlur);
+    settSwitch(body, tr("Efek visual ringan", "Light visual effects"), rpFxLite, onFxLite);
   } else if (page == 3) {
-    lv_obj_t* lg = lv_dropdown_create(settBox(body, "Bahasa"));
+    lv_obj_t* lg = lv_dropdown_create(settBox(body, tr("Bahasa", "Language")));
     lv_obj_set_width(lg, lv_pct(100));
     lv_dropdown_set_options(lg, "English\nIndonesia");
     lv_dropdown_set_selected(lg, uiLang == LANG_ID ? 1 : 0);
     lv_obj_add_event_cb(lg, onLang, LV_EVENT_VALUE_CHANGED, NULL);
-    settNav(body, "Profil", onSettGo, SCR_OWNER);
+    settNav(body, tr("Profil", "Profile"), onSettGo, SCR_OWNER);
     settNav(body, "Backup & Restore", onSettGo, SCR_BACKUP);
-    settNav(body, "Opsi Developer", onSettGo, SCR_DEVOPT);
+    settNav(body, tr("Opsi Developer", "Developer options"), onSettGo, SCR_DEVOPT);
     settNav(body, "About Phone", onSettGo, SCR_ABOUT);
   } else {
-    settText(settBox(body, NULL), "Wi-Fi, PIN, jam, Pet, daya, reset", 0x8B93AD);
-    settNav(body, "Buka Setting lama", onSettOld, 0);
+    settText(settBox(body, NULL), tr("Wi-Fi, PIN, jam, Pet, daya, reset", "Wi-Fi, PIN, clock, Pet, power, reset"), 0x8B93AD);
+    settNav(body, tr("Buka Setting lama", "Open classic Settings"), onSettOld, 0);
   }
 }
 static void onSettBack(lv_event_t* e) { if (settLvPage >= 0) settLvPage = -1; else onBack(e); }
 static void buildSett() {
   settRebuild = settWantOld = false; settGo = -1; settBuilt = settLvPage;
-  lv_obj_set_style_bg_color(scr, lv_color_hex(0x0B0E17), 0);
+  lv_obj_set_style_bg_color(scr, lvh::C(T().bg), 0);
   lv_obj_t* x = settCardBase(lv_button_create(scr), 0x161B2B);
   lv_obj_set_size(x, 40, 40);
   lv_obj_set_pos(x, 8, 8);
   lv_obj_add_event_cb(x, onSettBack, LV_EVENT_CLICKED, NULL);
   lv_obj_center(settText(x, LV_SYMBOL_LEFT, 0xFFFFFF));
-  lv_obj_t* t = settText(scr, settLvPage < 0 ? "Pengaturan" : SETT_CAT[settLvPage], 0xFFFFFF);
+  lv_obj_t* t = settText(scr, settLvPage < 0 ? tr("Pengaturan", "Settings") : settCatName(settLvPage), 0xFFFFFF);
 #if LV_FONT_MONTSERRAT_32
   lv_obj_set_style_text_font(t, &lv_font_montserrat_32, 0);
 #endif
@@ -559,7 +627,7 @@ static void settRun() {
     navPush((Screen)to);
     return;
   }
-  if (settWantOld) { settWantOld = false; settOld = true; vibTap(); drop(); needRedraw = true; return; }
+  if (settWantOld) { settWantOld = false; settOld = true; settFromLv = true; vibTap(); drop(); needRedraw = true; return; }
   if (settRebuild || settBuilt != settLvPage) { lv_obj_clean(scr); buildSett(); }
 }
 static void build() {
@@ -579,14 +647,14 @@ static void build() {
   lv_tabview_set_tab_bar_size(tv, 34);
   lv_obj_t* a = lv_tabview_add_tab(tv, "Stopwatch");
   lv_obj_t* b = lv_tabview_add_tab(tv, "Timer");
-  lv_obj_t* c = lv_tabview_add_tab(tv, "Kalender");
+  lv_obj_t* c = lv_tabview_add_tab(tv, tr("Kalender", "Calendar"));
 
   swLbl = lv_label_create(a);
 #if LV_FONT_MONTSERRAT_32
   lv_obj_set_style_text_font(swLbl, &lv_font_montserrat_32, 0);
 #endif
   lv_obj_align(swLbl, LV_ALIGN_TOP_MID, 0, 0);
-  swTxt = button(a, "Mulai", 0, 46, 100, onSw);
+  swTxt = button(a, tr("Mulai", "Start"), 0, 46, 100, onSw);
   button(a, "Reset", -100, 46, 80, onSwReset);
   button(a, "Lap", 100, 46, 80, onLap);
   laps = lv_label_create(a);
@@ -598,7 +666,7 @@ static void build() {
   rs = roller(b, 60, (int)(sec % 60), 52);
   left = lv_label_create(b);
   lv_obj_align(left, LV_ALIGN_TOP_MID, 0, land ? 100 : 130);
-  tmTxt = button(b, "Mulai", 58, land ? 122 : 170, 110, onTimer);
+  tmTxt = button(b, tr("Mulai", "Start"), 58, land ? 122 : 170, 110, onTimer);
   button(b, "Reset", -58, land ? 122 : 170, 110, onTimerReset);
 
   struct tm t;
@@ -641,12 +709,12 @@ static void refresh() {
   char b[24];
   swFmt(b, sizeof(b), swElapsed, true);
   setText(swLbl, b);
-  setText(swTxt, swRunning ? "Henti" : "Mulai");
+  setText(swTxt, swRunning ? tr("Henti", "Stop") : tr("Mulai", "Start"));
   const uint32_t s = (tmRemain + (tmRunning ? 999UL : 0UL)) / 1000UL;
-  if (tmRinging) strlcpy(b, "SELESAI!", sizeof(b));
-  else snprintf(b, sizeof(b), "Sisa %02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+  if (tmRinging) strlcpy(b, tr("SELESAI!", "DONE!"), sizeof(b));
+  else snprintf(b, sizeof(b), tr("Sisa %02u:%02u", "Left %02u:%02u"), (unsigned)(s / 60), (unsigned)(s % 60));
   setText(left, b);
-  setText(tmTxt, tmRinging ? "Stop" : (tmRunning ? "Jeda" : "Mulai"));
+  setText(tmTxt, tmRinging ? "Stop" : (tmRunning ? tr("Jeda", "Pause") : tr("Mulai", "Start")));
 }
 static void drop() {
   if (!scr) return;
