@@ -28805,6 +28805,9 @@ void loop(){
     // Control Center (quick-toggle). Sebelumnya SELURUH tepi atas cuma
     // buka Control Center, gak ada cara lain buka histori notif.
     if(gStartY<STATUS_H+6 && dy>6 && abs(dy)>abs(dx) && !nesBlocksCC){   // CC_SLIDER_FAST_V1: 10 -> 6 px, awal tarikan lebih responsif
+      if(gStartX<SCR_W/2 && ccGlideOn()){   // NS_LUNCUR_V1: tidak ikut jari
+        gGestureDone=true; openNotifShade(); wasTouched=touched; delay(1); return;
+      }
       if(gStartX>=SCR_W/2 && lvccUse() && ccGlideOn()){   // CC_LUNCUR_V1: tidak ikut jari
         gGestureDone=true; openControlCenter(); wasTouched=touched; delay(1); return;
       }
