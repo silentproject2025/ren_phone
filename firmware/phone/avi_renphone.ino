@@ -166,7 +166,7 @@ static bool      aviFinSig = false;     // musExtFinishStream sudah dikirim
 static uint32_t  aviKey = 0;            // kunci resume (hash nama+ukuran file)
 static unsigned long aviOsdUntil = 0;
 static bool      aviOsdOn = false;
-static char      aviOsdTxt[24];
+EXT_RAM_BSS_ATTR static char      aviOsdTxt[24];
 static int       aviOsdBar = -1;                               // persen bar OSD (-1 = tanpa bar)
 static char      aviTitle[40] EXT_RAM_BSS_ATTR;                                 // judul tampilan (nama file)
 static int       aviSplashY = 0;

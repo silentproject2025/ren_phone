@@ -4279,7 +4279,7 @@ static int  waL1X, waL1Y, waL1W, waL1H, waDigW, waDigH, waDigT, waDigG, waDigX, 
 static int  waL2X, waL2Y, waL2W, waL2H, waTitSz;
 static int  waVolX, waVolY, waVolW, waVolH, waVolLblW;
 static int  waSkX, waSkY, waSkW, waSkH, waThW;
-static int  waBY, waBH, waBW, waBX[6];
+EXT_RAM_BSS_ATTR static int  waBY, waBH, waBW, waBX[6];
 static int  waTgY, waTgW, waTgX[2];
 static int  waPlY, waPlB, waStrH, waRowH, waListX, waListY, waListW, waListH;
 static bool waBig, waSide;

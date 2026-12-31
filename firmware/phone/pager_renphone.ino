@@ -103,8 +103,8 @@ static inline int hpPickTarget(float x, float v, int start, int n, int W){
 
 extern bool homeSearchActive();
 static int   hpN = 0;                 // jumlah halaman (0 = belum dihitung)
-static int   hpSc[HP_MAXP];           // scroll vertikal-ekuivalen tiap halaman
-static int   hpR0[HP_MAXP];           // HOME-PAGES-V2: baris grid pertama tiap halaman (-1 = halaman widget)
+EXT_RAM_BSS_ATTR static int   hpSc[HP_MAXP];           // scroll vertikal-ekuivalen tiap halaman
+EXT_RAM_BSS_ATTR static int   hpR0[HP_MAXP];           // HOME-PAGES-V2: baris grid pertama tiap halaman (-1 = halaman widget)
 static int   hpRows = 0;              // jumlah baris grid saat rencana dibuat
 static long  hpSig = -1;
 static int   hpCur = 0;               // halaman saat diam

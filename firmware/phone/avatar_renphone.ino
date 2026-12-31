@@ -51,7 +51,7 @@
 #define AVO_PERM  2                    // ditolak permanen utk boot ini
 
 static AvEntry   avC[AV_CACHE_N] EXT_RAM_BSS_ATTR;
-static uint16_t* avPx[AV_CACHE_N];
+EXT_RAM_BSS_ATTR static uint16_t* avPx[AV_CACHE_N];
 static bool      avInit = false;
 static char      avQ[AV_Q_N][AV_USER_MAX + 1] EXT_RAM_BSS_ATTR;
 static int       avQn = 0;

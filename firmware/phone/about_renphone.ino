@@ -52,7 +52,7 @@ struct AboutRow { uint8_t t; uint8_t pct; uint8_t ln; char k[ABOUT_KEY_LEN]; cha
 
 static AboutRow aboutRows[ABOUT_MAX_ROWS] EXT_RAM_BSS_ATTR;
 static int      aboutRowN       = 0;
-static char     aboutTileV[3][8];         // nilai 3 petak ringkasan (diisi aboutRefresh)
+EXT_RAM_BSS_ATTR static char     aboutTileV[3][8];         // nilai 3 petak ringkasan (diisi aboutRefresh)
 static uint16_t aboutTileC[3];            // warna nilai petak
 static int      aboutContentH   = 0;      // tinggi seluruh konten yang bisa di-scroll (px)
 static float    aboutScroll     = 0;      // px, 0 = paling atas

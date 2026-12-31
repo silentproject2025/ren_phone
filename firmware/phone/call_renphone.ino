@@ -113,7 +113,7 @@ static volatile uint8_t  callReq = CRQ_NONE;
 static char              callReqArg[72] EXT_RAM_BSS_ATTR = "";
 static char              callRegMsg[40] EXT_RAM_BSS_ATTR = "";
 static char              callPeer[44] EXT_RAM_BSS_ATTR = "";
-static char              callPeerUser[17] = "";   // AVATAR_NET_V1: username lawan (header SIP X-Ren-User) -> foto dari database ("" = tak ada / bukan NyxOS)
+EXT_RAM_BSS_ATTR static char              callPeerUser[17] = "";   // AVATAR_NET_V1: username lawan (header SIP X-Ren-User) -> foto dari database ("" = tak ada / bukan NyxOS)
 static char              callStatus[44] EXT_RAM_BSS_ATTR = "";
 static volatile uint8_t  callMicLvl = 0;            // 0..100 utk meter kecil di layar
 static volatile uint8_t  callRxLvl  = 0;            // CALL_RXLEVEL_V1: 0..100 level suara lawan bicara
@@ -159,7 +159,7 @@ static int   callPage = 0;          // 0 telepon, 1 pengaturan, 2 pengaturan TUR
 static int   callTab = 0;           // 0 SIP, 1 LAN
 static int   callCfgEdit = -1;
 static bool  callToastFlag = false;
-static char  callToastBuf[48] = "";
+EXT_RAM_BSS_ATTR static char  callToastBuf[48] = "";
 static uint32_t callLastRingVib = 0;
 static uint32_t callLastTick = 0;
 static uint32_t callIdleRedrawMs = 0;

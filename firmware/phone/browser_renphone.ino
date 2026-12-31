@@ -313,7 +313,7 @@ struct BrwPg {
   int32_t a[BRW_MAX_LINKS], b[BRW_MAX_LINKS];
   char href[BRW_MAX_LINKS][BRW_HREF_LEN], lbl[BRW_MAX_LINKS][BRW_LBL_LEN], img[BRW_IMGS][BRW_IMG_URL];
 };
-static BrwPg* brwPg[BRW_CACHE];
+EXT_RAM_BSS_ATTR static BrwPg* brwPg[BRW_CACHE];
 static float brwProgV = 0;
 static uint32_t brwAge = 0;
 static int brwPgFind(const char* u) { for (int i = 0; i < BRW_CACHE; i++) if (brwPg[i] && brwPg[i]->txt && !strcmp(brwPg[i]->url, u)) return i; return -1; }
@@ -356,7 +356,7 @@ static bool brwPgRestore(const char* u) {
 }
 
 // ---- BROWSER_V3 ----
-static char brwFindQ[40] = "", brwFormUrl[BRW_HREF_LEN] = "";
+EXT_RAM_BSS_ATTR static char brwFindQ[40] = "", brwFormUrl[BRW_HREF_LEN] = "";
 static int  brwFindAt = -1, brwMenuPg = 0;
 static bool brwTyping() { return brwMode == 1 || brwMode >= 3; }
 static void brwAsk(uint8_t mode) { brwInput = ""; brwMode = mode; brwMenu = false; kbTarget = &brwInput; kbVisible = true; kbMode = KB_LOWER; needRedraw = true; }

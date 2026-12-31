@@ -68,12 +68,12 @@ static bool          bkEnc       = false;          // backup baru dienkripsi dgn
 static bool          bkEncF[BK_KEEP];              // file di daftar ini terenkripsi?
 static int           bkPrompt    = 0;              // 0 tidak ada | 1 sandi baru | 2 ulangi sandi | 3 sandi utk pulihkan
 static int           bkPromptIdx = -1;             // backup yg mau dipulihkan (prompt 3)
-static char          bkPromptErr[32] = "";
+EXT_RAM_BSS_ATTR static char          bkPromptErr[32] = "";
 static String        bkPassA, bkPassB;             // dihapus (ditimpa nol) segera setelah dipakai
 static int           bkListN     = 0;
-static int           bkNum[BK_KEEP];
-static uint32_t      bkEpoch[BK_KEEP];
-static uint32_t      bkSize[BK_KEEP];
+EXT_RAM_BSS_ATTR static int           bkNum[BK_KEEP];
+EXT_RAM_BSS_ATTR static uint32_t      bkEpoch[BK_KEEP];
+EXT_RAM_BSS_ATTR static uint32_t      bkSize[BK_KEEP];
 static uint16_t      bkCnt[BK_KEEP];
 static uint8_t       bkFlg[BK_KEEP];
 static bool          bkValid[BK_KEEP];
@@ -96,7 +96,7 @@ static void bkSay(const char* m, int ms) {
 
 // Restart setelah restore: tampilkan hitung mundur supaya pengguna tidak kaget.
 // Teks dipotong di "..." pertama (mis. "Restart...") lalu diganti "... 3", "... 2", "... 1".
-static char bkRsBase[44] = "";
+EXT_RAM_BSS_ATTR static char bkRsBase[44] = "";
 static int  bkRsLast = -1;
 static void bkArmRestart(const char* base) {
   strncpy(bkRsBase, base, sizeof(bkRsBase) - 1); bkRsBase[sizeof(bkRsBase) - 1] = 0;

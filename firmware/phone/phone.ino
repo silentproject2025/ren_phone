@@ -9918,8 +9918,8 @@ static bool swDrawXfade(LGFX_Sprite& s,float e,uint8_t dimA){
   return true;
 }
 // SW_SMOOTH_V1: tiap kartu dirender SEKALI ke PSRAM, selagi digeser tinggal disalin per baris.
-static LGFX_Sprite* swCC[SWITCHER_MAX]={nullptr};
-static int swCCApp[SWITCHER_MAX];
+EXT_RAM_BSS_ATTR static LGFX_Sprite* swCC[SWITCHER_MAX]={nullptr};
+EXT_RAM_BSS_ATTR static int swCCApp[SWITCHER_MAX];
 static float swVel=0.0f;   // kecepatan carousel (kartu per ms)
 static void swCardCacheFree(){ for(int i=0;i<SWITCHER_MAX;i++){ if(swCC[i]){ delete swCC[i]; swCC[i]=nullptr; } } }
 #define SWITCHER_TITLE_H 30   // SW_UX_V3: tinggi area judul; kartu berada di bawahnya (dulu daftar vertikal SWITCHER_ROW_*)
@@ -11125,7 +11125,7 @@ bool accentModeSet(int v){
   return ok;
 }
 static EXT_RAM_BSS_ATTR uint16_t accBase[THEME_COUNT][2];
-static uint16_t accBaseSurf[THEME_COUNT][2];   // WPPAL_V1: surface/surface2 asli (tema ditimpa tint palet)
+EXT_RAM_BSS_ATTR static uint16_t accBaseSurf[THEME_COUNT][2];   // WPPAL_V1: surface/surface2 asli (tema ditimpa tint palet)
 static bool accBaseOk=false;
 static bool accActive=false;   // true selama themes[] sedang ditimpa aksen wallpaper
 // ~560 titik merata di wallpaper (28 x 20); false kalau wallpaper tidak ada / hampir abu-abu

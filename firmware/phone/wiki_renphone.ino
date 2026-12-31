@@ -31,7 +31,7 @@ static int      wkSvN = 0;
 static char     wkUrl[WIKI_MAX_IMG][WKA_URL] EXT_RAM_BSS_ATTR;
 static int      wkImgN = 0, wkView = 0;
 static uint8_t  wkSt[WIKI_MAX_IMG];
-static uint16_t* wkPx[WIKI_MAX_IMG];
+EXT_RAM_BSS_ATTR static uint16_t* wkPx[WIKI_MAX_IMG];
 static uint16_t wkW[WIKI_MAX_IMG], wkH[WIKI_MAX_IMG];
 static uint32_t wkHashCur = 0, wkPrepMs = 0, wkPollMs = 0;
 static char*    wkText = nullptr;

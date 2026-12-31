@@ -127,7 +127,7 @@ static GalWant*  galWants = nullptr;
 static int       galWantCnt = 0, galWantCursor = 0;
 static uint32_t  galSlotTag[GAL_SLOTS] EXT_RAM_BSS_ATTR;
 static uint32_t  galSlotUse[GAL_SLOTS] EXT_RAM_BSS_ATTR;
-static uint8_t   galSlotState[GAL_SLOTS];      // 0 kosong, 1 siap, 2 gagal didecode
+EXT_RAM_BSS_ATTR static uint8_t   galSlotState[GAL_SLOTS];      // 0 kosong, 1 siap, 2 gagal didecode
 static uint32_t  galUseTick = 0;
 static unsigned long galSlotBorn[GAL_SLOTS] EXT_RAM_BSS_ATTR;   // kapan thumbnail siap (utk fade-in)
 
@@ -138,7 +138,7 @@ static bool      galAlbumsDirty = true;
 static int       galItemCount = 0;
 static bool      galItemsTrunc = false;
 static char      galCurDir[64] = "/";
-static char      galCurTitle[24] = "";
+EXT_RAM_BSS_ATTR static char      galCurTitle[24] = "";
 
 // ---- state UI ----
 static uint8_t   galMode = GM_ALBUMS;

@@ -101,18 +101,18 @@ static char              chatToastBuf[44] EXT_RAM_BSS_ATTR = "";
 // begitu pesannya kembali dari broker; kalau gagal/10 dtk tak kembali -> "Gagal" + ketuk untuk kirim ulang.
 static volatile uint8_t  chatOutState = 0;                   // 0 tidak ada, 1 mengirim, 2 gagal
 static char              chatOutText[CHAT_TEXT_LEN] EXT_RAM_BSS_ATTR = "";
-static char              chatOutName[CHAT_USER_LEN] = "";
+EXT_RAM_BSS_ATTR static char              chatOutName[CHAT_USER_LEN] = "";
 static uint32_t          chatOutMs = 0;
 static int               chatOutX = 0, chatOutY = 0, chatOutW = 0, chatOutH = 0;   // area bubble (utk ketuk kirim ulang)
 // BALAS: tahan bubble -> bar "Membalas ..." di atas kotak input. Format di kabel: "{r:Nama:kutipan}isi pesan"
 // (HP berfirmware lama menampilkannya apa adanya; yg baru menggambar kutipan di dalam bubble).
 static bool              chatReplyOn = false;
-static char              chatReplyName[CHAT_USER_LEN] = "";
-static char              chatReplyQuote[30] = "";
+EXT_RAM_BSS_ATTR static char              chatReplyName[CHAT_USER_LEN] = "";
+EXT_RAM_BSS_ATTR static char              chatReplyQuote[30] = "";
 static int               chatHitN = 0, chatHitR[24][4] EXT_RAM_BSS_ATTR, chatHitIdx[24] EXT_RAM_BSS_ATTR;   // area bubble yg tampil (utk tahan-balas)
-static char              chatPeerName[CHAT_USER_LEN] = "";   // diisi callback MQTT (di bawah chatMx), dibaca UI
+EXT_RAM_BSS_ATTR static char              chatPeerName[CHAT_USER_LEN] = "";   // diisi callback MQTT (di bawah chatMx), dibaca UI
 static volatile uint32_t chatPeerTypeUntil = 0;              // millis() sampai kapan indikator tampil (0 = mati)
-static char              chatTypeNameBuf[CHAT_USER_LEN] = "";// nama yg dikirim task jaringan
+EXT_RAM_BSS_ATTR static char              chatTypeNameBuf[CHAT_USER_LEN] = "";// nama yg dikirim task jaringan
 static volatile bool     chatTypeSendReq = false;
 static uint32_t          chatTypeSentMs = 0;
 static float             chatTypeAnim = 0.0f;                // 0..1: tinggi slot indikator (muncul/hilang halus)
@@ -151,7 +151,7 @@ static int               chatHidN = 0;
 static volatile bool     chatDelPending = false;
 static volatile uint32_t chatDelSeq = 0;
 static uint32_t          chatDelTs = 0;
-static char              chatDelName[CHAT_USER_LEN] = "";
+EXT_RAM_BSS_ATTR static char              chatDelName[CHAT_USER_LEN] = "";
 static uint32_t          chatNotifRef = 0;          // seq tertinggi yang sudah dilihat/diberitahukan (disimpan di NVS)
 static uint32_t          chatNotifSaved = 0;
 static uint32_t          chatNotifMax = 0;          // seq tertinggi di batch riwayat yang sedang masuk
@@ -159,7 +159,7 @@ static uint32_t          chatNotifShown = 0;        // seq pesan yang namanya/is
 static bool              chatNotifBaseline = false; // pemasangan pertama: batch pertama hanya jadi acuan, tanpa notifikasi
 static int               chatNotifCount = 0;
 static volatile bool     chatNotifFlag = false;
-static char              chatNotifName[CHAT_USER_LEN] = "";
+EXT_RAM_BSS_ATTR static char              chatNotifName[CHAT_USER_LEN] = "";
 static char              chatNotifText[CHAT_TEXT_LEN] EXT_RAM_BSS_ATTR = "";
 
 static void chatCfgLoad() {

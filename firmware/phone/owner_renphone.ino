@@ -504,7 +504,7 @@ static int og_acx, og_acy, og_ar, og_nameY, og_nameMaxW, og_bx, og_by0, og_bw, o
 
 // UI-REVAMP: layar Profil = avatar besar + daftar aksi ala iOS (kartu kaca, ikon berwarna, bisa digulir).
 // Baris: 0 Ganti foto | 1 Nama | 2 Username || 3 Bingkai & warna | 4 Statistik || 5 Hapus foto
-static int   ol_rowY[6], ol_rowH, ol_cx, ol_cw, ol_hdrH, ol_totalH, ol_tx;   // posisi relatif ke asal konten (sebelum digulir)
+EXT_RAM_BSS_ATTR static int   ol_rowY[6], ol_rowH, ol_cx, ol_cw, ol_hdrH, ol_totalH, ol_tx;   // posisi relatif ke asal konten (sebelum digulir)
 static const uint8_t ol_grp[6] = { 0, 0, 0, 1, 1, 2 };
 static const uint8_t ol_act[6] = { 0, 1, 4, 2, 3, 5 };                       // baris -> nomor aksi di ownerDoAction()
 static float ownerScroll = 0;

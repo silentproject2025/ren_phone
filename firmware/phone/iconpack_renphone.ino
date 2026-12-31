@@ -23,7 +23,7 @@
 
 static uint8_t* icpBuf   = nullptr;     // pack aktif (PSRAM), nullptr = Phosphor bawaan
 static int      icpCount = 0;
-static char     icpActive[24] = "";
+EXT_RAM_BSS_ATTR static char     icpActive[24] = "";
 static bool     icpBootDone = false;
 
 static bool icpPathOf(const char* id, char* out, size_t cap){

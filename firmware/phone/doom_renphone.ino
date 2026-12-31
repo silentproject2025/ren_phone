@@ -305,16 +305,16 @@ static const char* doomFindWad(){
 // ---- DOOM_WADPICK_V1 ----
 // Layar pilih WAD. Hidup di SCR_DOOM selagi doomPickActive (task Doom belum start, jadi core 0 boleh menggambar).
 #define DOOM_PICK_MAX 8
-static const char* doomPickName[DOOM_PICK_MAX];
+EXT_RAM_BSS_ATTR static const char* doomPickName[DOOM_PICK_MAX];
 static uint8_t doomPickWhere[DOOM_PICK_MAX];   // 0 SD, 1 FFat, 2 Luckfox
 static int doomPickN = 0, doomPickSel = 0;
-static uint32_t doomPickSize[DOOM_PICK_MAX];   // DOOM_WADPICK_V2: ukuran file (byte), 0 = tak diketahui
+EXT_RAM_BSS_ATTR static uint32_t doomPickSize[DOOM_PICK_MAX];   // DOOM_WADPICK_V2: ukuran file (byte), 0 = tak diketahui
 static int  doomPickScroll = 0;              // DOOM_WADPICK_V2: offset scroll daftar (px)
 static bool doomPickDown = false, doomPickMoved = false;
 static int  doomPickDownX = 0, doomPickLastX = 0, doomPickDownIdx = 0;
 #define DOOM_THUMB_W 64   // DOOM_WADPICK_V3: gambar kartu = TITLEPIC dari WAD itu sendiri, diperkecil 5x (320x200 -> 64x40)
 #define DOOM_THUMB_H 40
-static uint16_t* doomPickThumb[DOOM_PICK_MAX];       // RGB565 native, di PSRAM; nullptr = pakai lencana
+EXT_RAM_BSS_ATTR static uint16_t* doomPickThumb[DOOM_PICK_MAX];       // RGB565 native, di PSRAM; nullptr = pakai lencana
 static uint8_t   doomPickThumbState[DOOM_PICK_MAX];  // 0 belum dicoba, 1 berhasil, 2 gagal / tak ada
 static void doomPickAdd(const char* nm, uint8_t where){ if(doomPickN < DOOM_PICK_MAX){ doomPickName[doomPickN] = nm; doomPickWhere[doomPickN] = where; doomPickN++; } }
 // Daftar WAD di tempat yang AKAN dipakai doomEnter(): folder Luckfox bila Doom jalan di Luckfox (sama syaratnya dgn doomLfxEnter()),

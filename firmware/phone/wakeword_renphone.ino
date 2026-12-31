@@ -87,8 +87,8 @@ static const float WK_SENS_MUL[5] = {0.80f,0.90f,1.00f,1.12f,1.25f};
 static const char* WK_SENS_NAME[5] = {"Ketat+","Ketat","Sedang","Longgar","Longgar+"};
 
 static float* wkTplMem = nullptr;           // WW_MAXTPL*WW_MAXF*WW_NCEP float
-static float* wkTpl[WW_MAXTPL];
-static int    wkTplLen[WW_MAXTPL];
+EXT_RAM_BSS_ATTR static float* wkTpl[WW_MAXTPL];
+EXT_RAM_BSS_ATTR static int    wkTplLen[WW_MAXTPL];
 volatile int  wkTplCount = 0;
 static float  wkThrBase = 0.0f;
 static float* wkUtt = nullptr;              // buffer 1 ucapan (WW_MAXF*WW_NCEP)
