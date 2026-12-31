@@ -933,6 +933,138 @@ static void tnRefresh() {
     tnBuild(triviaPage == TRV_SETUP && col ? lv_obj_get_scroll_y(col) : 0);
   }
 }
+// ---------------- LVCM_V1: Chat + Voice Memo ----------------
+static lv_obj_t *cList, *cTa, *cKb, *cStat, *mList, *mStat, *mRec, *mPlayL;
+static uint32_t cSig = 0, mSig = 0;
+static void cmTheme() {
+  lva::th = { lvh::C(T().bg), lvh::C(T().surface), lvh::C(T().surface2), lvh::C(T().accent), lvh::C(appIconInk(T().accent)),
+              lvh::C(T().text), lvh::C(T().subtext), lvh::C(T().good), lvh::C(T().danger), uiLang != LANG_ID };
+  lv_obj_set_size(scr, SCR_W, SCR_H); lv_obj_update_layout(scr);
+}
+static void chatKbShow(bool on) {
+  const int kh = on ? lvh::kbBigH(SCR_H) : 0;
+  if (on) lv_obj_remove_flag(cKb, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(cKb, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_pos(cTa, 4, SCR_H - kh - 44);
+  lv_obj_set_height(cList, SCR_H - kh - 44 - 48);
+}
+static void onChatTa(lv_event_t*) { chatKbShow(true); }
+static void onChatType(lv_event_t*) { chatInput = lv_textarea_get_text(cTa); chatNoteTyping(); }
+static void onChatKb(lv_event_t* e) {
+  if (lv_event_get_code(e) == LV_EVENT_READY) { chatInput = lv_textarea_get_text(cTa); chatDoSend(); lv_textarea_set_text(cTa, chatInput.c_str()); }
+  else chatKbShow(false);
+}
+static uint32_t chatSig() { return 1u + chatLastSeq * 31 + chatCount * 977 + chatHidN * 7 + chatOutState * 100003u + chatConn * 1000003u; }
+static void chatBubble(const char* who, const char* msg, bool mine) {
+  lv_obj_t* b = lva::box(cList, SCR_W - 60, LV_SIZE_CONTENT);
+  lva::fill(b, mine ? lva::th.accent : lva::th.surface, 12);
+  lv_obj_set_style_pad_all(b, 8, 0);
+  lv_obj_set_style_margin_left(b, mine ? 44 : 0, 0);
+  lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+  if (!mine) lva::text(b, who, lva::th.accent);
+  lv_obj_t* t = lva::text(b, msg, mine ? lva::th.ink : lva::th.text);
+  lv_obj_set_width(t, lv_pct(100)); lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+}
+static void chatFill() {
+  if (!chatMx || xSemaphoreTake(chatMx, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  lv_obj_clean(cList);
+  for (int i = 0; i < chatCount; i++) {
+    if (chatIsHidden(chatMsgs[i].seq)) continue;
+    const char* body = chatMsgs[i].text;
+    char qn[CHAT_USER_LEN], qt[30];
+    if (chatIsDelText(body)) body = tr("Pesan telah dihapus", "Message deleted");
+    else chatParseReply(chatMsgs[i].text, qn, sizeof(qn), qt, sizeof(qt), &body);
+    chatBubble(chatMsgs[i].user, body, strcmp(chatMsgs[i].user, chatName.c_str()) == 0);
+  }
+  if (chatOutState) chatBubble("", chatOutText, true);
+  if (chatOutState == 2) lva::text(cList, tr("Gagal terkirim (buka mode klasik)", "Send failed (use classic)"), lva::th.danger);
+  cSig = chatSig();
+  xSemaphoreGive(chatMx);
+  lv_obj_update_layout(cList);
+  lv_obj_scroll_to_y(cList, LV_COORD_MAX, LV_ANIM_OFF);
+}
+static void buildChat() {
+  cmTheme();
+  lva::header(scr, "Chat", LV_SYMBOL_SETTINGS, LVA_MORE);
+  cStat = lva::text(scr, "", lva::th.sub);
+  lv_obj_set_pos(cStat, 112, 16);
+  cList = lva::column(scr, 46);
+  lv_obj_set_style_pad_hor(cList, 8, 0);
+  lv_obj_set_flex_align(cList, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  cTa = lv_textarea_create(scr);
+  lv_textarea_set_one_line(cTa, true);
+  lv_textarea_set_max_length(cTa, 190);
+  lv_textarea_set_placeholder_text(cTa, tr("Tulis pesan...", "Message..."));
+  lv_textarea_set_text(cTa, chatInput.c_str());
+  lv_obj_set_width(cTa, SCR_W - 8);
+  lv_obj_add_event_cb(cTa, onChatTa, LV_EVENT_CLICKED, NULL);
+  lv_obj_add_event_cb(cTa, onChatType, LV_EVENT_VALUE_CHANGED, NULL);
+  cKb = lv_keyboard_create(scr);
+  lv_obj_set_size(cKb, SCR_W, lvh::kbBigH(SCR_H));
+  lv_keyboard_set_textarea(cKb, cTa);
+  lv_obj_add_event_cb(cKb, onChatKb, LV_EVENT_READY, NULL);
+  lv_obj_add_event_cb(cKb, onChatKb, LV_EVENT_CANCEL, NULL);
+  chatKbShow(false);
+  cSig = 0; chatFill();
+}
+static void chatRefresh() {
+  const int a = lva::act; lva::act = LVA_NONE;
+  if (chatToastFlag) { chatToastFlag = false; showToast(chatToastBuf, 2200); needRedraw = true; }
+  if (a == LVA_BACK) backReq = true;
+  else if (a == LVA_MORE) { vibTap(); chatOld = true; needRedraw = true; return; }
+  setText(cStat, chatConn == 1 ? "online" : chatConn == 2 ? "error" : "...");
+  if (chatSig() != cSig) chatFill();
+}
+// Voice Memo: memakai ulang logika sentuh lama lewat koordinat tombolnya
+static void memoPress(int x, int y) { memoFromLv = true; memoTouch(x, y, false, true); memoFromLv = false; }
+static void onMemoRec(lv_event_t*) { memoLayout(); memoPress(mlRecCx, mlRecCy); }
+static void onMemoPlay(lv_event_t*) { memoLayout(); memoPress(mlBtn1X + mlBtnW / 2, mlBtnY + mlBtnH / 2); }
+static void onMemoDel(lv_event_t*) { memoLayout(); memoPress(mlBtn2X + mlBtnW / 2, mlBtnY + mlBtnH / 2); }
+static uint32_t memoSig() {
+  uint32_t h = 2166136261u ^ (memoCount * 31 + (memoSel + 2) * 1009);
+  for (int i = 0; i < memoCount; i++) h = appHash(memoNames[i], strlen(memoNames[i]), h);
+  return h;
+}
+static void memoFill() {
+  const int y = lv_obj_get_scroll_y(mList);
+  lv_obj_clean(mList);
+  if (!memoCount) lva::text(mList, tr("Belum ada rekaman", "No recordings"), lva::th.sub);
+  char nm[24], du[10], b[40];
+  for (int i = 0; i < memoCount; i++) {
+    memoPretty(nm, sizeof(nm), memoNames[i]); memoFmtMs(du, sizeof(du), memoDurMsOfSize(memoSizes[i]));
+    snprintf(b, sizeof(b), "%s   %s", nm, du);
+    lv_obj_t* p = lva::pill(mList, b, SCR_W - 20, LVA_ROW, i);
+    if (i == memoSel) { lv_obj_set_style_bg_color(p, lva::th.accent, 0); lv_obj_set_style_text_color(lv_obj_get_child(p, 0), lva::th.ink, 0); }
+  }
+  lv_obj_update_layout(mList);
+  lv_obj_scroll_to_y(mList, y, LV_ANIM_OFF);
+  mSig = memoSig();
+}
+static void buildMemo() {
+  cmTheme();
+  lva::header(scr, "Voice Memo", nullptr, 0);
+  mRec = button(scr, "", 0, 48, 130, onMemoRec);
+  mStat = lva::text(scr, "", lva::th.text);
+  lv_obj_align(mStat, LV_ALIGN_TOP_MID, 0, 94);
+  mList = lva::column(scr, 116);
+  lv_obj_set_height(mList, SCR_H - 116 - 52);
+  const int w = SCR_W / 2 - 16;
+  mPlayL = button(scr, "", -SCR_W / 4, SCR_H - 46, w, onMemoPlay);
+  button(scr, tr("Hapus (2x)", "Delete (2x)"), SCR_W / 4, SCR_H - 46, w, onMemoDel);
+  memoFill();
+}
+static void memoRefresh() {
+  const int a = lva::act, v = lva::arg; lva::act = LVA_NONE;
+  if (a == LVA_BACK) backReq = true;
+  else if (a == LVA_ROW && !memoRec && v < memoCount && v != memoSel) { if (memoPlayActive()) memoStopPlay(); memoSel = v; vibTap(); }
+  char s[24];
+  if (memoRec) memoFmtMs(s, sizeof(s), (uint32_t)((uint64_t)memoRecBytes * 1000ULL / (MEMO_RATE * 2)));
+  else if (memoPlayActive()) memoFmtMs(s, sizeof(s), memoPlayPosMs());
+  else strlcpy(s, tr("Siap merekam", "Ready"), sizeof(s));
+  setText(mStat, s);
+  setText(mRec, memoRec ? tr("Berhenti", "Stop") : tr("Rekam", "Record"));
+  setText(mPlayL, memoPlayActive() ? tr("Henti", "Stop") : tr("Putar", "Play"));
+  if (memoSig() != mSig) memoFill();
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -942,6 +1074,8 @@ static void build() {
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   if (builtFor == SCR_CALC) { buildCalc(); return; }
   if (builtFor == SCR_POMODORO) { buildPomo(); return; }
+  if (builtFor == SCR_CHAT) { lva::act = LVA_NONE; buildChat(); return; }
+  if (builtFor == SCR_MEMO) { lva::act = LVA_NONE; buildMemo(); return; }
   if (builtFor == SCR_TRIVIA || builtFor == SCR_NEOPIXEL) { lva::act = LVA_NONE; tnBuild(0); return; }
   if (builtFor == SCR_NOTEPAD) { buildNote(); return; }
   if (builtFor == SCR_HWMON) { buildHw(); return; }
@@ -995,6 +1129,8 @@ static void refresh() {
   lastUi = millis();
   if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
   if (builtFor == SCR_POMODORO) { pomoRefresh(); return; }
+  if (builtFor == SCR_CHAT) { chatRefresh(); return; }
+  if (builtFor == SCR_MEMO) { memoRefresh(); return; }
   if (builtFor == SCR_TRIVIA || builtFor == SCR_NEOPIXEL) { tnRefresh(); return; }
   if (builtFor == SCR_HWMON) { hwRefresh(); return; }
   if (builtFor == SCR_SETTINGS) { settSync(); return; }
@@ -1050,6 +1186,7 @@ void lvtTick() {
   if (curScreen() != SCR_FILEEXPLORER) fxLvLeave();
   if (!lvt::scr || lvh::ccOn) return;
   if (curScreen() != lvt::builtFor) lvt::drop();
+  else if (lvt::builtFor == SCR_CHAT && !chatLvOn()) { lvt::drop(); needRedraw = true; }   // LVCM_V1
   else if (lvt::isApp(lvt::builtFor) && !lvaOn(lvt::builtFor)) { lvt::drop(); needRedraw = true; }   // LVAPPS_V1: pindah ke tampilan klasik
 }
 bool lvaOn(int k) {

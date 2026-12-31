@@ -630,6 +630,7 @@ static bool memoSelPath(char* out, int cap) {
 }
 
 void drawMemo(LGFX_Sprite& s) {
+  if (lvtCompose(s, SCR_MEMO)) return;   // LVCM_V1
   memoLayout();
   glassBackdrop(s); drawStatusBar(s);   // GLASS_PANEL_V1
   iosTitle(s, 8, 26, "Voice Memo");
@@ -725,7 +726,9 @@ void drawMemo(LGFX_Sprite& s) {
   drawBack(s); drawToast(s);
 }
 
+static bool memoFromLv = false;
 void memoTouch(int x, int y, bool held, bool isNew) {
+  if (lvtUse() && !memoFromLv) return;   // LVCM_V1
   memoLayout();
   // ---- geser daftar (drag vertikal) ----
   if (!isNew && held) {

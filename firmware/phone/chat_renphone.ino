@@ -83,6 +83,8 @@ static String chatSendQ = "";
 static bool   chatCfgLoaded = false;
 static bool   chatCfgMode = false;
 static int    chatCfgEdit = -1;                     // field yg sedang diketik (-1 = tidak ada)
+static bool   chatOld = false;                        // LVCM_V1: true = tampilan klasik
+bool chatLvOn() { return !chatOld && !chatCfgMode && chatMsgs; }
 static int    chatScroll = 0;
 static int    chatUnread = 0;                        // CHAT_UI_V2: pesan masuk selagi user menggulir ke atas
 static uint32_t chatSeenSeq = 0;                     // CHAT_UI_V2: seq tertinggi yang sudah dihitung UI
@@ -593,6 +595,7 @@ static bool chatEnsureInit() {
 // siklus hidup app
 // ---------------------------------------------------------------------
 void chatEnter() {
+  chatOld = false;   // LVCM_V1
   if (!chatEnsureInit()) { showToast(RPTR("RAM tidak cukup utk Chat"), 2500); return; }
   if (!chatConfigured() && chatCfgFromSd()) { chatCfgSave(); showToast(RPTR("Konfigurasi dimuat dari SD"), 2200); }
   { const char* un = devRegName();                    // CHAT_NAME_FOLLOW_V1: nama Chat = username publik yg sudah sinkron
@@ -1000,6 +1003,7 @@ static void chatMenuTouch(int x, int y) {
 }
 
 void drawChat(LGFX_Sprite& s) {
+  if (chatLvOn() && lvtCompose(s, SCR_CHAT)) return;   // LVCM_V1
   glassBackdrop(s); drawStatusBar(s);
   s.setTextWrap(false); s.setTextSize(1);
   if (chatToastFlag) { chatToastFlag = false; showToast(chatToastBuf, 2200); }
@@ -1350,6 +1354,7 @@ static void chatCfgFinish() {
 }
 
 void chatTouch(int x, int y, bool held, bool isNew) {
+  if (lvtUse() && chatLvOn()) return;   // LVCM_V1
   static int dragY = 0;
   static bool dragging = false;
   if (!chatMsgs) { if (isNew && isBack(x, y)) navBack(); return; }
