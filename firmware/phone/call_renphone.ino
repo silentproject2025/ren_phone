@@ -3061,7 +3061,7 @@ static void callCenter(LGFX_Sprite& s, int x, int w, int y, const char* t) {
 //  LAYAR PANGGILAN (CALL_UI_V2): hero (avatar, nama, status/timer, meter) + tombol bulat
 //  Portrait: hero di atas, tombol di bawah. Landscape: hero di kiri, tombol di kanan.
 // ---------------------------------------------------------------------
-bool callLvOn() { return !callOvl && callPage == 0 && callPhase == CPH_IDLE; }   // LVTA_V1: panggilan & pengaturan tetap tampilan lama
+bool callLvOn() { return !callOvl && callPage == 0; }   // LVTA_V2: dering masuk (overlay) & pengaturan tetap tampilan lama
 static void callAreaY(int& top, int& bot) { top = STATUS_H + 4; bot = callOvl ? SCR_H - 10 : backY() - 6; }
 
 static void callActGeom(int& ax, int& aw, int& y0, int& cr, int& pillH) {

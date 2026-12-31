@@ -1140,7 +1140,10 @@ static void nscStep() {
   if (nscPhase >= NSC_PHASES) nscFinish();
 }
 
+static bool aboutOld = false;   // LVABT_V1
+bool aboutLvOn() { return !aboutOld; }
 void aboutEnter() {
+  aboutOld = false;
   nscLoad(); nscRunning = false; nscNewBest = false; nscTapCand = false;   // NYXSCORE_V1
 #if RP_SD_REMOTE
   nlfLoad();                                                                // LFX_SCORE_V1
@@ -1302,6 +1305,7 @@ static void nscDrawCard(LGFX_Sprite& s, int px, int cy, int pw, int top, int bot
 }
 
 void drawAbout(LGFX_Sprite& s) {
+  if (aboutLvOn() && lvtCompose(s, SCR_ABOUT)) return;   // LVABT_V1
   if (aboutEggOpen) { eggDraw(s); return; }                // EGG_ABOUT_V1
   glassBackdrop(s);
   drawStatusBar(s); UiSmooth _f(s);
@@ -1444,6 +1448,7 @@ void drawAbout(LGFX_Sprite& s) {
 // sentuh: Kembali + drag-scroll dengan momentum + ketuk judul = ke atas
 // ---------------------------------------------------------------------
 void aboutTouch(int x, int y, bool held, bool isNew) {
+  if (lvtUse() && aboutLvOn()) return;   // LVABT_V1
   if (aboutEggOpen) { eggTouch(x, y, held, isNew); return; }   // EGG_ABOUT_V1
   unsigned long now = millis();
   int top = aboutViewTop(), bot = aboutViewBottom();

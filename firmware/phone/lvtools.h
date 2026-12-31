@@ -1071,6 +1071,56 @@ static String* phoneTarget() { return callTab == 0 ? &callTargetS : &callLanIpS;
 static uint32_t phoneSig() { return 1u + callTab + callRegState * 4 + callRecentCount * 32 + callScanCount * 2048; }
 static void onPhoneType(lv_event_t*) { *phoneTarget() = lv_textarea_get_text(cTa); }
 static void onPhoneKb(lv_event_t*) { chatKbShow(false); }
+static bool phoneInCall = false;
+static lv_obj_t *icStat, *icTime, *icMute;
+static uint32_t icSig = 0;
+static void icBtn(const char* t, int x, int y, int w, int a, lv_color_t c) {
+  lv_obj_t* b = lva::pill(scr, t, w, a);
+  lv_obj_set_style_bg_color(b, c, 0);
+  lv_obj_set_height(b, 44);
+  lv_obj_align(b, LV_ALIGN_TOP_MID, x, y);
+}
+static void buildInCall() {
+  cmTheme();
+  const uint8_t ph = callPhase;
+  lva::header(scr, tr("Panggilan", "Call"), nullptr, 0);
+  lv_obj_t* n = lva::text(scr, callPeer[0] ? callPeer : "-", lva::th.text, &lv_font_montserrat_20);
+  lv_obj_set_width(n, SCR_W - 20); lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(n, LV_ALIGN_TOP_MID, 0, 54);
+  icStat = lva::text(scr, callStatus, lva::th.sub);
+  lv_obj_align(icStat, LV_ALIGN_TOP_MID, 0, 84);
+  icTime = lva::text(scr, "", lva::th.accent, &lv_font_montserrat_20);
+  lv_obj_align(icTime, LV_ALIGN_TOP_MID, 0, 108);
+  const int y = SCR_H - 56, half = SCR_W / 2 - 14, third = SCR_W / 3 - 10;
+  icMute = nullptr;
+  if (ph == CPH_INCOMING) {
+    icBtn(tr("Tolak", "Reject"), -SCR_W / 4, y, half, LVA_PREV, lva::th.danger);
+    icBtn(tr("Angkat", "Answer"), SCR_W / 4, y, half, LVA_NEXT, lva::th.good);
+  } else {
+    icBtn(callMuted ? tr("Bunyikan", "Unmute") : tr("Bisukan", "Mute"), -SCR_W / 3, y - 52, third, LVA_LIST, callMuted ? lva::th.danger : lva::th.surface2);
+    icBtn("Vol -", 0, y - 52, third, LVA_UP, lva::th.surface2);
+    icBtn("Vol +", SCR_W / 3, y - 52, third, LVA_PAGE, lva::th.surface2);
+    icBtn(tr("Tutup", "Hang up"), 0, y, SCR_W - 40, LVA_PREV, lva::th.danger);
+  }
+  icSig = 1u + ph + callMuted * 16;
+}
+static void inCallRefresh(int a) {
+  if (a == LVA_PREV) callPost(callPhase == CPH_INCOMING ? CRQ_REJECT : CRQ_HANGUP, "");
+  else if (a == LVA_NEXT) callPost(CRQ_ANSWER, "");
+  else if (a == LVA_LIST) callMuted = !callMuted;
+  else if (a == LVA_UP || a == LVA_PAGE) {
+    int v = musExtGetVol() + (a == LVA_UP ? -8 : 8);
+    v = v < 0 ? 0 : v > 127 ? 127 : v;
+    musExtSetVol(v);
+    char b[24]; snprintf(b, sizeof(b), "Volume %d%%", v * 100 / 127); showToast(b, 700);
+  }
+  if (icSig != 1u + callPhase + callMuted * 16) { lv_obj_clean(scr); buildInCall(); }
+  setText(icStat, callStatus);
+  char t[16] = "";
+  if (callPhase == CPH_ACTIVE) { const uint32_t s = (millis() - callStartMs) / 1000UL; snprintf(t, sizeof(t), "%02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60)); }
+  setText(icTime, t);
+}
 static void phoneFill() {
   lv_obj_clean(cList);
   const int w = SCR_W - 20;
@@ -1085,6 +1135,8 @@ static void phoneFill() {
   pSig = phoneSig();
 }
 static void buildPhone() {
+  phoneInCall = callPhase != CPH_IDLE;
+  if (phoneInCall) { buildInCall(); return; }
   cmTheme();
   lva::header(scr, tr("Telepon", "Phone"), LV_SYMBOL_SETTINGS, LVA_MORE);
   lv_obj_align(lva::roundBtn(scr, LV_SYMBOL_CALL, 34, true, LVA_PLAY), LV_ALIGN_TOP_RIGHT, -50, 6);
@@ -1108,6 +1160,8 @@ static void buildPhone() {
 static void phoneRefresh() {
   const int a = lva::act, v = lva::arg; lva::act = LVA_NONE;
   if (a != LVA_NONE) vibTap();
+  if (phoneInCall != (callPhase != CPH_IDLE)) { lv_obj_clean(scr); buildPhone(); return; }
+  if (phoneInCall) { if (a == LVA_BACK) backReq = true; inCallRefresh(a); return; }
   if (a == LVA_BACK) backReq = true;
   else if (a == LVA_MORE) { callPage = 1; needRedraw = true; return; }   // pengaturan: tampilan lama
   else if (a == LVA_SRC) { callTab ^= 1; lv_textarea_set_text(cTa, phoneTarget()->c_str()); }
@@ -1166,6 +1220,31 @@ static void aiRefresh() {
   else if (a == LVA_MORE) { vibTap(); aiOld = true; needRedraw = true; return; }
   if (aiSig() != aSig) aiFill();
 }
+// ---------------- LVABT_V1: About ringkas ----------------
+static void abRow(lv_obj_t* col, const char* k, const char* v) {
+  lv_obj_t* r = lva::card(col, SCR_W - 20, 48);
+  lv_obj_set_pos(lva::text(r, k, lva::th.sub), 12, 6);
+  lv_obj_set_pos(lva::text(r, v, lva::th.text), 12, 25);
+}
+static void buildAbout() {
+  cmTheme();
+  lva::header(scr, tr("Tentang", "About"), nullptr, 0);
+  lv_obj_t* col = lva::column(scr, 46);
+  char b[48];
+  abRow(col, "Chip", ESP.getChipModel());
+  snprintf(b, sizeof(b), "%u MHz", (unsigned)getCpuFrequencyMhz()); abRow(col, "CPU", b);
+  snprintf(b, sizeof(b), "%u / %u KB", (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getHeapSize() / 1024)); abRow(col, tr("RAM bebas", "Free RAM"), b);
+  snprintf(b, sizeof(b), "%u / %u KB", (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(ESP.getPsramSize() / 1024)); abRow(col, tr("PSRAM bebas", "Free PSRAM"), b);
+  snprintf(b, sizeof(b), "%u MB", (unsigned)(ESP.getFlashChipSize() / 1048576)); abRow(col, "Flash", b);
+  const uint32_t m = millis() / 60000UL;
+  snprintf(b, sizeof(b), "%u j %u m", (unsigned)(m / 60), (unsigned)(m % 60)); abRow(col, tr("Menyala", "Uptime"), b);
+  lva::pill(col, tr("Detail lengkap", "Full details"), SCR_W - 20, LVA_MORE);
+}
+static void aboutRefresh() {
+  const int a = lva::act; lva::act = LVA_NONE;
+  if (a == LVA_BACK) backReq = true;
+  else if (a == LVA_MORE) { vibTap(); aboutOld = true; needRedraw = true; }
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -1175,6 +1254,7 @@ static void build() {
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   if (builtFor == SCR_CALC) { buildCalc(); return; }
   if (builtFor == SCR_POMODORO) { buildPomo(); return; }
+  if (builtFor == SCR_ABOUT) { lva::act = LVA_NONE; buildAbout(); return; }
   if (builtFor == SCR_CALL) { lva::act = LVA_NONE; buildPhone(); return; }
   if (builtFor == SCR_AICHAT) { lva::act = LVA_NONE; buildAi(); return; }
   if (builtFor == SCR_CHAT) { lva::act = LVA_NONE; buildChat(); return; }
@@ -1232,6 +1312,7 @@ static void refresh() {
   lastUi = millis();
   if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
   if (builtFor == SCR_POMODORO) { pomoRefresh(); return; }
+  if (builtFor == SCR_ABOUT) { aboutRefresh(); return; }
   if (builtFor == SCR_CALL) { phoneRefresh(); return; }
   if (builtFor == SCR_AICHAT) { aiRefresh(); return; }
   if (builtFor == SCR_CHAT) { chatRefresh(); return; }
@@ -1291,7 +1372,7 @@ void lvtTick() {
   if (curScreen() != SCR_FILEEXPLORER) fxLvLeave();
   if (!lvt::scr || lvh::ccOn) return;
   if (curScreen() != lvt::builtFor) lvt::drop();
-  else if ((lvt::builtFor == SCR_CALL && !callLvOn()) || (lvt::builtFor == SCR_AICHAT && !aiLvOn())) { lvt::drop(); needRedraw = true; }   // LVTA_V1
+  else if ((lvt::builtFor == SCR_CALL && !callLvOn()) || (lvt::builtFor == SCR_AICHAT && !aiLvOn()) || (lvt::builtFor == SCR_ABOUT && !aboutLvOn())) { lvt::drop(); needRedraw = true; }   // LVTA_V1
   else if (lvt::builtFor == SCR_CHAT && !chatLvOn()) { lvt::drop(); needRedraw = true; }   // LVCM_V1
   else if (lvt::isApp(lvt::builtFor) && !lvaOn(lvt::builtFor)) { lvt::drop(); needRedraw = true; }   // LVAPPS_V1: pindah ke tampilan klasik
 }
