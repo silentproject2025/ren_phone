@@ -558,6 +558,7 @@ static void bkLayout() {
 // ---------------------------------------------------------------------
 // siklus app
 // ---------------------------------------------------------------------
+bool bkLvOn() { return !bkPrompt && bkTab == 0; }   // LVBK_V1
 void backupEnter() {
   { Preferences p; p.begin(BK_NVS_NS, true); bkSecrets = p.getBool("sec", false); bkEnc = p.getBool("enc", false); p.end(); }
   bkPromptClose();
@@ -659,6 +660,7 @@ static void bkDrawCloud(LGFX_Sprite& s) {
 }
 
 void drawBackup(LGFX_Sprite& s) {
+  if (bkLvOn() && lvtCompose(s, SCR_BACKUP)) return;   // LVBK_V1
   bkLayout();
   bkTickRestart();
   if (bkArmKind && (long)(millis() - bkArmUntil) >= 0) bkArmKind = 0;
@@ -845,6 +847,7 @@ static void bkPromptTouch(int x, int y, bool isNew) {
 
 void backupTouch(int x, int y, bool held, bool isNew) {
   if (bkRestartAt) return;                                           // sedang menunggu restart
+  if (lvtUse() && bkLvOn()) return;   // LVBK_V1
   if (bkPrompt) { bkPromptTouch(x, y, isNew); return; }
   if (isNew) {
     if (isBack(x, y)) { navBack(); return; }

@@ -1245,6 +1245,63 @@ static void aboutRefresh() {
   if (a == LVA_BACK) backReq = true;
   else if (a == LVA_MORE) { vibTap(); aboutOld = true; needRedraw = true; }
 }
+// ---------------- LVBK_V1: Backup (tab SD). Sandi & Cloud tetap tampilan lama ----------------
+static lv_obj_t *bkCol;
+static uint32_t bkLvSig = 0;
+static uint32_t bkSigNow() {
+  uint32_t h = appHash(bkMsg, strlen(bkMsg));
+  for (int i = 0; i < bkListN; i++) h = (h ^ (uint32_t)(bkNum[i] + bkEpoch[i])) * 16777619u;
+  return h ^ (bkSecrets + bkEnc * 2 + bkArmKind * 4 + (bkSel + 2) * 16 + bkListN * 4096);
+}
+static void bkLvTap(int r) { bkLayout(); bkTap(bkR[r][0] + bkR[r][2] / 2, bkR[r][1] + bkR[r][3] / 2); }
+static void bkFill() {
+  const int y = lv_obj_get_scroll_y(bkCol), w = SCR_W - 20;
+  lv_obj_clean(bkCol);
+  char b[64], when[24];
+  lva::pill(bkCol, tr("Buat backup sekarang", "Back up now"), w, LVA_PLAY);
+  snprintf(b, sizeof(b), "%s: %s", tr("Sandi & API key", "Passwords & keys"), bkSecrets ? "ON" : "OFF"); lva::pill(bkCol, b, w, LVA_PREV);
+  snprintf(b, sizeof(b), "%s: %s", tr("Enkripsi", "Encryption"), bkEnc ? "ON" : "OFF"); lva::pill(bkCol, b, w, LVA_NEXT);
+  lva::pill(bkCol, "Cloud", w, LVA_SRC);
+  if (bkMsg[0]) { lv_obj_t* m = lva::text(bkCol, bkMsg, lva::th.accent); lv_obj_set_width(m, w); lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP); }
+  if (!bkListN) lva::text(bkCol, tr("Belum ada backup", "No backups"), lva::th.sub);
+  for (int i = 0; i < bkListN; i++) {
+    bkStamp(when, sizeof(when), bkEpoch[i]);
+    snprintf(b, sizeof(b), "#%03d  %s%s", bkNum[i], when, bkValid[i] ? "" : " (rusak)");
+    lv_obj_t* p = lva::pill(bkCol, b, w, LVA_ROW, i);
+    if (i != bkSel) continue;
+    lv_obj_set_style_bg_color(p, lva::th.accent, 0); lv_obj_set_style_text_color(lv_obj_get_child(p, 0), lva::th.ink, 0);
+    lva::pill(bkCol, bkArmKind == 1 ? tr("Yakin pulihkan?", "Confirm restore?") : tr("Pulihkan", "Restore"), w, LVA_MORE);
+    lv_obj_t* d = lva::pill(bkCol, bkArmKind == 2 ? tr("Yakin hapus?", "Confirm delete?") : tr("Hapus", "Delete"), w, LVA_LIST);
+    lv_obj_set_style_bg_color(d, lva::th.danger, 0);
+  }
+  lv_obj_update_layout(bkCol);
+  lv_obj_scroll_to_y(bkCol, y, LV_ANIM_OFF);
+  bkLvSig = bkSigNow();
+}
+static void buildBk() {
+  cmTheme();
+  lva::header(scr, "Backup", nullptr, 0);
+  bkCol = lva::column(scr, 46);
+  bkFill();
+}
+static void bkRefresh() {
+  const int a = lva::act, v = lva::arg; lva::act = LVA_NONE;
+  bkTickRestart();
+  if (bkArmKind && (long)(millis() - bkArmUntil) >= 0) bkArmKind = 0;
+  if (a == LVA_BACK) backReq = true;
+  else if (a != LVA_NONE && !bkRestartAt) {
+    vibTap();
+    if (a == LVA_PLAY) bkLvTap(BKR_CREATE);
+    else if (a == LVA_PREV) bkLvTap(BKR_TOGGLE);
+    else if (a == LVA_NEXT) bkLvTap(BKR_ENC);
+    else if (a == LVA_MORE) bkLvTap(BKR_RESTORE);
+    else if (a == LVA_LIST) bkLvTap(BKR_DELETE);
+    else if (a == LVA_SRC) { bkLvTap(BKR_TAB_CLOUD); needRedraw = true; return; }
+    else if (a == LVA_ROW && v < bkListN) { bkSel = v == bkSel ? -1 : v; bkArmKind = 0; }
+  }
+  if (bkPrompt) { needRedraw = true; return; }
+  if (bkSigNow() != bkLvSig) bkFill();
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -1254,6 +1311,7 @@ static void build() {
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   if (builtFor == SCR_CALC) { buildCalc(); return; }
   if (builtFor == SCR_POMODORO) { buildPomo(); return; }
+  if (builtFor == SCR_BACKUP) { lva::act = LVA_NONE; buildBk(); return; }
   if (builtFor == SCR_ABOUT) { lva::act = LVA_NONE; buildAbout(); return; }
   if (builtFor == SCR_CALL) { lva::act = LVA_NONE; buildPhone(); return; }
   if (builtFor == SCR_AICHAT) { lva::act = LVA_NONE; buildAi(); return; }
@@ -1312,6 +1370,7 @@ static void refresh() {
   lastUi = millis();
   if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
   if (builtFor == SCR_POMODORO) { pomoRefresh(); return; }
+  if (builtFor == SCR_BACKUP) { bkRefresh(); return; }
   if (builtFor == SCR_ABOUT) { aboutRefresh(); return; }
   if (builtFor == SCR_CALL) { phoneRefresh(); return; }
   if (builtFor == SCR_AICHAT) { aiRefresh(); return; }
@@ -1372,7 +1431,7 @@ void lvtTick() {
   if (curScreen() != SCR_FILEEXPLORER) fxLvLeave();
   if (!lvt::scr || lvh::ccOn) return;
   if (curScreen() != lvt::builtFor) lvt::drop();
-  else if ((lvt::builtFor == SCR_CALL && !callLvOn()) || (lvt::builtFor == SCR_AICHAT && !aiLvOn()) || (lvt::builtFor == SCR_ABOUT && !aboutLvOn())) { lvt::drop(); needRedraw = true; }   // LVTA_V1
+  else if ((lvt::builtFor == SCR_CALL && !callLvOn()) || (lvt::builtFor == SCR_AICHAT && !aiLvOn()) || (lvt::builtFor == SCR_ABOUT && !aboutLvOn()) || (lvt::builtFor == SCR_BACKUP && !bkLvOn())) { lvt::drop(); needRedraw = true; }   // LVTA_V1
   else if (lvt::builtFor == SCR_CHAT && !chatLvOn()) { lvt::drop(); needRedraw = true; }   // LVCM_V1
   else if (lvt::isApp(lvt::builtFor) && !lvaOn(lvt::builtFor)) { lvt::drop(); needRedraw = true; }   // LVAPPS_V1: pindah ke tampilan klasik
 }
