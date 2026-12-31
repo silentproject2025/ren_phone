@@ -65,7 +65,7 @@ static bool    brwHome = true, brwMenu = false;
 static const int BRW_TOP = 56;
 // ---- gambar (BRW_IMG_V1): diunduh sesudah teks tampil, didekode ke sprite PSRAM ----
 #define BRW_IMG_MAX (300 * 1024)
-static LGFX_Sprite* brwSpr[BRW_IMGS];
+EXT_RAM_BSS_ATTR static LGFX_Sprite* brwSpr[BRW_IMGS];
 static volatile uint8_t brwImgSt[BRW_IMGS];          // 0 = memuat, 1 = siap, 2 = gagal
 static volatile bool brwStop = false;                // pengguna pindah halaman
 static char brwPend[BRW_URL_LEN] EXT_RAM_BSS_ATTR = "";

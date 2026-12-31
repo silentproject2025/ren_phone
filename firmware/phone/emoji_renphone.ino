@@ -164,7 +164,7 @@ struct EmojiFont : public lgfx::IFont {
 };
 
 #define EMJ_MAXFONTS 12
-static EmojiFont* emjFonts[EMJ_MAXFONTS];
+EXT_RAM_BSS_ATTR static EmojiFont* emjFonts[EMJ_MAXFONTS];
 static int emjFontN = 0;
 
 // Bungkus font dasar. Idempoten: font yg sudah terbungkus dikembalikan apa adanya.

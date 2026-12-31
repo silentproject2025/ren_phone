@@ -60,14 +60,14 @@ static bool     nsWantSha = false; static char nsShaCalc[65] EXT_RAM_BSS_ATTR;
 static TaskHandle_t nsTask = nullptr; static StackType_t* nsStack = nullptr; static StaticTask_t* nsTcb = nullptr;
 
 // ---- pasang ----
-static nyx::Manifest nsMf;
+EXT_RAM_BSS_ATTR static nyx::Manifest nsMf;
 static char     nsMfTxt[512] EXT_RAM_BSS_ATTR; static size_t nsMfLen = 0;
 static File     nsOut; static bool nsOutOpen = false; static uint32_t nsWritten = 0;
 static char     nsDir[48] EXT_RAM_BSS_ATTR, nsTmpPath[96] EXT_RAM_BSS_ATTR, nsDstPath[96] EXT_RAM_BSS_ATTR;
 
 // ---- tata letak kartu rincian (dipakai gambar & sentuh) ----
 struct NsBtnRect { int x, y, w, h, id; };
-static NsBtnRect nsBtns[3]; static int nsBtnN = 0;
+EXT_RAM_BSS_ATTR static NsBtnRect nsBtns[3]; static int nsBtnN = 0;
 
 // ------------------------------ util ------------------------------
 static void nsSetErr(const char* m) { strncpy(nsErr, m, sizeof(nsErr) - 1); nsErr[sizeof(nsErr) - 1] = 0; nsSub = NS_ERR; Serial.printf("[NyxStore] %s\n", nsErr); }

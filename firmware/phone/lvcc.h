@@ -4,8 +4,8 @@
 namespace lvh {
 static bool ccFail=false, ccWait=false, ccToast=false, ccDirty=false; static int ccW=0,ccH=0,ccY=1;
 static uint16_t *ccClean=nullptr,*ccBlur=nullptr; static uint8_t* ccIc=nullptr;
-static lv_image_dsc_t dClean,dBlur,dCi[CC_ITEMS];
-static lv_obj_t *ccPan,*ccBtn[CC_ITEMS],*ccSub[CC_ITEMS],*ccBr,*ccVo,*ccHd,*ccMt,*ccMp;
+EXT_RAM_BSS_ATTR static lv_image_dsc_t dClean,dBlur,dCi[CC_ITEMS];
+EXT_RAM_BSS_ATTR static lv_obj_t *ccPan,*ccBtn[CC_ITEMS],*ccSub[CC_ITEMS],*ccBr,*ccVo,*ccHd,*ccMt,*ccMp;
 static uint32_t ccSig=0,ccSyncMs=0; static int ccAct=0,ccArg=0,ccPx=0,ccPy=0; static bool ccPress=false;
 enum { K_TAP=1,K_LONG,K_PLAY,K_NEXT,K_MUSIC,K_BATT,K_CLOSE };
 static const int CCI=32;

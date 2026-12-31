@@ -440,7 +440,7 @@ static uint32_t  galLbN = 0;
 static bool      galLbTried = false;
 static bool      galLbHit = false;                  // hasil galLbLookup terakhir
 static uint8_t   galLbPct = 0, galLbCat = 0;
-static char      galLbName[GL_NAME];
+EXT_RAM_BSS_ATTR static char      galLbName[GL_NAME];
 static void galLbFree() {
   if (galLb) heap_caps_free(galLb);
   galLb = nullptr; galLbN = 0; galLbTried = false; galLbHit = false;

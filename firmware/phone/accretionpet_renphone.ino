@@ -24,7 +24,7 @@ bool musPetLyric(char* out, int cap, uint32_t* el, uint32_t* dur);   // musicbt_
 static void acpLyricSend(bool mus) {
   static bool loaded = false;
   if (!loaded) { loaded = true; Preferences p; if (p.begin("acpet", true)) { acpLyricOn = p.getBool("ly", false); acpLyricShift = p.getInt("lys", 0); p.end(); } }
-  static char prev[150] = ""; static uint32_t last = 0;
+  EXT_RAM_BSS_ATTR static char prev[150] = ""; static uint32_t last = 0;
   if (!acpLyricOn || !mus) return;                        // pet menyembunyikan sendiri
   char t[150]; uint32_t el = 0, dur = 0;
   if (!musPetLyric(t, sizeof(t), &el, &dur)) t[0] = 0;

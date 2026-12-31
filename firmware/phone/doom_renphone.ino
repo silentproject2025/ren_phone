@@ -66,7 +66,7 @@ static bool mcGpu = false;        // MC_GPU_V1: Minecraft mode AGPU (480x320), N
 static bool mcTurbo = false;      // MC_TURBO_V1: AGPU render 320x214 (FPS lebih tinggi), NVS ui/mcturbo
 static bool sgFloor = false;      // AGPU_FLOOR_V1: lantai petak (bawaan mati demi fps), NVS ui/sgfloor
 static bool agpuRun = false;
-static char agpuPick[96] = "";   // AGPU_PICK_V1: model dipilih, relatif ke folder SD ("" = bawaan)       // AGPU_APP_V1: true = emuSys 4 menjalankan agpu
+EXT_RAM_BSS_ATTR static char agpuPick[96] = "";   // AGPU_PICK_V1: model dipilih, relatif ke folder SD ("" = bawaan)       // AGPU_APP_V1: true = emuSys 4 menjalankan agpu
 #include "agpu_s3.h"   // AGPU_HOST_V1
 static bool mcDetail = false;       // MC_APP_V1: true = render tajam (scale 1), false = ringan (scale 2)
 #define EMU_PAD (emuSys && emuSys != 4)   // MC_APP_V1: tata letak gamepad emulator (GBA/NES/video); Minecraft memakai tata letak DOOM
@@ -96,7 +96,7 @@ static uint8_t vidModeNext = 0;                 // 0 = auto, 1 = 256, 2 = 565 (s
 static uint32_t vidStartNext = 0;               // detik mulai (sekali pakai)
 static bool vidSwitchPend = false; static uint32_t vidSwitchAt = 0; static String vidSwitchPath;
 static volatile bool vidBigPref = true, vidResize = false;   // VID_FIT_V1: true = diperbesar 1,5x, false = 1:1
-static char emuRom[96] = "";       // path ROM relatif ke folder data Luckfox
+EXT_RAM_BSS_ATTR static char emuRom[96] = "";       // path ROM relatif ke folder data Luckfox
 enum { DBTN_UP=0, DBTN_DOWN, DBTN_LEFT, DBTN_RIGHT, DBTN_FIRE, DBTN_USE, DBTN_START, DBTN_SELECT, DBTN_COUNT };
 
 // -----------------------------------------------------------------

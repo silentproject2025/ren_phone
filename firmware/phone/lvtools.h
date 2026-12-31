@@ -59,7 +59,7 @@ static lv_obj_t* button(lv_obj_t* par, const char* txt, int x, int y, int w, lv_
   return l;
 }
 static lv_obj_t* roller(lv_obj_t* par, int n, int sel, int x) {
-  static char opt[400];
+  EXT_RAM_BSS_ATTR static char opt[400];
   int p = 0;
   for (int i = 0; i < n; i++) p += snprintf(opt + p, sizeof(opt) - p, "%s%02d", i ? "\n" : "", i);
   lv_obj_t* r = lv_roller_create(par);
@@ -77,7 +77,7 @@ static void calcFillMap() {
     calcMap[n++] = r < 5 ? "\n" : "";
   }
 }
-static lv_obj_t* calcKeys[23];
+EXT_RAM_BSS_ATTR static lv_obj_t* calcKeys[23];
 static void onCalcKey(lv_event_t* e) {
   const int id = (int)(intptr_t)lv_event_get_user_data(e);
   calcApplyLabel(calcLabelAt(id / 4, id % 4));

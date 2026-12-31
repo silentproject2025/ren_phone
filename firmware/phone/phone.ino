@@ -2680,7 +2680,7 @@ bool looksLikeText(const String& content){
 #include "mbedtls/base64.h"
 static bool     webUpAuthed = false;
 static char     webPwBuf[SEC_PW_MAX + 1] EXT_RAM_BSS_ATTR = "";          // "" = sandi polos tidak diketahui (hanya hash tersimpan)
-static uint8_t  webSalt[16], webHash[32];
+EXT_RAM_BSS_ATTR static uint8_t  webSalt[16], webHash[32];
 static char     webUser[SEC_USER_MAX + 1] = "admin";
 static bool     webCredReady = false;
 static uint8_t  webLockLvl = 0;                         // jumlah penguncian sejak login sukses terakhir (NVS)
@@ -5761,7 +5761,7 @@ static void kbGlassKey(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col
 #endif
 // SMOOTH_LVGL_V1: latar buram tidak berubah antar frame -> disimpan (PSRAM) dan disalin, tidak dihitung ulang per piksel.
 static uint16_t* bdBuf = nullptr;
-static struct BdKey { const uint16_t* src; uint32_t gen, sum; int bw, bh, w, h; uint8_t dim; } bdKey;
+EXT_RAM_BSS_ATTR static struct BdKey { const uint16_t* src; uint32_t gen, sum; int bw, bh, w, h; uint8_t dim; } bdKey;
 static void bdCacheFree(){ if(bdBuf){ heap_caps_free(bdBuf); bdBuf=nullptr; } }
 bool drawBlurBackdrop(LGFX_Sprite& s, uint8_t dim){
 #if WP_BLUR_CARD
@@ -7090,7 +7090,7 @@ static bool wpDepthApplyRows(LGFX_Sprite& g,int yOff,int x,int y,int w,int h);  
 // Bitmap alpha dibuat sekali per menit / per ukuran layar (PSRAM), lalu dicampur ke layar tiap frame.
 #include "clock_outline_core.h"
 struct ClkCache { uint8_t* a; int w, h, scr, fill; char key[12]; };
-static ClkCache clkC[3] = {};   // 0 = jam satu baris, 1 = tumpuk atas (jam), 2 = tumpuk bawah (menit)
+EXT_RAM_BSS_ATTR static ClkCache clkC[3] = {};   // 0 = jam satu baris, 1 = tumpuk atas (jam), 2 = tumpuk bawah (menit)
 static void clkOGeom(const char* tb, int& tw, int& fh, float& sc){
   const float wu = coMeasure(tb);
   sc = (SCR_W * 0.62f) / wu;
@@ -9950,7 +9950,7 @@ static inline int swCardH(){ return SW_CARD_HDR+swThumbH()+8; }
 static inline int swPitch(){ return swCardW()+SW_CARD_GAP; }
 static inline int swCardTop(){ int t=SWITCHER_TITLE_H, b=SCR_H-30; int y=t+((b-t)-swCardH())/2; return y<t ? t : y; }
 struct SwThumb { int app; uint16_t w, h; uint16_t* px; unsigned long ms; };
-SwThumb swThumb[SW_THUMB_SLOTS];   // px==nullptr -> slot kosong
+EXT_RAM_BSS_ATTR SwThumb swThumb[SW_THUMB_SLOTS];   // px==nullptr -> slot kosong
 bool swLastFrameApp=false;         // true bila frame terakhir di canvas = layar app polos (tanpa overlay/Switcher/lock)
 
 int swThumbFind(int app){

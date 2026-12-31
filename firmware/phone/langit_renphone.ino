@@ -64,7 +64,7 @@ static LgV3   lngStV[LG_NSTARS] EXT_RAM_BSS_ATTR;
 static float  lngStAlt[LG_NSTARS] EXT_RAM_BSS_ATTR, lngStAz[LG_NSTARS] EXT_RAM_BSS_ATTR;
 static double lngStRa[LG_NSTARS] EXT_RAM_BSS_ATTR, lngStDec[LG_NSTARS] EXT_RAM_BSS_ATTR;
 static double lngPrecJd = 0;
-static LgV3   lngBV[LG_NBODY];
+EXT_RAM_BSS_ATTR static LgV3   lngBV[LG_NBODY];
 static float  lngBAlt[LG_NBODY], lngBAz[LG_NBODY], lngBDist[LG_NBODY];
 static LgV3   lngMwV[LNG_MW_N] EXT_RAM_BSS_ATTR;
 static float  lngMwAlt[LNG_MW_N] EXT_RAM_BSS_ATTR, lngMwAz[LNG_MW_N] EXT_RAM_BSS_ATTR, lngMwB[LNG_MW_N] EXT_RAM_BSS_ATTR;

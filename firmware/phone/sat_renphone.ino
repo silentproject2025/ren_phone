@@ -57,7 +57,7 @@ static volatile uint8_t satErr = 0;                         // 0 ok, 1 WiFi, 2 H
 static volatile int satHttp = 0;
 static unsigned long satTick = 0, satLastTry = 0;
 static double satObsLat = 0, satObsLon = 0, satJobT0 = 0;
-static char  satCity[32] = "";
+EXT_RAM_BSS_ATTR static char  satCity[32] = "";
 static TaskHandle_t satTaskHandle = NULL;
 static StackType_t* satTaskStack = nullptr;
 static StaticTask_t* satTaskTCB = nullptr;

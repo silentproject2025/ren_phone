@@ -14,7 +14,7 @@ enum { GE_TAB_ROT, GE_TAB_CROP, GE_TAB_ADJ, GE_TAB_FILT };
 enum { GK_NONE, GK_TAP, GK_SLIDER, GK_STRIP, GK_CROP, GK_CMP };
 
 static bool      geOn = false, geBusy = false, geDirty = true, geLo = false, geCompare = false;
-static GeParams  geP;
+EXT_RAM_BSS_ATTR static GeParams  geP;
 static GeLevels  geLvl = { 0, 255 };
 static int       geTab = GE_TAB_ADJ, geAdj = 0, geRatio = 0, geStripX = 0;
 static int       gePw = 0, gePh = 0, geOw = 0, geOh = 0, gePx = 0, gePy = 0;

@@ -3599,7 +3599,7 @@ static void chsErrFromState(int st) {
 
 // ==== MATCHMAKING BEGIN (CHESS_MATCH_V1) ====
 #define CHS_LOBBY_Q "renphone/chess/_lobby/q"
-static char chsMqSlot[48] = "";   static bool chsMqSlotF = false;
+EXT_RAM_BSS_ATTR static char chsMqSlot[48] = "";   static bool chsMqSlotF = false;
 static char chsMqRoom[12] = "";   static bool chsMqRoomF = false;
 static char chsMqMyM[48]  = "";
 static bool chsMqRoomOk(const char* r) {          // 3..8 karakter [a-z0-9]

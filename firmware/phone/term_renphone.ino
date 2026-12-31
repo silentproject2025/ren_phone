@@ -119,7 +119,7 @@ static int usbPage = UP_SHEET, usbDx = 0, usbDy = 0, usbClick = 0, usbLx = 0, us
 static bool usbPadDown = false, usbPadMoved = false, usbBusy = false;
 static uint32_t usbAnimMs = 0, usbSlideMs = 0, usbDownMs = 0;
 static String usbCmd, usbText;      // antrean: satu perintah + teks yg belum terketik
-static char usbInfo[48] = "";
+EXT_RAM_BSS_ATTR static char usbInfo[48] = "";
 static int usbHx[12], usbHy[12], usbHw[12], usbHh[12], usbHid[12], usbHn = 0;
 
 static const char* usbT(const char* id, const char* en) { return uiLang == LANG_ID ? id : en; }

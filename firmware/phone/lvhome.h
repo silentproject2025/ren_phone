@@ -13,9 +13,9 @@ static lv_display_t* disp; static lv_indev_t* indev;
 static lv_area_t miss; static bool hasMiss=false;   // area yg digambar tanpa dikirim ke panel
 static uint8_t* dbuf[2]; static size_t dbytes;
 static uint16_t *shadow,*base,*glass,*wbuf; static int W,H;
-static lv_image_dsc_t dBg,dWid,dSt,dIc[APP_COUNT]; static uint32_t icKey=0,sig=0,bgKey=0;
+EXT_RAM_BSS_ATTR static lv_image_dsc_t dBg,dWid,dSt,dIc[APP_COUNT]; static uint32_t icKey=0,sig=0,bgKey=0;
 static lv_obj_t *tv,*stImg,*widImg,*dots,*search,*results,*ta; static int pages=1,page=0;
-static lv_obj_t* cellOf[APP_COUNT]; static int tileOf[APP_COUNT];
+EXT_RAM_BSS_ATTR static lv_obj_t* cellOf[APP_COUNT]; static int tileOf[APP_COUNT];
 static bool tDown=false; static int tX=0,tY=0; static uint32_t lastFrame=0,lastImg=0,lastSig=0,t0=0;
 enum Act{ A_NONE,A_APP,A_WIDGET,A_EDIT,A_CAT,A_SEARCH,A_CLOSE,A_OLD };
 static Act act=A_NONE; static int actArg=0; static lv_point_t actPt;

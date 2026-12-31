@@ -1647,7 +1647,7 @@ static void musTask(void* arg) {
   for (;;) {
     // ---- 1. terima dari CAM ----
     // v-kamera: baca per BLOK (bukan per byte) -- di 2-3 Mbaud, Serial1.read() per byte menghabiskan CPU
-    static uint8_t rxb[256];
+    EXT_RAM_BSS_ATTR static uint8_t rxb[256];
     int avail = Serial1.available();
     while (avail > 0) {
      int got = Serial1.readBytes(rxb, avail > 256 ? 256 : avail);
