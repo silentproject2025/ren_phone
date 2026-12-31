@@ -2,6 +2,7 @@
 // Di-include dari lvtools_renphone.ino supaya variabel di features_renphone.ino terlihat.
 #pragma once
 #if defined(RP_BOARD_ACCRETION_V3)
+#include "lvapps.h"   // LVAPPS_V1
 namespace lvt {
 static const char* tr(const char* id, const char* en) { return uiLang == LANG_ID ? id : en; }
 static lv_obj_t *scr, *prev, *tv, *rm, *rs, *left, *tmTxt, *swLbl, *swTxt, *laps;
@@ -693,6 +694,69 @@ static void settRun() {
         settPaint(settRY[i], settRY[i] + settRH[i]);
   }
 }
+// ---------------- LVAPPS_V1: Musik, File, Cuaca, Baterai ----------------
+static uint32_t appSig = 0, appMs = 0;
+static uint16_t* coverBuf = nullptr;
+static lv_image_dsc_t coverDsc;
+static bool isApp(int k) { return k == SCR_MUSIC || k == SCR_FILEEXPLORER || k == SCR_WEATHER || k == SCR_BATTERY; }
+static void appFree() { if (coverBuf) { lv_image_cache_drop(&coverDsc); heap_caps_free(coverBuf); coverBuf = nullptr; } }
+static const lv_image_dsc_t* appCover() {
+  const int n = 170;
+  LGFX_Sprite s;
+  s.setPsram(true); s.setColorDepth(16);
+  if (!s.createSprite(n, n)) return nullptr;
+  if (!homeMusCoverDraw(s, 0, 0, n)) return nullptr;
+  if (!coverBuf) coverBuf = (uint16_t*)heap_caps_malloc(n * n * 2, MALLOC_CAP_SPIRAM);
+  if (!coverBuf) return nullptr;
+  const uint16_t* src = (const uint16_t*)s.getBuffer();
+  for (int i = 0; i < n * n; i++) coverBuf[i] = __builtin_bswap16(src[i]);
+  lvh::setDsc(coverDsc, coverBuf, n, n, LV_COLOR_FORMAT_RGB565);
+  lv_image_cache_drop(&coverDsc);
+  return &coverDsc;
+}
+static uint32_t appHash(const void* p, size_t n, uint32_t h = 2166136261u) {
+  for (size_t i = 0; i < n; i++) h = (h ^ ((const uint8_t*)p)[i]) * 16777619u;
+  return h;
+}
+// bangun ulang bila perlu, selain itu cukup perbarui isinya
+static void appSync(bool first) {
+  lva::th = { lvh::C(T().bg), lvh::C(T().surface), lvh::C(T().surface2), lvh::C(T().accent), lvh::C(appIconInk(T().accent)),
+              lvh::C(T().text), lvh::C(T().subtext), lvh::C(T().good), lvh::C(T().danger), uiLang != LANG_ID };
+  lv_obj_set_style_bg_color(scr, lva::th.bg, 0);
+  lv_obj_update_layout(scr);
+  auto clean = [] { lv_obj_clean(scr); lv_obj_set_size(scr, SCR_W, SCR_H); lv_obj_update_layout(scr); };
+  if (builtFor == SCR_MUSIC) {
+    LvaMusic m; musLvGet(m);
+    const uint32_t sig = appHash(m.title, strlen(m.title)) ^ (m.loaded ? 1 : 0);
+    if (first || sig != appSig) { appSig = sig; clean(); lva::musicBuild(scr, m, appCover()); }
+    else lva::musicUpdate(m);
+  } else if (builtFor == SCR_BATTERY) {
+    LvaBatt v; battLvGet(v);
+    if (first) { clean(); lva::battBuild(scr, v); }
+    else if (millis() - appMs > 500) { appMs = millis(); lva::battUpdate(v); }
+  } else if (builtFor == SCR_WEATHER) {
+    wxaLvPoll();
+    static LvaWeather w; wxaLvGet(w);
+    const uint32_t sig = appHash(&w, sizeof(w));
+    if (first || sig != appSig) { appSig = sig; clean(); lva::weatherBuild(scr, w); }
+  } else {
+    LvaFiles f; fxLvGet(f);
+    const uint32_t sig = fxLvSig();
+    if (first || sig != appSig) { appSig = sig; clean(); lva::filesBuild(scr, f); }
+  }
+}
+static void appRun() {
+  const int a = lva::act, v = lva::arg;
+  if (a == LVA_NONE) return;
+  lva::act = LVA_NONE;
+  if (a != LVA_VOL && a != LVA_VOL_END) vibTap();
+  if (a == LVA_BACK) { if (builtFor == SCR_FILEEXPLORER) fxLvAct(LVA_UP, 0); else backReq = true; }
+  else if (builtFor == SCR_MUSIC) musLvAct(a, v);
+  else if (builtFor == SCR_WEATHER) wxaLvAct(a);
+  else if (builtFor == SCR_BATTERY) { if (a == LVA_MORE) battLvMore(); }
+  else fxLvAct(a, v);
+  needRedraw = true;
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -704,6 +768,7 @@ static void build() {
   if (builtFor == SCR_NOTEPAD) { buildNote(); return; }
   if (builtFor == SCR_HWMON) { buildHw(); return; }
   if (builtFor == SCR_SETTINGS) { buildSett(); return; }
+  if (isApp(builtFor)) { lv_obj_set_size(scr, SCR_W, SCR_H); appSync(true); return; }
   tv = lv_tabview_create(scr);
   lv_obj_set_size(tv, SCR_W, SCR_H - 10);
   lv_obj_set_pos(tv, 0, 0);
@@ -754,6 +819,7 @@ static void refresh() {
   if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
   if (builtFor == SCR_HWMON) { hwRefresh(); return; }
   if (builtFor == SCR_SETTINGS) { settSync(); return; }
+  if (isApp(builtFor)) { appSync(false); return; }
   if (builtFor == SCR_CALC) {
     String p;
     if (calcOp) { p = calcFormatFloat(calcA); p += ' '; p += calcOp; }
@@ -782,7 +848,7 @@ static void drop() {
   if (lv_screen_active() == scr) lv_screen_load(prev);
   lv_obj_delete(scr);
   scr = nullptr; lvtOpen = false;
-  sList = sSc = sBg = sHi = nullptr; settFree();
+  sList = sSc = sBg = sHi = nullptr; settFree(); appFree();
   lv_obj_invalidate(lv_screen_active());
   lvhPanelDirty = true;
 }
@@ -799,7 +865,22 @@ static bool show(int kind) {
 
 bool lvtUse() { return lvhOn() && lvh::inited && !lvh::failed; }
 void lvtDrop() { lvt::drop(); }
-void lvtTick() { if (lvt::scr && curScreen() != lvt::builtFor && !lvh::ccOn) lvt::drop(); }
+void lvtTick() {
+  if (curScreen() != SCR_MUSIC) musLvLeave();
+  if (curScreen() != SCR_BATTERY) battLvLeave();
+  if (curScreen() != SCR_FILEEXPLORER) fxLvLeave();
+  if (!lvt::scr || lvh::ccOn) return;
+  if (curScreen() != lvt::builtFor) lvt::drop();
+  else if (lvt::isApp(lvt::builtFor) && !lvaOn(lvt::builtFor)) { lvt::drop(); needRedraw = true; }   // LVAPPS_V1: pindah ke tampilan klasik
+}
+bool lvaOn(int k) {
+  if (!lvtUse()) return false;
+  if (k == SCR_MUSIC) return musLvWant();
+  if (k == SCR_WEATHER) return wxaLvWant();
+  if (k == SCR_BATTERY) return battLvWant();
+  if (k == SCR_FILEEXPLORER) return fxLvWant();
+  return false;
+}
 bool lvtCompose(LGFX_Sprite& s, int kind) {     // gambar ke canvas (animasi buka/tutup, App Switcher, toast)
   if (!lvtUse() || s.width() != SCR_W) return false;
   if (lvh::ccOn && controlCenterOpen) { s.fillSprite(T().bg); return true; }
@@ -837,6 +918,7 @@ void lvtFrame(bool touched, int tx, int ty, bool plain) {
     was = touched;
   }
   lvt::refresh();
+  if (lvt::scr && lvt::isApp(lvt::builtFor) && lva::act) lvt::appRun();   // LVAPPS_V1 (ketukan dari frame lalu)
   if (plain && lvhPanelDirty) { lvhPanelDirty = false; lv_obj_invalidate(lvt::scr); }
   rpAsyncFinish();
   lvh::direct = plain; lvh::changed = false;
@@ -853,6 +935,7 @@ void lvtFrame(bool touched, int tx, int ty, bool plain) {
   if (lvt::backReq) { lvt::backReq = false; vibTap(); navBack(); }
 }
 #else
+bool lvaOn(int) { return false; }
 bool lvtUse() { return false; }
 void lvtDrop() {}
 void lvtTick() {}

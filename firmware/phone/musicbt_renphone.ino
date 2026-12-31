@@ -5396,6 +5396,7 @@ static void musEqTouch(int x, int y, bool held, bool isNew) {
 void drawMusic(LGFX_Sprite& s) {
   musCalcLayout();
   if (musPage != 5) musGlassFree();   // MUS_GLASS_V2: cache kaca hanya hidup selama halaman cover besar terbuka
+  if (lvaOn(SCR_MUSIC) && lvtCompose(s, SCR_MUSIC)) return;   // LVAPPS_V1
   appBg(s); drawStatusBar(s);
   if (musPage == 1)      musDrawList(s);
   else if (musPage == 2) musDrawScan(s);
@@ -5412,6 +5413,7 @@ void drawMusic(LGFX_Sprite& s) {
 }
 
 void musicTouch(int x, int y, bool held, bool isNew) {
+  if (lvaOn(SCR_MUSIC) && lvtUse()) return;   // LVAPPS_V1
   musCalcLayout();
   if (isNew) musUiTouch++;                          // sinyal 'interaksi' utk RYNE
   if (musPage == 7) { musEqTouch(x, y, held, isNew); return; }   // MUS_EQ_V1
@@ -5632,5 +5634,28 @@ bool rpSpkMicReleasing() {
 }
 void rpSpkMicReleased(bool wasDuplex) {
   if (wasDuplex && spkLive && spkOpenI2S(spkRate)) spkI2S.setTimeout(10);
+}
+#endif
+
+// LVAPPS_V1: jembatan data untuk layar LVGL
+#if defined(RP_BOARD_ACCRETION_V3)
+static bool musLvOld = false;
+bool musLvWant() { if (musPage != 0) return false; return !musLvOld; }
+void musLvLeave() { musLvOld = false; }
+void musLvGet(LvaMusic& m) {
+  m.loaded = homeMusLoaded(); m.playing = homeMusPlaying();
+  homeMusTitle(m.title, sizeof(m.title));
+  if (!homeMusTimeStr(m.time, sizeof(m.time), 0)) m.time[0] = 0;
+  m.progress = (int)(homeMusProgress() * 1000);
+  m.volume = ccVolGet();
+}
+void musLvAct(int a, int v) {
+  if (a == LVA_PREV && musStarted) musPost('b', 0, nullptr);
+  else if (a == LVA_PLAY) homeMusToggle();
+  else if (a == LVA_NEXT) homeMusNext();
+  else if (a == LVA_VOL) ccVolSet(v);
+  else if (a == LVA_VOL_END) ccVolCommit();
+  else if (a == LVA_LIST) musPage = 1;
+  else if (a == LVA_MORE) musLvOld = true;
 }
 #endif

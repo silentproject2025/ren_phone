@@ -1021,6 +1021,7 @@ void battEnter() { battUpdate(); needRedraw = true; }
 void battExit()  { inaExitSaveAt = millis() + 1500UL; if (!inaExitSaveAt) inaExitSaveAt = 1; }
 
 void drawBatteryApp(LGFX_Sprite& s) {
+  if (lvaOn(SCR_BATTERY) && lvtCompose(s, SCR_BATTERY)) return;   // LVAPPS_V1
   appBg(s);
   drawStatusBar(s);
   s.setFont(emjF(&lgfx::fonts::Font0));
@@ -1066,6 +1067,7 @@ void drawBatteryApp(LGFX_Sprite& s) {
 }
 
 void battTouch(int x, int y, bool held, bool isNew) {
+  if (lvaOn(SCR_BATTERY) && lvtUse()) return;   // LVAPPS_V1
   if (isNew) {
     inaRepRow = -1;
     if (isBack(x, y)) { navBack(); return; }
@@ -1115,3 +1117,15 @@ void battTouch(int x, int y, bool held, bool isNew) {
     needRedraw = true;
   }
 }
+
+// LVAPPS_V1: jembatan data untuk layar LVGL
+#if defined(RP_BOARD_ACCRETION_V3)
+static bool battLvOld = false;
+bool battLvWant() { return !battLvOld; }
+void battLvLeave() { battLvOld = false; }
+void battLvGet(LvaBatt& v) {
+  v.ok = inaOk; v.charging = inaCharging; v.soc = inaSoc; v.volt = inaBatV; v.ma = inaI; v.mw = inaP;
+  v.mahOut = inaMahOut; v.mahIn = inaMahIn; v.capMah = inaCapEff(); v.cycles = inaCycles; v.state = inaStatusText();
+}
+void battLvMore() { battLvOld = true; }
+#endif

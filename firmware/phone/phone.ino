@@ -459,6 +459,7 @@ struct HomeRect{ int x,y,w,h; }; // harus paling atas: prototype otomatis Arduin
 #if defined(RP_BOARD_ACCRETION_V3)
 #include <lvgl.h>   // LVHOME_V1
 #endif
+#include "lvapps_model.h"   // LVAPPS_V1
 #include <LovyanGFX.hpp>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -2051,6 +2052,11 @@ void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
 bool hwmOld=false, settOld=false, settFromLv=false; int settLvPage=-1; bool lvtOpen=false; bool lvtUse(); void lvtDrop(); void lvtTick(); bool lvtCompose(LGFX_Sprite& s, int kind); void lvtFrame(bool,int,int,bool);   // LVTOOLS_V2
+bool lvaOn(int scr);
+bool musLvWant(); void musLvLeave(); void musLvGet(LvaMusic&); void musLvAct(int,int);
+bool wxaLvWant(); void wxaLvPoll(); void wxaLvGet(LvaWeather&); void wxaLvAct(int);
+bool battLvWant(); void battLvLeave(); void battLvGet(LvaBatt&); void battLvMore();
+bool fxLvWant(); void fxLvLeave(); void fxLvGet(LvaFiles&); void fxLvAct(int,int); uint32_t fxLvSig();
 bool lvhOn(); int lvhSwipeModeGet(); bool lvhSwipeModeSet(int); void lvhCcEnd(); bool lvccUse(); void lvccCompose(LGFX_Sprite& s); void lvccLoop(bool,int,int); bool lvhPanelDirty=true;   // LVHOME_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
@@ -15991,6 +15997,7 @@ static void webPwTouch(int x, int y, bool isNew){
 }
 
 void drawFileExplorer(LGFX_Sprite& s){
+  if(lvaOn(SCR_FILEEXPLORER) && lvtCompose(s, SCR_FILEEXPLORER)) return;   // LVAPPS_V1
   glassBackdrop(s); drawStatusBar(s); UiSmooth _f(s);   // GLASS_PANEL_V1
   _f.size(1);
   bool atRoot = (expCwd == "/");
@@ -16167,6 +16174,7 @@ void drawFileExplorer(LGFX_Sprite& s){
 }
 
 void fileExpTouch(int x,int y,bool held,bool isNew){
+  if(lvaOn(SCR_FILEEXPLORER) && lvtUse()) return;   // LVAPPS_V1
   static int dragLastY=0;
   int viewTop=44, viewBot=backY()-6; // v12: sama dgn area kotak isi file di drawFileExplorer
   if(webPwEditing){ webPwTouch(x,y,isNew); return; }   // WEBPW_EDIT_V1
@@ -28974,7 +28982,7 @@ void loop(){
 #if defined(RP_BOARD_ACCRETION_V3)
   lvtTick();   // LVTOOLS_V2
   if(settOld && !clkPickOpen && !clkEditOpen){ settOld=false; settFromLv=false; needRedraw=true; }   // LVSETT_V4: overlay jam ditutup
-  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld)) && !locked && lvtUse()){
+  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld) || lvaOn(curScreen())) && !locked && lvtUse()){
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
                  && ((int)(diCurY+diCurH) < homeGridClipTop());
     lvtFrame(touched,tx,ty,plain);
@@ -29245,7 +29253,7 @@ void loop(){
     edgeGuard(touched,wasTouched,tx,ty); newT=touched&&!wasTouched;
 #endif
     if(curScreen()==SCR_SETTINGS && !kbVisible) settingsPointerTick(touched,wasTouched,tx,ty); // Pengaturan ala iOS: scroll + tap-saat-lepas
-    if(curScreen()==SCR_FILEEXPLORER) fileExpPointerTick(touched,wasTouched,tx,ty); // File Explorer: drag-scroll + ketuk saat lepas
+    if(curScreen()==SCR_FILEEXPLORER && !(lvaOn(SCR_FILEEXPLORER) && lvtUse())) fileExpPointerTick(touched,wasTouched,tx,ty); // File Explorer: drag-scroll + ketuk saat lepas
     if(curScreen()==SCR_GALLERY) galPointerTick(touched,wasTouched,tx,ty);          // Galeri: scroll/ketuk + pemuat thumbnail
 #if RP_LFX_LINK
     uiGestureTick(touched,wasTouched,tx,ty);   // GESTUR_V4
@@ -29446,3 +29454,34 @@ void loop(){
   // CONFIG) -- itu yg beneran nentuin "mentok"-nya frame rate render.
   delay(1);
 }
+
+// LVAPPS_V1: jembatan data untuk layar LVGL
+#if defined(RP_BOARD_ACCRETION_V3)
+static int fxLvFirst = 0;
+static bool fxLvOld = false;
+static String fxLvCwd;
+static LvaFile fxLvRow(int i) { return { expEntries[i].name, expEntries[i].size, expEntries[i].dir }; }
+bool fxLvWant() {
+#if RP_LFX_LINK
+  if (pdfActive()) return false;
+#endif
+  return !fxLvOld && !webPwEditing && !expUseFfat && sdReady && expViewFileName.length() == 0;
+}
+void fxLvLeave() { fxLvOld = false; }
+uint32_t fxLvSig() {
+  uint32_t h = 2166136261u;
+  for (unsigned i = 0; i < expCwd.length(); i++) h = (h ^ (uint8_t)expCwd[i]) * 16777619u;
+  return (h ^ (uint32_t)expEntryCount) * 16777619u ^ (uint32_t)fxLvFirst;
+}
+void fxLvGet(LvaFiles& f) {
+  if (fxLvCwd != expCwd) { fxLvCwd = expCwd; fxLvFirst = 0; }
+  if (fxLvFirst >= expEntryCount) fxLvFirst = 0;
+  f.cwd = expCwd.c_str(); f.count = expEntryCount; f.first = fxLvFirst; f.get = fxLvRow;
+}
+void fxLvAct(int a, int v) {
+  if (a == LVA_OPEN && v < expEntryCount) { if (expEntries[v].dir) expEnterDir(expJoin(expCwd, expEntries[v].name)); else expOpenEntry(v); }
+  else if (a == LVA_UP) expGoBack();
+  else if (a == LVA_PAGE) fxLvFirst = v;
+  else if (a == LVA_MORE) fxLvOld = true;
+}
+#endif

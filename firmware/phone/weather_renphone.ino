@@ -395,6 +395,7 @@ void wxaExit() {
 }
 
 void drawWxa(LGFX_Sprite& s) {
+  if (lvaOn(SCR_WEATHER) && lvtCompose(s, SCR_WEATHER)) return;   // LVAPPS_V1
   wxLoadLoc();
   // ambil ulang kalau data basi, atau setelah ganti kota selagi unduhan lama masih jalan
   if (!wxFetching && wxTaskHandle == NULL && wifiConnected) {
@@ -411,6 +412,7 @@ void drawWxa(LGFX_Sprite& s) {
 }
 
 void wxaTouch(int x, int y, bool held, bool isNew) {
+  if (lvaOn(SCR_WEATHER) && lvtUse()) return;   // LVAPPS_V1
   if (!isNew) {                             // WX_HOURLY_V1: jari ditahan = geser strip per jam
     if (held && wxaHDrag && wxaMode == 0) {
       wxaHScroll += (float)(wxaHLastX - x); wxaHLastX = x;
@@ -454,3 +456,45 @@ void wxaTouch(int x, int y, bool held, bool isNew) {
   }
   weatherRefreshNow();                      // ketuk di luar strip = segarkan
 }
+
+// LVAPPS_V1: jembatan data untuk layar LVGL
+#if defined(RP_BOARD_ACCRETION_V3)
+bool wxaLvWant() { return wxaMode == 0; }
+void wxaLvPoll() {   // sama dengan drawWxa: ambil ulang kalau data basi
+  wxLoadLoc();
+  if (!wxFetching && wxTaskHandle == NULL && wifiConnected) {
+    const unsigned long now = millis();
+    const bool stale = wxaPending || !wxValid || (now - wxLastOkMs) > WX_REFRESH_MS;
+    const bool retryOk = wxaPending || wxLastTryMs == 0 || (now - wxLastTryMs) > (wxFailed ? WX_RETRY_MS : 10000UL);
+    if (stale && retryOk) { wxaPending = false; wxStartFetch(); }
+  }
+}
+void wxaLvGet(LvaWeather& w) {
+  memset(&w, 0, sizeof(w));
+  w.valid = wxValid && !wxaPending;
+  strlcpy(w.city, wxCity, sizeof(w.city));
+  strlcpy(w.status, (wxFetching || wxaPending) ? RPTR("Memuat cuaca...") : !wifiConnected ? RPTR("WiFi belum terhubung") : RPTR("Gagal memuat cuaca"), sizeof(w.status));
+  if (!w.valid) return;
+  w.desc = wxDesc(wxCode);
+  w.temp = wxTemp; w.feels = wxFeels; w.tmax = wxMax; w.tmin = wxMin; w.wind = wxWind;
+  w.hum = wxHum; w.rain = wxRain; w.code = wxCode; w.isDay = wxIsDay;
+  w.hn = wxHValid ? min(wxHN, 24) : 0;
+  for (int i = 0; i < w.hn; i++) { w.ht[i] = wxHT[i]; w.hh[i] = wxHHr[i]; w.hc[i] = wxHC[i]; }
+  w.dn = wxDValid ? 5 : 0;
+  struct tm t; const bool clk = ntpSynced && getLocalTime(&t, 0);
+  static const char* hari[7] = { "Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu" };
+  static const char* day[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+  for (int i = 0; i < w.dn; i++) {
+    w.dmax[i] = wxDMax[i]; w.dmin[i] = wxDMin[i]; w.dcode[i] = wxDCode[i]; w.drain[i] = wxDRain[i];
+    if (i == 0) strlcpy(w.dname[i], uiLang == LANG_ID ? "Hari ini" : "Today", sizeof(w.dname[i]));
+    else if (clk) strlcpy(w.dname[i], (uiLang == LANG_ID ? hari : day)[(t.tm_wday + i) % 7], sizeof(w.dname[i]));
+    else snprintf(w.dname[i], sizeof(w.dname[i]), "+%d", i);
+  }
+}
+void wxaLvAct(int a) {
+  if (a == LVA_CITY) {
+    wxaMode = 1; wxaN = 0; wxaSearched = false; wxaErr[0] = 0; wxaQuery = "";
+    kbTarget = &wxaQuery; kbVisible = true; kbMode = KB_LOWER;
+  } else if (a == LVA_REFRESH) { wxLastTryMs = 0; wxaPending = true; }
+}
+#endif
