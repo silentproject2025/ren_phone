@@ -13535,9 +13535,9 @@ void settBuildLayout(){
     settAddRow(SR_GAP,0,6,0,nullptr,y);
     settAddRow(SR_QUICK,g,64,0,nullptr,y); g++;
     settAddRow(SR_GAP,0,6,0,nullptr,y);
-    settAddRow(SR_BRIGHT,g,34,0,nullptr,y); g++;
+    settAddRow(SR_BRIGHT,g,66,0,nullptr,y); g++;
     settAddRow(SR_GAP,0,10,0,nullptr,y);
-    { const int order[6]={1,6,2,3,4,5}; for(int c=0;c<6;c++) settAddRow(SR_CAT,g,40,order[c],nullptr,y); }
+    { const int order[6]={1,6,2,3,4,5}; for(int c=0;c<6;c++) settAddRow(SR_CAT,g,46,order[c],nullptr,y); }
     g++;
     settAddRow(SR_FOOT,0,40,0,nullptr,y);
   } else {
@@ -13546,51 +13546,51 @@ void settBuildLayout(){
     int firstRow=settRowN;
 
     if(sq || pg==1){   // TAMPILAN
-      SADD(SR_BRIGHT,34); SADD(SR_THEME,52); SADD(SR_ACCENT,38); /* ACCENT_WP_V1 */ SADD(SR_FONT,34); SADD(SR_LANG,34); SADD(SR_ROT,34); SADD(SR_HOMEEDIT,34); SADD(SR_WALL,34); SADD(SR_ICST,38);   /* ICONSTYLE_V1 */
+      SADD(SR_BRIGHT,66); SADD(SR_THEME,52); SADD(SR_ACCENT,46); /* ACCENT_WP_V1 */ SADD(SR_FONT,42); SADD(SR_LANG,42); SADD(SR_ROT,42); SADD(SR_HOMEEDIT,42); SADD(SR_WALL,42); SADD(SR_ICST,46);   /* ICONSTYLE_V1 */
 #if defined(RP_BOARD_ACCRETION_V3)
-      SADD(SR_SWIPE,38);   // SWIPE_MODE_V1
-      SADD(SR_CCGL,38);    // CC_LUNCUR_V1
+      SADD(SR_SWIPE,46);   // SWIPE_MODE_V1
+      SADD(SR_CCGL,46);    // CC_LUNCUR_V1
 #endif
 
 #if RP_LFX_LINK
-      navCfgLoad(); SADD(SR_ZOPEN,38); SADD(SR_ZCLOSE,38);   /* NAV_CFG_V1 */
+      navCfgLoad(); SADD(SR_ZOPEN,46); SADD(SR_ZCLOSE,46);   /* NAV_CFG_V1 */
 #endif
       SGRP();
     }
     if(sq || pg==6){   // PET_SETT_V1
       petCfgLoad();
       SADD(SR_PETPREV,96); SGRP();
-      SADD(SR_PETON,34); SADD(SR_PETCOL,38); SADD(SR_PETHUE,34); SADD(SR_PETSHAPE,52); SADD(SR_PETEYE,52); SADD(SR_PETSIZE,52); SADD(SR_PETSPEED,52); SADD(SR_PETMOUTH,34); SADD(SR_PETDECO,34);
+      SADD(SR_PETON,42); SADD(SR_PETCOL,46); SADD(SR_PETHUE,42); SADD(SR_PETSHAPE,52); SADD(SR_PETEYE,52); SADD(SR_PETSIZE,52); SADD(SR_PETSPEED,52); SADD(SR_PETMOUTH,42); SADD(SR_PETDECO,42);
       SGRP();
-      SADD(SR_PETFREQ,52); SADD(SR_PETDUR,52); SADD(SR_PETAOD,34); SADD(SR_PETACTS,64); SADD(SR_PETEVT,64);
+      SADD(SR_PETFREQ,52); SADD(SR_PETDUR,52); SADD(SR_PETAOD,42); SADD(SR_PETACTS,64); SADD(SR_PETEVT,64);
       SGRP();
-      SADD(SR_PETRESET,34);
+      SADD(SR_PETRESET,42);
       SGRP();
     }
     if(sq || pg==2){   // KINERJA
-      SADD(SR_SPI,38);
+      SADD(SR_SPI,46);
       if(spiOcPendingIdx!=spiOcIdx && (!sq || settMatch(SR_SPI))) settAddRow(SR_SPIAPPLY,g,34,0,nullptr,y);
-      SADD(SR_FXLITE,38); SADD(SR_BLURSCR,38); SADD(SR_HWS,38); SADD(SR_HEAPLOG,38);
+      SADD(SR_FXLITE,46); SADD(SR_BLURSCR,46); SADD(SR_HWS,46); SADD(SR_HEAPLOG,46);
       SGRP();
     }
     if(sq || pg==3){   // WI-FI
-      SADD(SR_WSTAT,38); SADD(SR_SCAN,34);
+      SADD(SR_WSTAT,46); SADD(SR_SCAN,42);
       if(!sq){
         if(!wifiScanning && scannedWifiNum==0) settAddRow(SR_NONET,g,30,0,nullptr,y);
-        for(int i=0;i<scannedWifiNum && i<5;i++) settAddRow(SR_WIFI,g,32,i,nullptr,y);
+        for(int i=0;i<scannedWifiNum && i<5;i++) settAddRow(SR_WIFI,g,40,i,nullptr,y);
       }
-      SADD(SR_SSID,34); SADD(SR_PASS,34); SADD(SR_CONNECT,36);
+      SADD(SR_SSID,42); SADD(SR_PASS,42); SADD(SR_CONNECT,36);
       SGRP();
     }
     if(sq || pg==4){   // SENSOR & LAYAR
-      SADD(SR_MPU,34); SADD(SR_TCAL,34); SADD(SR_KBTAP,38); SADD(SR_KBSIZE,38); SADD(SR_CLKSTYLE,34); SADD(SR_LOCKSCR,34);   /* LOCKCRED_V1 */
+      SADD(SR_MPU,42); SADD(SR_TCAL,42); SADD(SR_KBTAP,46); SADD(SR_KBSIZE,46); SADD(SR_CLKSTYLE,42); SADD(SR_LOCKSCR,42);   /* LOCKCRED_V1 */
       SGRP();
     }
     if(sq || pg==5){   // SISTEM
-      SADD(SR_ABOUT,34); SADD(SR_BACKUP,34);
-      if(devoptIsOn()) SADD(SR_DEVOPT,34);   // DEVOPT_IN_SETTINGS_V1
+      SADD(SR_ABOUT,42); SADD(SR_BACKUP,42);
+      if(devoptIsOn()) SADD(SR_DEVOPT,42);   // DEVOPT_IN_SETTINGS_V1
       SGRP();
-      SADD(SR_POWER,34); SADD(SR_FACTORY,34);
+      SADD(SR_POWER,42); SADD(SR_FACTORY,42);
       SGRP();
     }
     if(sq && settRowN==firstRow) settAddRow(SR_NOHIT,g,44,0,nullptr,y);   // tidak ada yang cocok
@@ -13644,11 +13644,24 @@ bool settPressable(int t){
 }
 bool settHasChip(int t){
   switch(t){
-    case SR_BRIGHT: case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_SWIPE: case SR_CCGL: case SR_ACCENT:
+    case SR_THEME: case SR_FONT: case SR_LANG: case SR_ROT: case SR_HOMEEDIT: case SR_SPI: case SR_WALL: case SR_ICST: case SR_SWIPE: case SR_CCGL: case SR_ACCENT:
     case SR_SCAN: case SR_SSID: case SR_PASS: case SR_MPU: case SR_TCAL: case SR_ABOUT: case SR_POWER: case SR_BACKUP: case SR_HEAPLOG: case SR_HWS: case SR_FXLITE: case SR_BLURSCR: case SR_FACTORY: case SR_KBTAP: case SR_KBSIZE: case SR_CAT: case SR_DEVOPT: case SR_LOCKSCR: case SR_CLKSTYLE: case SR_ZOPEN: case SR_ZCLOSE:
       return true;
   }
   return false;
+}
+// SETT_MEWAH_V1: bidang membulat bergradasi (terang di atas, gelap di bawah)
+static void settGrad(LGFX_Sprite& s,int x,int y,int w,int h,int r,uint16_t col){
+  if(w<=2||h<=2) return;
+  r=min(r,min(w,h)/2);
+  nyxAaRR(s,x,y,w,h,r,col);
+  for(int j=1;j<h-1;j++){
+    const int e=min(j,h-1-j), m=h/2;
+    int in=0;
+    if(e<r){ const float d=r-e-0.5f; in=r-(int)sqrtf((float)(r*r)-d*d); }
+    const uint16_t c = j<m ? blend565(col,0xFFFF,70*(m-j)/m) : blend565(col,0x0000,55*(j-m)/(h-m));
+    s.drawFastHLine(x+in+1,y+j,w-2*in-2,c);
+  }
 }
 void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chip
   uint16_t col=CHIP_GRAY;
@@ -13690,8 +13703,7 @@ void settChip(LGFX_Sprite& s,int type,int x,int y){ // x,y = pojok kiri-atas chi
   const uint16_t W=0xFFFF;
   int cx=x+11, cy=y+11;
   nyxAaRR(s, x,y+1,22,22,6,blend565(col,0x0000,70));   // tepi bawah tipis
-  nyxAaRR(s, x,y,22,22,6,col);
-  s.drawFastHLine(x+6,y+1,10,blend565(col,0xFFFF,70));      // kilap atas
+  settGrad(s,x,y,22,22,7,col);
   { // UI_ICONS_V1: glyph chip dari Icon Pack; simbol tak ada di pack -> gambar vektor di bawah
     int us=-1;
     switch(type){
@@ -13873,7 +13885,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
       case SR_CAT: {      // UI-REVAMP: baris kategori -> sub-menu
         int pg2=settRA[i];
         const char* nm=settPageName(pg2);
-        s.setTextColor(T().text); s.setCursor(xl,ty); s.print(nm);
+        uiText(s,xl,ty,nm,T().text,false,true);
         settChevron(s,xr-4,ty+4,T().subtext);
         String v="";
         if(pg2==1) v=String(themes[themeIdx].name);
@@ -13919,16 +13931,20 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         s.setCursor(cx+cw/2-s.textWidth(dn)/2,ry+8); s.print(dn);
         s.setCursor(cx+cw/2-s.textWidth(fb)/2,ry+20); s.print(fb);
         } break;
-      case SR_BRIGHT: {
-        settPrintFit(s,xl,ty,RPTR("Kecerahan"),(cx+110)-8-xl,T().text);   // SETT_FIT_V1
-        int x0=cx+110, x1=cx+cw-50, my=ry+rh/2;
-        nyxAaRR(s, x0,my-2,x1-x0,4,2,blend565(T().surface2,0xFFFF,60));
-        int kx=x0+(constrain((int)brightness,10,255)-10)*(x1-x0)/245;
-        if(kx>x0) nyxAaRR(s, x0,my-2,kx-x0,4,2,T().accent);
-        nyxAaCircle(s, kx,my+1,8,blend565(T().surface,0x0000,120));
-        nyxAaCircle(s, kx,my,8,0xFFFF);
-        char bb[8]; sprintf(bb,"%d%%",brightness*100/255);
-        settTextR(s,xr,ty,bb,T().subtext);
+      case SR_BRIGHT: {   // SETT_MEWAH_V1: judul + persen di atas, trek pil tebal di bawah
+        const int x0=cx+14, x1=cx+cw-14, th=28, ty1=ry+rh-th-8, my=ty1+th/2;
+        uiText(s,x0,ry+10,RPTR("Kecerahan"),T().text,false,true);
+        char bb[8]; snprintf(bb,sizeof(bb),"%d%%",brightness*100/255);
+        settTextR(s,x1,ry+10,bb,T().accent);
+        const uint16_t trk=blend565(T().surface2,0x0000,60);
+        nyxAaRR(s, x0,ty1,x1-x0,th,th/2,trk);
+        nyxAaRRRing(s, x0,ty1,x1-x0,th,th/2,blend565(T().surface2,0xFFFF,40));
+        const int kx=x0+th/2+(constrain((int)brightness,10,255)-10)*(x1-x0-th)/245;
+        settGrad(s,x0,ty1,kx+th/2-x0,th,th/2,T().accent);
+        if(kx-x0>th+4) uiIconDraw(s, UIC_SUN, x0+15, my, 9, appIconInk(T().accent));
+        nyxAaCircle(s, kx,my+2,13,blend565(T().accent,0x0000,150));   // bayangan kenop
+        nyxAaCircle(s, kx,my,13,0xFFFF);
+        nyxAaCircle(s, kx,my,4,T().accent);
         } break;
       case SR_THEME: {
         s.setTextColor(T().text); s.setCursor(xl,ry+14); s.print(RPTR("Tema"));
@@ -13970,7 +13986,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         settPrintFit(s,xl,ty+6,m==0?(id?"Paling mulus":"Smoothest"):(m==1?(id?"Seperti HP":"Phone-like"):(m==2?(id?"Paling ringan":"Lightest"):(id?"Luncur saat lepas":"Slide on release"))),xr-180-8-xl,T().subtext);
         int sw=180, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/4;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
-        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        settGrad(s,sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
         const char* sl[4]={id?"Tirai":"Wipe",id?"Geser":"Slide",id?"Instan":"Instant",id?"Efek":"Auto"};
         for(int k=0;k<4;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
@@ -13984,7 +14000,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         settPrintFit(s,xl,ty+6,RPTR(iconStyleText(m)),xr-150-8-xl,T().subtext);
         int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/3;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
-        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        settGrad(s,sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
         const char* il[3]={"Warna","Hitam","Putih"};
         for(int k=0;k<3;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
@@ -14010,7 +14026,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         settPrintFit(s,xl,ty+6,m==1?RPTR("Dari wallpaper"):RPTR("Ikut tema"),xr-150-8-xl,T().subtext);
         int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/2;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
-        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        settGrad(s,sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
         const char* al[2]={RPTR("Tema"),"Wallpaper"};
         for(int k=0;k<2;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
@@ -14031,7 +14047,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         int sw=108, sx=xr-sw, sy=ry+(rh-22)/2;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
         int selx=sx+2+spiOcPendingIdx*(sw/2-2);
-        nyxAaRR(s, selx,sy+2,sw/2-2,18,9,T().accent);
+        settGrad(s,selx,sy+2,sw/2-2,18,9,T().accent);
         for(int k=0;k<2;k++){
           char lb[8]; sprintf(lb,"%dMHz",SPI_OC_OPTIONS[k]);
           s.setTextColor(k==spiOcPendingIdx?(uint16_t)0xFFFF:T().subtext);
@@ -14044,7 +14060,7 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
         settPrintFit(s,xl,ty+6,currentOrient==ORIENT_LANDSCAPE ? (m==0?RPTR("Landscape: vertikal"):(m==1?RPTR("Landscape: halaman"):RPTR("Landscape: balik"))) : (m==0?RPTR("Pakai cache"):(m==1?RPTR("Portrait saja"):RPTR("Portrait, balik"))),xr-150-8-xl,T().subtext); // HOME_PAGER_V1
         int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/3;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
-        nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
+        settGrad(s,sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
         const char* hl[3]={"Mati","Auto","Balik"};
         for(int k=0;k<3;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
@@ -14317,7 +14333,7 @@ int settRowAt(int y){
   return -1;
 }
 void settSetBrightnessFromX(int x){
-  int cx=10, cw=SCR_W-20; int x0=cx+110, x1=cx+cw-50;
+  int cx=10, cw=SCR_W-20; int x0=cx+28, x1=cx+cw-28;   // SETT_MEWAH_V1: sama dgn kenop
   brightness=(uint8_t)constrain(map(constrain(x,x0,x1),x0,x1,10,255),10,255);
   display.setBrightness(brightness);
   needRedraw=true;

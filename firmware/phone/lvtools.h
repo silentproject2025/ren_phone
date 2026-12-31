@@ -11,6 +11,7 @@ static int builtW = 0;
 static int builtFor = -1;
 static lv_obj_t *calcOut, *calcPrev, *calcPad;
 static void settFree();
+static void drop();
 static const char* calcMap[32];
 
 static void onBack(lv_event_t*) { backReq = true; }
@@ -302,16 +303,6 @@ static void hwSpark(lv_event_t* e) {
     ln.p2.x = a.x1 + (i + 1) * w / (HWMON_HIST_LEN - 1); ln.p2.y = a.y2 - 1 - v[i + 1] * h / 100;
     lv_draw_line(lv_event_get_layer(e), &ln);
   }
-}
-static lv_obj_t* hwRing(lv_obj_t* card, int d, int x, int y, uint32_t col) {
-  lv_obj_t* g = lv_arc_create(card);
-  lv_obj_set_size(g, d, d); lv_obj_set_pos(g, x, y);
-  lv_arc_set_rotation(g, 270); lv_arc_set_bg_angles(g, 0, 360); lv_arc_set_value(g, 0);
-  lv_obj_remove_style(g, NULL, LV_PART_KNOB);
-  lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_color(g, lv_color_hex(0x262D45), LV_PART_MAIN);
-  lv_obj_set_style_arc_color(g, lv_color_hex(col), LV_PART_INDICATOR);
-  return g;
 }
 static lv_obj_t* hwBar(lv_obj_t* c, int y, uint32_t col) {
   lv_obj_t* m = lv_bar_create(c);

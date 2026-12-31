@@ -292,6 +292,8 @@ static void filter(lv_event_t*){
 static void kbEv(lv_event_t*){ act=A_CLOSE; }
 static void kbBig(lv_obj_t* kb){   // KB_BESAR_V2: maks 10 tombol per baris
 #define K(w) (lv_buttonmatrix_ctrl_t)(LV_BUTTONMATRIX_CTRL_POPOVER|(w))
+#pragma push_macro("F")
+#undef F
 #define F(w) (lv_buttonmatrix_ctrl_t)(LV_BUTTONMATRIX_CTRL_CHECKED|LV_BUTTONMATRIX_CTRL_NO_REPEAT|(w))
 #define ROWS(q,w,e,r,t,y,u,i,o,p,a,s,d,f,g,h,j,k,l,z,x,c,v,b,n,m,sw) {q,w,e,r,t,y,u,i,o,p,"\n",a,s,d,f,g,h,j,k,l,"\n",sw,z,x,c,v,b,n,m,LV_SYMBOL_BACKSPACE,"\n",
   static const char* lo[]=ROWS("q","w","e","r","t","y","u","i","o","p","a","s","d","f","g","h","j","k","l","z","x","c","v","b","n","m","ABC") "1#",","," ",".",LV_SYMBOL_NEW_LINE,LV_SYMBOL_OK,""};
@@ -309,7 +311,7 @@ static void kbBig(lv_obj_t* kb){   // KB_BESAR_V2: maks 10 tombol per baris
   lv_obj_set_style_text_font(kb,&lv_font_montserrat_20,LV_PART_ITEMS);
 #endif
 #undef K
-#undef F
+#pragma pop_macro("F")
 #undef ROWS
 }
 static int kbBigH(int screenH){ int k=46*kbSizePct/100*4, mx=screenH*62/100; return k<mx?k:mx; }
