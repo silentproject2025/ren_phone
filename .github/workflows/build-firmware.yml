@@ -300,7 +300,6 @@ jobs:
           cp firmware/phone/i18n_dict.h build_sketch/
           cp firmware/phone/home_alpha_core.h build_sketch/   # HOME_WP_CACHE_V1
           cp firmware/phone/phone_notif_center.ino build_sketch/
-          cp firmware/phone/ppu_engine_renphone.ino build_sketch/
           cp firmware/phone/wakeword_renphone.ino build_sketch/
           cp firmware/phone/power_renphone.ino build_sketch/
           cp firmware/phone/lockcred_renphone.ino build_sketch/   # LOCKCRED_V1: kunci layar PIN / pola
@@ -544,12 +543,8 @@ jobs:
             echo "### RAM statis (${{ matrix.variant }})"
             echo '```'
             grep -E "Global variables use|Sketch uses" compile.log
-            [ -n "$MAP" ] && python3 tools/ram_report.py "$MAP" 400
             NM=$(find "$HOME/.arduino15" -name 'xtensa-esp32s3-elf-nm' 2>/dev/null | head -1)
-            if [ -n "$NM" ] && [ -n "$ELF" ]; then
-              echo; echo "== nm: 60 simbol RAM terbesar =="
-              "$NM" -S --size-sort -t d "$ELF" | grep -E ' [bBdD] ' | tail -60
-            fi
+            [ -n "$MAP" ] && python3 tools/ram_report.py "$MAP" 150 "$NM" "$ELF" build_sketch
             echo '```'
           } | tee ram_report.md >> "$GITHUB_STEP_SUMMARY"
 

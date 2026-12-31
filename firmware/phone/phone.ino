@@ -9358,10 +9358,6 @@ void drawDoom(LGFX_Sprite&); void doomTouch(int,int,bool,bool);
 bool doomIsPlaying(); // true selagi task DoomGlue pegang SPI display langsung
 bool doomExitGuard(); // DOOM_BACK_GUARD_V1: true = boleh keluar (ketuk/gestur ke-2); false = baru toast konfirmasi
 bool doomIsBusy();    // DOOM_RACE_FIX_V1: true sejak sebelum task dibuat s/d task selesai (termasuk fase "Memuat...")
-// ---- v97: PPU DEMO -- forward declarations (engine NyxPPU, lihat file
-// ppu_engine_renphone.ino terpisah, pola sama persis dgn app2 lain) ----
-void ppuAppEnter(); void ppuAppExit();
-void drawPpuApp(LGFX_Sprite&); void ppuAppTouch(int,int,bool,bool);
 // ---- v112: POMODORO -- forward declarations ----
 void pomoEnter(); void pomoExit();
 void drawPomo(LGFX_Sprite&); void pomoTouch(int,int,bool,bool);
@@ -9492,9 +9488,6 @@ AppDef apps[] = {  // ukuran otomatis
 #endif
   // ---- DOOM -- port doomgeneric (lib ESP-DOOM), non-audio (permintaan user) ----
   { "DOOM",       'j', 0, doomEnter,    doomExit,     drawDoom,         doomTouch,     SCR_DOOM },
-  // ---- v97: PPU Demo -- bukti jalan engine NyxPPU (tile layer + sprite
-  // OAM + parallax scroll), lihat ppu_engine_renphone.ino ----
-  { "PPU Demo",   'y', 0, ppuAppEnter,  ppuAppExit,   drawPpuApp,       ppuAppTouch,   SCR_PPU },
   // ---- v112: Pomodoro -- timer fokus/istirahat buat belajar (permintaan user) ----
   { "Pomodoro",   'l', 0, pomoEnter,    pomoExit,     drawPomo,         pomoTouch,     SCR_POMODORO },
   // ---- v115: Wake Word -- kata kunci suara buatan sendiri (permintaan user) ----
@@ -9565,9 +9558,9 @@ AppDef apps[] = {  // ukuran otomatis
 #endif
 };
 #if RP_LFX_LINK
-#define APP_COUNT (64 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
+#define APP_COUNT (63 - RP_NASA_N)   // LFX_TERM_V1 + MAPS_V1 + MC_APP_V1 + BROWSER_APP_V1
 #else
-#define APP_COUNT (60 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
+#define APP_COUNT (59 - RP_NASA_N)   // NO_NASAAPPS_V1 + MAPS_V1 + MC_LOCAL_V1 + BROWSER_APP_V1
 #endif
 static_assert(sizeof(apps)/sizeof(apps[0]) == APP_COUNT, "APP_COUNT harus sama dengan jumlah entri apps[]");
 
@@ -9727,22 +9720,21 @@ void initAppColors(){
   apps[25 - RP_NASA_N].color=0xF187; // NES - merah klasik
   // v-baru: index 22 & 27-31 dulu TIDAK PERNAH diisi -> default 0 = HITAM (ikon gak keliatan).
   apps[26 - RP_NASA_N].color=0xA745; // DOOM - hijau limau
-  apps[27 - RP_NASA_N].color=0x3FF9; // PPU Demo - mint/aqua
-  apps[28 - RP_NASA_N].color=0xFB28; // Pomodoro - tomat
-  apps[29 - RP_NASA_N].color=0xB41F; // Wake Word - ungu muda
-  apps[30 - RP_NASA_N].color=0xFA12; // Musik - pink terang
-  apps[31 - RP_NASA_N].color=0xFD20; // Stopwatch - oranye
-  apps[32 - RP_NASA_N].color=0xF9A6; // Voice Memo - merah rekam
-  apps[33 - RP_NASA_N].color=0x565F; // Galeri - biru langit
-  apps[34 - RP_NASA_N].color=0x5EBF; // Profil - biru muda
-  apps[35 - RP_NASA_N].color=0x8C71; // About Phone
-  apps[37 - RP_NASA_N].color=0x2DFA; // Remote - cyan
-  apps[38 - RP_NASA_N].color=0x34DF; // Chat - biru lembut
-  apps[39 - RP_NASA_N].color=0x2E8B; // Telepon - hijau
-  apps[40 - RP_NASA_N].color=0xF9A0; // Kamera - oranye
-  apps[41 - RP_NASA_N].color=0xE68A; // Buku - krem kecokelatan (kertas)
-  apps[43 - RP_NASA_N].color=0xFE60; // Catur - emas
-  apps[45 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
+  apps[27 - RP_NASA_N].color=0xFB28; // Pomodoro - tomat
+  apps[28 - RP_NASA_N].color=0xB41F; // Wake Word - ungu muda
+  apps[29 - RP_NASA_N].color=0xFA12; // Musik - pink terang
+  apps[30 - RP_NASA_N].color=0xFD20; // Stopwatch - oranye
+  apps[31 - RP_NASA_N].color=0xF9A6; // Voice Memo - merah rekam
+  apps[32 - RP_NASA_N].color=0x565F; // Galeri - biru langit
+  apps[33 - RP_NASA_N].color=0x5EBF; // Profil - biru muda
+  apps[34 - RP_NASA_N].color=0x8C71; // About Phone
+  apps[36 - RP_NASA_N].color=0x2DFA; // Remote - cyan
+  apps[37 - RP_NASA_N].color=0x34DF; // Chat - biru lembut
+  apps[38 - RP_NASA_N].color=0x2E8B; // Telepon - hijau
+  apps[39 - RP_NASA_N].color=0xF9A0; // Kamera - oranye
+  apps[40 - RP_NASA_N].color=0xE68A; // Buku - krem kecokelatan (kertas)
+  apps[42 - RP_NASA_N].color=0xFE60; // Catur - emas
+  apps[44 - RP_NASA_N].color=0x9D13; // Opsi Developer - abu kehijauan
   for(int i=0;i<APP_COUNT;i++) if(apps[i].screen==SCR_BROWSER) apps[i].color=0x2D7F; // BROWSER_APP_V1: biru langit
   for(int i=0;i<APP_COUNT;i++){ if(apps[i].screen==SCR_MC) apps[i].color=0x5DC9; if(apps[i].screen==SCR_PDF) apps[i].color=0xE186; } // MC_APP_V1 + MC_LOCAL_V1: Minecraft - hijau rumput (app terakhir di kedua varian)
   for(auto&a:apps) if(a.screen==SCR_AGPU) a.color=0x07FF;
