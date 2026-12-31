@@ -158,6 +158,42 @@ static void ccRender(bool toPanel){
 }
 }  // namespace lvh
 
+// ---------------- CC_LUNCUR_V1: sekali usap, CC terbuka/tertutup sendiri ----------------
+// Isi panel diam; tiap frame hanya baris yang baru terbuka/tertutup yang dikirim.
+int8_t ccGlideReq=0;                 // 1 = buka, -1 = tutup; diproses ccGlideTick() di loop()
+static int8_t ccGlideV=-1;
+bool ccGlideOn(){
+  if(ccGlideV<0){ Preferences p; ccGlideV=1; if(p.begin("lvhome",true)){ ccGlideV=p.getUChar("ccgl",1); p.end(); } }
+  return ccGlideV==1;
+}
+bool ccGlideSet(bool v){
+  Preferences p; if(!p.begin("lvhome",false)) return false;
+  bool ok=p.putUChar("ccgl",v?1:0)>0; p.end(); if(ok) ccGlideV=v?1:0; return ok;
+}
+void ccGlideTick(){
+  if(!ccGlideReq) return;
+  const bool open=ccGlideReq>0; ccGlideReq=0;
+  ccAnimating=false;
+  if(open){ controlCenterOpen=true; ccOffset=(float)SCR_H; }
+  else    { controlCenterOpen=false; ccOffset=0; lvh::ccDrop(); }   // buang layar CC supaya latar blur berikutnya tidak basi
+  renderCurrentFrame();              // canvas = tampilan akhir
+  rpAsyncFinish();
+  int done=0; const uint32_t t0=millis();
+  while(done<SCR_H){
+    float t=(millis()-t0)/220.0f; if(t>1.0f) t=1.0f;
+    float e=1.0f-(1.0f-t)*(1.0f-t);
+    int h=(int)(SCR_H*e+0.5f);
+    if(h>done){
+      display.startWrite();
+      display.setClipRect(0, open?done:SCR_H-h, SCR_W, h-done);
+      canvas.pushSprite(&display,0,0);
+      display.clearClipRect();
+      display.endWrite();
+      done=h;
+    } else delay(1);
+  }
+  rpPushForceFull(); lvhPanelDirty=true; needRedraw=true;
+}
 bool lvccUse(){ return lvhOn() && lvh::inited && !lvh::failed && !lvh::ccFail; }
 void lvccCompose(LGFX_Sprite& s){   // dipanggil drawControlCenter: canvas = latar bersih saat pertama kali
   using namespace lvh;
@@ -208,6 +244,10 @@ void lvccLoop(bool touched,int tx,int ty){
 }
 void lvccAfterPush(){ if(lvh::ccDirty){ lvh::ccDirty=false; rpPushForceFull(); } }
 #else
+int8_t ccGlideReq=0;
+bool ccGlideOn(){ return false; }
+bool ccGlideSet(bool){ return false; }
+void ccGlideTick(){}
 bool lvccUse(){ return false; }
 void lvccCompose(LGFX_Sprite&){}
 void lvccLoop(bool,int,int){}
