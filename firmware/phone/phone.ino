@@ -2049,7 +2049,7 @@ bool hwsIsActive(); bool hwsFrame(); bool hwsBandPush(); bool hwsPushHook(); voi
 int hwsModeGet(); bool hwsModeSet(int); const char* hwsModeText(int); bool hwsFlatBgNow();   // HWS_FLATBG_V1
 void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
-bool lvhOn(); void lvhCcEnd(); bool lvhPanelDirty=true;   // LVHOME_V1
+bool lvhOn(); void lvhCcEnd(); bool lvccUse(); void lvccCompose(LGFX_Sprite& s); void lvccLoop(bool,int,int); bool lvhPanelDirty=true;   // LVHOME_V1
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
 void nscCloudTick();   // NYXSCORE_CLOUD_V1 (nyxscore_cloud_renphone.ino)
@@ -7603,6 +7603,7 @@ int ccSliderW(){ return (ccPanelW()-ccGap()*2-ccSliderGapX())/2; }
 int ccSliderX(int which){ return ccGridX()+which*(ccSliderW()+ccSliderGapX()); }
 int ccContentBottom(){ return ccSliderRowY()+CC_SLD_H; }
 int ccPanelH(){
+  if(lvccUse()) return SCR_H;   // LVCC_V2: layar penuh
   int needed = ccContentBottom()+12;   // + ruang utk drag-handle di bawah
   int maxAvail = SCR_H-8;              // jgn sampai nutup 1 layar penuh
   return needed<maxAvail? needed : maxAvail;
@@ -8152,7 +8153,7 @@ static bool ccBlurBorrow(int rows){
   (void)rows; return false;
 #endif
 }
-static void ccBlurBuild(LGFX_Sprite& s){ if(!ccBlurBorrow(ccPanelH()+8)) ccBlurBuildRows(s, ccPanelH()+8); ovBlurOwner = ccBlurValid ? 1 : 0; }
+static void ccBlurBuild(LGFX_Sprite& s){ if(lvccUse()) return;   /* LVCC_V2 */ if(!ccBlurBorrow(ccPanelH()+8)) ccBlurBuildRows(s, ccPanelH()+8); ovBlurOwner = ccBlurValid ? 1 : 0; }
 // awal sesi gerak CC: dibuka dari tertutup (offset kecil) -> snapshot baru; mulai menutup -> pakai yg sudah ada
 static void ccBlurSession(LGFX_Sprite& s){
   if(!ccBlurValid || ovBlurOwner!=1 || ccOffset < (float)ccPanelH()*0.5f) ccBlurBuild(s);
@@ -8398,6 +8399,7 @@ static void ccCacheBlit(LGFX_Sprite& s, int ph){
 }
 
 void drawControlCenter(LGFX_Sprite& s){
+  if(lvccUse()){ lvccCompose(s); if(lvccUse()){ ccNoShadow=true; drawToast(s); ccNoShadow=false; return; } }   // LVCC_V2
   int ph = (int)ccOffset;
   const bool motion = controlCenterOpen && (panelPullActive || ccAnimating);
   if(!motion) ccCacheValid=false;                // panel diam: isi bisa berubah (tema, toggle) -> cache basi
@@ -11280,6 +11282,12 @@ void homeCatSelect(int c){
 
 static bool homeToastLate = false;   // TOAST_HOME_FIX_V1
 #include "lvhome.h"   // LVHOME_V1
+#include "lvcc.h"     // LVCC_V2
+#if defined(RP_BOARD_ACCRETION_V3)
+void lvhCcEnd(){ lvh::ccEnd(); lvccAfterPush(); }
+#else
+void lvhCcEnd(){}
+#endif
 void drawHome(LGFX_Sprite& s,float sc){
   if(lvhOn()){ lvhCompose(s); if(!homeToastLate) drawToast(s); return; }
   // UI-OVERHAUL home "Aurora Glass": widget dulu (jam, kartu musik, baterai), grid app di bawahnya.
@@ -18432,7 +18440,7 @@ unsigned long getPushLastUs(){ return nyxPushLastUs; }
 bool v3dPushHook();   // V3D_KEDIP_V1
 #endif
 void push(){ if(nyxThFreezeFrame()) return;
-  lvhCcEnd();   // LVCC_V1
+  lvhCcEnd();   // LVCC_V2
   lvhPanelDirty=true;   // LVHOME_V1
   if(curScreen()==SCR_DOOM && doomIsBusy()) return;   // DOOM_RACE_FIX_V1: core 0 dilarang nyentuh display selagi task DOOM hidup
 #if RP_TOUCH_CAPACITIVE
@@ -18738,21 +18746,6 @@ void renderCurrentFrame(){
     if(!controlCenterOpen) ccSliderKeep=false;
   }
 #endif
-}
-
-// LVCC_V1: true = frame gerak Control Center sudah digambar LVGL; false = pakai jalur lama.
-static bool ccLvPresent(){
-#if defined(RP_BOARD_ACCRETION_V3) && CC_CACHE_V1
-  if(controlCenterOpen && ccMotionNow() && lvhOn() && ccBgValid && ccCacheValid && !toastVisibleNow()
-     && ccBg.getBuffer() && ccCache.getBuffer() && ccBg.width()==SCR_W && ccCacheW==SCR_W){
-    rpAsyncFinish();
-    if(lvh::ccShow((const uint16_t*)ccBg.getBuffer(), (const uint16_t*)ccCache.getBuffer(), ccPanelH(), CC_CACHE_KEY, (int)ccOffset)){
-      ccRevPainted=-1; return true;
-    }
-  }
-  lvh::ccEnd();
-#endif
-  return false;
 }
 
 // v106: gambar & push HANYA pita grid Home (lihat catatan homeBandMode).
@@ -28601,7 +28594,7 @@ void loop(){
   notifShadeAnimTick(); // v90: animasi buka/tutup Notification Shade, pola sama dgn ccAnimating di atas
   if(panelPullActive){ // PANEL-PULL: CC / Notification Shade sedang ditarik mengikuti jari
     panelPullHandle(touched,tx,ty);
-    if(needRedraw){ if(!ccLvPresent()){ renderCurrentFrame(); push(); } needRedraw=false; }   // LVCC_V1
+    if(needRedraw){ if(lvccUse()) lvccLoop(false,0,0); else { renderCurrentFrame(); push(); } needRedraw=false; }   // LVCC_V2
     wasTouched=touched; delay(1); return;
   }
 
@@ -28672,6 +28665,11 @@ void loop(){
     }
   }
 
+  if(controlCenterOpen && lvccUse()){   // LVCC_V2
+    lvccLoop(touched,tx,ty);
+    if(ccAnimFirst){ ccAnimFirst=false; if(ccAnimating) ccAnimStartMs=uiAnimNow(); }
+    wasTouched=touched; delay(1); return;
+  }
   if(controlCenterOpen){
     ccTick(); // v108: animasi warna tombol + feedback tekan
     if(newT){
@@ -28690,7 +28688,7 @@ void loop(){
     if(!touched) ccSwArm=false;
     ccHoldTick(touched,tx,ty); // CC-LONGPRESS: tahan tile = buka pengaturannya; ketuk = aksi saat jari lepas
     if(!touched){ if(ccSliderDrag && ccSliderWhich==1) ccVolCommit(); if(ccSliderDrag && ccSlFast){ ccSlFast=false; needRedraw=true; } ccSliderDrag=false; }   // CC_VOL_V1: simpan volume saat jari lepas; CC_SLIDER_FAST_V1: satu frame penuh
-    if(needRedraw){ if(!ccLvPresent()){ if(!ccSliderFast()) renderCurrentFrame(); push(); } needRedraw=false; }   // LVCC_V1
+    if(needRedraw){ if(!ccSliderFast()) renderCurrentFrame(); push(); needRedraw=false; }
       // CC_SLIDER_FAST_V1
     if(ccAnimFirst){ ccAnimFirst=false; if(ccAnimating) ccAnimStartMs=uiAnimNow(); }   // CC_CLOSE_SMOOTH_V1: frame pertama (bangun cache) sudah lewat -> animasi mulai dari sini
     wasTouched=touched; delay(1); return;

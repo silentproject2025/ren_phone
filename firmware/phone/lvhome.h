@@ -23,12 +23,13 @@ static Act act=A_NONE; static int actArg=0; static lv_point_t actPt;
 static uint32_t tick(){ return millis(); }
 static lv_color_t C(uint16_t c){ return lv_color_make((c>>8)&0xF8,(c>>3)&0xFC,(c<<3)&0xF8); }
 
-static bool ccOn=false;   // LVCC_V1
+static bool ccOn=false; static uint16_t* ccFb=nullptr;   // LVCC_V2
 static void ccEnd();
 static void flush(lv_display_t* d,const lv_area_t* a,uint8_t* px){
   int w=lv_area_get_width(a), h=lv_area_get_height(a);
   lv_draw_sw_rgb565_swap(px,w*h);
-  if(!ccOn) for(int y=0;y<h;y++) memcpy(shadow+(a->y1+y)*W+a->x1, px+y*w*2, w*2);   // LVCC_V1
+  { uint16_t* fb=ccOn?ccFb:shadow; int rw=ccOn?lv_display_get_horizontal_resolution(d):W;
+    for(int y=0;y<h;y++) memcpy(fb+(a->y1+y)*rw+a->x1, px+y*w*2, w*2); }   // LVCC_V2
   if(direct){
     display.pushImageDMA(a->x1,a->y1,w,h,(lgfx::swap565_t*)px);
     if(!dbuf[1]) display.waitDMA();
@@ -359,7 +360,7 @@ static void lvhSet(bool v){
 namespace lvh {
 static void compose(LGFX_Sprite& s){
   ccEnd();   // LVCC_V1
-  if(curScreen()==SCR_HOME){ if(!ensure()) return; resync(); lv_refr_now(disp); }
+  if(curScreen()==SCR_HOME && !ccOn){ if(!ensure()) return; resync(); lv_refr_now(disp); }
   if(!shadow){ s.fillSprite(T().bg); return; }
   s.pushImage(0,0,W,H,(lgfx::swap565_t*)shadow);
   if(base) s.pushImage(0,0,W,STATUS_H,(lgfx::rgb565_t*)base);
@@ -402,37 +403,7 @@ static void swipe(bool touched,int tx,int ty){
   lv_tileview_set_tile_by_index(tv,np,0,LV_ANIM_ON);
   page=np; drawDots();
 }
-// ---------------- LVCC_V1: Control Center bergerak lewat LVGL ----------------
-// bg = layar tanpa panel, panel = panel blur yang sudah jadi (warna kunci = tembus). Keduanya RGB565 byte-terbalik.
-static lv_obj_t *ccScr=nullptr,*ccHome=nullptr,*ccPanel=nullptr;
-static uint16_t *ccBgPx=nullptr; static uint8_t* ccPnPx=nullptr; static lv_image_dsc_t dCcBg,dCcPn;
-static void ccEnd(){
-  if(!ccOn) return;
-  lv_screen_load(ccHome); lv_obj_delete(ccScr); ccScr=ccPanel=nullptr;
-  free(ccBgPx); free(ccPnPx); ccBgPx=nullptr; ccPnPx=nullptr;
-  ccOn=false; lvhPanelDirty=true; rpPushForceFull();
-}
-static bool ccBegin(const uint16_t* bg,const uint16_t* panel,int PH,uint16_t key){
-  if(!inited||failed||W!=SCR_W||H!=SCR_H||PH<=0||PH>H||!allocDraw()) return false;
-  ccBgPx=(uint16_t*)ps_malloc(W*H*2); ccPnPx=(uint8_t*)ps_malloc(W*PH*3);
-  if(!ccBgPx||!ccPnPx){ free(ccBgPx); free(ccPnPx); ccBgPx=nullptr; ccPnPx=nullptr; return false; }
-  for(int i=0;i<W*H;i++) ccBgPx[i]=__builtin_bswap16(bg[i]);
-  uint16_t* c=(uint16_t*)ccPnPx; uint8_t* al=ccPnPx+W*PH*2;
-  for(int i=0;i<W*PH;i++){ uint16_t v=__builtin_bswap16(panel[i]); c[i]=v; al[i]=(v==key)?0:255; }
-  setDsc(dCcBg,ccBgPx,W,H,LV_COLOR_FORMAT_RGB565);
-  setDsc(dCcPn,ccPnPx,W,PH,LV_COLOR_FORMAT_RGB565A8); dCcPn.data_size=(uint32_t)W*PH*3;
-  ccHome=lv_screen_active();
-  ccScr=lv_obj_create(NULL); lv_obj_remove_style_all(ccScr); lv_obj_remove_flag(ccScr,LV_OBJ_FLAG_SCROLLABLE);
-  imgObj(ccScr,&dCcBg,0,0); ccPanel=imgObj(ccScr,&dCcPn,0,-PH);
-  ccOn=true; tDown=false; lv_screen_load(ccScr);
-  return true;
-}
-static bool ccShow(const uint16_t* bg,const uint16_t* panel,int PH,uint16_t key,int ph){
-  if(!ccOn && !ccBegin(bg,panel,PH,key)) return false;
-  lv_obj_set_y(ccPanel, ph<PH ? ph-PH : 0);
-  direct=true; display.startWrite(); lv_refr_now(disp); display.endWrite(); direct=false;
-  return true;
-}
+static lv_obj_t *ccScr=nullptr,*ccHome=nullptr;
 
 static void frame(bool touched,int tx,int ty,bool plain){
   ccEnd();   // LVCC_V1
@@ -472,14 +443,14 @@ static void frame(bool touched,int tx,int ty,bool plain){
   }
 }
 }  // namespace lvh
-void lvhCcEnd(){ lvh::ccEnd(); }
+void lvhCcEnd();
 static void lvhCompose(LGFX_Sprite& s){ lvh::compose(s); }
 static bool lvhIconGeom(int i,int& x,int& y,int& w,int& h,int& r){ return lvh::iconGeom(i,x,y,w,h,r); }
 static void lvhIdle(Screen c){ lvh::idle(c); }
 static void lvhFrame(bool t,int x,int y,bool p){ lvh::frame(t,x,y,p); }
 #else
 bool lvhOn(){ return false; }
-void lvhCcEnd(){}
+void lvhCcEnd();
 static void lvhSet(bool){}
 static void lvhCompose(LGFX_Sprite&){}
 static bool lvhIconGeom(int,int&,int&,int&,int&,int&){ return false; }
