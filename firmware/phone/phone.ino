@@ -13938,13 +13938,13 @@ static void settDrawRows(LGFX_Sprite& s,int oy,int top,int bot,int pass){
 #if defined(RP_BOARD_ACCRETION_V3)
       case SR_SWIPE: {   // SWIPE_MODE_V1: pil Tirai / Geser / Instan
         const bool id=uiLang==LANG_ID; int m=lvhSwipeModeGet();
-        settPrintFit(s,xl,ty-4,id?"Animasi Home":"Home animation",xr-150-8-xl,T().text);
-        settPrintFit(s,xl,ty+6,m==0?(id?"Paling mulus":"Smoothest"):(m==1?(id?"Seperti HP":"Phone-like"):(id?"Paling ringan":"Lightest")),xr-150-8-xl,T().subtext);
-        int sw=150, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/3;
+        settPrintFit(s,xl,ty-4,id?"Animasi Home":"Home animation",xr-180-8-xl,T().text);
+        settPrintFit(s,xl,ty+6,m==0?(id?"Paling mulus":"Smoothest"):(m==1?(id?"Seperti HP":"Phone-like"):(m==2?(id?"Paling ringan":"Lightest"):(id?"Luncur saat lepas":"Slide on release"))),xr-180-8-xl,T().subtext);
+        int sw=180, sx=xr-sw, sy=ry+(rh-22)/2, segW=sw/4;
         nyxAaRR(s, sx,sy,sw,22,11,T().surface2);
         nyxAaRR(s, sx+2+m*segW,sy+2,segW-4,18,9,T().accent);
-        const char* sl[3]={id?"Tirai":"Wipe",id?"Geser":"Slide",id?"Instan":"Instant"};
-        for(int k=0;k<3;k++){
+        const char* sl[4]={id?"Tirai":"Wipe",id?"Geser":"Slide",id?"Instan":"Instant",id?"Efek":"Auto"};
+        for(int k=0;k<4;k++){
           s.setTextColor(k==m?(uint16_t)0xFFFF:T().subtext);
           s.setCursor(sx+k*segW+segW/2-s.textWidth(sl[k])/2,sy+7); s.print(sl[k]);
         }
@@ -14337,9 +14337,9 @@ void settTap(int x,int y){
       settKeepPage=true; settKeepScroll=settScroll; navPush(SCR_HOMEEDIT); break;
 #if defined(RP_BOARD_ACCRETION_V3)
     case SR_SWIPE: {   // SWIPE_MODE_V1
-      int sw=150, sx=xr-sw;
+      int sw=180, sx=xr-sw;
       if(x>=sx && x<=sx+sw){
-        int m=(x-sx)*3/sw; if(m>2) m=2;
+        int m=(x-sx)*4/sw; if(m>3) m=3;
         if(!lvhSwipeModeSet(m)) showToast(RPTR("Gagal simpan"));
         needRedraw=true;
       }

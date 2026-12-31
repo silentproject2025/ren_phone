@@ -381,17 +381,17 @@ static void openApp(Screen sc,int idx){
   navPush(sc);
 }
 // ---------------- SWIPE_MODE_V1 ----------------
-// Mode: 0 = tirai, 1 = geser (kirim beda saja), 2 = instan. shadow = cermin isi panel.
+// Mode: 0 = tirai, 1 = geser (kirim beda saja), 2 = instan, 3 = efek (SWIPE_EFEK_V1). shadow = cermin isi panel.
 static int8_t swm=-1;
 static uint16_t *swpA=nullptr,*swpB=nullptr,*swpP=nullptr,*swpLine=nullptr,*swpBg=nullptr;
 static int swpState=0,swpDir=0,swpFrom=0,swpTo=0,swpR=0,swpX=0,swpY=0,swpLX=0,swpLY=0;   // 0 diam, 1 menunggu arah, 2 ikut jari, 3 diabaikan, 4 lepas = ganti
 static uint32_t swpT=0;
 static int modeGet(){
-  if(swm<0){ Preferences p; swm=1; if(p.begin("lvhome",true)){ swm=p.getUChar("swm",1); p.end(); } if(swm<0||swm>2) swm=1; }
+  if(swm<0){ Preferences p; swm=1; if(p.begin("lvhome",true)){ swm=p.getUChar("swm",1); p.end(); } if(swm<0||swm>3) swm=1; }
   return swm;
 }
 static bool modeSet(int m){
-  Preferences p; if(m<0||m>2||!p.begin("lvhome",false)) return false;
+  Preferences p; if(m<0||m>3||!p.begin("lvhome",false)) return false;
   bool ok=p.putUChar("swm",m)>0; p.end(); if(ok) swm=m; return ok;
 }
 static void swpFree(){
@@ -470,7 +470,7 @@ static void swpStart(){
 static void swpFinish(bool commit){
   int goal=commit?W:0, r0=swpR; uint32_t t=millis();
   for(;;){
-    float k=(millis()-t)/160.0f; if(k>=1.0f) break;
+    float k=(millis()-t)/(swm==3?220.0f:160.0f); if(k>=1.0f) break;
     float e=1.0f-(1.0f-k)*(1.0f-k);
     swpApply(r0+(int)((goal-r0)*e));
     delay(1);
@@ -513,7 +513,10 @@ static bool swipe(bool touched,int tx,int ty,bool plain){
     return true;
   }
   if(!touched){
-    if(swpState==4 && r>=36){ swpTile(swpTo); }
+    if(swpState==4 && r>=36){
+      if(plain && modeGet()==3 && swpAlloc()){ swpStart(); swpFinish(true); swpState=0; return true; }   // SWIPE_EFEK_V1
+      swpTile(swpTo);
+    }
     swpState=0;
   }
   return false;
