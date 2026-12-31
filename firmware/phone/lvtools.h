@@ -246,6 +246,33 @@ static void onTheme(lv_event_t* e) { themeIdx = lv_dropdown_get_selected((lv_obj
 static void onRot(lv_event_t* e) { autoRotateEnabled = lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED); saveAutoRotatePref(); }
 static void onKbStyle(lv_event_t* e) { kbStyleSet(lv_dropdown_get_selected((lv_obj_t*)lv_event_get_target(e))); }
 static void onKbSize(lv_event_t* e) { kbSizePct = lv_slider_get_value((lv_obj_t*)lv_event_get_target(e)) * KB_SIZE_STEP; saveKbSize(); }
+static int settGo = -1;
+static void onSettGo(lv_event_t* e) { settGo = (int)(intptr_t)lv_event_get_user_data(e); }
+static void onBlur(lv_event_t* e) {
+  rpBlurScroll = lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED); saveBlurScroll();
+  ccCacheValid = false; ccBgValid = false; homeCacheValid = false;
+}
+static void onFxLite(lv_event_t* e) {
+  rpFxLite = lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED); saveFxLite();
+  if (rpFxLite) wpBlurFree(); else if (wallpaperReady) wpBlurBake();
+  homeCacheValid = false; homeBandReady = false; ccCacheValid = false; ccBgValid = false;
+}
+static void onLang(lv_event_t* e) {
+  uiLang = lv_dropdown_get_selected((lv_obj_t*)lv_event_get_target(e)) ? LANG_ID : LANG_EN; saveLangPref();
+  ccCacheValid = false; ccBgValid = false; homeCacheValid = false;
+}
+static void settLink(lv_obj_t* par, const char* txt, int screen) {
+  lv_obj_t* b = lv_button_create(par);
+  lv_obj_set_width(b, lv_pct(100));
+  lv_label_set_text(lv_label_create(b), txt);
+  lv_obj_add_event_cb(b, onSettGo, LV_EVENT_CLICKED, (void*)(intptr_t)screen);
+}
+static void settToggle(lv_obj_t* par, const char* txt, bool on, lv_event_cb_t cb) {
+  settRow(par, txt);
+  lv_obj_t* w = lv_switch_create(par);
+  if (on) lv_obj_add_state(w, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(w, cb, LV_EVENT_VALUE_CHANGED, NULL);
+}
 static void onSettOld(lv_event_t*) { settWantOld = true; }
 static lv_obj_t* slider(lv_obj_t* par, int lo, int hi, int val, lv_event_cb_t cb, lv_event_code_t ev) {
   lv_obj_t* s = lv_slider_create(par);
@@ -263,14 +290,29 @@ static lv_obj_t* settPane(const char* name) {
 }
 static void buildSett() {
   const bool land = SCR_W > SCR_H;
-  settRebuild = settWantOld = false;
+  settRebuild = settWantOld = false; settGo = -1;
   tv = lv_tabview_create(scr);
   lv_obj_set_size(tv, SCR_W, SCR_H - 40);
   lv_tabview_set_tab_bar_position(tv, land ? LV_DIR_LEFT : LV_DIR_TOP);
   lv_tabview_set_tab_bar_size(tv, land ? 110 : 36);
   lv_obj_t* a = settPane("Tampilan");
   lv_obj_t* k = settPane("Keyboard");
+  lv_obj_t* f = settPane("Performa");
+  lv_obj_t* y = settPane("Sistem");
   lv_obj_t* m = settPane("Lainnya");
+
+  settToggle(f, "Blur saat scroll", rpBlurScroll, onBlur);
+  settToggle(f, "Efek visual ringan", rpFxLite, onFxLite);
+
+  settRow(y, "Bahasa");
+  lv_obj_t* lg = lv_dropdown_create(y);
+  lv_dropdown_set_options(lg, "English\nIndonesia");
+  lv_dropdown_set_selected(lg, uiLang == LANG_ID ? 1 : 0);
+  lv_obj_add_event_cb(lg, onLang, LV_EVENT_VALUE_CHANGED, NULL);
+  settLink(y, "Profil", SCR_OWNER);
+  settLink(y, "Backup & Restore", SCR_BACKUP);
+  settLink(y, "Opsi Developer", SCR_DEVOPT);
+  settLink(y, "About Phone", SCR_ABOUT);
 
   settRow(a, "Kecerahan");
   slider(a, 10, 255, brightness, onBright, LV_EVENT_VALUE_CHANGED);
@@ -284,6 +326,8 @@ static void buildSett() {
   lv_obj_t* sw = lv_switch_create(a);
   if (autoRotateEnabled) lv_obj_add_state(sw, LV_STATE_CHECKED);
   lv_obj_add_event_cb(sw, onRot, LV_EVENT_VALUE_CHANGED, NULL);
+  settLink(a, "Wallpaper", SCR_THEME);
+  settLink(a, "Atur Home", SCR_HOMEEDIT);
 
   settRow(k, "Model tombol");
   lv_obj_t* md = lv_dropdown_create(k);
@@ -301,6 +345,13 @@ static void buildSett() {
   backButton();
 }
 static void settRun() {
+  if (settGo >= 0) {
+    const int to = settGo; settGo = -1;
+    settTab = lv_tabview_get_tab_active(tv);
+    settKeepPage = true; settKeepScroll = settScroll; vibTap();
+    navPush((Screen)to);
+    return;
+  }
   if (!settRebuild && !settWantOld) return;
   settTab = lv_tabview_get_tab_active(tv);
   if (settWantOld) settOld = true;
