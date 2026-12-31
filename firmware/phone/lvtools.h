@@ -765,6 +765,63 @@ static void appRun() {
   else fxLvAct(a, v);
   needRedraw = true;
 }
+static void setText(lv_obj_t* l, const char* s) { if (strcmp(lv_label_get_text(l), s)) lv_label_set_text(l, s); }
+// ---------------- LVPOMO_V1: Pomodoro ----------------
+static lv_obj_t *pArc, *pTime, *pPhase, *pGo, *pFocus, *pShort;
+static void onPomoBack(lv_event_t*) { backReq = true; }
+static void onPomoGo(lv_event_t*) {
+  vibTap(); pomoRunning = !pomoRunning;
+  if (pomoRunning) pomoLastTickMs = millis();
+}
+static void onPomoReset(lv_event_t*) { vibTap(); pomoRunning = false; pomoPhase = POMO_FOCUS; pomoCyclesDone = 0; pomoResetPhase(); }
+static void onPomoSkip(lv_event_t*) { vibTap(); pomoAdvancePhase(); }
+static void onPomoFocus(lv_event_t*) { if (pomoRunning) return; vibTap(); pomoFocusIdx = (pomoFocusIdx + 1) % 4; pomoResetPhase(); }
+static void onPomoShort(lv_event_t*) { if (pomoRunning) return; vibTap(); pomoShortIdx = (pomoShortIdx + 1) % 3; if (pomoPhase == POMO_SHORT) pomoResetPhase(); }
+static void buildPomo() {
+  const bool land = SCR_W > SCR_H;
+  const int d = land ? SCR_H - 100 : SCR_W - 80;
+  button(scr, LV_SYMBOL_LEFT, -(SCR_W / 2 - 28), 6, 40, onPomoBack);
+  pPhase = lv_label_create(scr);
+  lv_obj_set_style_text_color(pPhase, lvh::C(T().text), 0);
+  lv_obj_align(pPhase, LV_ALIGN_TOP_MID, 0, 14);
+  pArc = lv_arc_create(scr);
+  lv_obj_set_size(pArc, d, d);
+  lv_obj_align(pArc, LV_ALIGN_TOP_MID, land ? -SCR_W / 5 : 0, 46);
+  lv_arc_set_rotation(pArc, 270);
+  lv_arc_set_bg_angles(pArc, 0, 360);
+  lv_arc_set_range(pArc, 0, 1000);
+  lv_obj_remove_style(pArc, NULL, LV_PART_KNOB);
+  lv_obj_remove_flag(pArc, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_arc_color(pArc, lvh::C(T().surface2), LV_PART_MAIN);
+  pTime = lv_label_create(pArc);
+#if LV_FONT_MONTSERRAT_32
+  lv_obj_set_style_text_font(pTime, &lv_font_montserrat_32, 0);
+#endif
+  lv_obj_set_style_text_color(pTime, lvh::C(T().text), 0);
+  lv_obj_center(pTime);
+  const int px = land ? SCR_W / 4 : -(SCR_W / 4);
+  const int py = land ? 60 : 56 + d;
+  pFocus = button(scr, "", px, py, 120, onPomoFocus);
+  pShort = button(scr, "", land ? px : -px, land ? py + 48 : py, 120, onPomoShort);
+  const int by = SCR_H - 46, gap = SCR_W / 3;
+  button(scr, "Reset", -gap, by, gap - 12, onPomoReset);
+  pGo = button(scr, "", 0, by, gap - 12, onPomoGo);
+  button(scr, tr("Lewati", "Skip"), gap, by, gap - 12, onPomoSkip);
+}
+static void pomoRefresh() {
+  char b[24];
+  const unsigned long s = (pomoRemainMs + 999UL) / 1000UL, tot = pomoPhaseTotalMs();
+  snprintf(b, sizeof(b), "%02lu:%02lu", s / 60, s % 60);
+  setText(pTime, b);
+  setText(pPhase, pomoPhaseLabel(pomoPhase));
+  lv_arc_set_value(pArc, tot ? (int)((uint64_t)pomoRemainMs * 1000 / tot) : 0);
+  lv_obj_set_style_arc_color(pArc, lvh::C(pomoPhaseColor(pomoPhase)), LV_PART_INDICATOR);
+  snprintf(b, sizeof(b), tr("Fokus %d mnt", "Focus %d min"), (int)POMO_FOCUS_OPTS[pomoFocusIdx]);
+  setText(pFocus, b);
+  snprintf(b, sizeof(b), tr("Rehat %d mnt", "Break %d min"), (int)POMO_SHORT_OPTS[pomoShortIdx]);
+  setText(pShort, b);
+  setText(pGo, pomoRunning ? tr("Jeda", "Pause") : tr("Mulai", "Start"));
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -773,6 +830,7 @@ static void build() {
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   if (builtFor == SCR_CALC) { buildCalc(); return; }
+  if (builtFor == SCR_POMODORO) { buildPomo(); return; }
   if (builtFor == SCR_NOTEPAD) { buildNote(); return; }
   if (builtFor == SCR_HWMON) { buildHw(); return; }
   if (builtFor == SCR_SETTINGS) { buildSett(); return; }
@@ -820,11 +878,11 @@ static void build() {
   lv_tabview_set_active(tv, swTab, LV_ANIM_OFF);
 
 }
-static void setText(lv_obj_t* l, const char* s) { if (strcmp(lv_label_get_text(l), s)) lv_label_set_text(l, s); }
 static void refresh() {
   if (millis() - lastUi < 50) return;
   lastUi = millis();
   if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
+  if (builtFor == SCR_POMODORO) { pomoRefresh(); return; }
   if (builtFor == SCR_HWMON) { hwRefresh(); return; }
   if (builtFor == SCR_SETTINGS) { settSync(); return; }
   if (isApp(builtFor)) { appSync(false); return; }

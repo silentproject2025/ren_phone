@@ -12744,6 +12744,7 @@ void pomoExit(){}
 // kiri sendiri gak ada area sentuh). Baris tombol bawah SENGAJA gak
 // disentuh sama sekali -- formula btnY/x1/x2/x3 tetap identik versi lama.
 void drawPomo(LGFX_Sprite& s){
+  if(lvtCompose(s, SCR_POMODORO)) return;   // LVPOMO_V1
   iosBackdrop(s); drawStatusBar(s); UiSmooth _f(s);
   iosTitle(s,8,26,"Pomodoro");
 
@@ -12878,6 +12879,7 @@ void drawPomo(LGFX_Sprite& s){
 }
 
 void pomoTouch(int x,int y,bool held,bool isNew){
+  if(lvtUse()) return;   // LVPOMO_V1
   if(!isNew) return;
   if(isBack(x,y)){ navBack(); return; }
 
@@ -28982,7 +28984,7 @@ void loop(){
 #if defined(RP_BOARD_ACCRETION_V3)
   lvtTick();   // LVTOOLS_V2
   if(settOld && !clkPickOpen && !clkEditOpen){ settOld=false; settFromLv=false; needRedraw=true; }   // LVSETT_V4: overlay jam ditutup
-  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld) || lvaOn(curScreen())) && !locked && lvtUse()){
+  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD || curScreen()==SCR_POMODORO || (curScreen()==SCR_HWMON && !hwmOld) || (curScreen()==SCR_SETTINGS && !settOld) || lvaOn(curScreen())) && !locked && lvtUse()){
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
                  && ((int)(diCurY+diCurH) < homeGridClipTop());
     lvtFrame(touched,tx,ty,plain);
