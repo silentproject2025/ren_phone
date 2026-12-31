@@ -24,6 +24,7 @@ static uint32_t tick(){ return millis(); }
 static lv_color_t C(uint16_t c){ return lv_color_make((c>>8)&0xF8,(c>>3)&0xFC,(c<<3)&0xF8); }
 
 static bool ccOn=false;   // LVCC_V1
+static void ccEnd();
 static void flush(lv_display_t* d,const lv_area_t* a,uint8_t* px){
   int w=lv_area_get_width(a), h=lv_area_get_height(a);
   lv_draw_sw_rgb565_swap(px,w*h);
