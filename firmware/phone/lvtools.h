@@ -246,7 +246,7 @@ static lv_obj_t* hwMem(lv_obj_t* card, int y, uint32_t c1, uint32_t c2, lv_obj_t
 }
 static void hwButton(const char* t, lv_align_t al, int x, lv_event_cb_t cb) {
   lv_obj_t* b = lv_button_create(scr);
-  lv_obj_set_size(b, 130, 34);
+  lv_obj_set_size(b, (SCR_W - 24) / 2, 34);
   lv_obj_align(b, al, x, -4);
   lv_obj_set_style_radius(b, 17, 0);
   lv_obj_set_style_bg_color(b, lv_color_hex(0x262D45), 0);
@@ -328,9 +328,9 @@ static void buildHw() {
   hwV0 = hwText(top, "0%", 0x22D3EE, LV_ALIGN_TOP_LEFT, 134, 46);
   hwText(top, "Core 1", 0x8B93AD, LV_ALIGN_TOP_LEFT, 134, 78);
   hwV1 = hwText(top, "0%", 0xF472B6, LV_ALIGN_TOP_LEFT, 134, 94);
-#if LV_FONT_MONTSERRAT_28
-  lv_obj_set_style_text_font(hwV0, &lv_font_montserrat_28, 0);
-  lv_obj_set_style_text_font(hwV1, &lv_font_montserrat_28, 0);
+#if LV_FONT_MONTSERRAT_32
+  lv_obj_set_style_text_font(hwV0, &lv_font_montserrat_32, 0);
+  lv_obj_set_style_text_font(hwV1, &lv_font_montserrat_32, 0);
 #endif
   hwTmp = hwStat(0, 144, tr("Suhu", "Temp"), 0xFB923C);
   hwClk = hwStat(1, 144, "Clock", 0xA78BFA);
@@ -613,10 +613,10 @@ static void buildSett() {
   lv_obj_add_event_cb(x, onSettBack, LV_EVENT_CLICKED, NULL);
   lv_obj_center(settText(x, LV_SYMBOL_LEFT, 0xFFFFFF));
   lv_obj_t* t = settText(scr, settLvPage < 0 ? tr("Pengaturan", "Settings") : settCatName(settLvPage), 0xFFFFFF);
-#if LV_FONT_MONTSERRAT_32
-  lv_obj_set_style_text_font(t, &lv_font_montserrat_32, 0);
+#if LV_FONT_MONTSERRAT_20
+  lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);
 #endif
-  lv_obj_set_pos(t, 60, 12);
+  lv_obj_set_pos(t, 60, 17);
   if (settLvPage < 0) settHome(); else settDetail(settLvPage);
 }
 static void drop();

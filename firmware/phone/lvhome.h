@@ -298,7 +298,7 @@ static void kbBig(lv_obj_t* kb){   // KB_BESAR_V2: maks 10 tombol per baris
   static const char* up[]=ROWS("Q","W","E","R","T","Y","U","I","O","P","A","S","D","F","G","H","J","K","L","Z","X","C","V","B","N","M","abc") "1#",","," ",".",LV_SYMBOL_NEW_LINE,LV_SYMBOL_OK,""};
   static const char* sp[]=ROWS("1","2","3","4","5","6","7","8","9","0","@","#","$","_","&","-","+","(",")","*","\"","'",":",";","!","?","abc") "abc",","," ",".",LV_SYMBOL_NEW_LINE,LV_SYMBOL_OK,""};
   static const lv_buttonmatrix_ctrl_t cm[]={K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2), K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2),K(2),
-    F(3),K(2),K(2),K(2),K(2),K(2),K(2),K(2),F(3), F(3),K(2),(lv_buttonmatrix_ctrl_t)8,K(2),F(2),F(3)};
+    F(4),K(2),K(2),K(2),K(2),K(2),K(2),K(2),F(4), F(3),K(2),(lv_buttonmatrix_ctrl_t)8,K(2),F(2),F(3)};
   lv_keyboard_set_popovers(kb,true);
   lv_keyboard_set_map(kb,LV_KEYBOARD_MODE_TEXT_LOWER,lo,cm);
   lv_keyboard_set_map(kb,LV_KEYBOARD_MODE_TEXT_UPPER,up,cm);
