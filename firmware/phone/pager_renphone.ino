@@ -754,6 +754,29 @@ static void hpLockPrewarm(){
 #endif
 }
 // ---- /LOCK_PREWARM_V1 ----
+// ---- BOOT_PREWARM_V1 ----
+// Dipanggil sekali dari setup(): halaman sekarang + tetangganya dirender selagi layar boot masih tampil.
+void hpBootPrewarm(){
+#if RP_LOCK_PREWARM
+  if(!hpLockKeep() || !hpGeomOk() || curScreen() != SCR_HOME) return;
+  const uint32_t t0 = millis();
+  homeLayoutEnsure(); homeRecomputeFilter();
+  hpEnsurePages();
+  if(hpN < 2) return;
+  const bool sl = locked, sa = homeAodActive;
+  locked = false; homeAodActive = false;
+  const int cand[3] = { hpCur, hpCur + 1, hpCur - 1 };
+  for(int i = 0; i < 3; i++){
+    const int c = cand[i];
+    if(c >= 0 && c < hpN && !hpImgGet(c, true)) break;   // PSRAM kurang: sisanya diurus pemanasan lama
+    yield();
+  }
+  locked = sl; homeAodActive = sa;
+  hpCanvasPg = -2; needRedraw = true;
+  Serial.printf("[boot] pemanasan Home %lu ms\n", (unsigned long)(millis() - t0));
+#endif
+}
+// ---- /BOOT_PREWARM_V1 ----
 
 void hpLoopGuard(){
   if(!hpEng.active && (curScreen() != SCR_HOME || (locked && !hpLockKeep()) || !hpGeomOk()) && (hpImg0.getBuffer() || hpImg1.getBuffer() || hpImg2.getBuffer()))
@@ -785,6 +808,7 @@ void hpDrawDots(LGFX_Sprite&){}
 void hpHomeCover(LGFX_Sprite&){}
 void hpLoopGuard(){}
 void hpAfterUnlock(){}   // LOCK_PREWARM_V1
+void hpBootPrewarm(){}   // BOOT_PREWARM_V1
 void hpFlushImages(){}   // LOCK_PREWARM_V1
 bool hpUnlockCopy(){ return false; }   // UNLOCK_CACHE_V1
 int  hpWidgetCutY(){ return 0x7fffffff; }

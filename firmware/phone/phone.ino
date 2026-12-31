@@ -2059,7 +2059,7 @@ void creatorNetTick(); bool creatorNameIs(const char* nm); void creatorDrawBadge
 static bool uiIconDraw(LGFX_Sprite& s, int sym, int cx, int cy, int r, uint16_t ink);   // UI_ICONS_V1 (definisi dekat nyxIconDraw)
 static bool uiIconDrawAny(LGFX_Sprite& s, int symA, int symB, int cx, int cy, int r, uint16_t ink);
 void hpTouchHeld(bool,int,int); void hpRelease(); void hpStep(float); void hpDrawDots(LGFX_Sprite&); void hpHomeCover(LGFX_Sprite&); void hpLoopGuard(); void briLoad(); void briTick();   // BRI_NVS_V1
-void hpLeaveHook(const char*,int); int hpModeGet(); bool hpModeSet(int); void hpAfterUnlock(); void hpFlushImages(); bool hpUnlockCopy();   /* UNLOCK_CACHE_V1 */   // LOCK_PREWARM_V1
+void hpLeaveHook(const char*,int); int hpModeGet(); bool hpModeSet(int); void hpAfterUnlock(); void hpFlushImages(); bool hpUnlockCopy();   /* UNLOCK_CACHE_V1 */ void hpBootPrewarm();   /* BOOT_PREWARM_V1 */   // LOCK_PREWARM_V1
 void drawShotThumb(LGFX_Sprite&); bool nyxShotThumbTouch(bool,bool,int,int);
 bool nyxShotThumbAnimating(); void nyxShotThumbFastFrame(); bool nyxThFreezeFrame();   // NYX_TH_V4
 //   // NYX_TH_STRIP_V3
@@ -28014,6 +28014,7 @@ void setup(){
   // memang lock screen asli via fade halus (persis gaya bootFade yg
   // dipakai animasi boot), bukan lagi boot screen yg ganti mendadak.
   Serial.printf("[boot] FASTLOCK: loader selesai -> siap render %lu ms\n", (unsigned long)(millis()-bfT0));
+  hpBootPrewarm();   // BOOT_PREWARM_V1: panel masih menampilkan frame boot
   renderCurrentFrame();          // canvas = lock screen; panel masih menampilkan frame boot
   Serial.printf("[boot] FASTLOCK: render lock screen selesai +%lu ms\n", (unsigned long)(millis()-bfT0));
   bootToLockReveal();            // v124: NyxOS mengecil ke atas -> lock screen membuka dari situ
