@@ -117,6 +117,59 @@ static void buildCalc() {
   lv_obj_set_style_border_width(calcPad, 0, 0);
   lv_obj_add_event_cb(calcPad, onCalcKey, LV_EVENT_VALUE_CHANGED, NULL);
 }
+static lv_obj_t *noteTa, *noteDlg;
+static int noteAct = 0;   // 1 Simpan, 2 Buang, 3 Hapus: dijalankan di luar lv_timer_handler
+static void onNoteText(lv_event_t*) { noteText = lv_textarea_get_text(noteTa); }
+static void onNoteBtn(lv_event_t* e) { noteAct = (int)(intptr_t)lv_event_get_user_data(e); }
+static void noteButton(lv_obj_t* par, const char* txt, lv_align_t al, int x, int y, int act) {
+  lv_obj_t* b = lv_button_create(par);
+  lv_obj_set_size(b, 100, 32);
+  lv_obj_align(b, al, x, y);
+  lv_obj_add_event_cb(b, act ? onNoteBtn : onBack, LV_EVENT_CLICKED, (void*)(intptr_t)act);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, txt);
+  lv_obj_center(l);
+}
+static void buildNote() {
+  noteDlg = nullptr; noteAct = 0;
+  noteButton(scr, LV_SYMBOL_LEFT " Kembali", LV_ALIGN_TOP_LEFT, 4, 4, 0);
+  noteButton(scr, "Hapus", LV_ALIGN_TOP_RIGHT, -4, 4, 3);
+  const int kbH = SCR_H / 2;
+  noteTa = lv_textarea_create(scr);
+  lv_obj_set_size(noteTa, SCR_W - 8, SCR_H - kbH - 44);
+  lv_obj_set_pos(noteTa, 4, 40);
+  lv_textarea_set_text(noteTa, noteText.c_str());
+  lv_obj_add_state(noteTa, LV_STATE_FOCUSED);
+  lv_obj_add_event_cb(noteTa, onNoteText, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_t* kb = lv_keyboard_create(scr);
+  lv_obj_set_size(kb, SCR_W, kbH);
+  lv_keyboard_set_textarea(kb, noteTa);
+}
+static void noteRefresh() {
+  if (strcmp(lv_textarea_get_text(noteTa), noteText.c_str())) lv_textarea_set_text(noteTa, noteText.c_str());
+  if (notepadConfirmActive && !noteDlg) {
+    noteDlg = lv_obj_create(scr);
+    lv_obj_set_size(noteDlg, SCR_W, SCR_H);
+    lv_obj_set_pos(noteDlg, 0, 0);
+    lv_obj_t* l = lv_label_create(noteDlg);
+    lv_label_set_text(l, "Simpan perubahan catatan ini?");
+    lv_obj_align(l, LV_ALIGN_CENTER, 0, -30);
+    noteButton(noteDlg, "Simpan", LV_ALIGN_CENTER, -60, 20, 1);
+    noteButton(noteDlg, "Buang", LV_ALIGN_CENTER, 60, 20, 2);
+  }
+}
+static void noteRun() {
+  const int a = noteAct; noteAct = 0;
+  if (!a) return;
+  vibTap();
+  if (a == 3) { noteText = ""; saveNote(); notepadSavedText = ""; showToast("Dihapus"); return; }
+  if (a == 1) { saveNote(); notepadSavedText = noteText; }
+  else noteText = notepadSavedText;
+  const int to = notepadConfirmAction;
+  notepadConfirmActive = false; notepadConfirmAction = 0;
+  if (noteDlg) { lv_obj_delete(noteDlg); noteDlg = nullptr; }
+  if (to == 2) navGoHome(); else navBack();
+}
 static void build() {
   builtW = SCR_W;
   const bool land = SCR_W > SCR_H;
@@ -125,6 +178,7 @@ static void build() {
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   if (builtFor == SCR_CALC) { buildCalc(); backButton(); return; }
+  if (builtFor == SCR_NOTEPAD) { buildNote(); return; }
   tv = lv_tabview_create(scr);
   lv_obj_set_size(tv, SCR_W, SCR_H - 40);
   lv_obj_set_pos(tv, 0, 0);
@@ -179,6 +233,7 @@ static void setText(lv_obj_t* l, const char* s) { if (strcmp(lv_label_get_text(l
 static void refresh() {
   if (millis() - lastUi < 50) return;
   lastUi = millis();
+  if (builtFor == SCR_NOTEPAD) { noteRefresh(); return; }
   if (builtFor == SCR_CALC) {
     String p;
     if (calcOp) { p = calcFormatFloat(calcA); p += ' '; p += calcOp; }
@@ -249,6 +304,7 @@ void lvtFrame(bool touched, int tx, int ty, bool plain) {
   if (!plain && (lvh::changed || needRedraw)) { renderCurrentFrame(); push(); }
   needRedraw = false;
   lvt::lastFrame = millis();
+  if (lvt::scr && lvt::builtFor == SCR_NOTEPAD) lvt::noteRun();
   if (lvt::backReq) { lvt::backReq = false; vibTap(); navBack(); }
 }
 #else

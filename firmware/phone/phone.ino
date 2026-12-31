@@ -14631,6 +14631,7 @@ void notepadRequestConfirm(int act){
 }
 
 void drawNotepad(LGFX_Sprite& s){
+  if(lvtCompose(s, SCR_NOTEPAD)) return;   // LVNOTE_V1
   iosBackdrop(s); drawStatusBar(s);
   iosTitle(s,8,26,"Notepad");
   
@@ -14665,6 +14666,7 @@ void drawNotepad(LGFX_Sprite& s){
 }
 
 void notepadTouch(int x,int y,bool held,bool isNew){
+  if(lvtUse()) return;   // LVNOTE_V1
   if(notepadConfirmActive){
     if(!isNew) return;
     int dw = min(SCR_W-40, 220), dh=104;
@@ -28937,7 +28939,7 @@ void loop(){
 
 #if defined(RP_BOARD_ACCRETION_V3)
   lvtTick();   // LVTOOLS_V2
-  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC) && !locked && lvtUse()){
+  if((curScreen()==SCR_STOPWATCH || curScreen()==SCR_CALC || curScreen()==SCR_NOTEPAD) && !locked && lvtUse()){
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
                  && ((int)(diCurY+diCurH) < homeGridClipTop());
     lvtFrame(touched,tx,ty,plain);
