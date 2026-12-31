@@ -3841,7 +3841,7 @@ static StaticTask_t*  geminiTaskTCB = nullptr;
 // BG_ANTRI_V1: task jaringan latar (stack RAM internal 10-12 KB) jalan SATU per satu,
 // dan hanya kalau sisa RAM internal masih cukup. Yang ditunda dicoba lagi oleh pemanggilnya.
 static bool rpBgBoleh(uint32_t stackBytes){
-  static const char* const nama[] = {"creators", "devreg", "mcsync", "nyxscc"};
+  static const char* const nama[] = {"creators", "devreg", "mcsync", "nyxscc", "avatar", "bkcloud"};
   for(const char* n : nama) if(xTaskGetHandle(n)) return false;
   return heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= stackBytes + 30u * 1024u;
 }
