@@ -341,8 +341,6 @@ static void statusStrip(){   // status bar + Dynamic Island diambil dari frame k
 }
 }  // namespace lvh
 
-int lvhSwipeModeGet(){ return lvh::modeGet(); }
-bool lvhSwipeModeSet(int m){ return lvh::modeSet(m); }
 
 bool lvhOn(){
   if(lvh::on<0){
@@ -382,20 +380,12 @@ static void openApp(Screen sc,int idx){
   renderCurrentFrame();   // canvas = Home terkini utk animasi & App Switcher
   navPush(sc);
 }
-static void idle(Screen cur){   // dipanggil tiap loop
-  if(!inited) return;
-  if(cur!=SCR_HOME || locked){
-    if(search){ lv_obj_delete(search); search=results=ta=nullptr; }
-    if(!ccOn) freeDraw(); smFree(); lastFrame=0;                                   // RAM internal dikembalikan
-    if(cur==SCR_THEME||cur==SCR_SETTINGS||cur==SCR_HOMEEDIT){ sig=0; icKey=0; bgKey=0; }
-  }
-}
 // ---------------- SWIPE_MODE_V1 ----------------
 // Mode: 0 = tirai, 1 = geser (kirim beda saja), 2 = instan. shadow = cermin isi panel.
 static int8_t swm=-1;
-static uint16_t *smA=nullptr,*smB=nullptr,*smP=nullptr,*smLine=nullptr,*smBg=nullptr;
-static int smState=0,smDir=0,smFrom=0,smTo=0,smR=0,smX=0,smY=0,smLX=0,smLY=0;   // 0 diam, 1 menunggu arah, 2 ikut jari, 3 diabaikan, 4 lepas = ganti
-static uint32_t smT=0;
+static uint16_t *swpA=nullptr,*swpB=nullptr,*swpP=nullptr,*swpLine=nullptr,*swpBg=nullptr;
+static int swpState=0,swpDir=0,swpFrom=0,swpTo=0,swpR=0,swpX=0,swpY=0,swpLX=0,swpLY=0;   // 0 diam, 1 menunggu arah, 2 ikut jari, 3 diabaikan, 4 lepas = ganti
+static uint32_t swpT=0;
 static int modeGet(){
   if(swm<0){ Preferences p; swm=1; if(p.begin("lvhome",true)){ swm=p.getUChar("swm",1); p.end(); } if(swm<0||swm>2) swm=1; }
   return swm;
@@ -404,23 +394,23 @@ static bool modeSet(int m){
   Preferences p; if(m<0||m>2||!p.begin("lvhome",false)) return false;
   bool ok=p.putUChar("swm",m)>0; p.end(); if(ok) swm=m; return ok;
 }
-static void smFree(){
-  smState=0;
-  if(smA){ free(smA); free(smB); free(smP); smA=smB=smP=nullptr; }
-  if(smLine){ heap_caps_free(smLine); heap_caps_free(smBg); smLine=smBg=nullptr; }
+static void swpFree(){
+  swpState=0;
+  if(swpA){ free(swpA); free(swpB); free(swpP); swpA=swpB=swpP=nullptr; }
+  if(swpLine){ heap_caps_free(swpLine); heap_caps_free(swpBg); swpLine=swpBg=nullptr; }
 }
-static bool smAlloc(){
-  if(smA) return true;
-  smA=(uint16_t*)ps_malloc(W*H*2); smB=(uint16_t*)ps_malloc(W*H*2); smP=(uint16_t*)ps_malloc(W*H*2);
-  smLine=(uint16_t*)heap_caps_malloc(W*4,MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL);
-  smBg=(uint16_t*)heap_caps_malloc(W*2,MALLOC_CAP_INTERNAL);
-  if(smA&&smB&&smP&&smLine&&smBg) return true;
-  free(smA); free(smB); free(smP); smA=smB=smP=nullptr;
-  heap_caps_free(smLine); heap_caps_free(smBg); smLine=smBg=nullptr;
+static bool swpAlloc(){
+  if(swpA) return true;
+  swpA=(uint16_t*)ps_malloc(W*H*2); swpB=(uint16_t*)ps_malloc(W*H*2); swpP=(uint16_t*)ps_malloc(W*H*2);
+  swpLine=(uint16_t*)heap_caps_malloc(W*4,MALLOC_CAP_DMA|MALLOC_CAP_INTERNAL);
+  swpBg=(uint16_t*)heap_caps_malloc(W*2,MALLOC_CAP_INTERNAL);
+  if(swpA&&swpB&&swpP&&swpLine&&swpBg) return true;
+  free(swpA); free(swpB); free(swpP); swpA=swpB=swpP=nullptr;
+  heap_caps_free(swpLine); heap_caps_free(swpBg); swpLine=swpBg=nullptr;
   return false;
 }
 // kirim hanya piksel yang beda dari isi panel (celah <= 12 px digabung)
-static void smRow(int y,const uint16_t* n){
+static void swpRow(int y,const uint16_t* n){
   uint16_t* o=shadow+y*W;
   for(int x=0;x<W;){
     while(x<W && o[x]==n[x]) x++;
@@ -428,105 +418,113 @@ static void smRow(int y,const uint16_t* n){
     int a=x,last=x;
     while(x<W && x-last<=12){ if(o[x]!=n[x]) last=x; x++; }
     int len=last-a+1;
-    memcpy(smLine,n+a,len*2);
-    display.pushImage(a,y,len,1,(lgfx::swap565_t*)smLine);
+    memcpy(swpLine,n+a,len*2);
+    display.pushImage(a,y,len,1,(lgfx::swap565_t*)swpLine);
     memcpy(o+a,n+a,len*2);
   }
 }
-static void smSend(const uint16_t* img){ display.startWrite(); for(int y=0;y<H;y++) smRow(y,img+y*W); display.endWrite(); }
+static void swpSend(const uint16_t* img){ display.startWrite(); for(int y=0;y<H;y++) swpRow(y,img+y*W); display.endWrite(); }
 // tempel ikon/teks (piksel yang beda dari wallpaper) sejauh off px
-static void smBlit(const uint16_t* s,int off){
+static void swpBlit(const uint16_t* s,int off){
   int a=off<0?-off:0, b=off>0?W-off:W;
-  for(int x=a;x<b;x++) if(s[x]!=smBg[x]) smLine[x+off]=s[x];
+  for(int x=a;x<b;x++) if(s[x]!=swpBg[x]) swpLine[x+off]=s[x];
 }
-static void smApply(int r){
-  if(r==smR) return;
+static void swpApply(int r){
+  if(r==swpR) return;
   const int y0=STATUS_H,y1=H-DOTS_H;
   display.startWrite();
   if(swm==0){   // tirai: hanya strip yang baru terbuka / tertutup lagi
-    bool open=r>smR; int lo=open?smR:r, hi=open?r:smR;
-    int x=smDir>0?W-hi:lo, w=hi-lo;
-    const uint16_t* src=open?smB:smA;
+    bool open=r>swpR; int lo=open?swpR:r, hi=open?r:swpR;
+    int x=swpDir>0?W-hi:lo, w=hi-lo;
+    const uint16_t* src=open?swpB:swpA;
     display.setClipRect(x,y0,w,y1-y0);
     display.pushImage(0,0,W,H,(lgfx::swap565_t*)src);
     display.clearClipRect();
     for(int y=y0;y<y1;y++) memcpy(shadow+y*W+x,src+y*W+x,w*2);
   } else {      // geser: wallpaper diam, susun per baris, kirim yang beda
-    uint16_t* out=smLine+W;   // setengah kedua: hasil susunan (smLine dipakai smRow utk kirim)
+    uint16_t* out=swpLine+W;   // setengah kedua: hasil susunan (swpLine dipakai swpRow utk kirim)
     for(int y=y0;y<y1;y++){
-      for(int x=0;x<W;x++) smBg[x]=__builtin_bswap16(glass[y*W+x]);
-      memcpy(smLine,smBg,W*2);
-      smBlit(smA+y*W,-smDir*r);
-      smBlit(smB+y*W,smDir*(W-r));
-      memcpy(out,smLine,W*2);
-      smRow(y,out);
+      for(int x=0;x<W;x++) swpBg[x]=__builtin_bswap16(glass[y*W+x]);
+      memcpy(swpLine,swpBg,W*2);
+      swpBlit(swpA+y*W,-swpDir*r);
+      swpBlit(swpB+y*W,swpDir*(W-r));
+      memcpy(out,swpLine,W*2);
+      swpRow(y,out);
     }
   }
   display.endWrite();
-  smR=r;
+  swpR=r;
 }
-static void smSnap(uint16_t* dst){ lv_obj_invalidate(lv_screen_active()); lv_refr_now(disp); memcpy(dst,shadow,(size_t)W*H*2); }
-static void smTile(int p){ lv_tileview_set_tile_by_index(tv,p,0,LV_ANIM_OFF); page=p; drawDots(); }
-static void smStart(){
-  memcpy(smP,shadow,(size_t)W*H*2);
+static void swpSnap(uint16_t* dst){ lv_obj_invalidate(lv_screen_active()); lv_refr_now(disp); memcpy(dst,shadow,(size_t)W*H*2); }
+static void swpTile(int p){ lv_tileview_set_tile_by_index(tv,p,0,LV_ANIM_OFF); page=p; drawDots(); }
+static void swpStart(){
+  memcpy(swpP,shadow,(size_t)W*H*2);
   for(int i=0;i<APP_COUNT;i++) if(cellOf[i]) lv_obj_remove_state(cellOf[i],LV_STATE_PRESSED);
-  smSnap(smA);
-  smTile(smTo); smSnap(smB);
-  page=smFrom; drawDots();
-  memcpy(shadow,smP,(size_t)W*H*2);
-  smSend(smA);   // hilangkan sorot tekan
-  smR=0; hasMiss=false;
+  swpSnap(swpA);
+  swpTile(swpTo); swpSnap(swpB);
+  page=swpFrom; drawDots();
+  memcpy(shadow,swpP,(size_t)W*H*2);
+  swpSend(swpA);   // hilangkan sorot tekan
+  swpR=0; hasMiss=false;
 }
-static void smFinish(bool commit){
-  int goal=commit?W:0, r0=smR; uint32_t t=millis();
+static void swpFinish(bool commit){
+  int goal=commit?W:0, r0=swpR; uint32_t t=millis();
   for(;;){
     float k=(millis()-t)/160.0f; if(k>=1.0f) break;
     float e=1.0f-(1.0f-k)*(1.0f-k);
-    smApply(r0+(int)((goal-r0)*e));
+    swpApply(r0+(int)((goal-r0)*e));
     delay(1);
   }
-  smApply(goal);
-  memcpy(smP,shadow,(size_t)W*H*2);
-  smTile(commit?smTo:smFrom); smSnap(smA);
-  memcpy(shadow,smP,(size_t)W*H*2);
-  smSend(smA);   // titik halaman & sisa beda
+  swpApply(goal);
+  memcpy(swpP,shadow,(size_t)W*H*2);
+  swpTile(commit?swpTo:swpFrom); swpSnap(swpA);
+  memcpy(shadow,swpP,(size_t)W*H*2);
+  swpSend(swpA);   // titik halaman & sisa beda
   hasMiss=false;
 }
-static void smAbort(){
-  if(smState==2 && tv){ smTile(smFrom); lv_obj_invalidate(lv_screen_active()); lvhPanelDirty=true; }
-  smState=0;
+static void swpAbort(){
+  if(swpState==2 && tv){ swpTile(swpFrom); lv_obj_invalidate(lv_screen_active()); lvhPanelDirty=true; }
+  swpState=0;
 }
 // true = frame ini milik animasi geser (LVGL jangan menggambar)
 static bool swipe(bool touched,int tx,int ty,bool plain){
   if(touched){
-    if(smState==0){ smState=1; smX=tx; smY=ty; smT=millis(); }
-    smLX=tx; smLY=ty;
+    if(swpState==0){ swpState=1; swpX=tx; swpY=ty; swpT=millis(); }
+    swpLX=tx; swpLY=ty;
   }
-  if(smState==0) return false;
-  int dx=smLX-smX, dy=smLY-smY;
-  if(smState==1 && (abs(dx)>10 || abs(dy)>10)){
-    bool chips=page==1 && smY<STATUS_H+CHIP_H;   // deretan chip punya geseran sendiri
-    if(search||!tv||chips||smY<STATUS_H||abs(dx)<=abs(dy)) smState=3;
+  if(swpState==0) return false;
+  int dx=swpLX-swpX, dy=swpLY-swpY;
+  if(swpState==1 && (abs(dx)>10 || abs(dy)>10)){
+    bool chips=page==1 && swpY<STATUS_H+CHIP_H;   // deretan chip punya geseran sendiri
+    if(search||!tv||chips||swpY<STATUS_H||abs(dx)<=abs(dy)) swpState=3;
     else {
       lv_indev_reset(indev,NULL); lv_indev_wait_release(indev); act=A_NONE;   // batalkan ketukan
-      smDir=dx<0?1:-1; smFrom=page; smTo=constrain(page+smDir,0,pages-1);
-      if(smTo==smFrom) smState=3;
-      else if(plain && modeGet()<2 && smAlloc()){ smState=2; smStart(); }
-      else smState=4;
+      swpDir=dx<0?1:-1; swpFrom=page; swpTo=constrain(page+swpDir,0,pages-1);
+      if(swpTo==swpFrom) swpState=3;
+      else if(plain && modeGet()<2 && swpAlloc()){ swpState=2; swpStart(); }
+      else swpState=4;
     }
   }
-  int r=constrain(-smDir*dx,0,W);
-  if(smState==2){
-    if(!plain){ smAbort(); return false; }
-    if(touched) smApply(r);
-    else { smFinish(r>W/4 || (r>=36 && millis()-smT<280)); smState=0; }
+  int r=constrain(-swpDir*dx,0,W);
+  if(swpState==2){
+    if(!plain){ swpAbort(); return false; }
+    if(touched) swpApply(r);
+    else { swpFinish(r>W/4 || (r>=36 && millis()-swpT<280)); swpState=0; }
     return true;
   }
   if(!touched){
-    if(smState==4 && r>=36){ smTile(smTo); }
-    smState=0;
+    if(swpState==4 && r>=36){ swpTile(swpTo); }
+    swpState=0;
   }
   return false;
+}
+static void idle(Screen cur){   // dipanggil tiap loop
+  if(!inited) return;
+  if(cur!=SCR_HOME || locked){
+    if(search){ lv_obj_delete(search); search=results=ta=nullptr; }
+    if(!ccOn) freeDraw(); swpFree(); lastFrame=0;                                   // RAM internal dikembalikan
+    if(cur==SCR_THEME||cur==SCR_SETTINGS||cur==SCR_HOMEEDIT){ sig=0; icKey=0; bgKey=0; }
+  }
 }
 static lv_obj_t *ccScr=nullptr,*ccHome=nullptr;
 
@@ -536,7 +534,7 @@ static void frame(bool touched,int tx,int ty,bool plain){
   uint32_t now=millis();
   if(!tryCleared && now-t0>4000){ Preferences p; if(p.begin("lvhome",false)){ p.putUChar("try",0); p.end(); } tryCleared=true; }
   bool resumed=now-lastFrame>120;
-  if(resumed) smAbort();
+  if(resumed) swpAbort();
   if(resumed){ lv_indev_reset(indev,NULL); if(touched) lv_indev_wait_release(indev); dirtyAll=true; lastImg=0; }
   if(needRedraw||resumed||now-lastSig>500){ if(!touched){ lastSig=now; resync(); } }
   if(!tv){ resync(); }
@@ -573,6 +571,8 @@ static void lvhCompose(LGFX_Sprite& s){ lvh::compose(s); }
 static bool lvhIconGeom(int i,int& x,int& y,int& w,int& h,int& r){ return lvh::iconGeom(i,x,y,w,h,r); }
 static void lvhIdle(Screen c){ lvh::idle(c); }
 static void lvhFrame(bool t,int x,int y,bool p){ lvh::frame(t,x,y,p); }
+int lvhSwipeModeGet(){ return lvh::modeGet(); }
+bool lvhSwipeModeSet(int m){ return lvh::modeSet(m); }
 #else
 bool lvhOn(){ return false; }
 void lvhCcEnd();
