@@ -135,6 +135,7 @@ static bool ccBuild(LGFX_Sprite& s){
   int my=194, mw=land?150:w-16;
   lv_obj_t* m=ccCard(8,my,mw,70,22); ccClick(m,K_MUSIC,0);
   ccMt=ccText(m,"",14,10,mw-28,LV_TEXT_ALIGN_LEFT);
+  lv_label_set_long_mode(ccMt,LV_LABEL_LONG_SCROLL_CIRCULAR);   // SCROLL_TEKS_V1
   lv_obj_t* p=plainObj(m,mw/2-44,34,40,30); ccClick(p,K_PLAY,0); lv_obj_set_style_radius(p,15,0); lv_obj_set_style_bg_color(p,lv_color_white(),0);
   ccMp=ccText(p,LV_SYMBOL_PLAY,0,6,40,LV_TEXT_ALIGN_CENTER);
   lv_obj_t* nx=plainObj(m,mw/2+4,34,40,30); ccClick(nx,K_NEXT,0); lv_obj_set_style_radius(nx,15,0); lv_obj_set_style_bg_color(nx,lv_color_white(),0);

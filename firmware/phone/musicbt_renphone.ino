@@ -2455,6 +2455,7 @@ void btCcToggle() {
   else showToast(musBtOn ? RPTR("Bluetooth aktif") : RPTR("Bluetooth mati"));
 }
 
+static bool waScrolling = false;   // SCROLL_TEKS_V1
 // dipanggil TERUS dari loop() utama (murah kalau app belum pernah dibuka)
 void musicLoopPoll() {
   if (!musStarted) return;
@@ -2506,14 +2507,14 @@ void musicLoopPoll() {
   static uint32_t lastRd = 0;
   uint32_t iv = 500;
   if (onScr) {
-    if (musPage == 0)      iv = 100;
+    if (musPage == 0)      iv = waScrolling ? 28 : 100;   // SCROLL_TEKS_V1
     else if (musPage == 5) iv = (musLoaded && !musPaused) ? 70 : 500;   // MUS_COVER_V2 (piringan berputar)
     else if (musPage == 6) iv = lyAnimating ? 40 : ((musLoaded && !musPaused) ? 100 : 400);   // LYRICS_V1: mulus saat bergulir, hemat saat diam
     else if (musPage == 1) iv = (musLoaded && !musPaused) ? 150 : 500;
     else if (musPage == 4) iv = (jamBusy() || (musLoaded && !musPaused) || (kbVisible && kbTarget == &musJamQuery)) ? 150 : 500;   // JAM_UI_V1
     else                   iv = (musScanning || musConnecting) ? 100 : 500;
   }
-  if (onScr && now - lastRd >= iv) { lastRd = now; needRedraw = true; }
+  if (onScr && now - lastRd >= iv) { lastRd = now; needRedraw = true; waScrolling = false; }
   if (musPrefsDirty && now - musPrefsMs > 1500) {
     musPrefsDirty = false;
     Preferences p; p.begin("music", false);
@@ -4422,6 +4423,7 @@ static void waMarquee(LGFX_Sprite& s, const char* txt, int x, int y, int w, int 
   s.setTextSize(sz); s.setTextColor(col); s.setTextWrap(false, false);
   int tw = s.textWidth(txt);
   s.setClipRect(x, y - 1, w, sz * 8 + 2);
+  waScrolling = tw > w;   // SCROLL_TEKS_V1
   if (tw <= w) { s.setCursor(x, y); s.print(txt); }
   else {
     int range = tw - w + 8;
