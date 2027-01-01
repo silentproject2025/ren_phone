@@ -2071,6 +2071,7 @@ void wpBlurBake(); void wpBlurFree();   // WP_BLUR_V1
 // HOME_PAGER_V1 (pager_renphone.ino): Home landscape berhalaman + hardware scroll horizontal
 extern int8_t ccGlideReq; bool ccGlideOn(); bool ccGlideSet(bool); void ccGlideTick();   // CC_LUNCUR_V1
 bool lvhOn(); bool lvhHomeOn(); int lvhSwipeModeGet(); bool lvhSwipeModeSet(int); void lvhCcEnd(); bool lvccUse(); void lvccCompose(LGFX_Sprite& s); void lvccLoop(bool,int,int); bool lvhPanelDirty=true;   // LVHOME_V1
+bool lvhPill=false;        // LVH_PILL_V1: pil island menutupi Home -> cukup timpa strip atas
 bool hpOn(); bool hpIsActive(); bool hpMotionNow(); bool hpFrame(); bool hpPushHook(); bool hpBandRedirect();
 int hpWidgetCutY(); void hpFreeImages(); void hpFlickFixup(int,int);   // HOME-FIX: halaman 1 = widget saja; lepas gambar pager utk app besar
 void nscCloudTick();   // NYXSCORE_CLOUD_V1 (nyxscore_cloud_renphone.ino)
@@ -28988,7 +28989,11 @@ void loop(){
 #if defined(RP_BOARD_ACCRETION_V3)
   if(curScreen()==SCR_HOME && lvhHomeOn()){   // LVHOME_V1
     bool plain = !toastVisibleNow() && !vaOvActive() && !kbVisible && !nyxShotThumbAnimating()
-                 && ((int)(diCurY+diCurH) < homeGridClipTop());
+                 ;
+    // LVH_PILL_V1: pil kecil TIDAK lagi memindahkan seluruh Home ke jalur komposit (bagian bawah jadi gelap).
+    const int pillEnd = (int)(diCurY+diCurH);
+    lvhPill = pillEnd >= homeGridClipTop();
+    if(lvhPill && (pillEnd > DI_STRIP_H || diMenuOpen || powerMenuOpen || lcOpen || callBannerActive())) plain=false;   // overlay besar: jalur lama
     diStripReq=false; homeBandReady=false; diStripOk=false;
     lvhFrame(touched,tx,ty,plain);
   } else
