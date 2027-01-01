@@ -1725,9 +1725,16 @@ public:
   // koordinat layar pada rotasi aktif (sama seperti hasil getTouch XPT2046 terkalibrasi).
   bool touchBegin(){
     rpI2cInit();   // ES3C35P_AUDIO_V1: mutex bus Wire (sentuh + codec); kosong di board lain
+#if RP_TOUCH_SIMPLE
+    // V3R1_V1: reset CTP sudah dilakukan rev1BoardInit() sebelum display.init(), urutan sama dgn sketch uji
+    Wire.end();
+    Wire.begin(rpPinV[DP_TCH_SDA], rpPinV[DP_TCH_SCL], (uint32_t)RP_TOUCH_I2C_HZ);
+    Wire.setTimeOut(50);
+#else
     if(rpPinV[DP_TCH_RST]>=0){ pinMode(rpPinV[DP_TCH_RST],OUTPUT); digitalWrite(rpPinV[DP_TCH_RST],LOW); delay(10); digitalWrite(rpPinV[DP_TCH_RST],HIGH); delay(60); }
     Wire.begin(rpPinV[DP_TCH_SDA], rpPinV[DP_TCH_SCL]);
     Wire.setClock(RP_TOUCH_I2C_HZ);
+#endif
     // TOUCH_PROBE_V1: reset CTP digabung ke reset LCD -> FT6236 butuh ~300 ms sejak reset. Ulangi probe (maks 1,5 dtk).
     uint32_t _t0=millis(); int _try=0;
     do {
@@ -1820,7 +1827,7 @@ public:
   void touchPoll(){
     if(!_touchOk) return;
     uint32_t now=millis();
-    if(now-_tPollMs < 3) return;               // jangan banjiri bus I2C: pakai hasil terakhir
+    if(now-_tPollMs < RP_TOUCH_POLL_MS) return;               // jangan banjiri bus I2C: pakai hasil terakhir
     static portMUX_TYPE _tMux = portMUX_INITIALIZER_UNLOCKED;
     portENTER_CRITICAL(&_tMux); bool busy=_tBusy; _tBusy=true; portEXIT_CRITICAL(&_tMux);
     if(busy) return;                           // sedang dibaca konteks lain
@@ -1835,6 +1842,10 @@ public:
     uint8_t b[4+7*2];
     Wire.beginTransmission(RP_TOUCH_ADDR); Wire.write((uint8_t)0x00); Wire.write((uint8_t)0x10);
     bool ok = (Wire.endTransmission(false)==0) && (Wire.requestFrom((int)RP_TOUCH_ADDR,(int)sizeof(b))==(int)sizeof(b));
+#elif RP_TOUCH_SIMPLE
+    uint8_t b[5];   // V3R1_V1: status + XH XL YH YL
+    Wire.beginTransmission(RP_TOUCH_ADDR); Wire.write((uint8_t)0x02);
+    bool ok = (Wire.endTransmission(false)==0) && (Wire.requestFrom((int)RP_TOUCH_ADDR,5)==5);
 #else
     uint8_t b[13];
     Wire.beginTransmission(RP_TOUCH_ADDR); Wire.write((uint8_t)0x02);
@@ -1857,6 +1868,15 @@ public:
         ry[n]=((q[2]&0x3F)<<8)|q[3];
         rid[n]=i;                              // chip tidak memberi ID jari: pakai nomor slot
         n++;
+      }
+#elif RP_TOUCH_SIMPLE
+      for(int i=0;i<5;i++) b[i]=Wire.read();
+      n=b[0]&0x0F;
+      n=(n==1||n==2)?1:0;
+      if(n){
+        rx[0]=((b[1]&0x0F)<<8)|b[2];   // koordinat potret
+        ry[0]=((b[3]&0x0F)<<8)|b[4];
+        rid[0]=0;
       }
 #else
       for(int i=0;i<13;i++) b[i]=Wire.read();
@@ -27792,6 +27812,15 @@ static void* rpTlsCalloc(size_t n, size_t sz) {
 static void rpTlsFree(void* p) { heap_caps_free(p); }
 #endif
 
+#if defined(RP_BOARD_ACCRETION_V3_R1)
+// V3R1_V1: persis awal setup() sketch uji: pin INPUT, pin 4 HIGH, reset sentuh 20 ms LOW lalu tunggu 500 ms.
+static void rev1BoardInit(){
+  pinMode(RP_PIN_IN_A, INPUT); pinMode(RP_PIN_IN_B, INPUT); pinMode(RP_PIN_IN_C, INPUT);
+  pinMode(RP_PIN_HOLD_HIGH, OUTPUT); digitalWrite(RP_PIN_HOLD_HIGH, HIGH);
+  const int rst = rpPinV[DP_TCH_RST];
+  if(rst >= 0){ pinMode(rst, OUTPUT); digitalWrite(rst, LOW); delay(20); digitalWrite(rst, HIGH); delay(500); }
+}
+#endif
 void setup(){
   Serial.begin(115200);
 #ifdef MBEDTLS_PLATFORM_MEMORY
@@ -27888,6 +27917,9 @@ void setup(){
   // catatan lengkap di setSpiFreqMHz() (class LGFX) & loadSpiOcPref().
   spiOcIdx = loadSpiOcPref();
   display.setSpiFreqMHz(SPI_OC_OPTIONS[spiOcIdx]);
+#if defined(RP_BOARD_ACCRETION_V3_R1)
+  rev1BoardInit();       // V3R1_V1: harus sebelum display.init()
+#endif
   display.applyPins();   // DEVPINS_V1: pin layar/sentuh dari rpPinV[] (konstruktor global memakai bawaan compile-time)
   display.init();
   rpSpiDriveBoost();   // SPI_DRIVE_V1

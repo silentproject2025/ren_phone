@@ -124,6 +124,24 @@ GPIO 38/39/40 are the old SDMMC pins and GPIO 9 was the unused XPT2046 CS, which
 
 **Shutdown (`LFX_POWER_V1`, `OK`).** *Daya > Matikan* first asks the Luckfox to shut down over the SPI link (`FS_POWEROFF`): the daemon answers OK, then runs `sync` and `poweroff`, so the card and the filesystem are not cut off mid-write. The phone then waits `RP_LFX_HALT_MS` (default 5000 ms) next to the ESP32-CAM sleep delay, and only then puts the ESP32-S3 into deep sleep. If the Luckfox does not answer, the phone does not wait and shuts down as before. Note: `poweroff` halts Linux but does not cut the board's power, and the Luckfox does **not** boot again when the ESP32-S3 wakes up. It needs a real power cycle (or a reset line from the S3, which the v3 wiring does not have yet).
 
+## Accretion v3 rev1 variant
+
+Same features as Accretion v3 with a different wiring. Build flags `-DRP_BOARD_ACCRETION_V3 -DRP_BOARD_ACCRETION_V3_R1`, CI variant and OTA suffix `accretion3r1`. **Not yet tested on a device.**
+
+| Block | Signal → GPIO |
+|---|---|
+| Display | SCLK 18, MOSI 8, MISO 16, DC 3, CS 9, RST 12, BL 17 |
+| Touch FT6236 (100 kHz) | SDA 6, SCL 14, RST 7 |
+| Boot-time pins | 4 held HIGH; 5, 10, 11 inputs |
+| Link to Luckfox | CLK 39, MOSI 38, MISO 40, CS 13, HS 21 |
+| Sensor bus (`Wire1`) | SDA 1, SCL 2 |
+| Microphone | SCK 47, WS 46, SD 45 |
+| ESP32-CAM | S3 TX 41, S3 RX 42 |
+| Neopixel | 48 |
+| Speaker, vibration motor | Not assigned; set them in Developer options |
+
+Touch is single-finger: 5 bytes are read from register 0x02, as in the test sketch the pin map comes from.
+
 ## ES3C35P variant
 
 Build flag `-DRP_BOARD_ES3C35P` (CI variant `es3c35p`, OTA channel suffix `-es3c35p`, release tag `es3c35p-N`, merged image `ren_phone_s3_es3c35p_merged.bin`). **Experimental: written from the vendor documentation and open reference projects, not yet compiled or tested on a device.**

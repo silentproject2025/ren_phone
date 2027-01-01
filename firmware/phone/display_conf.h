@@ -195,6 +195,60 @@
 #endif
 
 // =====================================================================
+// ACCRETION v3 rev1  (-DRP_BOARD_ACCRETION_V3 -DRP_BOARD_ACCRETION_V3_R1)   V3R1_V1
+// Fitur = Accretion v3, peta pin layar/sentuh mengikuti sketch uji tes_spi80_v3.ino yang sudah jalan.
+// Harus di ATAS blok v3 dan blok default supaya nilai di sini yang dipakai.
+// Pin GPIO 10 dan 11 sengaja TIDAK dipakai (sketch uji menjadikannya INPUT).
+// =====================================================================
+#if defined(RP_BOARD_ACCRETION_V3_R1)
+  #ifndef RP_BOARD_ACCRETION_V3
+  #error "RP_BOARD_ACCRETION_V3_R1 harus dipakai bersama -DRP_BOARD_ACCRETION_V3"
+  #endif
+  // layar ST7796
+  #define RP_PIN_SCLK         18
+  #define RP_PIN_MOSI         8
+  #define RP_PIN_MISO         16
+  #define RP_PIN_TFT_CS       9
+  #define RP_PIN_TFT_DC       3
+  #define RP_PIN_TFT_RST      12
+  #define RP_PIN_TFT_BL       17
+  // sentuh FT6236: pola sama dengan sketch uji
+  #define RP_TOUCH_SDA        6
+  #define RP_TOUCH_SCL        14
+  #define RP_TOUCH_RST        7
+  #define RP_TOUCH_I2C_HZ     100000
+  #define RP_TOUCH_SIMPLE     1          // baca 5 byte dari 0x02, satu jari
+  #define RP_TOUCH_POLL_MS    15
+  #define RP_MULTITOUCH       0
+  // pin yang diatur sketch uji saat boot
+  #define RP_PIN_HOLD_HIGH    4          // ditahan HIGH (kemungkinan SD_CS modul layar)
+  #define RP_PIN_IN_A         11
+  #define RP_PIN_IN_B         10
+  #define RP_PIN_IN_C         5          // kemungkinan CTP_INT
+  // link Luckfox: CS & HS pindah (9 = CS layar, 8 = MOSI); CLK/MOSI/MISO sama dengan v3
+  #define RP_LFX_PIN_CS       13
+  #define RP_LFX_PIN_HS       21
+  // bus sensor (Wire1)
+  #define RP_SENS_SDA         1
+  #define RP_SENS_SCL         2
+  // speaker & motor getar: tidak ada pin bebas yang pasti aman -> mati; bisa diisi di Opsi Developer
+  #define AUDIO_I2S_BCLK      (-1)
+  #define AUDIO_I2S_LRC       (-1)
+  #define AUDIO_I2S_DOUT      (-1)
+  #define RP_SPK_OPTIONAL     1
+  #define RP_PIN_VIB          (-1)
+#endif
+#ifndef RP_TOUCH_SIMPLE
+#define RP_TOUCH_SIMPLE     0
+#endif
+#ifndef RP_TOUCH_POLL_MS
+#define RP_TOUCH_POLL_MS    3
+#endif
+#ifndef RP_SPK_OPTIONAL
+#define RP_SPK_OPTIONAL     0
+#endif
+
+// =====================================================================
 // ACCRETION v3  (-DRP_BOARD_ACCRETION_V3)
 // Turunan Accretion v2: ST7796 480x320 + sentuh FT6236, pin layar/sentuh/sensor/mic/UART-CAM SAMA dgn v2
 // (diambil dari blok default di bawah). Tambahan: coprocessor Luckfox Pico Mini B lewat SPI
@@ -207,12 +261,21 @@
   #ifndef RP_DISPLAY_ST7796
   #define RP_DISPLAY_ST7796
   #endif
+  #if defined(RP_BOARD_ACCRETION_V3_R1)
+  #define RP_DISP_ID          "accretion3r1"
+  #define RP_DISP_NAME        "Accretion v3 rev1: ST7796 480x320, sentuh FT6236, coprocessor Luckfox"
+  #ifndef RP_BOARD_NAME
+  #define RP_BOARD_NAME       "Accretion v3 rev1"
+  #endif
+  #define RP_CH_SUFFIX        "-accretion3r1"
+  #else
   #define RP_DISP_ID          "accretion3"
   #define RP_DISP_NAME        "Accretion v3: ST7796 480x320, sentuh FT6236, coprocessor Luckfox"
   #ifndef RP_BOARD_NAME
   #define RP_BOARD_NAME       "Accretion v3"
   #endif
   #define RP_CH_SUFFIX        "-accretion3"
+  #endif
   #define RP_SD_REMOTE        1
   #define RP_LFX_LINK         1
   #ifndef RP_DOOM_LOCAL

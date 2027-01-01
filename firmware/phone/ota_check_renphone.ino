@@ -461,7 +461,7 @@ void otaCheckAndFill() {
   const char* tgtDisp = otaTargetDispId();
   const char* tgtSuffix = otaTargetSuffix();   // OTA_CHSUFFIX_V1
   {   // buang akhiran layar yg sudah menempel (channel kustom), lalu pasang akhiran board target
-    static const char* const known[] = { "-st7796", "-aether", "-accretion3", "-es3c35p" };
+    static const char* const known[] = { "-st7796", "-aether", "-accretion3", "-accretion3r1", "-es3c35p" };
     for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++)
       if (ch.endsWith(known[i])) { ch.remove(ch.length() - strlen(known[i])); break; }
     ch += tgtSuffix;

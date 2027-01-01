@@ -53,13 +53,14 @@ jobs:
     #   st7796  = layar 3,5" ST7796 480x320 + FT6236 (-DRP_DISPLAY_ST7796)
     #   aether  = Aether Board: ST7796 + FT6336U + SD lewat SPI berbagi bus (-DRP_BOARD_AETHER)
     #   accretion3 = Accretion v3: turunan v2 + coprocessor Luckfox lewat SPI, SD di Luckfox (-DRP_BOARD_ACCRETION_V3)
+    #   accretion3r1 = Accretion v3 rev1: v3 dgn peta pin lain (-DRP_BOARD_ACCRETION_V3 -DRP_BOARD_ACCRETION_V3_R1)
     #   es3c35p = Elecrow/LCDwiki ES3C35P 3,5" ESP32-S3: ST77922 QSPI + sentuh 0x55 + SD 4-bit (-DRP_BOARD_ES3C35P, CDCOnBoot=cdc)
     name: Build (${{ matrix.variant }}, ${{ matrix.libsp }})   # LIBS_PROFILE_BOTH_V1
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        variant: [ ili9341, st7789, st7796, aether, accretion3, es3c35p ]
+        variant: [ ili9341, st7789, st7796, aether, accretion3, accretion3r1, es3c35p ]
         libsp: ${{ fromJSON(inputs.libs_profile == 'both' && '["hemat-ram","high-performance"]' || format('["{0}"]', inputs.libs_profile || 'custom')) }}
     env:
       VARIANT: ${{ matrix.variant }}
@@ -239,6 +240,7 @@ jobs:
           if [ "$VARIANT" = "st7796" ]; then RP_BRANCH="${RP_BRANCH}-st7796"; fi
           if [ "$VARIANT" = "aether" ]; then RP_BRANCH="${RP_BRANCH}-aether"; fi
           if [ "$VARIANT" = "accretion3" ]; then RP_BRANCH="${RP_BRANCH}-accretion3"; fi
+          if [ "$VARIANT" = "accretion3r1" ]; then RP_BRANCH="${RP_BRANCH}-accretion3r1"; fi
           if [ "$VARIANT" = "es3c35p" ]; then RP_BRANCH="${RP_BRANCH}-es3c35p"; fi
           echo "RP_BRANCH=$RP_BRANCH" >> "$GITHUB_ENV"
           echo "RP_BASE_REV=$MY_BASE" >> "$GITHUB_ENV"
@@ -433,7 +435,7 @@ jobs:
             -exec cp {} build_sketch/src/ \;
 
           # DOOM_LFX_ONLY_V1: Accretion v3 menjalankan DOOM di Luckfox -> engine lokal tidak ikut di-build
-          DOOM_LOCAL=1; [ "$VARIANT" = "accretion3" ] && DOOM_LOCAL=0
+          DOOM_LOCAL=1; case "$VARIANT" in accretion3|accretion3r1) DOOM_LOCAL=0 ;; esac
           if [ "$DOOM_LOCAL" = "1" ]; then
             find third_party/esp_doom_core \( -name "*.c" -o -name "*.cpp" -o -name "*.h" \) \
               -exec cp {} build_sketch/src/ \;
@@ -492,9 +494,10 @@ jobs:
           [ "$VARIANT" = "st7796" ] && DISP_FLAG="-DRP_DISPLAY_ST7796"
           [ "$VARIANT" = "aether" ] && DISP_FLAG="-DRP_BOARD_AETHER"
           [ "$VARIANT" = "accretion3" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3"
+          [ "$VARIANT" = "accretion3r1" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3 -DRP_BOARD_ACCRETION_V3_R1"
           [ "$VARIANT" = "es3c35p" ] && DISP_FLAG="-DRP_BOARD_ES3C35P"
           # DOOM_LFX_ONLY_V1: harus sama dengan keputusan di langkah penyalinan sumber (accretion3 = tanpa engine lokal)
-          DISP_FLAG="${DISP_FLAG} -DRP_DOOM_LOCAL=$([ "$VARIANT" = "accretion3" ] && echo 0 || echo 1)"
+          DISP_FLAG="${DISP_FLAG} -DRP_DOOM_LOCAL=$(case "$VARIANT" in accretion3|accretion3r1) echo 0 ;; *) echo 1 ;; esac)"
           # LIBS_PERF_UI_V1: tandai profil library HANYA bila library kustom benar-benar terpasang
           LIBP_FLAG=""
           if [ "${LIBS_INSTALLED:-0}" = "1" ]; then
@@ -519,7 +522,7 @@ jobs:
           echo "Varian layar: $VARIANT ${DISP_FLAG}${PD_FLAG} (push_diff input: '${PUSH_DIFF_IN:-default}')"
           # V3_O2_PART_V1: hanya Accretion v3
           OPT_FLAG=""; MAX_APP=5242880
-          if [ "$VARIANT" = "accretion3" ]; then
+          if [ "$VARIANT" = "accretion3" ] || [ "$VARIANT" = "accretion3r1" ]; then
             OPT_FLAG="-O2"; MAX_APP=5242880
             cp firmware/phone/partitions_v3.csv build_sketch/partitions.csv
           fi
@@ -608,8 +611,9 @@ jobs:
           [ "$VARIANT" = "st7796" ] && DISP_FLAG="-DRP_DISPLAY_ST7796"
           [ "$VARIANT" = "aether" ] && DISP_FLAG="-DRP_BOARD_AETHER"
           [ "$VARIANT" = "accretion3" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3"
+          [ "$VARIANT" = "accretion3r1" ] && DISP_FLAG="-DRP_BOARD_ACCRETION_V3 -DRP_BOARD_ACCRETION_V3_R1"
           [ "$VARIANT" = "es3c35p" ] && DISP_FLAG="-DRP_BOARD_ES3C35P"
-          DISP_FLAG="${DISP_FLAG} -DRP_DOOM_LOCAL=$([ "$VARIANT" = "accretion3" ] && echo 0 || echo 1)"   # DOOM_LFX_ONLY_V1
+          DISP_FLAG="${DISP_FLAG} -DRP_DOOM_LOCAL=$(case "$VARIANT" in accretion3|accretion3r1) echo 0 ;; *) echo 1 ;; esac)"   # DOOM_LFX_ONLY_V1
           # CI_GUARD_V1
           for h in firmware/phone/*.h firmware/phone/*.ino; do [ "$(basename "$h")" = "phone.ino" ] && continue; [ -e "build_sketch/$(basename "$h")" ] || cp "$h" build_sketch/; done
           python3 tools/ci/check_sketch_files.py firmware/phone build_sketch
@@ -655,6 +659,7 @@ jobs:
           [ "$VARIANT" = "st7796" ] && MERGED=ren_phone_s3_st7796_merged.bin
           [ "$VARIANT" = "aether" ] && MERGED=ren_phone_s3_aether_merged.bin
           [ "$VARIANT" = "accretion3" ] && MERGED=ren_phone_s3_accretion3_merged.bin
+          [ "$VARIANT" = "accretion3r1" ] && MERGED=ren_phone_s3_accretion3r1_merged.bin
           [ "$VARIANT" = "es3c35p" ] && MERGED=ren_phone_s3_es3c35p_merged.bin
           MERGED="${MERGED%_merged.bin}${LIBS_SFX//-/_}_merged.bin"   # LIBS_PROFILE_BOTH_V1
           cp build/build_sketch.ino.merged.bin "$MERGED"
@@ -752,6 +757,13 @@ jobs:
             PRE="--prerelease"
             cp firmware.bin firmware-accretion3.bin
             FILES="firmware-accretion3.bin $MERGED"
+          fi
+          if [ "$VARIANT" = "accretion3r1" ]; then
+            TAG="accretion3r1-${{ github.run_number }}"
+            TITLE="Firmware v${VER} Accretion v3 rev1 (build ${{ github.run_number }})"
+            PRE="--prerelease"
+            cp firmware.bin firmware-accretion3r1.bin
+            FILES="firmware-accretion3r1.bin $MERGED"
           fi
           if [ "$VARIANT" = "es3c35p" ]; then
             TAG="es3c35p-${{ github.run_number }}"

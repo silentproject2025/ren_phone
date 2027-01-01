@@ -3,6 +3,7 @@
 Changes specific to Accretion v3 (Luckfox). Everything else is in [CHANGELOG.md](./CHANGELOG.md), which also applies to Accretion v3.
 
 ## Unreleased
+- New: **Accretion v3 rev1** board profile (V3R1_V1): different pin map, single-finger FT6236 touch at 100 kHz, own OTA channel `-accretion3r1`, CI build and web flasher entry. NOT yet run on a device.
 - Fixed: the Luckfox user LED stayed on after shutdown (LEDOFF_V1; `splfsd.c`). All Linux LEDs are now turned off right before halt. Needs *Update > Luckfox*. NOT yet run on a device.
 - Removed: the two Luckfox UI render tests (AGPU_LAPP_V1, AGPU_GULIR_V1); the UI stays on the ESP32-S3.
 - Improved: Minecraft triangle renderer does fewer divisions per frame (MC_OPT_V1; `mc_tri.h`), used by both Built-in and AGPU modes. Needs *Update > Luckfox*. NOT yet measured on a device.

@@ -120,6 +120,7 @@
 // ---- flags ----
 #define DPF_OPT   1    // boleh -1 (tidak dipakai)
 #define DPF_ADC   2    // pin analog: sebaiknya ADC1 (GPIO 1..10) supaya aman bersama WiFi
+#define DPF_SPK   (RP_SPK_OPTIONAL ? DPF_OPT : 0)   // V3R1_V1: speaker boleh -1 di rev1
 #define DPF_LOCK  4    // DEVPINS_V3: disembunyikan dari Opsi Developer (layar & sentuh; tidak bisa diubah dari layar, tetap ikut cek bentrok)
 
 // X(ID, nama tampil, grup, bawaan, tersedia, flags). Urutan = urutan di layar; pin satu grup harus berurutan.
@@ -151,9 +152,9 @@
   X(MIC_SCK,  "Mic SCK",          "Mikrofon (I2S)",         RP_PIN_MIC_SCK,             1,           0)       \
   X(MIC_WS,   "Mic WS",           "Mikrofon (I2S)",         RP_PIN_MIC_WS,             1,           0)       \
   X(MIC_SD,   "Mic SD",           "Mikrofon (I2S)",         RP_PIN_MIC_SD,             1,           0)       \
-  X(I2S_BCLK, "Speaker BCLK",     "Speaker (I2S)",          AUDIO_I2S_BCLK, 1,           0)       \
-  X(I2S_LRC,  "Speaker LRC",      "Speaker (I2S)",          AUDIO_I2S_LRC,  1,           0)       \
-  X(I2S_DOUT, "Speaker DOUT",     "Speaker (I2S)",          AUDIO_I2S_DOUT, 1,           0)       \
+  X(I2S_BCLK, "Speaker BCLK",     "Speaker (I2S)",          AUDIO_I2S_BCLK, 1,           DPF_SPK)       \
+  X(I2S_LRC,  "Speaker LRC",      "Speaker (I2S)",          AUDIO_I2S_LRC,  1,           DPF_SPK)       \
+  X(I2S_DOUT, "Speaker DOUT",     "Speaker (I2S)",          AUDIO_I2S_DOUT, 1,           DPF_SPK)       \
   X(UART_RX,  "ESP32-CAM RX",     "ESP32-CAM (UART)",       RP_PIN_UART_RX,             1,           0)       \
   X(UART_TX,  "ESP32-CAM TX",     "ESP32-CAM (UART)",       RP_PIN_UART_TX,             1,           0)       \
   X(LFX_CLK,  "Luckfox CLK",      "Luckfox (SPI link)",     RP_LFX_PIN_CLK, RP_LFX_LINK, DPF_OPT | DPF_LOCK) \
