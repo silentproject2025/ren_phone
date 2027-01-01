@@ -332,12 +332,6 @@ static bool render(bool toPanel){
   direct=false;
   return changed;
 }
-static void pillStrip(){   // LVH_PILL_V1: kirim hanya baris atas (status + pil) ke panel
-  renderCurrentFrame();
-  rpAsyncFinish();
-  display.setClipRect(0,0,W,44); canvas.pushSprite(0,0); display.clearClipRect();   // 44 = DI_STRIP_H
-  rpPushForceFull();   // salinan diff-push tidak lagi sama dengan panel
-}
 static void statusStrip(){   // status bar + Dynamic Island diambil dari frame komposit
   renderCurrentFrame();
   const uint16_t* p=(const uint16_t*)canvas.getBuffer(); if(!p) return;
@@ -553,15 +547,9 @@ static void frame(bool touched,int tx,int ty,bool plain){
   tDown=touched; if(touched){ tX=tx; tY=ty; }
   if(plain && (lvhPanelDirty||dirtyAll)){ lv_obj_invalidate(lv_screen_active()); lvhPanelDirty=false; dirtyAll=false; }
   if(plain && hasMiss){ lv_obj_invalidate_area(lv_screen_active(),&miss); hasMiss=false; }
-  static bool hadPill=false, stripDirty=false;   // LVH_PILL_V1
-  if(swipe(touched,tx,ty,plain)){ stripDirty=true; needRedraw=false; lastFrame=millis(); return; }
+  if(swipe(touched,tx,ty,plain)){ needRedraw=false; lastFrame=millis(); return; }
   bool ch=render(plain);
   if(!plain && (ch||needRedraw)){ renderCurrentFrame(); push(); }
-  else if(plain && (lvhPill||hadPill) && (ch||needRedraw||stripDirty||lvhPill!=hadPill)){
-    if(!lvhPill) statusStrip();   // pil baru hilang: bersihkan juga salinan status bar LVGL
-    pillStrip(); stripDirty=false;
-  }
-  hadPill=lvhPill;
   needRedraw=false;
   lastFrame=millis();   // LVHOME_V2: dihitung sesudah render
 
