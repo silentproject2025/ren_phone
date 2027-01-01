@@ -602,6 +602,7 @@ void hpStep(float dtMs){
 
 // ---------------- titik halaman ----------------
 void hpDrawDots(LGFX_Sprite& s){
+  if(lvhHomeOn()) return;   // LVH_COVER_FIX_V1
   if(!hpWasOn || hpN < 2) return;
   const int cur = hpNearestPage(hpSc, hpN, homeScrollY);
   const int cy = RP_NO_DOCK ? (homeDockY() + 6) : (homeDockY() - 2);   // NO-DOCK: titik di strip bawah, tidak nabrak label baris terakhir
@@ -692,6 +693,7 @@ int hpWidgetCutY(){
 }
 // HOME-PAGES-V2: dipanggil tepat setelah drawHome() di frame biasa -> tampilan diam sama persis dgn gambar halaman
 void hpHomeCover(LGFX_Sprite& s){
+  if(lvhHomeOn()) return;   // LVH_COVER_FIX_V1
   // BUKAN hpAllowed(): Control Center / shade / dll menggambar di ATAS Home, jadi latar Home tetap harus bersih
   if(hwlModeLoad() == 0 || !hpGeomOk()) return;
   if(hpN == 0) hpEnsurePages();   // HP_COVER_BOOT_V1: halaman belum dihitung (frame Home pertama setelah boot) -> hitung sekarang, jangan biarkan grid app terlihat
