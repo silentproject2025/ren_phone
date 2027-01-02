@@ -584,7 +584,7 @@ void camEnter() {
   camSavedCount = 0; camMotionOn = false;
   camPrevOrient = currentOrient;
   if (currentOrient != ORIENT_LANDSCAPE) applyOrientation(ORIENT_LANDSCAPE, false);
-  if (!gameModeActive) { gameModeActive = true; setCpuFrequencyMhz(CPU_MHZ_GAME); camBoosted = true; }
+  if (!gameModeActive) { gameModeActive = true; rpCpu(CPU_MHZ_GAME); camBoosted = true; }
   if (!camAllocBuffers()) { camActive = true; showToast(RPTR("RAM tidak cukup utk Kamera"), 2500); return; }
   musExtPrepare();                                 // nyalakan link UART ke CAM (idempoten)
   camLastRxMs = millis();

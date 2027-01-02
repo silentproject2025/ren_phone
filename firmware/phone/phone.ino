@@ -11722,6 +11722,18 @@ void homeArmZoom(int idx,int tx,int ty,float sc){
 // =============================================
 #define CPU_MHZ_NORMAL 160   // ADEM_V1   // CPU240_V1 (apply_cpu240.py): dulu 160, CPU selalu di batas maksimum chip
 #define CPU_MHZ_GAME   240
+#include <esp_pm.h>
+// DFS_V1: NORMAL = boleh turun ke 80 saat idle; GAME = kunci 240. Library tanpa CONFIG_PM_ENABLE -> cara lama.
+static void rpCpu(int mhz){
+  esp_pm_config_t c = {};
+  c.max_freq_mhz = CPU_MHZ_GAME;
+  c.min_freq_mhz = (mhz >= CPU_MHZ_GAME) ? CPU_MHZ_GAME : 80;
+  c.light_sleep_enable = false;
+  esp_err_t e = esp_pm_configure(&c);
+  if(e != ESP_OK){ setCpuFrequencyMhz(mhz); }
+  static bool sekali = false;
+  if(!sekali){ sekali = true; Serial.printf("[dfs] %s\n", e == ESP_OK ? "aktif" : "tidak aktif (library tanpa PM)"); }
+}
 bool gameModeActive = false;
 
 // FIX v11: animasi lama ("game booster" ala HP gaming dgn ring memancar,
@@ -11765,7 +11777,7 @@ void gameBoosterAnim(){
 void enterGameMode(){
   if(!gameModeActive){
     gameModeActive = true;
-    setCpuFrequencyMhz(CPU_MHZ_GAME);
+    rpCpu(CPU_MHZ_GAME);
   }
   gameBoosterAnim();
   diNotify('L', RPTR("Mode Game Aktif"), T().accent, 1300, false); // v14 (v17: subtitle dihapus, jadi 1 baris singkat)
@@ -11773,7 +11785,7 @@ void enterGameMode(){
 void exitGameMode(){
   if(!gameModeActive) return;
   gameModeActive = false;
-  setCpuFrequencyMhz(CPU_MHZ_NORMAL);
+  rpCpu(CPU_MHZ_NORMAL);
 }
 
 // =============================================
@@ -11792,12 +11804,12 @@ static unsigned long uiBoostUntilMs = 0;
 void uiBoostKick(){
   if(gameModeActive) return;
   uiBoostUntilMs = millis()+UI_BOOST_HOLD_MS;
-  if(!uiBoostActive){ uiBoostActive=true; setCpuFrequencyMhz(CPU_MHZ_GAME); }
+  if(!uiBoostActive){ uiBoostActive=true; rpCpu(CPU_MHZ_GAME); }
 }
 void uiBoostTick(){ // panggil 1x tiap putaran loop() utama
   if(uiBoostActive && !gameModeActive && (long)(millis()-uiBoostUntilMs)>=0){
     uiBoostActive=false;
-    setCpuFrequencyMhz(CPU_MHZ_NORMAL);
+    rpCpu(CPU_MHZ_NORMAL);
   }
 }
 
@@ -27859,7 +27871,7 @@ void setup(){
   SdPrefs::migrate();   // PREFS_FFAT_V2: pindahkan pengaturan lama dari NVS
   // DEVPINS_V1: PALING AWAL -- pin aktif dibaca dari NVS sebelum SdPrefs/SD/layar/sentuh dipakai
   pwrReleaseHold();   // DEVPINS_V1: lepas gpio_hold deep sleep pada pin AKTIF (konstruktor statis hanya tahu pin bawaan)
-  setCpuFrequencyMhz(CPU_MHZ_NORMAL);   // CPU240_V1: pastikan 240 MHz sejak awal (apa pun default board)
+  rpCpu(CPU_MHZ_NORMAL);   // CPU240_V1: pastikan 240 MHz sejak awal (apa pun default board)
   rpHL("awal_setup");
   // v117: catat core tempat setup()/loop() (loopTask Arduino) berjalan. README lama menyebut
   // Core 0, tetapi default Arduino-ESP32 adalah Core 1 (CONFIG_ARDUINO_RUNNING_CORE). Task berat

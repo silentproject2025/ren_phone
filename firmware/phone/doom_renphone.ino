@@ -890,7 +890,7 @@ void doomEnter(){
   if(spiOcIdx != 0) display.setSpiFreqMHz(SPI_OC_OPTIONS[0]);
 
   // DOOM_MELT_V1: boost CPU sama spt enterGameMode(), tapi TANPA ring booster -> diganti efek melt.
-  if(!gameModeActive){ gameModeActive = true; setCpuFrequencyMhz(CPU_MHZ_GAME); }
+  if(!gameModeActive){ gameModeActive = true; rpCpu(CPU_MHZ_GAME); }
   doomMeltIntro();
 
   doomStopRequested = false;
@@ -2588,7 +2588,7 @@ static bool doomLfxEnter(){
   { const Orientation want = j2mePortSel() ? ORIENT_PORTRAIT : ORIENT_LANDSCAPE;   // J2ME_PORT_V1
     if(currentOrient != want) applyOrientation(want, false); }
   if(spiOcIdx != 0) display.setSpiFreqMHz(SPI_OC_OPTIONS[0]);
-  if(!gameModeActive){ gameModeActive = true; setCpuFrequencyMhz(CPU_MHZ_GAME); }
+  if(!gameModeActive){ gameModeActive = true; rpCpu(CPU_MHZ_GAME); }
 
   doomStopRequested = false;
   doomBackArmUntil = 0;
