@@ -136,7 +136,7 @@ static void rcGenPass(char* out, int n) {
 
 static void rcSaveCfg() {
   Preferences p; p.begin("rcfg", false);
-  p.putBool("as2", rcCfg.autoStart);
+  p.putBool("as3", rcCfg.autoStart);
   p.putBool("in", rcCfg.inputOn);
   p.putBool("ka", rcCfg.keepAwake);
   p.putBool("lan", rcCfg.allowLan);
@@ -155,7 +155,7 @@ static void rcLoadCfg() {
   rcCfgLoaded = true;
   Preferences p; p.begin("rcfg", true);
   bool had = p.isKey("pass3");
-  rcCfg.autoStart = p.getBool("as2", true);
+  rcCfg.autoStart = p.getBool("as3", false);
   rcCfg.inputOn   = p.getBool("in", true);
   rcCfg.keepAwake = p.getBool("ka", true);
   rcCfg.allowLan  = p.getBool("lan", false);

@@ -11720,7 +11720,7 @@ void homeArmZoom(int idx,int tx,int ty,float sc){
 // gangguan. Balik ke clock normal (hemat daya) & polling aktif lagi
 // pas keluar game.
 // =============================================
-#define CPU_MHZ_NORMAL 240   // CPU240_V1 (apply_cpu240.py): dulu 160, CPU selalu di batas maksimum chip
+#define CPU_MHZ_NORMAL 160   // ADEM_V1   // CPU240_V1 (apply_cpu240.py): dulu 160, CPU selalu di batas maksimum chip
 #define CPU_MHZ_GAME   240
 bool gameModeActive = false;
 
@@ -28580,6 +28580,16 @@ void loop(){
   npxStep(); // v24: majuin siklus warna Neopixel mode rainbow (non-blocking, sama pola dgn vibStep)
   uiBoostTick(); // v108: turunin clock balik ke 160MHz otomatis begitu semua animasi UI selesai & hold-nya habis
   chargeAnimTick(); // v125: animasi mengisi daya di lock screen
+  {   // ADEM_V1: modem sleep hanya saat AOD dan AP mati
+    static unsigned long ademMs = 0;
+    if (millis() - ademMs > 500) {
+      ademMs = millis();
+      if (wifiConnected) {
+        bool tidur = (aodActive || homeAodActive) && !rcApIsUp() && !gameModeActive;
+        if ((bool)WiFi.getSleep() != tidur) WiFi.setSleep(tidur);
+      }
+    }
+  }
   wifiConnectStep(); // v48: majuin konek WiFi & sync NTP dikit2 tanpa nge-block (lihat komentar di definisinya)
   if(!gameModeActive){
     if(millis()-lastMpu>50){ lastMpu=millis(); mpuUpdate(); }
@@ -28669,7 +28679,7 @@ void loop(){
   {   // PERF_MOVE_V1: jari bergeser >=3 px -> clock boost + kaca rata selama menggeser (berlaku utk semua layar/list)
     static int pmx=0, pmy=0;
     if(touched){
-      if(newT){ pmx=tx; pmy=ty; }
+      if(newT){ pmx=tx; pmy=ty; uiBoostKick(); }   // ADEM_V1
       else if(abs(tx-pmx)+abs(ty-pmy)>=3){ pmx=tx; pmy=ty; glassMoveUntilMs=millis()+PERF_MOVE_HOLD_MS; uiBoostKick(); }
     }
   }
