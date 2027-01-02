@@ -27925,7 +27925,7 @@ void setup(){
 #if defined(RP_BOARD_ACCRETION_V3_R1)
   display.startWrite();   // FRMCTR_V1: refresh panel (B1h), ubah 0x80 untuk eksperimen
   display.writeCommand(0xF0); display.writeData(0xC3); display.writeCommand(0xF0); display.writeData(0x96);
-  display.writeCommand(0xB1); display.writeData(0x80); display.writeData(0x10);
+  display.writeCommand(0xB1); display.writeData(0xC0); display.writeData(0x10);
   display.writeCommand(0xF0); display.writeData(0x3C); display.writeCommand(0xF0); display.writeData(0x69);
   display.endWrite();
 #endif
