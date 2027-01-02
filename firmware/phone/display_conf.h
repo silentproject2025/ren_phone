@@ -226,7 +226,7 @@
   #define RP_PIN_IN_B         10
   #define RP_PIN_IN_C         5          // kemungkinan CTP_INT
   // link Luckfox: CS & HS pindah (9 = CS layar, 8 = MOSI); CLK/MOSI/MISO sama dengan v3
-  #define RP_LFX_PIN_CS       13
+  #define RP_LFX_PIN_CS       14
   #define RP_LFX_PIN_HS       21
   // bus sensor (Wire1)
   #define RP_SENS_SDA         1
