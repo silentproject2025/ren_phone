@@ -27324,8 +27324,8 @@ void micStopRecording(){
 #define HWMON_HIST_LEN 56 // sama panjang dgn histori Mic Level, biar konsisten gayanya
 volatile uint32_t hwmonIdleHits0 = 0, hwmonIdleHits1 = 0; // diisi idle hook, dibaca+direset di hwmonPoll()
 
-static bool hwmonIdleHook0(){ hwmonIdleHits0++; return false; }
-static bool hwmonIdleHook1(){ hwmonIdleHits1++; return false; }
+static bool hwmonIdleHook0(){ hwmonIdleHits0++; return true; }   // IDLE_WFI_V1
+static bool hwmonIdleHook1(){ hwmonIdleHits1++; return true; }   // IDLE_WFI_V1
 
 uint32_t hwmonBaseline0 = 1, hwmonBaseline1 = 1; // baseline "100% nganggur" (nilai tertinggi yg pernah terekam)
 int      hwmonUsage0 = 0, hwmonUsage1 = 0;       // persen SIBUK (0..100) tiap core, ini yg ditampilkan di bar
