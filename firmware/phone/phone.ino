@@ -18296,15 +18296,33 @@ static bool rpAsyncEligible(){
   return true;
 }
 // Kirim baris y..y+h-1 dari rpSh (sudah berisi salinan canvas) lewat DMA, transaksi dibiarkan terbuka.
-static void rpAsyncKick(int y, int h){
+static void rpAsyncKick(int y, int h, int x, int w){
   if(h<=0 || !rpSh) return;
   const int W=canvas.width(); const size_t rowB=(size_t)W*2;
   rpOwnPush=true;
   if(!rpAsyncOpen){ display.lgfx::LGFX_Device::startWrite(true); rpAsyncOpen=true; }
+  const bool rect = w>0 && w<W;
+  if(rect) display.setClipRect(x, y, w, h);
   display.pushImageDMA(0, y, W, h, (const lgfx::swap565_t*)(rpSh+(size_t)y*rowB));
+  if(rect) display.clearClipRect();
   rpOwnPush=false;
 }
+static void rpAsyncKick(int y, int h){ rpAsyncKick(y, h, 0, -1); }
 #endif
+// DIRTYRECT_V1
+#ifndef RP_DIRTY_RECT
+#define RP_DIRTY_RECT 1
+#endif
+#include "dirtyrect_core.h"
+static uint32_t rpStPx=0;   // piksel terkirim lewat jalur diff (untuk log)
+// Kolom yang berubah di baris ya..yb. maxPct = kotak dipakai hanya kalau lebarnya di bawah persen ini. Panggil SEBELUM rpSh ditimpa.
+static void rpRectCols(const uint8_t* src, size_t rowB, int W, int ya, int yb, int maxPct, int& x, int& w){
+  x=0; w=W;
+#if RP_DIRTY_RECT
+  int x0=0, x1=0;
+  if((rowB&3)==0 && rpFindDirtyCols(src, rpSh, rowB, ya, yb, x0, x1) && (x1-x0+1)*100 < W*maxPct){ x=x0; w=x1-x0+1; }
+#endif
+}
 static void rpPushCanvas(){
   rpAsyncFinish();   // PUSH_ASYNC_V1
   uint32_t now=millis();
@@ -18317,7 +18335,8 @@ static void rpPushCanvas(){
       Serial.printf("[push-diff] 5dtk: skip=%lu pita=%lu (rata2 %lu/%d baris) penuh=%lu bypass=%lu\n",
         (unsigned long)rpStSkip,(unsigned long)rpStBand,(unsigned long)(rpStBand?rpStRows/rpStBand:0),H,
         (unsigned long)rpStFull,(unsigned long)rpStByp);
-      rpStSkip=rpStBand=rpStFull=rpStByp=rpStRows=0; rpStLogMs=now;
+      if(rpStBand) Serial.printf("[push-diff] luas rata2 %lu%% layar\n", (unsigned long)((uint64_t)rpStPx*100/((uint64_t)rpStBand*W*H)));
+      rpStSkip=rpStBand=rpStFull=rpStByp=rpStRows=rpStPx=0; rpStLogMs=now;
     }
   } else rpStLogMs=now;
   const size_t rowB=(size_t)W*2, need=rowB*(size_t)H;
@@ -18371,25 +18390,34 @@ static void rpPushCanvas(){
   const int ha=(g0>=0)?(g0-y0):0, hb=(g0>=0)?(y1-g1):0;
   const int h=(g0>=0)?(ha+hb):(y1-y0+1);
   rpStBand++; rpStRows+=(uint32_t)h;
+#if RP_ASYNC_ON
+  const int maxPct = rpAsyncEligible() ? 51 : 90;   // DMA per baris menahan CPU, jadi hanya kotak sempit
+#else
+  const int maxPct = 90;
+#endif
+  int ax=0, aw=W, bx=0, bw=W;
+  rpRectCols(src, rowB, W, y0, (g0>=0)?(g0-1):y1, maxPct, ax, aw);
+  if(g0>=0) rpRectCols(src, rowB, W, g1+1, y1, maxPct, bx, bw);
+  rpStPx += (g0>=0) ? (uint32_t)(aw*ha+bw*hb) : (uint32_t)(aw*h);
   if(h*100 >= H*75){ if(rpBusy<255) rpBusy++; } else rpBusy=0;
 #if RP_ASYNC_ON
   if(rpAsyncEligible()){   // PUSH_ASYNC_V1: salin dulu ke rpSh, kirim dari sana lewat DMA, CPU langsung lanjut
     if(g0>=0){
       memcpy(rpSh+(size_t)y0*rowB,     src+(size_t)y0*rowB,     rowB*(size_t)ha);
       memcpy(rpSh+(size_t)(g1+1)*rowB, src+(size_t)(g1+1)*rowB, rowB*(size_t)hb);
-      rpAsyncKick(y0, ha); rpAsyncKick(g1+1, hb);
-    } else { memcpy(rpSh+(size_t)y0*rowB, src+(size_t)y0*rowB, rowB*(size_t)h); rpAsyncKick(y0, h); }
+      rpAsyncKick(y0, ha, ax, aw); rpAsyncKick(g1+1, hb, bx, bw);
+    } else { memcpy(rpSh+(size_t)y0*rowB, src+(size_t)y0*rowB, rowB*(size_t)h); rpAsyncKick(y0, h, ax, aw); }
     if(rpBusy>=6){ rpBypassUntil=now+400; rpBusy=0; rpShValid=false; }
     return;
   }
 #endif
   rpOwnPush=true;
   if(g0>=0){
-    display.setClipRect(0,y0,W,ha);   canvas.pushSprite(0,0);
-    display.setClipRect(0,g1+1,W,hb); canvas.pushSprite(0,0);
+    display.setClipRect(ax,y0,aw,ha);   canvas.pushSprite(0,0);
+    display.setClipRect(bx,g1+1,bw,hb); canvas.pushSprite(0,0);
     display.clearClipRect();
-  } else if(h>=H){ canvas.pushSprite(0,0); }
-  else { display.setClipRect(0,y0,W,h); canvas.pushSprite(0,0); display.clearClipRect(); }
+  } else if(h>=H && aw>=W){ canvas.pushSprite(0,0); }
+  else { display.setClipRect(ax,y0,aw,h); canvas.pushSprite(0,0); display.clearClipRect(); }
   rpOwnPush=false;
   if(g0>=0){
     memcpy(rpSh+(size_t)y0*rowB,     src+(size_t)y0*rowB,     rowB*(size_t)ha);
