@@ -204,7 +204,9 @@ void nsBuildRows(){
 // BUG LAMA (terlihat di landscape): panel dibatasi SCR_H-8 (232 px) sehingga hanya
 // muat ~4 baris, tapi batas scroll mengira 6 baris muat -> 2 baris terbawah tak
 // bisa dijangkau. Sekarang viewport = min(baris*tinggi, tinggiPanel - header - footer).
+bool lvncUse(); void lvncCompose(LGFX_Sprite& s); void lvncInput(bool touched,int x,int y);   // LVNC_V1
 int nsPanelH(){
+  if(lvncUse()) return SCR_H;
   nsBuildRows();
   int rows = min(nsRowN, NS_MAX_ROWS_SHOWN);
   int h = (nsRowN==0) ? 90 : (28 + rows*NS_ROW_H + 40);
@@ -443,6 +445,7 @@ static void nsAgeStr(unsigned long ageMs,char* out,size_t sz){   // NOTIF_UX_V2:
 void drawNotifShade(LGFX_Sprite& s){
   int ph=(int)nsOffset;
   if(ph<=0) return;
+  if(lvncUse()){ lvncCompose(s); if(lvncUse()){ ccNoShadow=true; drawToast(s); ccNoShadow=false; return; } }
   nsBuildRows();
   int rad=min(22,ph/2); if(rad<0) rad=0;
   ovBlurEnsure(2, s, nsPanelH()+8);   // OVERLAY_GLASS_V1: kaca buram dari layar di belakang shade (jatuh ke panel biasa bila gagal)
@@ -654,6 +657,7 @@ void notifShadeTap(int x,int y){
 }
 
 void notifShadeInput(bool touched, bool newT, int tx, int ty){
+  if(lvncUse()){ lvncInput(touched,tx,ty); return; }
   nsBuildRows();
   int ph=(int)nsOffset;
   const int rowTop=NS_HEAD_H;
@@ -991,3 +995,5 @@ void lockNotifTick(){
   }
   if(notifHistCount>0 && now-notifHist[0].ts<LN_ANIM_MS+40UL) needRedraw=true;   // kartu baru masih meluncur
 }
+
+#include "lvnc.h"   // LVNC_V1

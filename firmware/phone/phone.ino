@@ -11307,7 +11307,8 @@ static bool homeToastLate = false;   // TOAST_HOME_FIX_V1
 #include "lvhome.h"   // LVHOME_V1
 #include "lvcc.h"     // LVCC_V2
 #if defined(RP_BOARD_ACCRETION_V3)
-void lvhCcEnd(){ lvh::ccEnd(); lvccAfterPush(); }
+void lvncEnd();
+void lvhCcEnd(){ lvh::ccEnd(); lvncEnd(); lvccAfterPush(); }
 #else
 void lvhCcEnd(){}
 #endif

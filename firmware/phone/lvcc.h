@@ -106,7 +106,7 @@ static void ccDrop(){
   free(ccClean); free(ccBlur); free(ccFb); free(ccIc); ccClean=ccBlur=ccFb=nullptr; ccIc=nullptr;
   ccOn=false; hasMiss=false; lv_display_set_resolution(disp,W,H); lvhPanelDirty=true; rpPushForceFull();
 }
-static void ccEnd(){ if(!controlCenterOpen) ccDrop(); }
+static void ccEnd(){ if(!controlCenterOpen){ ccDrop(); ccFail=false; } }
 static bool ccBuild(LGFX_Sprite& s){
   if(!inited||failed||s.getColorDepth()!=16||!s.getBuffer()||!allocDraw()) return false;
   int w=SCR_W,h=SCR_H; size_t n=(size_t)w*h*2;
@@ -207,7 +207,7 @@ void ccGlideTick(){   // CC_LUNCUR_V2: panel meluncur utuh dari gambar jadi (tan
   free(pan);
   rpPushForceFull(); lvhPanelDirty=true; needRedraw=true;
 }
-bool lvccUse(){ return lvhOn() && !lvh::failed && !lvh::ccFail; }   // HOME_UI_V1: tidak bergantung pada Home
+bool lvccUse(){ return !lvh::failed && !lvh::ccFail; }   // HOME_UI_V1: tidak bergantung pada Home
 void lvccCompose(LGFX_Sprite& s){   // dipanggil drawControlCenter: canvas = latar bersih saat pertama kali
   using namespace lvh;
   if(ccOn && (ccW!=SCR_W || ccSig!=ccKey())) ccDrop();
