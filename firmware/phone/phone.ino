@@ -27922,6 +27922,13 @@ void setup(){
 #endif
   display.applyPins();   // DEVPINS_V1: pin layar/sentuh dari rpPinV[] (konstruktor global memakai bawaan compile-time)
   display.init();
+#if defined(RP_BOARD_ACCRETION_V3_R1)
+  display.startWrite();   // FRMCTR_V1: refresh panel (B1h), ubah 0x80 untuk eksperimen
+  display.writeCommand(0xF0); display.writeData(0xC3); display.writeCommand(0xF0); display.writeData(0x96);
+  display.writeCommand(0xB1); display.writeData(0x80); display.writeData(0x10);
+  display.writeCommand(0xF0); display.writeData(0x3C); display.writeCommand(0xF0); display.writeData(0x69);
+  display.endWrite();
+#endif
   rpSpiDriveBoost();   // SPI_DRIVE_V1
 #if !RP_PANEL_ST77922
   { size_t a = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
