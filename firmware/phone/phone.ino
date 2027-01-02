@@ -1842,7 +1842,7 @@ public:
     uint8_t b[4+7*2];
     Wire.beginTransmission(RP_TOUCH_ADDR); Wire.write((uint8_t)0x00); Wire.write((uint8_t)0x10);
     bool ok = (Wire.endTransmission(false)==0) && (Wire.requestFrom((int)RP_TOUCH_ADDR,(int)sizeof(b))==(int)sizeof(b));
-#elif RP_TOUCH_SIMPLE
+#elif RP_TOUCH_SIMPLE && !RP_MULTITOUCH
     uint8_t b[5];   // V3R1_V1: status + XH XL YH YL
     Wire.beginTransmission(RP_TOUCH_ADDR); Wire.write((uint8_t)0x02);
     bool ok = (Wire.endTransmission(false)==0) && (Wire.requestFrom((int)RP_TOUCH_ADDR,5)==5);
@@ -1869,7 +1869,7 @@ public:
         rid[n]=i;                              // chip tidak memberi ID jari: pakai nomor slot
         n++;
       }
-#elif RP_TOUCH_SIMPLE
+#elif RP_TOUCH_SIMPLE && !RP_MULTITOUCH
       for(int i=0;i<5;i++) b[i]=Wire.read();
       n=b[0]&0x0F;
       n=(n==1||n==2)?1:0;

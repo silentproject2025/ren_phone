@@ -140,7 +140,7 @@ Same features as Accretion v3 with a different wiring. Build flags `-DRP_BOARD_A
 | Neopixel | 48 |
 | Speaker, vibration motor | Not assigned; set them in Developer options |
 
-Touch is single-finger: 5 bytes are read from register 0x02, as in the test sketch the pin map comes from.
+Touch reads two fingers (13 bytes from register 0x02); the init sequence follows the test sketch. Not yet tested on a device.
 
 ## ES3C35P variant
 

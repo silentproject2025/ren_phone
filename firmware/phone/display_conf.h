@@ -219,7 +219,7 @@
   #define RP_TOUCH_I2C_HZ     100000
   #define RP_TOUCH_SIMPLE     1          // baca 5 byte dari 0x02, satu jari
   #define RP_TOUCH_POLL_MS    15
-  #define RP_MULTITOUCH       0
+  #define RP_MULTITOUCH       1
   // pin yang diatur sketch uji saat boot
   #define RP_PIN_HOLD_HIGH    4          // ditahan HIGH (kemungkinan SD_CS modul layar)
   #define RP_PIN_IN_A         11
