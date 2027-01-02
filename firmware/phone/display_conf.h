@@ -214,7 +214,7 @@
   #define RP_PIN_TFT_BL       17
   // sentuh FT6236: pola sama dengan sketch uji
   #define RP_TOUCH_SDA        6
-  #define RP_TOUCH_SCL        14
+  #define RP_TOUCH_SCL        15
   #define RP_TOUCH_RST        7
   #define RP_TOUCH_I2C_HZ     100000
   #define RP_TOUCH_SIMPLE     1          // baca 5 byte dari 0x02, satu jari

@@ -131,7 +131,7 @@ Same features as Accretion v3 with a different wiring. Build flags `-DRP_BOARD_A
 | Block | Signal → GPIO |
 |---|---|
 | Display | SCLK 18, MOSI 8, MISO 16, DC 3, CS 9, RST 12, BL 17 |
-| Touch FT6236 (100 kHz) | SDA 6, SCL 14, RST 7 |
+| Touch FT6236 (100 kHz) | SDA 6, SCL 15, RST 7 |
 | Boot-time pins | 4 held HIGH; 5, 10, 11 inputs |
 | Link to Luckfox | CLK 39, MOSI 38, MISO 40, CS 13, HS 21 |
 | Sensor bus (`Wire1`) | SDA 1, SCL 2 |
